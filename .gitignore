@@ -9,3 +9,4 @@ project.private.config.json
 
 # 云函数依赖本地安装产物（部署走云端安装依赖）
 cloudfunctions/*/node_modules/
+.DS_Store
