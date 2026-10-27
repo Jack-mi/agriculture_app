@@ -143,6 +143,7 @@ test('加粗写成富文本节点，星号不留在正文里', () => {
 
 test('对话按线程存下来，重开还能读到', () => {
   Object.keys(mem).forEach(k => delete mem[k]);
+  mem.guyuji_openid = 'test_chat_account';
   const chatlog = require('../utils/chatlog.js');
   chatlog.save({ taskId: 'tk1' }, {
     msgs: [

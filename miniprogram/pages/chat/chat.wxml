@@ -12,6 +12,15 @@
 
   <scroll-view scroll-y class="body" scroll-into-view="{{scrollTo}}" scroll-with-animation>
     <view class="pad">
+      <view class="history-tools">
+        <text wx:if="{{hasMore}}" bindtap="loadOlder">加载更早记录</text>
+        <text bindtap="deleteHistory">删除本段对话</text>
+      </view>
+      <view wx:if="{{syncPending || syncError}}" class="record-state">
+        <text>{{syncError || '已存本机，历史等待上传'}}{{syncPending ? '（' + syncPending + '条待传）' : ''}}</text>
+        <text class="record-retry" bindtap="retrySync">只重试保存</text>
+      </view>
+      <view wx:if="{{legacyQuarantined}}" class="record-state">旧版对话归属未确认，已隔离且未上传。<text class="record-retry" bindtap="restoreLegacy">确认是我的旧对话并恢复</text></view>
       <view wx:for="{{msgs}}" wx:key="id" id="{{item.id}}" class="msg {{item.role}}">
         <image wx:if="{{item.img}}" src="{{item.img}}" class="photo" mode="aspectFill" />
         <view wx:elif="{{item.thinking || item.text || item.reasoning || (item.cards && item.cards.length) || item.list}}" class="bub {{item.role}} {{(item.cards && item.cards.length) || item.prompts ? 'wide' : ''}} {{item.thinking ? 'thinking' : ''}}">
@@ -44,6 +53,9 @@
           <text wx:if="{{item.reasoning && item.reasonOpen}}" class="reason-bd" user-select>{{item.reasoning}}</text>
           <rich-text wx:if="{{item.nodes && item.nodes.length}}" nodes="{{item.nodes}}" />
           <text wx:elif="{{item.text}}">{{item.text}}</text>
+          <view wx:if="{{item.status === 'running'}}" class="record-retry" bindtap="queryResult" data-req="{{item.reqId}}">查询结果</view>
+          <view wx:elif="{{item.status === 'retryable'}}" class="record-retry" bindtap="retryOriginal" data-req="{{item.reqId}}">重试原问题</view>
+          <view wx:elif="{{item.status === 'needs_image'}}" class="record-retry" bindtap="photo">重新选择照片</view>
           <view wx:if="{{item.prompts}}" class="prompts">
             <view class="prompt-tip">不知道问啥？点一个试试</view>
             <view wx:for="{{item.prompts}}" wx:for-item="p" wx:key="*this" class="prompt" bindtap="tapPrompt" data-t="{{p}}">
@@ -69,6 +81,7 @@
             </view>
             <view wx:elif="{{c.state === 'done'}}" class="done">✓ 已确认</view>
             <view wx:elif="{{c.state === 'edit'}}" class="muted" style="font-size:24rpx;margin-top:8rpx">已打开编辑页</view>
+            <view wx:elif="{{c.state === 'uncertain'}}" class="record-retry" bindtap="reconcileCard" data-id="{{c.id}}">结果待核对 · 点此核对</view>
             <view wx:else class="muted" style="font-size:24rpx;margin-top:8rpx">已作废</view>
           </view>
           </block>

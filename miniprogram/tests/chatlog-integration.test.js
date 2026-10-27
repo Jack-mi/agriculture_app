@@ -1,0 +1,284 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+const { createDatabase } = require('./ai-records-db');
+const { createService } = require('../../cloudfunctions/userRecords/service');
+const { createRecords } = require('../../cloudfunctions/advisorAgent/records');
+const chat = require('../utils/chat');
+const chatlog = require('../utils/chatlog');
+const store = require('../utils/store');
+const activity = require('../utils/activity');
+let memory;
+let service;
+let db;
+function reset() {
+  memory = { guyuji_openid: 'one' };
+  db = createDatabase();
+  service = createService(db);
+  global.getApp = () => null;
+  global.wx = {
+    getStorageSync: key => memory[key] && JSON.parse(JSON.stringify(memory[key])),
+    setStorageSync: (key, value) => { memory[key] = JSON.parse(JSON.stringify(value)); },
+    cloud: { callFunction: async ({ name, data }) => { assert.equal(name, 'userRecords'); return { result: await service.dispatch('one', data) }; } },
+    showToast() {}
+  };
+  store.replaceAll({});
+}
+async function prepare() {
+  const records = createRecords(db);
+  await records.begin('one', { reqId: 'r1', ctxKey: 'g', message: '建南地' });
+  const result = await records.finish('one', 'r1', { ok: true, reply: '拟好了', actions: [{ type: 'plot.create', name: '南地', area: 12 }] }, 'actual-model');
+  const response = chat.responseResult(result, {});
+  chatlog.save({}, { msgs: [{ id: 'ai:r1', role: 'ai', reqId: 'r1', status: 'succeeded', text: '拟好了', at: Date.now(), cards: response.cards }], cards: Object.fromEntries(response.cards.map(card => [card.id, card])) });
+  return response.cards[0];
+}
+test('confirmed business creates deterministic target once, activity source ai, other device cannot replay', async () => {
+  reset();
+  activity.install(store);
+  const card = await prepare();
+  const result = await chat.executeConfirmed(card);
+  assert.equal(result.ok, true);
+  assert.equal(store.plots.all().length, 1);
+  assert.equal(store.plots.all()[0].id, 'ai_r1:0:0');
+  assert.ok(memory[activity.KEY + 'one'].some(event => event.name === 'plot_created' && event.source === 'ai'));
+  assert.equal((await chat.executeConfirmed(card)).duplicate, true);
+  delete memory[chatlog.PREFIX + 'one'];
+  chatlog.load({});
+  assert.equal((await chat.executeConfirmed(card)).duplicate, true);
+  assert.equal(store.plots.all().length, 1);
+});
+test('lost claim acknowledgement recovers on original device, never runs twice', async () => {
+  reset();
+  const card = await prepare();
+  const normal = wx.cloud.callFunction;
+  let drop = true;
+  wx.cloud.callFunction = async args => {
+    const result = await normal(args);
+    if (args.data.action === 'claimAction' && drop) { drop = false; throw new Error('connection lost after commit'); }
+    return result;
+  };
+  await assert.rejects(chat.executeConfirmed(card));
+  assert.equal(store.plots.all().length, 0);
+  assert.equal((await chat.executeConfirmed(card)).ok, true);
+  assert.equal(store.plots.all().length, 1);
+});
+test('double tap confirmation shares one admitted local execution', async () => {
+  reset();
+  const card = await prepare();
+  const results = await Promise.all([chat.executeConfirmed(card), chat.executeConfirmed(card), chat.executeConfirmed(card)]);
+  assert.ok(results.every(result => result.ok));
+  assert.equal(store.plots.all().length, 1);
+});
+test('crash after prepared checkpoint resumes only original device; other device cannot claim', async () => {
+  reset();
+  const card = await prepare();
+  const normal = wx.cloud.callFunction;
+  let drop = true;
+  wx.cloud.callFunction = async args => {
+    if (args.data.action === 'prepareAction' && drop) { drop = false; throw new Error('crashed before effect'); }
+    return normal(args);
+  };
+  await assert.rejects(chat.executeConfirmed(card));
+  assert.equal(store.plots.all().length, 0);
+  const original = memory[chatlog.PREFIX + 'one'];
+  delete memory[chatlog.PREFIX + 'one'];
+  chatlog.load({});
+  assert.equal((await chat.executeConfirmed(card)).uncertain, true);
+  assert.equal(store.plots.all().length, 0);
+  memory[chatlog.PREFIX + 'one'] = original;
+  assert.equal((await chat.executeConfirmed(card)).ok, true);
+  assert.equal(store.plots.all().length, 1);
+});
+test('saved local effect with lost finish retries receipt only, target ids available for reconciliation', async () => {
+  reset();
+  const card = await prepare();
+  const normal = wx.cloud.callFunction;
+  wx.cloud.callFunction = async args => {
+    if (args.data.action === 'finishAction') throw new Error('offline');
+    return normal(args);
+  };
+  assert.equal((await chat.executeConfirmed(card)).ok, true);
+  assert.equal(store.plots.all().length, 1);
+  assert.ok(chatlog.status().pending);
+  wx.cloud.callFunction = normal;
+  assert.equal((await chat.executeConfirmed(card)).duplicate, true);
+  assert.equal(store.plots.all().length, 1);
+  assert.equal((await service.dispatch('one', { action: 'getAction', actionId: 'r1:0' })).action.targets[0].entityId, 'ai_r1:0:0');
+});
+function page() {
+  let definition;
+  const filename = path.join(__dirname, '../pages/chat/chat.js');
+  const context = { Page: value => { definition = value; }, require: value => require(path.resolve(path.dirname(filename), value)), requirePlugin: () => { throw new Error('no plugin'); }, wx, setInterval, clearInterval, console };
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), context, { filename });
+  const instance = Object.assign({}, definition, { data: JSON.parse(JSON.stringify(definition.data)), ctx: {}, history: [], cards: {}, _account: 'one', setData(update) { Object.assign(this.data, update); } });
+  return instance;
+}
+test('page send uses same server/client message IDs, passes ctxKey, no reasoning persists', async () => {
+  reset();
+  const records = createRecords(db);
+  const normal = wx.cloud.callFunction;
+  let seen;
+  wx.cloud.callFunction = async args => {
+    if (args.name !== 'advisorAgent') return normal(args);
+    seen = args.data;
+    await records.begin('one', args.data);
+    return { result: await records.finish('one', args.data.reqId, { ok: true, reply: '收到了', reasoning: 'not stored', actions: [] }, 'actual-model') };
+  };
+  const instance = page();
+  instance.ctx = { seasonId: 'wheat' };
+  instance.send('你好');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await chatlog.flush();
+  assert.equal(seen.ctxKey, 's_wheat');
+  assert.equal(db.dump('advisorMessages').length, 2);
+  assert.equal(new Set(db.dump('advisorMessages').map(message => message.id)).size, 2);
+  assert.ok(db.dump('advisorMessages').some(message => message.id === 'user:' + seen.reqId));
+  assert.ok(db.dump('advisorMessages').some(message => message.id === 'ai:' + seen.reqId));
+  assert.ok(!JSON.stringify(memory).includes('not stored'));
+  instance.onUnload();
+});
+test('page exit result restores final answer and cards without a second inference', async () => {
+  reset();
+  await prepare();
+  const instance = page();
+  const pulled = await chatlog.pull({});
+  instance.applyPack(pulled);
+  assert.equal(instance.data.msgs.find(message => message.id === 'ai:r1').cards.length, 0);
+  await instance.recoverRequests();
+  assert.equal(instance.data.msgs.filter(message => message.id === 'ai:r1').length, 1);
+  assert.equal(instance.data.msgs.find(message => message.id === 'ai:r1').cards[0].id, 'r1:0');
+  await instance.recoverRequests();
+  assert.equal(instance.data.msgs.filter(message => message.id === 'ai:r1').length, 1);
+  instance._closed = true;
+  instance.reply({ reqId: 'r2', status: 'succeeded', reply: '退出后回答', cards: [] }, null, 'r2');
+  await chatlog.flush();
+  assert.ok(chatlog.load({}).msgs.some(message => message.id === 'ai:r2'));
+});
+test('offline original question survives restart and retries the exact envelope once', async () => {
+  reset();
+  const records = createRecords(db);
+  const normal = wx.cloud.callFunction;
+  let firstInput;
+  let retryInput;
+  let inferences = 0;
+  let offline = true;
+  wx.cloud.callFunction = async args => {
+    if (offline) {
+      if (args.name === 'advisorAgent') firstInput = JSON.parse(JSON.stringify(args.data));
+      throw new Error('offline before server');
+    }
+    if (args.name !== 'advisorAgent') return normal(args);
+    inferences += 1;
+    retryInput = JSON.parse(JSON.stringify(args.data));
+    await records.begin('one', args.data);
+    return { result: await records.finish('one', args.data.reqId, { ok: true, reply: '原问题收到了', actions: [] }, 'actual-model') };
+  };
+  const instance = page();
+  instance.ctx = { threadKey: 'offline_test' };
+  instance.history = [{ role: 'user', content: '上一个问题' }, { role: 'assistant', content: '上一条回答' }];
+  instance.send('明天该干什么');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const reqId = firstInput.reqId;
+  const original = chatlog.requestInput(instance.ctx, reqId);
+  assert.deepEqual(original, firstInput);
+  assert.equal(instance.data.msgs.find(message => message.reqId === reqId && message.role === 'ai').status, 'running');
+  instance.onUnload();
+  store.plots.save({ id: 'later_plot', name: '发送后新增', area: 4 });
+  offline = false;
+  const resumed = page();
+  resumed.ctx = instance.ctx;
+  resumed.applyPack(chatlog.load(resumed.ctx));
+  assert.ok(!resumed.history.some(message => message.content.includes('网络连接中断')));
+  await resumed.queryResult({ currentTarget: { dataset: { req: reqId } } });
+  assert.equal(resumed.data.msgs.find(message => message.reqId === reqId && message.role === 'ai').status, 'retryable');
+  await Promise.all([resumed.retryOriginal({ currentTarget: { dataset: { req: reqId } } }), resumed.retryOriginal({ currentTarget: { dataset: { req: reqId } } })]);
+  assert.deepEqual(retryInput, firstInput);
+  assert.equal(inferences, 1);
+  assert.equal(resumed.data.msgs.filter(message => message.id === 'user:' + reqId).length, 1);
+  assert.equal(resumed.data.msgs.filter(message => message.id === 'ai:' + reqId).length, 1);
+  await chatlog.recover(resumed.ctx);
+  assert.deepEqual(chatlog.requestInput(resumed.ctx, reqId), original);
+  await chat.retryRequest(reqId, resumed.ctx);
+  assert.equal(inferences, 1);
+  resumed.reply({ status: 'running', reply: '迟到的处理中', cards: [] }, null, reqId);
+  assert.equal(resumed.data.msgs.filter(message => message.reqId === reqId && message.role === 'ai').length, 1);
+  assert.equal(resumed.data.msgs.find(message => message.id === 'ai:' + reqId).text, '原问题收到了');
+  resumed.onUnload();
+});
+test('retry checks server first and never invokes a running, final, or deleted request again', async () => {
+  reset();
+  const records = createRecords(db);
+  const normal = wx.cloud.callFunction;
+  let inferences = 0;
+  let loseReply = true;
+  wx.cloud.callFunction = async args => {
+    if (args.name !== 'advisorAgent') return normal(args);
+    inferences += 1;
+    await records.begin('one', args.data);
+    if (loseReply) throw new Error('lost acknowledgement after admission');
+    return { result: await records.finish('one', args.data.reqId, { ok: true, reply: '完成', actions: [] }, 'actual-model') };
+  };
+  const ctx = { threadKey: 'admitted_test' };
+  chatlog.save(ctx, { msgs: [{ id: 'user:admitted', role: 'me', reqId: 'admitted', text: '问题' }] });
+  assert.equal((await chat.ask('问题', ctx, null, [], 'admitted')).status, 'running');
+  assert.equal((await chat.retryRequest('admitted', ctx)).status, 'running');
+  assert.equal(inferences, 1);
+  loseReply = false;
+  await records.finish('one', 'admitted', { ok: true, reply: '云端已完成', actions: [] }, 'actual-model');
+  assert.equal((await chat.retryRequest('admitted', ctx)).reply, '云端已完成');
+  assert.equal(inferences, 1);
+  await chatlog.deleteThread(ctx);
+  await assert.rejects(chat.retryRequest('admitted', ctx), /thread_deleted/);
+  assert.equal(inferences, 1);
+});
+test('image retries never persist base64 and require reselection when the server received nothing', async () => {
+  reset();
+  const normal = wx.cloud.callFunction;
+  wx.cloud.callFunction = async args => {
+    if (args.name === 'advisorAgent') throw new Error('offline');
+    return normal(args);
+  };
+  const ctx = { threadKey: 'image_test' };
+  chatlog.save(ctx, { msgs: [{ id: 'user:image_req', role: 'me', reqId: 'image_req', kind: 'image', text: '查看图片' }] });
+  await chat.askImage('查看图片', 'private_image_base64', ctx, 'image_req');
+  assert.ok(!JSON.stringify(memory).includes('private_image_base64'));
+  assert.equal(chatlog.requestInput(ctx, 'image_req'), null);
+  await assert.rejects(chat.retryRequest('image_req', ctx), /original_image_required/);
+});
+test('retry cannot cross accounts while waiting for server query', async () => {
+  reset();
+  const ctx = { threadKey: 'switch_test' };
+  wx.cloud.callFunction = async () => { throw new Error('offline'); };
+  await chat.ask('问题', ctx, null, [], 'switch_req');
+  let inferences = 0;
+  wx.cloud.callFunction = async args => {
+    if (args.name === 'advisorAgent') inferences += 1;
+    memory.guyuji_openid = 'two';
+    return { result: { ok: true, request: null } };
+  };
+  await assert.rejects(chat.retryRequest('switch_req', ctx), /account_changed/);
+  assert.equal(inferences, 0);
+  assert.equal(chatlog.requestInput(ctx, 'switch_req'), null);
+});
+test('crash before pending bubble renders restores a query entry and only-save never invokes model', async () => {
+  reset();
+  const ctx = { threadKey: 'crash_test' };
+  const normal = wx.cloud.callFunction;
+  let inferences = 0;
+  wx.cloud.callFunction = async args => {
+    if (args.name === 'advisorAgent') { inferences += 1; throw new Error('offline'); }
+    return normal(args);
+  };
+  chatlog.save(ctx, { msgs: [{ id: 'user:crash_req', role: 'me', reqId: 'crash_req', text: '问题' }] });
+  await chat.ask('问题', ctx, null, [], 'crash_req');
+  const instance = page();
+  instance.ctx = ctx;
+  instance.applyPack(chatlog.load(ctx));
+  assert.ok(instance.data.msgs.some(message => message.id === 'pending:crash_req' && message.status === 'running'));
+  await instance.retrySync();
+  assert.equal(inferences, 1);
+  assert.equal(db.dump('advisorRequests').length, 0);
+  instance.onUnload();
+});

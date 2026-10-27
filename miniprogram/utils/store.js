@@ -33,6 +33,159 @@ const KEY = 'guyuji_db_v1';
 const OUTBOX_KEY = 'guyuji_outbox';
 
 let cache = null;
+let persisted = null;
+let storageFailed = false;
+let cacheOwner = null;
+
+function account() { return wx.getStorageSync('guyuji_openid') || ''; }
+function accountError() { const error = new Error('account_changed'); error.code = 'account_changed'; return error; }
+function hasLocal(data) {
+  if (!data) return false;
+  if (['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory'].some(name => (data[name] || []).length)) return true;
+  if (Object.keys(data.weather || {}).some(key => Object.keys(data.weather[key] || {}).length)) return true;
+  if ((data._outbox || []).length || (data._sync && ((data._sync.dead || []).length || (data._sync.conflicts || []).length))) return true;
+  const normalized = migrate(copy(Object.assign(empty(), data)), true);
+  return tagFields(migrate(empty(), true).tags, normalized.tags).length > 0;
+}
+function ledgerState() {
+  const saved = copy(wx.getStorageSync(KEY));
+  if (saved && saved._ledgerVersion === 2) {
+    if (!saved.accounts || typeof saved.accounts !== 'object' || Array.isArray(saved.accounts)) throw new Error('Invalid local ledger');
+    return saved;
+  }
+  if (saved && saved._ledgerVersion !== undefined) throw new Error('Unsupported local ledger');
+  const ledger = { _ledgerVersion: 2, accounts: {}, guest: null, legacy: null, archives: [] };
+  const old = saved || {};
+  if (!Array.isArray(old._outbox)) old._outbox = copy(wx.getStorageSync(OUTBOX_KEY) || []);
+  syncState(old);
+  if (!old._sync.dead.length && !old._sync.migratedDead) old._sync.dead = copy(wx.getStorageSync('guyuji_deadletter') || []);
+  if (typeof old._owner === 'string' && old._owner) ledger.accounts[old._owner] = old;
+  else if (saved || hasLocal(old)) ledger.legacy = old;
+  return ledger;
+}
+function prepare(data, owner) {
+  const next = copy(Object.assign(empty(), data || {}));
+  next._owner = owner;
+  if (!Array.isArray(next._outbox)) next._outbox = [];
+  syncState(next);
+  next._sync.migratedDead = true;
+  next._outbox.concat(next._sync.dead).forEach(entry => {
+    if (!entry.version) entry.version = U.uid('legacy');
+    if (entry.data === undefined) entry.data = copy(recordOf(next, entry.col, entry.id)) || null;
+  });
+  return migrate(next);
+}
+function writeLedger(ledger) {
+  try { wx.setStorageSync(KEY, ledger); }
+  catch (error) {
+    storageFailed = true;
+    try { wx.setStorageSync('guyuji_storage_err', 1); } catch (ignored) {}
+    throw error;
+  }
+}
+function commit(data, owner) {
+  if (account() !== owner) throw accountError();
+  const ledger = ledgerState();
+  if (owner) ledger.accounts[owner] = copy(data);
+  else ledger.guest = copy(data);
+  writeLedger(ledger);
+}
+function sources(ledger) {
+  const result = [];
+  if (ledger.legacy && !ledger.legacyClaim && hasLocal(ledger.legacy)) result.push({ key: 'legacy', data: ledger.legacy });
+  if (hasLocal(ledger.guest)) result.push({ key: 'guest', data: ledger.guest });
+  return result;
+}
+function localSources() {
+  return sources(ledgerState()).map(item => ({ key: item.key, version: item.key + ':' + (item.data.updatedAt || 0), plots: (item.data.plots || []).length, costs: (item.data.costs || []).length, logs: (item.data.logs || []).length, pending: (item.data._outbox || []).length + (item.data._sync && item.data._sync.dead || []).length }));
+}
+function ownershipPending() {
+  if (!account()) return false;
+  const reviewed = db()._localReviewed || [];
+  return localSources().some(item => !reviewed.includes(item.version));
+}
+function keepLocal(owner) {
+  if (!owner || account() !== owner) throw accountError();
+  const next = copy(db());
+  next._localReviewed = localSources().map(item => item.version);
+  commit(next, owner);
+  cache = next;
+  persisted = copy(next);
+  clearStorageError();
+}
+function claimLocal(key, owner, expectedVersion) {
+  if (!owner || account() !== owner) throw accountError();
+  const ledger = ledgerState();
+  const source = sources(ledger).find(item => item.key === key);
+  if (!source) throw new Error('local_source_changed');
+  if (expectedVersion && expectedVersion !== key + ':' + (source.data.updatedAt || 0)) throw new Error('local_source_changed');
+  if (hasLocal(db())) throw new Error('local_import_conflict');
+  const next = prepare(source.data, owner);
+  delete next._localReviewed;
+  next._sync.pullAt = {};
+  next._sync.reconcileAt = {};
+  next._sync.pullErrors = {};
+  next._sync.syncedAt = 0;
+  delete next._sync.tagsDocId;
+  const baseline = prepare(empty(), owner);
+  ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory'].forEach(name => next[name].forEach(record => enqueue(next, name, 'upsert', record.id, baseline)));
+  Object.keys(next.weather).forEach(plotId => Object.keys(next.weather[plotId]).forEach(date => enqueue(next, 'weather', 'upsert', weatherId(plotId, date), baseline)));
+  if (tagFields(baseline.tags, next.tags).length) enqueue(next, 'tags', 'upsert', 'tags', baseline);
+  if (key === 'legacy') ledger.legacyClaim = { owner, at: Date.now() };
+  else {
+    if (!Array.isArray(ledger.archives)) ledger.archives = [];
+    ledger.archives.push({ source: key, owner, at: Date.now(), data: copy(source.data) });
+    ledger.guest = null;
+  }
+  ledger.accounts[owner] = copy(next);
+  writeLedger(ledger);
+  cache = next;
+  cacheOwner = owner;
+  persisted = copy(next);
+  clearStorageError();
+}
+
+function copy(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
+function same(left, right) { return JSON.stringify(left) === JSON.stringify(right); }
+function clearStorageError() {
+  storageFailed = false;
+  try { wx.setStorageSync('guyuji_storage_err', 0); } catch (error) {}
+}
+function tagFields(left, right) {
+  return Array.from(new Set(Object.keys(left || {}).concat(Object.keys(right || {}))))
+    .filter(key => key !== 'updatedAt' && key !== 'revision' && !same((left || {})[key], (right || {})[key]));
+}
+function syncState(data) {
+  if (!data._sync) data._sync = {};
+  if (!data._sync.dead) data._sync.dead = [];
+  if (!data._sync.conflicts) data._sync.conflicts = [];
+  if (!data._sync.pullAt) data._sync.pullAt = {};
+  if (!data._sync.reconcileAt) data._sync.reconcileAt = {};
+  if (!data._sync.pullErrors) data._sync.pullErrors = {};
+  return data._sync;
+}
+function recordOf(data, col, id) {
+  if (col === 'tags') return data.tags;
+  if (col === 'weather') {
+    const split = id.indexOf('@');
+    return (data.weather[id.slice(0, split)] || {})[id.slice(split + 1)];
+  }
+  return (data[col] || []).find(item => item.id === id);
+}
+function enqueue(data, col, op, id, before) {
+  const previous = data._outbox.concat(data._sync.dead).find(entry => entry.col === col && entry.id === id);
+  const snapshot = op === 'remove' ? null : copy(recordOf(data, col, id));
+  if (previous && previous.op === op && same(previous.data, snapshot)) return;
+  const entry = {
+    col, op, id, at: Date.now(), version: U.uid('change'),
+    base: previous ? previous.base : (copy(recordOf(before, col, id)) || null),
+    data: snapshot
+  };
+  if (col === 'tags') entry.fields = Array.from(new Set((previous && previous.fields || []).concat(tagFields(before.tags, data.tags))));
+  data._outbox = data._outbox.filter(item => !(item.col === col && item.id === id)).concat(entry);
+  data._sync.dead = data._sync.dead.filter(item => !(item.col === col && item.id === id));
+  data._sync.conflicts.filter(item => !item.resolvedAt && item.col === col && item.id === id && item.version !== entry.version).forEach(item => { item.resolvedAt = Date.now(); item.choice = 'superseded'; });
+}
 
 function defaultTags() {
   const cost = {};
@@ -53,32 +206,39 @@ function empty() {
 
 // ---------- outbox（待同步队列） ----------
 function outbox() {
-  try { return wx.getStorageSync(OUTBOX_KEY) || []; } catch (e) { return []; }
+  return copy(db()._outbox);
 }
 // 同一条目的重复变更只保留最新一次（按 col+id 去重）
 function notify(col, op, id) {
-  const q = outbox().filter(e => !(e.col === col && e.id === id));
-  q.push({ col, op, id, at: Date.now() });
-  wx.setStorageSync(OUTBOX_KEY, q);
+  save();
+  const data = db();
+  enqueue(data, col, op, id, persisted || empty());
+  save({ silent: true });
 }
 // 天气记录在云端的确定性 _id（幂等 upsert）
 function weatherId(plotId, date) { return plotId + '@' + date; }
 
 function db() {
-  if (cache) return cache;
-  try { cache = wx.getStorageSync(KEY) || empty(); } catch (e) { cache = empty(); }
-  return migrate(cache);
+  const owner = account();
+  if (cache && cacheOwner === owner) return cache;
+  const ledger = ledgerState();
+  const data = owner ? ledger.accounts[owner] : ledger.guest;
+  if (data && data._owner !== owner) throw accountError();
+  cache = prepare(data, owner);
+  cacheOwner = owner;
+  persisted = copy(cache);
+  return cache;
 }
 
 // 结构补齐（本地读取 / 云端恢复 / replaceAll 都走这里）
-function migrate(cache) {
+function migrate(cache, preserveTrash) {
   ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory'].forEach(k => { if (!Array.isArray(cache[k])) cache[k] = []; });
   if (!cache.weather) cache.weather = {};
   if (!cache.tags) cache.tags = defaultTags();
   if (!cache.tags.cost) cache.tags.cost = defaultTags().cost;
   if (!Array.isArray(cache.tags.log)) cache.tags.log = [];
   if (!Array.isArray(cache.tags.templates)) cache.tags.templates = [];
-  if (!Array.isArray(cache.tags.accounts) || !cache.tags.accounts.length) cache.tags.accounts = C.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a));
+  if (!Array.isArray(cache.tags.accounts)) cache.tags.accounts = C.DEFAULT_ACCOUNTS.map(a => Object.assign({}, a));
   // 默认账户表升级：只把缺的默认账户补进去，位置按默认表的前后关系插（用户自己加过/改过名的一律不动）
   if (cache.tags.accountsVer !== C.ACCOUNTS_VER) {
     C.DEFAULT_ACCOUNTS.forEach((d, di) => {
@@ -110,7 +270,7 @@ function migrate(cache) {
   if (!Array.isArray(cache.tags.recurring)) cache.tags.recurring = [];
   if (cache.tags.stockInit === undefined) cache.tags.stockInit = false;
   if (cache.tags.logStock === undefined) cache.tags.logStock = true;
-  purgeExpired(cache);
+  if (!preserveTrash) purgeExpired(cache);
   return cache;
 }
 
@@ -118,28 +278,82 @@ function migrate(cache) {
 // ponytail: 本机清理，不广播 remove 到云端；过期文档若被 pull 回来会在下一次 migrate 再被清掉，无副作用
 function purgeExpired(cache) {
   const cut = Date.now() - TRASH_DAYS * 86400000;
-  ['costs', 'logs'].forEach(k => { cache[k] = cache[k].filter(x => !x.deletedAt || x.deletedAt > cut); });
+  const pending = (cache._outbox || []).concat((cache._sync && cache._sync.dead) || []);
+  ['costs', 'logs'].forEach(k => { cache[k] = cache[k].filter(x => !x.deletedAt || x.deletedAt > cut || pending.some(entry => entry.col === k && entry.id === x.id)); });
 }
 
 function save(opts) {
   const d = db();
-  d.updatedAt = Date.now();
-  try {
-    wx.setStorageSync(KEY, d);
-  } catch (e) {
-    // Storage 超限/写失败：内存 cache 还在，不崩；打点让「我的」页能提示，下次启动数据可能回滚
-    try { wx.setStorageSync('guyuji_storage_err', 1); } catch (e2) {}
-  }
+  const before = persisted || empty();
   if (!(opts && opts.silent)) {
-    wx.setStorageSync('guyuji_dirty', 1);
-    const app = getApp && getApp();
+    const fields = tagFields(before.tags, d.tags);
+    if (fields.length) {
+      d.tags.updatedAt = Math.max(Date.now(), ((before.tags || {}).updatedAt || 0) + 1);
+      d.tags.revision = ((before.tags || {}).revision || 0) + 1;
+      enqueue(d, 'tags', 'upsert', 'tags', before);
+    }
+    ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory'].forEach(col => {
+      const previous = new Map((before[col] || []).map(item => [item.id, item]));
+      d[col].forEach(item => {
+        if (!same(previous.get(item.id), item)) {
+          item.updatedAt = Math.max(Date.now(), (previous.get(item.id) && previous.get(item.id).updatedAt || 0) + 1);
+          enqueue(d, col, 'upsert', item.id, before);
+        }
+        previous.delete(item.id);
+      });
+      previous.forEach(item => enqueue(d, col, 'remove', item.id, before));
+    });
+    const plots = new Set(Object.keys(before.weather || {}).concat(Object.keys(d.weather || {})));
+    plots.forEach(plotId => {
+      const previous = before.weather[plotId] || {};
+      const current = d.weather[plotId] || {};
+      new Set(Object.keys(previous).concat(Object.keys(current))).forEach(date => {
+        if (!same(previous[date], current[date])) enqueue(d, 'weather', current[date] ? 'upsert' : 'remove', weatherId(plotId, date), before);
+      });
+    });
+    d.updatedAt = Math.max(Date.now(), (before.updatedAt || 0) + 1);
+  }
+  try {
+    commit(d, cacheOwner);
+  } catch (e) {
+    cache = copy(before);
+    storageFailed = true;
+    try { wx.setStorageSync('guyuji_storage_err', 1); } catch (e2) {}
+    throw e;
+  }
+  persisted = copy(d);
+  clearStorageError();
+  if (!(opts && opts.silent)) {
+    const app = typeof getApp === 'function' && getApp();
     app && app.onDataChanged && app.onDataChanged();
   }
 }
 
 function replaceAll(data) {
-  cache = migrate(Object.assign(empty(), data || {}));
-  wx.setStorageSync(KEY, cache);
+  const owner = account();
+  if (data && data._owner !== undefined && data._owner !== owner) throw accountError();
+  if (owner && hasLocal(data) && data._owner !== owner) throw new Error('local_owner_required');
+  const next = prepare(data, owner);
+  commit(next, owner);
+  cache = next;
+  cacheOwner = owner;
+  persisted = copy(next);
+  clearStorageError();
+}
+
+function updateSync(change) {
+  const data = db();
+  change(data, syncState(data));
+  save({ silent: true });
+}
+
+function acknowledge(entry, uploaded) {
+  updateSync(data => {
+    const pending = data._outbox.find(item => item.col === entry.col && item.id === entry.id);
+    if (!pending) return;
+    if (pending.version === entry.version) data._outbox = data._outbox.filter(item => item !== pending);
+    else if (uploaded !== undefined) pending.base = copy(uploaded);
+  });
 }
 
 // ---------- 通用 ----------
@@ -432,10 +646,12 @@ const costs = {
     return upsert('costs', c, 'cost');
   },
   // 附件传完云存储后回填 fileID（换手机能拉回来）
-  setAttachmentFile(id, index, fileID) {
+  setAttachmentFile(id, index, fileID, expected) {
     const c = get('costs', id);
     if (!c || !Array.isArray(c.attachments) || !c.attachments[index]) return null;
+    if (expected && (c.attachments[index].localPath !== expected.localPath || c.attachments[index].name !== expected.name || c.attachments[index].size !== expected.size)) return null;
     c.attachments[index] = Object.assign({}, c.attachments[index], { fileID });
+    delete c.attachments[index].uploadFailed;
     c.updatedAt = Date.now();
     save();
     notify('costs', 'upsert', id);
@@ -852,10 +1068,4 @@ const tags = {
   colorOf(name) { const t = tags.logTag(name); return t ? t.color : '#9A8F7A'; }
 };
 
-// tags 的每个变更出口统一补一条 outbox（每用户单文档，幂等 upsert 整份 tags）
-['addCost', 'renameCost', 'removeCost', 'addIncome', 'renameIncome', 'removeIncome', 'addLog', 'updateLog', 'removeLog', 'move', 'resetDefault', 'saveTemplate', 'removeTemplate', 'moveTemplate'].forEach(fn => {
-  const orig = tags[fn];
-  tags[fn] = function () { const r = orig.apply(tags, arguments); notify('tags', 'upsert', 'tags'); return r; };
-});
-
-module.exports = { tasks, memory, tags, costs, stock, accounts, recurring, trash, logs, weather, plots, seasons, varieties, tillage, db, save, replaceAll, notify, outbox, weatherId, dirOf, isIncome, isDebtOpen, allocTotal, pushAudit, setAuditSrc, softRemove, TRASH_DAYS, KEY, OUTBOX_KEY };
+module.exports = { tasks, memory, tags, costs, stock, accounts, recurring, trash, logs, weather, plots, seasons, varieties, tillage, db, save, replaceAll, notify, outbox, updateSync, acknowledge, localSources, ownershipPending, keepLocal, claimLocal, storageError: () => storageFailed, weatherId, dirOf, isIncome, isDebtOpen, allocTotal, pushAudit, setAuditSrc, softRemove, TRASH_DAYS, KEY, OUTBOX_KEY };

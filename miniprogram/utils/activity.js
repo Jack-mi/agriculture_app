@@ -1,0 +1,123 @@
+const KEY = 'guyuji_activity_pending_v2_';
+const STATUS_KEY = 'guyuji_activity_status_v2_';
+const EVENTS = ['app_open', 'plot_created', 'plot_updated', 'season_created', 'season_updated', 'cost_saved', 'cost_updated', 'cost_deleted', 'cost_restored', 'log_saved', 'log_updated', 'log_deleted', 'log_restored', 'sync_failed', 'sync_recovered', 'restore_completed', 'ai_requested', 'ai_succeeded', 'ai_failed', 'ai_action_confirmed', 'ai_action_rejected'];
+const flushing = new Map();
+const deleting = new Set();
+let currentSource = 'manual';
+
+function owner() {
+  return wx.getStorageSync('guyuji_openid') || '';
+}
+
+function pending(account) {
+  if (!account) return [];
+  return wx.getStorageSync(KEY + account) || [];
+}
+
+function record(name, metadata) {
+  if (!EVENTS.includes(name)) return null;
+  const account = owner();
+  if (!account) return null;
+  const details = metadata || {};
+  const event = { id: 'e_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10), name, at: Date.now(), version: '1' };
+  ['entityType', 'entityId', 'reqId', 'status'].forEach(field => {
+    if (typeof details[field] === 'string') event[field] = details[field].slice(0, 120);
+  });
+  event.source = ['manual', 'ai', 'test', 'system'].includes(details.source) ? details.source : currentSource;
+  try {
+    const device = wx.getDeviceInfo ? wx.getDeviceInfo() : wx.getSystemInfoSync ? wx.getSystemInfoSync() : {};
+    if (device.platform === 'devtools') event.source = 'test';
+  } catch (ignored) {}
+  try {
+    wx.setStorageSync(KEY + account, pending(account).concat([event]));
+    return event.id;
+  } catch (error) {
+    try { wx.setStorageSync(STATUS_KEY + account, { error: 'local_storage', at: Date.now() }); } catch (ignored) {}
+    return null;
+  }
+}
+
+function flush() {
+  const account = owner();
+  if (flushing.has(account)) return flushing.get(account);
+  if (deleting.has(account) || !account || !wx.cloud || !wx.cloud.callFunction) return Promise.resolve(status(account));
+  const batch = pending(account).slice(0, 50);
+  if (!batch.length) return Promise.resolve(status(account));
+  const upload = wx.cloud.callFunction({ name: 'userRecords', data: { action: 'putEvents', events: batch, expectedOpenid: account } }).then(response => {
+    const result = response && response.result;
+    if (!result || !result.ok || !Array.isArray(result.acceptedIds)) throw new Error('events_not_saved');
+    if (owner() !== account) throw new Error('account_changed');
+    const submitted = new Set(batch.map(event => event.id));
+    const accepted = new Set(result.acceptedIds.filter(id => submitted.has(id)));
+    wx.setStorageSync(KEY + account, pending(account).filter(event => !accepted.has(event.id)));
+    wx.setStorageSync(STATUS_KEY + account, { at: Date.now(), error: '' });
+    return status(account);
+  }).catch(() => {
+    try { wx.setStorageSync(STATUS_KEY + account, { at: Date.now(), error: 'upload_failed' }); } catch (ignored) {}
+    return status(account);
+  }).finally(() => { flushing.delete(account); });
+  flushing.set(account, upload);
+  return upload;
+}
+
+function status(account) {
+  account = account === undefined ? owner() : account;
+  const state = account && wx.getStorageSync(STATUS_KEY + account) || {};
+  return { pending: pending(account).length, error: state.error || '' };
+}
+
+async function deleteAll() {
+  const account = owner();
+  if (!account || !wx.cloud || !wx.cloud.callFunction) throw new Error('noauth');
+  if (deleting.has(account)) throw new Error('busy');
+  const cutoff = Date.now();
+  deleting.add(account);
+  try {
+    if (flushing.has(account)) await flushing.get(account);
+    if (owner() !== account) throw new Error('account_changed');
+    const response = await wx.cloud.callFunction({ name: 'userRecords', data: { action: 'deleteUserEvents', before: cutoff, expectedOpenid: account } });
+    if (!response || !response.result || !response.result.ok || owner() !== account) throw new Error('delete_failed');
+    wx.setStorageSync(KEY + account, pending(account).filter(event => event.at > cutoff));
+    wx.setStorageSync(STATUS_KEY + account, { at: Date.now(), error: '' });
+    return status(account);
+  } finally {
+    deleting.delete(account);
+  }
+}
+
+function install(store) {
+  if (store.__activityInstalled) return;
+  Object.defineProperty(store, '__activityInstalled', { value: true });
+  function wrap(group, method, name, exists) {
+    const original = store[group][method];
+    store[group][method] = function (...args) {
+      const existing = exists && args[0] && args[0].id && store[group].get(args[0].id);
+      const result = original.apply(this, args);
+      if (result !== false && result !== null) {
+        const id = result && result.id || typeof args[0] === 'string' && args[0] || args[0] && args[0].id || '';
+        record(existing && exists ? exists : name, { entityType: group.slice(0, -1), entityId: id, status: 'saved_local' });
+      }
+      return result;
+    };
+  }
+  wrap('plots', 'save', 'plot_created', 'plot_updated');
+  wrap('seasons', 'save', 'season_created', 'season_updated');
+  wrap('costs', 'save', 'cost_saved', 'cost_updated');
+  wrap('costs', 'remove', 'cost_deleted');
+  wrap('logs', 'save', 'log_saved', 'log_updated');
+  wrap('logs', 'remove', 'log_deleted');
+  const restore = store.trash.restore;
+  store.trash.restore = function (collection, id) {
+    const result = restore.call(this, collection, id);
+    if (result) record(collection === 'costs' ? 'cost_restored' : 'log_restored', { entityType: collection.slice(0, -1), entityId: id, status: 'saved_local' });
+    return result;
+  };
+}
+
+function withSource(source, operation) {
+  const previous = currentSource;
+  currentSource = ['manual', 'ai', 'test', 'system'].includes(source) ? source : previous;
+  try { return operation(); } finally { currentSource = previous; }
+}
+
+module.exports = { record, flush, status, install, withSource, deleteAll, EVENTS, KEY };

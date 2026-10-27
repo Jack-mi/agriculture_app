@@ -214,6 +214,8 @@ test('回收站：软删不进统计、可恢复、留痕、到期清理', () =>
 
   // 到期真删：手工把 deletedAt 拨回 31 天前，replaceAll 触发 migrate 清理
   const dump = JSON.parse(JSON.stringify(store.db()));
+  dump._outbox = [];
+  dump._sync.dead = [];
   dump.logs[0].deletedAt = Date.now() - 31 * 86400000;
   store.replaceAll(dump);
   assert.strictEqual(store.trash.count(), 0, '超过 30 天本机清理');

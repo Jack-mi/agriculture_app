@@ -74,3 +74,6 @@ page { height: 100%; }
 .steps.live { margin: 10rpx 0 2rpx; }
 .step.now { font-weight: 700; }
 .step.now .sdot { background: var(--green); }
+.history-tools { display: flex; justify-content: space-between; gap: 24rpx; font-size: 24rpx; color: var(--sub); margin-bottom: 20rpx; }
+.record-state { padding: 16rpx 0; font-size: 24rpx; color: var(--sub); }
+.record-retry { display: block; padding: 14rpx 0; color: var(--green-d); font-size: 25rpx; }

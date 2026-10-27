@@ -9,6 +9,8 @@ const advisor = require('./advisor.js');
 const pesticide = require('./pesticide.js');
 const weather = require('./weather.js');
 const { parseTrace } = require('./trace.js');
+const chatlog = require('./chatlog.js');
+const activity = require('./activity.js');
 
 const ACTIONS = ['plot.create', 'plot.update', 'plot.remove', 'plot.locate', 'season.create', 'season.harvest', 'season.remove', 'season.variety', 'season.update', 'task.create', 'task.update', 'task.dismiss', 'task.complete', 'log.create', 'log.update', 'log.remove', 'cost.create', 'cost.remove', 'debt.settle', 'recurring.create', 'stock.adjust', 'tag.cost', 'tag.income', 'tag.log', 'weather.set', 'stage.calibrate', 'memory.add', 'memory.remove'];
 
@@ -386,6 +388,12 @@ function fromLLM(json, ctx) {
         const s = store.seasons.get(a.seasonId) || rc.season; if (!s) return;
         out.cards.push(cardSeasonUpdate(s, { sowDate: valid(a.sowDate), seedRate: +a.seedRate || 0, tillage: String(a.tillage || '').slice(0, 40) }));
       }
+      if (a.actionId && out.cards.length) {
+        const built = out.cards[out.cards.length - 1];
+        built.id = a.actionId;
+        built.actionId = a.actionId;
+        built.reqId = a.reqId || json.reqId || '';
+      }
     } catch (e) { /* 丢弃不合法动作 */ }
   });
   return out;
@@ -418,33 +426,65 @@ function lightContext(ctx) {
     memory: store.memory.all().map(m => ({ id: m.id, text: m.text }))
   };
 }
-function askAgent(text, ctx, imageBase64, history, reqId) {
-  const cf = typeof wx !== 'undefined' && wx.cloud && wx.cloud.callFunction;
-  if (!cf) return Promise.resolve({ reply: '参谋需要联网 + 云开发环境才能干活。', cards: [], chips: [] });
-  return cf({ name: 'advisorAgent', data: { message: text, image: imageBase64 || undefined, context: lightContext(ctx), history: history || [], reqId: reqId || '' } }).then(r => {
-    const res = r && r.result;
-    if (!res) return { reply: '参谋暂时连不上，稍后再试。', cards: [], chips: [] };
-    if (!res.ok) {
-      if (res.reason === 'nokey') return { reply: '参谋还没配上模型 Key。云端那份 DeepSeek Key 是空的，配好才能聊。', cards: [], chips: [] };
-      return { reply: '参谋脑子卡了一下（' + (res.reason || '网络') + '），再说一次？', cards: [], chips: [] };
-    }
-    const out = fromLLM({ reply: res.reply, actions: res.actions || [] }, ctx);
-    if (!out.reply && !out.cards.length) out.reply = '嗯，我在。想问啥直接说。';
-    out.reasoning = String(res.reasoning || '').slice(0, 4000);
-    out.trace = parseTrace(res.toolTrace);
-    return out;
-  }).catch(() => ({ reply: '网络不太好，参谋没接上线，稍后再试。', cards: [], chips: [] }));
+function responseResult(res, ctx) {
+  if (!res) return { reply: '连接中断，已保留问题，可查询回答。', cards: [], status: 'running' };
+  if (!res.ok) return { reply: res.reason === 'nokey' ? '参谋的 Key 还没配好，请先完成设置。' : res.status === 'running' || res.reason === 'running' ? '参谋仍在处理，可稍后查询结果。' : '这次没完成，问题已保留。', cards: [], reqId: res.reqId, status: res.status || 'failed', reason: res.reason };
+  const out = fromLLM({ reply: res.reply, actions: res.actions || [], reqId: res.reqId }, ctx);
+  out.reply = String(res.reply || out.reply || '嗯，我在。想问啥直接说。');
+  out.trace = parseTrace(res.toolTrace);
+  out.toolNames = res.toolTrace || [];
+  out.reqId = res.reqId;
+  out.status = res.status || 'succeeded';
+  out.model = res.model || '';
+  return out;
 }
-function ask(text, ctx, pending, history, reqId) { return askAgent(text, ctx, null, history, reqId); }
+const retryingRequests = {};
+function sendRequest(input, ctx) {
+  const cf = typeof wx !== 'undefined' && wx.cloud && wx.cloud.callFunction;
+  if (input.expectedOpenid !== (wx.getStorageSync('guyuji_openid') || '')) return Promise.reject(new Error('account_changed'));
+  if (!cf) return Promise.resolve({ reply: '暂时无法联网，问题已保留，可查询结果。', reqId: input.reqId, status: 'running', cards: [], chips: [] });
+  return cf({ name: 'advisorAgent', data: input }).then(response => responseResult(response && response.result, ctx))
+    .catch(() => ({ reply: '网络连接中断，问题已保留，请先查询结果。', reqId: input.reqId, status: 'running', cards: [], chips: [] }));
+}
+function askAgent(text, ctx, imageBase64, history, reqId, source) {
+  let recordSource = source || (imageBase64 ? 'ai' : 'manual');
+  try {
+    const device = wx.getDeviceInfo ? wx.getDeviceInfo() : wx.getSystemInfoSync ? wx.getSystemInfoSync() : {};
+    if (device.platform === 'devtools') recordSource = 'test';
+  } catch (ignored) {}
+  const input = JSON.parse(JSON.stringify({ message: text, image: imageBase64 || undefined, context: lightContext(ctx), history: history || [], reqId: reqId || '', ctxKey: chatlog.threadKey(ctx), source: recordSource, expectedOpenid: wx.getStorageSync('guyuji_openid') || '' }));
+  try { if (reqId) chatlog.trackRequest(ctx, reqId, recordSource, input); }
+  catch (error) { return Promise.resolve({ reply: '本机保存失败，请勿退出或清缓存。', reqId, status: 'failed', reason: error.code || error.message, cards: [] }); }
+  return sendRequest(input, ctx);
+}
+function retryRequest(reqId, ctx) {
+  const account = wx.getStorageSync('guyuji_openid') || '';
+  const key = account + ':' + chatlog.threadKey(ctx) + ':' + reqId;
+  if (retryingRequests[key]) return retryingRequests[key];
+  retryingRequests[key] = (async () => {
+    if (!account) throw new Error('noauth');
+    const input = chatlog.requestInput(ctx, reqId);
+    const result = await chatlog.call('getRequest', { reqId });
+    if (wx.getStorageSync('guyuji_openid') !== account) throw new Error('account_changed');
+    const local = chatlog.load(ctx);
+    if (!local) throw new Error('thread_deleted');
+    const record = result.request;
+    if (record) return responseResult(record.result || { ok: false, reqId, status: record.status }, ctx);
+    if (!input) throw new Error(local.requests && local.requests[reqId] && local.requests[reqId].kind === 'image' ? 'original_image_required' : 'original_input_missing');
+    return sendRequest(input, ctx);
+  })().finally(() => { delete retryingRequests[key]; });
+  return retryingRequests[key];
+}
+function ask(text, ctx, pending, history, reqId, source) { return askAgent(text, ctx, null, history, reqId, source); }
 function askImage(text, imageBase64, ctx, reqId) { return askAgent(text || '', ctx, imageBase64, null, reqId); }
 
 // ---------- 执行（唯一的写入口） ----------
-function execute(card) {
+function executeRaw(card) {
   const p = card.payload || {};
   switch (card.type) {
     case 'plot.create': {
       if (!p.name || !(+p.area > 0)) return { ok: false };
-      const plot = store.plots.save({ name: p.name, area: +p.area, lat: '', lng: '', address: p.address || '' });
+      const plot = store.plots.save({ id: p.recordId, name: p.name, area: +p.area, lat: '', lng: '', address: p.address || '' });
       return { ok: true, plotId: plot.id };
     }
     case 'plot.update': {
@@ -479,7 +519,7 @@ function execute(card) {
       const plot = store.plots.get(p.plotId); if (!plot) return { ok: false };
       if (store.seasons.current(plot.id)) return { ok: false };
       if (p.crop !== 'wheat' && p.crop !== 'corn') return { ok: false };
-      const s = store.seasons.save({ plotId: plot.id, crop: p.crop, variety: p.variety || '', sowDate: p.sowDate, seedRate: p.seedRate || '', tillage: '', status: 'growing' });
+      const s = store.seasons.save({ id: p.recordId, plotId: plot.id, crop: p.crop, variety: p.variety || '', sowDate: p.sowDate, seedRate: p.seedRate || '', tillage: '', status: 'growing' });
       weather.fillSeason(s).catch(() => null);
       advisor.onSeasonChanged(s.id);
       return { ok: true, seasonId: s.id };
@@ -517,8 +557,8 @@ function execute(card) {
       return { ok: true };
     }
     case 'recurring.create': {
-      store.recurring.save({ name: p.name, dir: p.dir === 'in' ? 'in' : 'out', cat: p.cat, sub: p.sub || '', mode: 'fixed', amount: p.amount, freq: p.freq, day: p.day, month: p.month || 0, startAt: U.today(), enabled: true });
-      return { ok: true };
+      const recurring = store.recurring.save({ id: p.recordId, name: p.name, dir: p.dir === 'in' ? 'in' : 'out', cat: p.cat, sub: p.sub || '', mode: 'fixed', amount: p.amount, freq: p.freq, day: p.day, month: p.month || 0, startAt: U.today(), enabled: true });
+      return { ok: true, recurringId: recurring.id };
     }
     case 'stock.adjust': {
       // 库存未初始化时先开（不然期初口径对不上）
@@ -567,7 +607,7 @@ function execute(card) {
     }
     case 'task.create': {
       const s = store.seasons.get(p.seasonId); if (!s) return { ok: false };
-      const id = p.key ? s.id + '#' + p.key : undefined;
+      const id = p.recordId || (p.key ? s.id + '#' + p.key : undefined);
       const t = store.tasks.save({ id, seasonId: s.id, plotId: s.plotId, key: p.key || '', source: p.source || 'user', title: p.title, dueStart: p.dueStart, dueEnd: p.dueEnd || p.dueStart, userDue: true,
         ops: p.ops || [], why: p.why && p.why.length ? p.why : [p.source === 'advice' ? '参谋建议' : '你说的'], steps: p.steps || [], ref: p.ref || '', matType: p.matType || '', target: p.target || '', level: 'week', status: 'open' });
       return { ok: true, taskId: t.id };
@@ -585,7 +625,7 @@ function execute(card) {
       ids.forEach(sid => {
         const s = store.seasons.get(sid); if (!s) return;
         const plot = store.plots.get(s.plotId) || {};
-        const l = store.logs.save({ seasonId: sid, date: p.date, ops: p.ops, text: p.text, machine: p.machine,
+        const l = store.logs.save({ id: p.recordIds && p.recordIds[sid], seasonId: sid, date: p.date, ops: p.ops, text: p.text, machine: p.machine,
           areaMu: ids.length > 1 ? (plot.area || '') : (p.areaMu || ''), materials: (p.materials || []).map(m => ({ type: m.type, name: m.name, rate: m.rate || '', unit: m.unit || '' })),
           growth: '', pest: '', moisture: '' });
         if (!first) first = l;
@@ -595,6 +635,7 @@ function execute(card) {
     }
     case 'cost.create': {
       const c = store.costs.save({
+        id: p.recordId,
         seasonId: p.allocations[0].seasonId, date: p.date, cat: p.cat, sub: p.sub,
         allocations: p.allocations, calc: p.calc || undefined, split: p.split || undefined, note: p.note || '',
         dir: p.dir === 'in' ? 'in' : undefined, // 缺省=out，老数据零迁移
@@ -610,10 +651,125 @@ function execute(card) {
       advisor.onSeasonChanged(s.id);
       return { ok: true };
     }
-    case 'memory.add': { const m = store.memory.add({ text: p.text, plotId: p.plotId, seasonId: p.seasonId, source: '对话' }); return { ok: !!m }; }
+    case 'memory.add': {
+      if (!p.recordId) { const memory = store.memory.add({ text: p.text, plotId: p.plotId, seasonId: p.seasonId, source: '对话' }); return { ok: !!memory }; }
+      const data = store.db();
+      if (!data.memory.some(item => item.id === p.recordId)) data.memory.push({ id: p.recordId, text: p.text, plotId: p.plotId || '', seasonId: p.seasonId || '', source: '对话', kind: 'note', createdAt: Date.now() });
+      store.save();
+      store.notify('memory', 'upsert', p.recordId);
+      return { ok: true, memoryId: p.recordId };
+    }
     case 'memory.remove': { store.memory.remove(p.id); return { ok: true }; }
   }
   return { ok: false };
+}
+
+function execute(card) { return activity.withSource('ai', () => executeRaw(card)); }
+function businessSnapshot() {
+  const data = store.db();
+  function clean(value) {
+    if (Array.isArray(value)) return value.map(clean);
+    if (!value || typeof value !== 'object') return value;
+    const result = {};
+    Object.keys(value).sort().filter(field => !['_sync', 'updatedAt', 'revision', 'createdAt', 'audit'].includes(field)).forEach(field => { result[field] = clean(value[field]); });
+    return result;
+  }
+  return JSON.stringify(clean({ plots: data.plots, seasons: data.seasons, costs: data.costs, logs: data.logs, tasks: data.tasks, memory: data.memory, weather: data.weather, tags: data.tags }));
+}
+function prepareCard(card) {
+  const prepared = Object.assign({}, card, { payload: Object.assign({}, card.payload) });
+  const payload = prepared.payload;
+  const actionId = chatlog.actionKey(card);
+  const entityType = card.type.split('.')[0];
+  const createTypes = ['plot.create', 'season.create', 'cost.create', 'task.create', 'recurring.create', 'memory.add'];
+  let targets;
+  if (card.type === 'log.create') {
+    payload.recordIds = {};
+    targets = (payload.seasonIds || []).map((seasonId, index) => {
+      const entityId = 'ai_' + actionId + ':' + index;
+      payload.recordIds[seasonId] = entityId;
+      return { entityType: 'log', entityId };
+    });
+  } else if (createTypes.includes(card.type)) {
+    payload.recordId = 'ai_' + actionId + ':0';
+    targets = [{ entityType, entityId: payload.recordId }];
+  } else if (['recurring', 'stock', 'tag'].includes(entityType)) targets = [{ entityType: 'tags', entityId: 'tags' }];
+  else targets = [{ entityType: entityType === 'stage' ? 'season' : entityType === 'debt' ? 'cost' : entityType, entityId: payload[entityType + 'Id'] || payload.seasonId || payload.costId || payload.plotId || payload.id || 'tags' }];
+  if (['plot.remove', 'season.remove', 'memory.remove', 'weather.set', 'stage.calibrate', 'debt.settle'].includes(card.type)) targets.push({ entityType: 'tags', entityId: 'tags' });
+  return { card: prepared, targets, before: businessSnapshot() };
+}
+function markTargets(card, targets) {
+  const data = store.db();
+  const collections = { plot: 'plots', season: 'seasons', cost: 'costs', log: 'logs', task: 'tasks', memory: 'memory' };
+  targets.forEach(target => {
+    const collection = collections[target.entityType];
+    const item = collection ? data[collection].find(record => record.id === target.entityId) : target.entityType === 'recurring' ? store.recurring.get(target.entityId) : null;
+    if (item) {
+      item.aiActionId = chatlog.actionKey(card);
+      if (!item.aiActions) item.aiActions = {};
+      item.aiActions[chatlog.actionKey(card)] = true;
+      item.updatedAt = Date.now();
+    }
+    else if (target.entityType === 'tags') {
+      if (!data.tags.aiActions) data.tags.aiActions = {};
+      data.tags.aiActions[chatlog.actionKey(card)] = true;
+    }
+  });
+  store.save();
+  targets.forEach(target => { const collection = collections[target.entityType]; if (!collection || data[collection].some(item => item.id === target.entityId)) store.notify(collection || 'tags', 'upsert', collection ? target.entityId : 'tags'); });
+}
+const confirmations = new Map();
+function executeConfirmed(card, operation) {
+  const key = wx.getStorageSync('guyuji_openid') + ':' + chatlog.actionKey(card);
+  if (confirmations.has(key)) return confirmations.get(key);
+  const result = executeConfirmedInner(card, operation).finally(() => { confirmations.delete(key); });
+  confirmations.set(key, result);
+  return result;
+}
+async function executeConfirmedInner(card, operation) {
+  const account = wx.getStorageSync('guyuji_openid');
+  let receipt = chatlog.actionReceipt(card);
+  if (!receipt) {
+    const initial = prepareCard(card);
+    const token = 'claim_' + Date.now().toString(36) + '_' + Array.from({ length: 5 }, () => Math.random().toString(36).slice(2, 12)).join('');
+    chatlog.prepareLocal(card, { claimToken: token, preparedCard: initial.card, targets: initial.targets, before: initial.before, status: 'new' });
+    receipt = chatlog.actionReceipt(card);
+  }
+  const claim = await chatlog.claimAction(card);
+  if (wx.getStorageSync('guyuji_openid') !== account) throw new Error('account_changed');
+  receipt = chatlog.actionReceipt(card) || receipt;
+  if (!claim.claimed) {
+    if (claim.action && claim.action.status === 'completed' || receipt && receipt.status === 'completed') { await chatlog.flush(); return { ok: true, duplicate: true, targets: receipt && receipt.targets || claim.action.targets || [] }; }
+    const data = store.db();
+    const collections = { plot: 'plots', season: 'seasons', cost: 'costs', log: 'logs', task: 'tasks', memory: 'memory' };
+    if (receipt && receipt.claimToken && chatlog.targetsPresent(card, (target, actionId) => {
+      const collection = collections[target.entityType];
+      const item = collection ? data[collection].find(record => record.id === target.entityId) : target.entityType === 'recurring' ? store.recurring.get(target.entityId) : target.entityType === 'tags' ? data.tags : null;
+      return item && (item.aiActions && item.aiActions[actionId] || item.aiActionId === actionId);
+    })) { await chatlog.finishAction(card, receipt.claimToken, 'completed', receipt.targets); return { ok: true, duplicate: true, targets: receipt.targets }; }
+    if (!claim.claimToken || !receipt || !receipt.claimToken || !receipt.before || receipt.before !== businessSnapshot() || receipt.status === 'uncertain') return { ok: false, uncertain: true, targets: claim.action && claim.action.targets || [] };
+    await chatlog.call('resumeAction', { actionId: chatlog.actionKey(card), claimToken: receipt.claimToken, verifiedUnchanged: true });
+  }
+  const plan = receipt && receipt.preparedCard ? { card: receipt.preparedCard, targets: receipt.targets, before: receipt.before } : prepareCard(card);
+  const claimToken = claim.claimToken || receipt.claimToken;
+  chatlog.prepareLocal(card, { claimToken, preparedCard: plan.card, targets: plan.targets, before: plan.before, status: 'prepared' });
+  await chatlog.call('prepareAction', { actionId: chatlog.actionKey(card), claimToken, targets: plan.targets });
+  if (wx.getStorageSync('guyuji_openid') !== account) throw new Error('account_changed');
+  chatlog.prepareLocal(card, { status: 'executing' });
+  let result;
+  try {
+    result = operation ? activity.withSource('ai', () => operation(plan.card)) : execute(plan.card);
+    if (result && result.ok) markTargets(card, plan.targets);
+  } catch (error) {
+    await chatlog.finishAction(card, claimToken, 'uncertain', plan.targets);
+    return { ok: false, uncertain: true, targets: plan.targets };
+  }
+  const status = result && result.ok ? 'completed' : plan.before === businessSnapshot() ? 'not_executed' : 'uncertain';
+  if (status === 'completed') {
+    activity.record('ai_action_confirmed', { source: 'ai', reqId: card.reqId || '', status: 'saved_local', entityType: plan.targets[0] && plan.targets[0].entityType || '', entityId: plan.targets[0] && plan.targets[0].entityId || '' });
+  }
+  await chatlog.finishAction(card, claimToken, status, plan.targets);
+  return Object.assign({}, result, { uncertain: status === 'uncertain', targets: plan.targets });
 }
 
 // 补槽位后改写卡片（用量）
@@ -637,4 +793,4 @@ function chipsFor(ctx) {
   return ['提醒我…', '今天干了啥活', '你记住了啥'];
 }
 
-module.exports = { ask, askImage, execute, fillCard, chipsFor, resolveCtx, fromLLM, ACTIONS, AI_MODELS, AI_MODEL_KEY, modelChoice };
+module.exports = { ask, askImage, retryRequest, execute, executeConfirmed, responseResult, businessSnapshot, prepareCard, fillCard, chipsFor, resolveCtx, fromLLM, ACTIONS, AI_MODELS, AI_MODEL_KEY, modelChoice };

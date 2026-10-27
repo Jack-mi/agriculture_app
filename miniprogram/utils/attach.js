@@ -1,31 +1,86 @@
-// 附件：先存本机（离线可用），联网后传云存储拿 fileID 回填到那笔账
-// 上传失败不阻塞保存，条目留在本机并在列表里显示「待传」
 const store = require('./store.js');
+const running = new Map();
+
+function account() { return wx.getStorageSync('guyuji_openid') || ''; }
+function checkAccount(expected) {
+  if (account() !== expected) { const error = new Error('account_changed'); error.code = 'account_changed'; throw error; }
+  if (store.db()._owner !== expected || store.ownershipPending()) throw new Error('local_owner_required');
+}
 
 function cloudReady() {
-  try { return !!(wx && wx.cloud && typeof wx.cloud.uploadFile === 'function'); } catch (e) { return false; }
+  return typeof wx !== 'undefined' && !!(wx.cloud && typeof wx.cloud.uploadFile === 'function');
 }
-
-// 把这笔账里还没有 fileID 的附件依次传上去；返回已传成功数
+function pendingCount(cost) {
+  return ((cost && cost.attachments) || []).filter(item => item && item.localPath && !item.fileID).length;
+}
+function upload(costId, index, attachment) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => finish(new Error('Attachment upload timed out')), 30000);
+    function finish(error, response) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (error) reject(error); else resolve(response);
+    }
+    try {
+      const result = wx.cloud.uploadFile({ cloudPath: 'attach/' + costId + '/' + index + '_' + Date.now() + '.jpg', filePath: attachment.localPath, success: response => finish(null, response), fail: error => finish(error) });
+      if (result && typeof result.then === 'function') result.then(response => finish(null, response), error => finish(error));
+    } catch (error) { finish(error); }
+  });
+}
 function flush(costId) {
-  const c = store.costs.get(costId);
-  if (!c || !Array.isArray(c.attachments) || !c.attachments.length || !cloudReady()) return Promise.resolve(0);
-  const pending = [];
-  c.attachments.forEach((a, i) => { if (a && a.localPath && !a.fileID) pending.push({ a, i }); });
-  if (!pending.length) return Promise.resolve(0);
-  return pending.reduce((p, x) => p.then(done => new Promise(res => {
-    wx.cloud.uploadFile({
-      cloudPath: 'attach/' + costId + '/' + x.i + '_' + Date.now() + '.jpg',
-      filePath: x.a.localPath,
-      success: r => { store.costs.setAttachmentFile(costId, x.i, r.fileID); res(done + 1); },
-      fail: () => res(done)
-    });
-  })), Promise.resolve(0));
+  const owner = account();
+  const key = owner + ':' + costId;
+  if (running.has(key)) return running.get(key);
+  if (!cloudReady()) return Promise.resolve(0);
+  if (!owner) return Promise.resolve(0);
+  if (store.ownershipPending()) return Promise.resolve(0);
+  const cost = store.costs.get(costId);
+  const pending = ((cost && cost.attachments) || []).map((attachment, index) => ({ attachment: Object.assign({}, attachment), index })).filter(item => item.attachment.localPath && !item.attachment.fileID);
+  const operation = (async () => {
+    let done = 0;
+    for (const item of pending) {
+      checkAccount(owner);
+      const current = store.costs.get(costId);
+      const index = current && (current.attachments || []).findIndex(attachment => attachment && attachment.localPath === item.attachment.localPath && attachment.name === item.attachment.name && attachment.size === item.attachment.size && !attachment.fileID);
+      if (index === undefined || index < 0) continue;
+      let response;
+      try {
+        response = await upload(costId, index, item.attachment);
+        checkAccount(owner);
+        if (!response || !response.fileID) throw new Error('Missing attachment fileID');
+      } catch (error) {
+        checkAccount(owner);
+        store.updateSync(data => {
+          const latest = data.costs.find(record => record.id === costId);
+          const attachment = latest && (latest.attachments || []).find(record => record && record.localPath === item.attachment.localPath && record.name === item.attachment.name && !record.fileID);
+          if (attachment) attachment.uploadFailed = true;
+        });
+        continue;
+      }
+      const latest = store.costs.get(costId);
+      const latestIndex = latest && (latest.attachments || []).findIndex(attachment => attachment && attachment.localPath === item.attachment.localPath && attachment.name === item.attachment.name && attachment.size === item.attachment.size && !attachment.fileID);
+      if (latestIndex === undefined || latestIndex < 0) continue;
+      if (store.costs.setAttachmentFile(costId, latestIndex, response.fileID, item.attachment)) done++;
+    }
+    return done;
+  })().finally(() => running.delete(key));
+  running.set(key, operation);
+  return operation;
+}
+async function flushAll() {
+  const owner = account();
+  if (!owner) return 0;
+  if (store.ownershipPending()) return 0;
+  const ids = store.db().costs.filter(cost => pendingCount(cost)).map(cost => cost.id);
+  let uploaded = 0;
+  for (const id of ids) {
+    checkAccount(owner);
+    uploaded += await flush(id);
+    checkAccount(owner);
+  }
+  return uploaded;
 }
 
-// 附件是否已上传（列表里用来标「待传」）
-function pendingCount(c) {
-  return ((c && c.attachments) || []).filter(a => a && a.localPath && !a.fileID).length;
-}
-
-module.exports = { flush, pendingCount, cloudReady };
+module.exports = { flush, flushAll, pendingCount, cloudReady };

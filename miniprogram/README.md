@@ -13,7 +13,7 @@
 | request 合法域名：`https://api.open-meteo.com`、`https://archive-api.open-meteo.com` | 小程序后台 → 开发管理 → 开发设置 |
 | 位置接口权限：`wx.chooseLocation` / `wx.getLocation` | 小程序后台 → 开发管理 → 接口设置（需说明用途：自动获取地块天气） |
 | 用户隐私保护指引：声明"位置信息"用途 | 小程序后台 → 设置 → 服务内容声明 |
-| （可选）云备份：开通云开发，把环境 ID 填到 `app.js` 的 `CLOUD_ENV`，建集合 `guyuji_userdata`（权限：仅创建者可读写） | 云开发控制台 |
+| 云端同步：`plots/seasons/costs/logs/tasks/memory/weather/tags/users/config` 分集合保存；AI记录集合为ADMINONLY，只经云函数访问 | `../docs/data-safety.md` |
 
 ## 目录
 ```
@@ -22,7 +22,9 @@ utils/const.js                   作物、5 类成本、农事操作（加作物
 utils/store.js                   本地离线数据仓库（先写本地 = 弱网兜底）
 utils/weather.js                 Open-Meteo：近30天用 forecast，更早用 archive；手工修正永不覆盖
 utils/stats.js                   成本分摊汇总、积温（逐日均温累计）、降雨累计、全周期日历
-utils/sync.js                    可选云端备份，联网自动同步，openid 天然隔离
+utils/sync.js                    分集合云端同步、完整分页、失败队列与冲突恢复
+utils/chatlog.js                 按账号保存对话、补传、分页及旧历史迁移
+utils/activity.js                白名单使用记录，测试来源隔离
 pages/index                      今天：本月净收（收入−支出）+ 待收待付 / 周期账待记 / 库存预警条 + 在种各季卡（总投入 / 已收 / 净收益）+ 常用账横滑 + 最近记的
 pages/plots                      地块列表 + 往季
 pages/plot-edit                  地块：名称 / 亩数 / 地图选点

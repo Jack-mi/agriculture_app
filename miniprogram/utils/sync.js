@@ -1,343 +1,520 @@
-// 分集合逐条同步引擎 —— 微信云开发
-// 未配置 CLOUD_ENV 时为纯本地模式，所有函数安全空转。
-//
-// 写路径：store 每次变更先进 outbox 队列（store.js notify），这里节流 flush 逐条 upsert/remove 到云端。
-// 拉路径：pull() 按 updatedAt > lastPullAt 增量拉取合并，冲突 Last-Write-Wins（手工修正的天气永远赢）。
-// 集合：plots / seasons / costs / logs / tasks / memory / weather / tags / users（users 由 login 云函数维护）。
 const store = require('./store.js');
+const constants = require('./const.js');
 
 let enabled = false;
-let busy = false;
-let pulling = false;
-
-const COLS = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory'];
-const LASTPULL_KEY = 'guyuji_lastpull';
+let flushing = null;
+let pulling = null;
+let flushingOwner = '';
+let pullingOwner = '';
+const COLS = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'weather', 'tags'];
+const HARD_DEL_COLS = ['plots', 'seasons', 'tasks', 'memory'];
 const OPENID_KEY = 'guyuji_openid';
-const TAGS_DOCID_KEY = 'guyuji_tags_docid';
-const DEAD_KEY = 'guyuji_deadletter';
 const PROFILE_KEY = 'guyuji_profile';
 const SUBS_KEY = 'guyuji_subs';
-// 单条连续失败上限：超过就从 outbox 挪进死信，否则一条永久性错误（权限/数据问题）
-// 会永远卡在队首，后面所有变更都同步不上去
 const MAX_FAILS = 5;
-// pull 水位线回退窗口：updatedAt 来自各设备本地时钟，时钟偏快会把水位抬高、
-// 漏拉其他设备的正常写入。回退 10 分钟重叠拉取，合并是幂等 LWW，重复无害。
 const PULL_OVERLAP_MS = 10 * 60 * 1000;
-// 硬删除集合（物理 remove，云端不留墓碑）：每天对账一次，清掉别台设备已删的本地幽灵
-const HARD_DEL_COLS = ['plots', 'seasons', 'tasks', 'memory'];
-const RECONCILE_KEY = 'guyuji_reconcile_date';
+const CLIENT_PAGE_SIZE = 20;
 
-function init(env) {
-  if (!env || !wx.cloud) return;
-  try {
-    wx.cloud.init({ env, traceUser: true });
-    enabled = true;
-  } catch (e) { enabled = false; }
+function account() { return wx.getStorageSync(OPENID_KEY) || ''; }
+function checkIdentity(expected) {
+  if (!expected || account() !== expected) { const error = new Error('account_changed'); error.code = 'account_changed'; throw error; }
+}
+function checkAccount(expected) {
+  checkIdentity(expected);
+  if (store.db()._owner !== expected || store.ownershipPending()) throw new Error('local_owner_required');
 }
 
 function db() { return wx.cloud.database(); }
-
-// ---------- 登录：openid 静默建档 ----------
-function login() {
-  if (!enabled) return Promise.resolve(null);
-  return wx.cloud.callFunction({ name: 'login' })
-    .then(r => {
-      const res = r.result || {};
-      const openid = res.openid;
-      if (openid) wx.setStorageSync(OPENID_KEY, openid);
-      if (res.user) wx.setStorageSync(PROFILE_KEY, { nickName: res.user.nickName || '', avatarUrl: res.user.avatarUrl || '' });
-      if (res.user && res.user.subs) wx.setStorageSync(SUBS_KEY, res.user.subs);
-      return openid || null;
-    })
-    .catch(() => null); // 弱网失败不阻塞本地使用，下次启动重试
+function copy(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
+function clean(value) {
+  if (Array.isArray(value)) return value.filter(item => item !== undefined).map(clean);
+  if (value && typeof value === 'object') {
+    const result = {};
+    Object.keys(value).sort().forEach(key => {
+      if (value[key] !== undefined && key !== '_id' && key !== '_openid' && key !== '_owner' && key !== '_localReviewed' && key !== '_sync' && key !== '_outbox' && key !== 'uploadFailed') result[key] = clean(value[key]);
+    });
+    return result;
+  }
+  return value;
 }
-
-// ---------- 订阅消息额度（users.subs 的本地副本；云端是权威） ----------
-function subs() {
-  try { return wx.getStorageSync(SUBS_KEY) || {}; } catch (e) { return {}; }
+function same(left, right) { return JSON.stringify(clean(left)) === JSON.stringify(clean(right)); }
+function message(error) { return String(error && (error.errMsg || error.message) || error).slice(0, 200); }
+function notFound(error) {
+  return error && (error.code === 'DATABASE_DOCUMENT_NOT_EXIST' || /(?:document|record|文档).*(?:does not exist|not exist|not found|不存在)/i.test(message(error)));
 }
-// 用户点「允许」后 +1 额度：本地先更新（横幅立刻消失），云端异步累加，
-// 云端回包带最新 subs 覆盖本地（多设备以云端为准）
-function subInc(kind, n) {
-  const cur = subs();
-  cur[kind] = (cur[kind] || 0) + (n || 1);
-  wx.setStorageSync(SUBS_KEY, cur);
-  if (!enabled) return Promise.resolve(cur);
-  const data = { subInc: {} };
-  data.subInc[kind] = n || 1;
-  return wx.cloud.callFunction({ name: 'login', data })
-    .then(r => {
-      const u = (r.result || {}).user;
-      if (u && u.subs) wx.setStorageSync(SUBS_KEY, u.subs);
-      return subs();
-    })
-    .catch(() => cur);
+function init(env) {
+  enabled = false;
+  if (!env || !wx.cloud) return;
+  try { wx.cloud.init({ env, traceUser: true }); enabled = true; } catch (error) { enabled = false; }
 }
-
-// ---------- 账号资料：头像昵称 ----------
-function profile() {
-  try { return wx.getStorageSync(PROFILE_KEY) || { nickName: '', avatarUrl: '' }; }
-  catch (e) { return { nickName: '', avatarUrl: '' } };
+async function login() {
+  if (!enabled) return null;
+  const owner = account();
+  let response;
+  try { response = await wx.cloud.callFunction({ name: 'login' }); } catch (error) { return null; }
+  const result = response.result || {};
+  const current = account();
+  if ((owner && current !== owner) || (!owner && current && current !== result.openid) || (owner && result.openid && result.openid !== owner)) throw new Error('account_changed');
+  if (result.openid) wx.setStorageSync(OPENID_KEY, result.openid);
+  if (result.user) wx.setStorageSync(PROFILE_KEY, { nickName: result.user.nickName || '', avatarUrl: result.user.avatarUrl || '' });
+  if (result.user && result.user.subs) wx.setStorageSync(SUBS_KEY, result.user.subs);
+  return result.openid || null;
 }
-
-// 更新头像昵称。avatarUrl 传 chooseAvatar 拿到的临时路径时会先传云存储（跨设备可见）；
-// 纯本地模式直接缓存（临时路径可能过期，下次启动会被云端资料覆盖或重新选择）。
-async function updateProfile(p) {
-  const cur = profile();
-  const next = { nickName: p.nickName !== undefined ? String(p.nickName).trim().slice(0, 32) : cur.nickName,
-                 avatarUrl: p.avatarUrl !== undefined ? p.avatarUrl : cur.avatarUrl };
-  // chooseAvatar 的临时路径是 wxfile:// 或 http://tmp/...，必须传云存储才跨设备可见
-  const isTemp = next.avatarUrl.indexOf('wxfile://') === 0 || next.avatarUrl.indexOf('http://tmp') === 0;
-  if (enabled && next.avatarUrl && isTemp) {
-    const openid = wx.getStorageSync(OPENID_KEY) || 'anon';
-    const up = await wx.cloud.uploadFile({ cloudPath: 'avatars/' + openid + '-' + Date.now() + '.png', filePath: next.avatarUrl });
-    next.avatarUrl = up.fileID;
+function subs() { return wx.getStorageSync(SUBS_KEY) || {}; }
+async function subInc(kind, amount) {
+  const owner = account();
+  if (enabled && !owner) throw new Error('noauth');
+  const current = copy(subs());
+  current[kind] = (current[kind] || 0) + (amount || 1);
+  wx.setStorageSync(SUBS_KEY, current);
+  if (!enabled) return current;
+  let response;
+  try { response = await wx.cloud.callFunction({ name: 'login', data: { subInc: { [kind]: amount || 1 } } }); } catch (error) { return current; }
+  checkIdentity(owner);
+  if (response.result && response.result.openid && response.result.openid !== owner) throw new Error('account_changed');
+  const user = (response.result || {}).user;
+  if (user && user.subs) wx.setStorageSync(SUBS_KEY, user.subs);
+  return subs();
+}
+function profile() { return wx.getStorageSync(PROFILE_KEY) || { nickName: '', avatarUrl: '' }; }
+async function updateProfile(patch) {
+  const owner = account();
+  if (enabled && !owner) throw new Error('noauth');
+  const current = profile();
+  const next = { nickName: patch.nickName !== undefined ? String(patch.nickName).trim().slice(0, 32) : current.nickName, avatarUrl: patch.avatarUrl !== undefined ? patch.avatarUrl : current.avatarUrl };
+  if (enabled && /^(wxfile:\/\/|http:\/\/tmp)/.test(next.avatarUrl)) {
+    const uploaded = await wx.cloud.uploadFile({ cloudPath: 'avatars/' + owner + '-' + Date.now() + '.png', filePath: next.avatarUrl });
+    checkIdentity(owner);
+    if (!uploaded || !uploaded.fileID) throw new Error('Missing avatar fileID');
+    next.avatarUrl = uploaded.fileID;
   }
   wx.setStorageSync(PROFILE_KEY, next);
-  if (enabled) await wx.cloud.callFunction({ name: 'login', data: next }).catch(() => null);
+  if (enabled) {
+    checkIdentity(owner);
+    const response = await wx.cloud.callFunction({ name: 'login', data: next });
+    checkIdentity(owner);
+    if (response.result && response.result.openid && response.result.openid !== owner) throw new Error('account_changed');
+  }
   return next;
 }
-
-// ---------- outbox ----------
-function outbox() { return store.outbox(); }
-function dequeue(entry) {
-  // 只移除本次成功的那一条（flush 期间若有更新变更，at 更新则保留）
-  wx.setStorageSync(store.OUTBOX_KEY,
-    outbox().filter(e => !(e.col === entry.col && e.id === entry.id && e.at === entry.at)));
+function state() { return store.db()._sync; }
+function conflict(data, entry, remote, reason, remoteDocId) {
+  const list = data._sync.conflicts;
+  if (list.some(item => !item.resolvedAt && item.col === entry.col && item.id === entry.id && item.version === entry.version && same(item.remote, remote))) return;
+  list.push({ key: entry.col + ':' + entry.id + ':' + entry.version + ':' + list.length, col: entry.col, id: entry.id, version: entry.version, op: entry.op, local: copy(entry.data), base: copy(entry.base), remote: copy(remote), fields: copy(entry.fields), remoteDocId, at: Date.now(), reason });
 }
-function dead() { try { return wx.getStorageSync(DEAD_KEY) || []; } catch (e) { return []; } }
-// 把失败计数写回存储中的 outbox（e 只是数组副本，直接改不会持久化）
-function markFail(entry) {
-  const q = outbox();
-  const hit = q.find(x => x.col === entry.col && x.id === entry.id && x.at === entry.at);
-  const fails = ((hit && hit.fails) || 0) + 1;
-  if (hit) { hit.fails = fails; wx.setStorageSync(store.OUTBOX_KEY, q); }
-  return fails;
+function conflictError(entry, remote, reason, remoteDocId) {
+  store.updateSync(data => conflict(data, entry, remote, reason, remoteDocId));
+  const error = new Error(reason);
+  error.code = 'SYNC_CONFLICT';
+  return error;
 }
-function toDead(entry, err) {
-  const list = dead();
-  list.push({ col: entry.col, op: entry.op, id: entry.id, at: Date.now(), err: String((err && err.errMsg) || (err && err.message) || err).slice(0, 200) });
-  wx.setStorageSync(DEAD_KEY, list.slice(-50));
-  // 从 outbox 移除该 col+id 的全部条目（含可能存在的更新变更，重试时以最新数据重新入队）
-  wx.setStorageSync(store.OUTBOX_KEY, outbox().filter(x => !(x.col === entry.col && x.id === entry.id)));
-}
-// 死信重新入队（例如权限修复后），返回重新入队条数
-function retryDead() {
-  const list = dead();
-  list.forEach(e => store.notify(e.col, e.op, e.id));
-  wx.setStorageSync(DEAD_KEY, []);
-  return list.length;
-}
-
-// ---------- 写：flush ----------
-async function pushOne(e) {
-  if (e.col === 'weather') return pushWeather(e);
-  if (e.col === 'tags') return pushTags(e);
-  const col = db().collection(e.col);
-  if (e.op === 'remove') {
-    await col.doc(e.id).remove().catch(() => null); // 云端已不存在视为成功
-    return;
-  }
-  const rec = (store.db()[e.col] || []).find(x => x.id === e.id);
-  if (!rec) { // 本地已删（例如先改后删），转为删除
-    await col.doc(e.id).remove().catch(() => null);
-    return;
-  }
-  await col.doc(e.id).set({ data: strip(rec) });
-}
-
-async function pushWeather(e) {
-  const col = db().collection('weather');
-  const at = e.id.indexOf('@');
-  const plotId = e.id.slice(0, at), date = e.id.slice(at + 1);
-  if (e.op === 'remove') {
-    await col.doc(e.id).remove().catch(() => null);
-    return;
-  }
-  const w = store.weather.get(plotId, date);
-  if (!w) { await col.doc(e.id).remove().catch(() => null); return; }
-  await col.doc(e.id).set({ data: { plotId, date, t: w.t, p: w.p, wind: w.wind, src: w.src, updatedAt: w.updatedAt || Date.now() } });
-}
-
-async function pushTags() {
-  const col = db().collection('tags');
-  const data = Object.assign({}, store.db().tags, { updatedAt: store.db().updatedAt || Date.now() });
-  let id = wx.getStorageSync(TAGS_DOCID_KEY);
-  if (!id) {
-    const r = await col.limit(1).get().catch(() => ({ data: [] }));
-    id = r.data && r.data[0] && r.data[0]._id;
-  }
-  if (id) {
-    await col.doc(id).set({ data });
-  } else {
-    const r = await col.add({ data });
-    id = r._id;
-  }
-  wx.setStorageSync(TAGS_DOCID_KEY, id);
-}
-
-function strip(rec) {
-  const d = deepClean(rec);
-  delete d._openid;
-  return d;
-}
-
-// 云数据库不接受 undefined 字段（calc / expr / split / 附件 fileID 等可选字段都可能是）
-// 深层清洗：对象与数组元素里的 undefined 一并剔除，否则整条写入会失败
-function deepClean(v) {
-  if (Array.isArray(v)) return v.map(deepClean);
-  if (v && typeof v === 'object') {
-    const o = {};
-    Object.keys(v).forEach(k => { if (v[k] !== undefined) o[k] = deepClean(v[k]); });
-    return o;
-  }
-  return v;
-}
-
-// 逐条消费 outbox；任一条失败即中止，保留剩余下次重试
-async function flush() {
-  if (!enabled || busy) return;
-  const q = outbox();
-  if (!q.length) return;
-  busy = true;
+async function readRemote(name, id, owner) {
+  checkAccount(owner);
   try {
-    const list = q.slice().sort((a, b) => a.at - b.at);
-    for (const e of list) {
-      try {
-        await pushOne(e);
-        dequeue(e);
-      } catch (err) {
-        if (markFail(e) > MAX_FAILS) toDead(e, err);
-        break; // 弱网失败，剩余条目留在队列
-      }
-    }
-    if (!outbox().length) wx.setStorageSync('guyuji_synced_at', Date.now());
-  } finally {
-    busy = false;
+    const response = await db().collection(name).doc(id).get();
+    checkAccount(owner);
+    if (!response || !response.data || Array.isArray(response.data)) throw new Error('Invalid document response');
+    return response.data;
+  } catch (error) {
+    checkAccount(owner);
+    if (notFound(error)) return null;
+    throw error;
   }
 }
-
-// ---------- 拉：pull（增量，LWW） ----------
-async function pullCol(name, since) {
-  const _ = db().command;
-  const out = [];
-  let skip = 0;
-  for (let i = 0; i < 20; i++) { // ponytail: 单用户数据量小，20x100 条上限足够；超限再分游标
-    const where = since ? { updatedAt: _.gt(since) } : {};
-    const r = await db().collection(name).where(where).orderBy('updatedAt', 'asc').skip(skip).limit(100).get();
-    out.push.apply(out, r.data);
-    if (r.data.length < 100) break;
-    skip += r.data.length;
-  }
-  return out;
+function remoteRecord(record, name) {
+  if (!record) return null;
+  const result = clean(record);
+  if (name !== 'tags' && name !== 'weather') result.id = record._id || result.id;
+  return result;
 }
-
-function mergeCol(name, records) {
-  const d = store.db();
-  let changed = false;
-  records.forEach(rec => {
-    const id = rec._id;
-    const i = d[name].findIndex(x => x.id === id);
-    if (rec.deletedAt) {
-      if (i >= 0) { d[name].splice(i, 1); changed = true; }
+function comparable(value) {
+  if (!value) return value;
+  const result = clean(value);
+  delete result.syncRevision;
+  if (result.plotId && result.date && result.id === undefined && result.t !== undefined) {
+    delete result.plotId;
+    delete result.date;
+  }
+  return result;
+}
+function equalRecord(left, right) { return same(comparable(left), comparable(right)); }
+function tagsSnapshot(remote) {
+  const cost = {};
+  constants.COST_CATS.forEach(category => { cost[category.key] = category.subs.slice(); });
+  return Object.assign({
+    cost, income: constants.INCOME_CATS.map(category => category.name), log: copy(constants.DEFAULT_LOG_TAGS),
+    templates: [], stock: [], stockInit: false, recurring: [], logStock: true,
+    accounts: copy(constants.DEFAULT_ACCOUNTS), accountsVer: constants.ACCOUNTS_VER
+  }, copy(remote || {}));
+}
+function expectation(record) {
+  const command = db().command;
+  const where = { _id: record._id };
+  ['updatedAt', 'syncRevision'].forEach(key => { where[key] = record[key] === undefined ? command.exists(false) : record[key]; });
+  if (record._openid) where._openid = record._openid;
+  return where;
+}
+async function writeRemote(name, id, previous, next, owner) {
+  checkAccount(owner);
+  const collection = db().collection(name);
+  if (!previous) {
+    if (!next) {
+      try { await collection.doc(id).remove(); } catch (error) { if (!notFound(error)) throw error; }
+      checkAccount(owner);
       return;
     }
-    const incoming = strip(rec);
-    incoming.id = id;
-    delete incoming._id;
-    if (i < 0) { d[name].push(incoming); changed = true; }
-    else if ((incoming.updatedAt || 0) > (d[name][i].updatedAt || 0)) { d[name][i] = incoming; changed = true; }
-  });
-  return changed;
+    await collection.add({ data: Object.assign({ _id: id }, next) });
+    checkAccount(owner);
+    return;
+  }
+  const query = collection.where(expectation(previous));
+  let result;
+  if (!next) result = await query.remove();
+  else {
+    const patch = {};
+    const command = db().command;
+    Object.keys(next).forEach(key => { patch[key] = next[key] && typeof next[key] === 'object' ? command.set(next[key]) : next[key]; });
+    Object.keys(clean(previous)).forEach(key => { if (!(key in next)) patch[key] = command.remove(); });
+    result = await query.update({ data: patch });
+  }
+  const count = result && result.stats && result.stats[next ? 'updated' : 'removed'];
+  checkAccount(owner);
+  if (count !== 1) {
+    const error = new Error('Cloud record changed during sync');
+    error.code = 'SYNC_RACE';
+    throw error;
+  }
 }
-
-function mergeWeather(records) {
-  const d = store.db();
-  let changed = false;
-  records.forEach(rec => {
-    const at = (rec._id || '').indexOf('@');
-    if (at < 0) return;
-    const plotId = rec._id.slice(0, at), date = rec._id.slice(at + 1);
-    const w = d.weather[plotId] || (d.weather[plotId] = {});
-    const local = w[date];
-    if (local && local.src === 'manual') return; // 手工修正永远赢
-    if (local && (local.updatedAt || 0) >= (rec.updatedAt || 0)) return;
-    w[date] = { t: rec.t, p: rec.p, wind: rec.wind, src: rec.src || 'api', updatedAt: rec.updatedAt || 0 };
-    changed = true;
+async function pushTags(entry, owner) {
+  const records = await pullCol('tags', 0, owner);
+  checkAccount(owner);
+  const id = state().tagsDocId || records[0] && records[0]._id;
+  const previous = records.find(record => record._id === id) || null;
+  const remote = remoteRecord(previous, 'tags') || {};
+  const next = Object.assign({}, remote);
+  if (!entry.fields) {
+    if (previous && !equalRecord(remote, entry.data)) throw conflictError(entry, remote, 'Legacy tags change needs conflict review', id);
+    Object.assign(next, clean(entry.data || {}));
+  } else {
+    for (const field of entry.fields) {
+      if (previous && !same((entry.base || {})[field], remote[field]) && !same((entry.data || {})[field], remote[field])) throw conflictError(entry, remote, 'Tags field changed on another device: ' + field, id);
+      if (Object.prototype.hasOwnProperty.call(entry.data || {}, field)) next[field] = copy(entry.data[field]);
+      else delete next[field];
+    }
+    next.updatedAt = Math.max(Date.now(), (remote.updatedAt || 0) + 1, (entry.data || {}).updatedAt || 0);
+    next.revision = Math.max(remote.revision || 0, (entry.data || {}).revision || 0) + 1;
+  }
+  next.syncRevision = entry.version;
+  if (!previous && id) throw conflictError(entry, null, 'Cloud tags document was deleted', id);
+  let writtenId = id;
+  if (previous) {
+    try { await writeRemote('tags', id, previous, clean(next), owner); }
+    catch (error) {
+      checkAccount(owner);
+      if (error.code === 'SYNC_RACE') throw conflictError(entry, remoteRecord(await readRemote('tags', id, owner), 'tags'), message(error), id);
+      throw error;
+    }
+  } else {
+    const result = await db().collection('tags').add({ data: clean(next) });
+    checkAccount(owner);
+    writtenId = result._id;
+    if (!writtenId) throw new Error('Missing tags document ID');
+  }
+  store.updateSync((data, sync) => {
+    sync.tagsDocId = writtenId;
+    const latest = data._outbox.find(item => item.col === 'tags' && item.id === entry.id);
+    if (latest && latest.version === entry.version) {
+      data.tags = tagsSnapshot(next);
+    }
   });
-  return changed;
+  return next;
 }
-
-function mergeTags(records) {
-  const rec = records && records[0];
-  if (!rec) return false;
-  const d = store.db();
-  const localAt = (d.tags && d.tags.updatedAt) || 0;
-  if ((rec.updatedAt || 0) <= localAt) return false;
-  wx.setStorageSync(TAGS_DOCID_KEY, rec._id);
-  d.tags = { cost: rec.cost || d.tags.cost, log: rec.log || d.tags.log, templates: Array.isArray(rec.templates) ? rec.templates : (d.tags.templates || []), updatedAt: rec.updatedAt };
+async function pushOne(entry, owner) {
+  if (entry.col === 'tags') return pushTags(entry, owner);
+  const previous = await readRemote(entry.col, entry.id, owner);
+  checkAccount(owner);
+  const remote = remoteRecord(previous, entry.col);
+  const next = entry.op === 'remove' ? null : clean(entry.data);
+  if (!next && entry.op !== 'remove') throw new Error('Pending record has no saved payload');
+  if ((previous || next) && equalRecord(remote, next)) return remote;
+  if (previous && (entry.base === undefined || !equalRecord(remote, entry.base))) throw conflictError(entry, remote, 'Record changed on another device');
+  if (!previous && entry.base && next) throw conflictError(entry, null, 'Record deleted on another device');
+  if (next) {
+    next.syncRevision = entry.version;
+    if (entry.col === 'weather') {
+      const split = entry.id.indexOf('@');
+      next.plotId = entry.id.slice(0, split);
+      next.date = entry.id.slice(split + 1);
+    }
+  }
+  try { await writeRemote(entry.col, entry.id, previous, next, owner); }
+  catch (error) {
+    checkAccount(owner);
+    if (error.code === 'SYNC_RACE') throw conflictError(entry, remoteRecord(await readRemote(entry.col, entry.id, owner), entry.col), message(error));
+    throw error;
+  }
+  return next;
+}
+function markFail(entry, error) {
+  store.updateSync((data, sync) => {
+    const latest = data._outbox.find(item => item.col === entry.col && item.id === entry.id && item.version === entry.version);
+    if (!latest) return;
+    latest.fails = (latest.fails || 0) + 1;
+    latest.error = message(error);
+    if (latest.fails > MAX_FAILS) {
+      sync.dead.push(Object.assign({}, copy(latest), { deadAt: Date.now() }));
+      data._outbox = data._outbox.filter(item => item !== latest);
+    }
+  });
+}
+function retryDead() {
+  const count = state().dead.length;
+  store.updateSync((data, sync) => {
+    sync.dead.forEach(entry => {
+      if (!data._outbox.some(item => item.col === entry.col && item.id === entry.id)) data._outbox.push(Object.assign({}, entry, { fails: 0, error: '' }));
+    });
+    sync.dead = [];
+  });
+  return count;
+}
+function attachmentStatus() {
+  let attachments = 0;
+  let attachmentFailed = 0;
+  store.db().costs.forEach(cost => (cost.attachments || []).forEach(item => {
+    if (item && item.localPath && !item.fileID) { attachments++; if (item.uploadFailed) attachmentFailed++; }
+  }));
+  return { attachments, attachmentFailed };
+}
+function status() {
+  const pending = store.outbox();
+  const current = state();
+  const files = attachmentStatus();
+  const conflicts = current.conflicts.filter(item => !item.resolvedAt).length;
+  const pullError = Object.values(current.pullErrors).filter(Boolean).join('; ');
+  const failed = pending.filter(entry => entry.fails).length + current.dead.length;
+  const ownershipPending = store.ownershipPending();
+  return Object.assign({ enabled, pending: pending.length, failed, dead: current.dead.length, conflicts, pullError, pullErrors: copy(current.pullErrors), ownershipPending, dirty: !!(ownershipPending || pending.length || current.dead.length || conflicts || files.attachments || pullError || store.storageError()), syncedAt: current.syncedAt || 0, lastPullAt: Math.max(0, ...Object.values(current.pullAt)), collectionPullAt: copy(current.pullAt), storageError: store.storageError(), busy: !!flushing, pulling: !!pulling }, files);
+}
+function flush() {
+  if (!enabled) return Promise.resolve(status());
+  const owner = account();
+  if (!owner) return Promise.resolve(status());
+  if (store.ownershipPending()) return Promise.resolve(status());
+  if (flushing) return flushingOwner === owner ? flushing : Promise.reject(new Error('account_changed'));
+  flushingOwner = owner;
+  flushing = (async () => {
+    let pushed = 0;
+    let errors = 0;
+    const uploaded = await require('./attach.js').flushAll();
+    checkAccount(owner);
+    const queue = store.outbox().sort((left, right) => left.at - right.at);
+    for (const entry of queue) {
+      checkAccount(owner);
+      if (!store.outbox().some(item => item.version === entry.version)) continue;
+      try {
+        const written = await pushOne(entry, owner);
+        checkAccount(owner);
+        store.acknowledge(entry, written);
+        pushed++;
+      } catch (error) {
+        checkAccount(owner);
+        errors++;
+        if (store.storageError()) throw error;
+        markFail(entry, error);
+      }
+    }
+    const result = status();
+    if (!result.dirty && !errors && (pushed || uploaded)) store.updateSync((data, sync) => { sync.syncedAt = Date.now(); });
+    return Object.assign(status(), { pushed, uploaded, errors, busy: false });
+  })().finally(() => { flushing = null; flushingOwner = ''; });
+  return flushing;
+}
+async function pullCol(name, since, owner) {
+  checkAccount(owner);
+  const collection = db().collection(name);
+  const where = since ? { updatedAt: db().command.gt(since) } : {};
+  const before = await collection.where(where).count();
+  checkAccount(owner);
+  if (!before || !Number.isInteger(before.total)) throw new Error('Missing collection count: ' + name);
+  const records = [];
+  const ids = new Set();
+  let offset = 0;
+  while (true) {
+    checkAccount(owner);
+    const response = await collection.where(where).orderBy('_id', 'asc').skip(offset).limit(CLIENT_PAGE_SIZE).get();
+    checkAccount(owner);
+    if (!response || !Array.isArray(response.data)) throw new Error('Invalid collection response: ' + name);
+    for (const record of response.data) {
+      if (!record._id || ids.has(record._id)) throw new Error('Incomplete or repeated page: ' + name);
+      ids.add(record._id);
+      records.push(record);
+    }
+    offset += response.data.length;
+    if (response.data.length < CLIENT_PAGE_SIZE) break;
+    if (offset > before.total) throw new Error('Collection changed during pagination: ' + name);
+  }
+  const after = await collection.where(where).count();
+  checkAccount(owner);
+  if (before.total !== after.total || records.length !== after.total) throw new Error('Incomplete collection snapshot: ' + name);
+  return records;
+}
+function mergeCol(data, name, records) {
+  records.forEach(record => {
+    const incoming = remoteRecord(record, name);
+    const index = data[name].findIndex(item => item.id === incoming.id);
+    const local = data[name][index];
+    const pending = data._outbox.concat(data._sync.dead).find(entry => entry.col === name && entry.id === incoming.id);
+    if (pending) {
+      if (!equalRecord(incoming, pending.base) && !equalRecord(incoming, pending.data)) conflict(data, pending, incoming, 'Pulled remote change while local change is pending');
+      return;
+    }
+    if (incoming.deletedAt && incoming.deletedAt <= Date.now() - store.TRASH_DAYS * 86400000) {
+      if (index >= 0 && (!local.updatedAt || local.updatedAt <= incoming.updatedAt)) data[name].splice(index, 1);
+      return;
+    }
+    if (index < 0) data[name].push(incoming);
+    else if ((incoming.updatedAt || 0) >= (local.updatedAt || 0)) data[name][index] = incoming;
+  });
+}
+function mergeWeather(data, records) {
+  records.forEach(record => {
+    const split = record._id.indexOf('@');
+    if (split < 0) return;
+    const plotId = record._id.slice(0, split), date = record._id.slice(split + 1);
+    const map = data.weather[plotId] || (data.weather[plotId] = {});
+    const local = map[date];
+    const incoming = clean({ t: record.t, p: record.p, wind: record.wind, src: record.src || 'api', updatedAt: record.updatedAt || 0 });
+    const pending = data._outbox.concat(data._sync.dead).find(entry => entry.col === 'weather' && entry.id === record._id);
+    if (pending) {
+      if (!equalRecord(incoming, pending.base) && !equalRecord(incoming, pending.data)) conflict(data, pending, incoming, 'Pending weather change');
+      return;
+    }
+    if (local && local.src === 'manual' && incoming.src !== 'manual') return;
+    if (!local || (incoming.updatedAt || 0) >= (local.updatedAt || 0)) map[date] = incoming;
+  });
+}
+function mergeTags(data, records) {
+  const sorted = records.slice().sort((left, right) => (left.updatedAt || 0) - (right.updatedAt || 0) || left._id.localeCompare(right._id));
+  const latest = sorted[sorted.length - 1];
+  const remoteDocId = latest ? latest._id : data._sync.tagsDocId;
+  if (!latest && !remoteDocId) return;
+  const remote = latest ? clean(latest) : null;
+  if (latest) data._sync.tagsDocId = remoteDocId;
+  const pending = data._outbox.concat(data._sync.dead).find(entry => entry.col === 'tags');
+  const next = tagsSnapshot(remote);
+  if (pending) {
+    if (!latest) conflict(data, pending, null, 'Cloud tags document was deleted', remoteDocId);
+    if (!pending.fields) {
+      if (latest && !equalRecord(remote, pending.data)) conflict(data, pending, remote, 'Legacy pending tags need review', remoteDocId);
+      return;
+    }
+    pending.fields.forEach(field => {
+      if (latest && !same((pending.base || {})[field], remote[field]) && !same((pending.data || {})[field], remote[field])) conflict(data, pending, remote, 'Pending tags field conflicts: ' + field, remoteDocId);
+      if (Object.prototype.hasOwnProperty.call(data.tags, field)) next[field] = copy(data.tags[field]);
+      else delete next[field];
+    });
+    ['updatedAt', 'revision'].forEach(field => { if (data.tags[field] !== undefined) next[field] = data.tags[field]; });
+  }
+  else if (!latest) delete data._sync.tagsDocId;
+  data.tags = next;
+}
+async function reconcile(owner) {
+  if (!enabled) return false;
+  owner = owner || account();
+  if (!owner) return false;
+  if (store.ownershipPending()) return false;
+  checkAccount(owner);
+  const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+  if (HARD_DEL_COLS.every(name => state().reconcileAt[name] === today)) return false;
+  const snapshots = {};
+  try {
+    for (const name of HARD_DEL_COLS) {
+      if (state().pullErrors[name]) return false;
+      snapshots[name] = await pullCol(name, 0, owner);
+    }
+  } catch (error) {
+    checkAccount(owner);
+    store.updateSync((data, sync) => { sync.pullErrors.reconcile = message(error); });
+    return false;
+  }
+  checkAccount(owner);
+  store.updateSync((data, sync) => {
+    HARD_DEL_COLS.forEach(name => {
+      const ids = new Set(snapshots[name].map(record => record._id));
+      const pending = data._outbox.concat(sync.dead);
+      mergeCol(data, name, snapshots[name]);
+      data[name] = data[name].filter(item => ids.has(item.id) || pending.some(entry => entry.col === name && entry.id === item.id));
+      sync.reconcileAt[name] = today;
+    });
+    delete sync.pullErrors.reconcile;
+  });
   return true;
 }
-
-async function pull() {
-  if (!enabled || pulling) return;
-  pulling = true;
-  try {
-    const since = wx.getStorageSync(LASTPULL_KEY) || 0;
-    // 水位线带回退重叠：防止设备时钟偏快漏拉（见 PULL_OVERLAP_MS）
-    const querySince = since > PULL_OVERLAP_MS ? since - PULL_OVERLAP_MS : 0;
-    let maxAt = since;
-    let changed = false;
+function pull() {
+  if (!enabled) return Promise.resolve(status());
+  const owner = account();
+  if (!owner) return Promise.resolve(status());
+  if (store.ownershipPending()) return Promise.resolve(status());
+  if (pulling) return pullingOwner === owner ? pulling : Promise.reject(new Error('account_changed'));
+  pullingOwner = owner;
+  pulling = (async () => {
     for (const name of COLS) {
-      const recs = await pullCol(name, querySince).catch(() => []);
-      recs.forEach(r => { if ((r.updatedAt || 0) > maxAt) maxAt = r.updatedAt; });
-      if (mergeCol(name, recs)) changed = true;
+      checkAccount(owner);
+      const since = name === 'tags' ? 0 : Math.max(0, (state().pullAt[name] || 0) - PULL_OVERLAP_MS);
+      let records;
+      try { records = await pullCol(name, since, owner); }
+      catch (error) {
+        checkAccount(owner);
+        store.updateSync((data, sync) => { sync.pullErrors[name] = message(error); });
+        continue;
+      }
+      checkAccount(owner);
+      store.updateSync((data, sync) => {
+        if (name === 'tags') mergeTags(data, records);
+        else if (name === 'weather') mergeWeather(data, records);
+        else mergeCol(data, name, records);
+        const maxAt = records.reduce((maximum, record) => Math.max(maximum, record.updatedAt || 0), sync.pullAt[name] || 0);
+        sync.pullAt[name] = Math.min(Date.now(), maxAt);
+        delete sync.pullErrors[name];
+      });
     }
-    const wrecs = await pullCol('weather', querySince).catch(() => []);
-    wrecs.forEach(r => { if ((r.updatedAt || 0) > maxAt) maxAt = r.updatedAt; });
-    if (mergeWeather(wrecs)) changed = true;
-    const trecs = await pullCol('tags', 0).catch(() => []); // tags 单文档，全量比对
-    if (mergeTags(trecs)) changed = true;
-    if (await reconcile()) changed = true;
-    if (changed) store.save({ silent: true });
-    if (maxAt > since) wx.setStorageSync(LASTPULL_KEY, maxAt);
-  } finally {
-    pulling = false;
-  }
+    await reconcile(owner);
+    checkAccount(owner);
+    return Object.assign(status(), { pulling: false });
+  })().finally(() => { pulling = null; pullingOwner = ''; });
+  return pulling;
+}
+function conflicts() { return copy(state().conflicts); }
+function resolveConflict(key, choice) {
+  if (choice !== 'local' && choice !== 'remote') throw new Error('Choose local or remote');
+  store.updateSync((data, sync) => {
+    const item = sync.conflicts.find(record => record.key === key && !record.resolvedAt);
+    if (!item) throw new Error('Conflict not found');
+    const current = data._outbox.concat(sync.dead).find(entry => entry.col === item.col && entry.id === item.id);
+    if (!current || current.version !== item.version) throw new Error('Local change has advanced; review the latest conflict');
+    data._outbox = data._outbox.filter(entry => !(entry.col === item.col && entry.id === item.id));
+    sync.dead = sync.dead.filter(entry => !(entry.col === item.col && entry.id === item.id));
+    if (choice === 'local') {
+      data._outbox.push(Object.assign({}, current, { base: copy(item.remote), fails: 0, error: '' }));
+      if (item.col === 'tags' && !item.remote) delete sync.tagsDocId;
+    }
+    else if (item.col === 'tags') {
+      data.tags = tagsSnapshot(item.remote);
+      if (!item.remote) delete sync.tagsDocId;
+      else if (item.remoteDocId) sync.tagsDocId = item.remoteDocId;
+    }
+    else if (item.col === 'weather') {
+      const split = item.id.indexOf('@');
+      const map = data.weather[item.id.slice(0, split)] || (data.weather[item.id.slice(0, split)] = {});
+      if (item.remote) map[item.id.slice(split + 1)] = copy(item.remote);
+      else delete map[item.id.slice(split + 1)];
+    } else {
+      data[item.col] = data[item.col].filter(record => record.id !== item.id);
+      if (item.remote) data[item.col].push(copy(item.remote));
+    }
+    sync.conflicts.filter(record => !record.resolvedAt && record.col === item.col && record.id === item.id && record.version === item.version).forEach(record => { record.resolvedAt = Date.now(); record.choice = choice; });
+  });
 }
 
-// 硬删除对账：plots/seasons/tasks/memory 在云端是物理 remove，别的设备删了这里收不到事件。
-// 每天一次拉全量 id 比对：本地有、云端没有、outbox 里也没有待同步变更的，判定为别台设备已删，本地清除。
-// 任一步失败都放弃本轮对账（宁可留幽灵，不可误删）。
-async function reconcile() {
-  const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
-  if (wx.getStorageSync(RECONCILE_KEY) === today) return false;
-  wx.setStorageSync(RECONCILE_KEY, today);
-  const d = store.db();
-  const pending = {};
-  outbox().forEach(e => { pending[e.col + ':' + e.id] = true; });
-  let changed = false;
-  for (const name of HARD_DEL_COLS) {
-    let ids;
-    try {
-      const recs = await pullCol(name, 0);
-      ids = {};
-      recs.forEach(r => { ids[r._id] = true; });
-    } catch (e) { return changed; } // 拉不全就不删
-    const keep = d[name].filter(x => ids[x.id] || pending[name + ':' + x.id]);
-    if (keep.length !== d[name].length) { d[name] = keep; changed = true; }
-  }
-  return changed;
-}
-
-function status() {
-  return {
-    enabled,
-    dirty: outbox().length > 0,
-    dead: dead().length,
-    syncedAt: wx.getStorageSync('guyuji_synced_at') || 0,
-    lastPullAt: wx.getStorageSync(LASTPULL_KEY) || 0
-  };
-}
-
-module.exports = { init, login, flush, pull, status, retryDead, reconcile, profile, updateProfile, subs, subInc };
+module.exports = { init, login, flush, pull, status, retryDead, reconcile, profile, updateProfile, subs, subInc, conflicts, resolveConflict };

@@ -6,6 +6,9 @@ const CLOUD_ENV = 'cloud1-d5gzevmwkdff99eb5';
 
 const sync = require('./utils/sync.js');
 const weather = require('./utils/weather.js');
+const activity = require('./utils/activity.js');
+const chatlog = require('./utils/chatlog.js');
+const store = require('./utils/store.js');
 
 App({
   // aiModel：配置后「跟参谋说」先走云开发 AI 大模型理解（结果仍经白名单 + 确认卡片）；留空 = 纯本地规则解析
@@ -13,6 +16,7 @@ App({
   globalData: { cloudEnv: CLOUD_ENV, online: true, aiModel: null },
 
   onLaunch() {
+    activity.install(store);
     sync.init(CLOUD_ENV);
     wx.getNetworkType({
       success: (r) => { this.globalData.online = r.networkType !== 'none'; }
@@ -20,10 +24,24 @@ App({
     // 弱网兜底：网络恢复时自动同步
     wx.onNetworkStatusChange((r) => {
       this.globalData.online = r.isConnected;
-      if (r.isConnected) sync.pull().then(() => sync.flush());
+      if (r.isConnected) sync.pull().then(() => sync.flush()).then(() => this._syncRecords()).catch(() => null);
     });
     // 先静默登录建档，再增量拉取，最后把本地积压的变更推上去
-    sync.login().then(() => { this._maybeProfileSetup(); return sync.pull(); }).then(() => sync.flush());
+    sync.login().then(() => { activity.record('app_open', { source: 'system' }); if (!this._maybeLocalReview()) this._maybeProfileSetup(); return sync.pull(); }).then(() => sync.flush()).then(() => this._syncRecords()).catch(() => null);
+  },
+
+  _maybeLocalReview() {
+    if (!store.ownershipPending()) return false;
+    if (this._localReviewShown) return true;
+    this._localReviewShown = true;
+    wx.showModal({
+      title: '旧账本还在',
+      content: '本机旧账本已单独保留，没有删除。它的账号归属未确认，暂不显示在当前账号下，也不会自动上传。请到「我的 → 本机待认领数据」核对。',
+      confirmText: '去核对',
+      cancelText: '稍后',
+      success: response => { if (response.confirm) wx.switchTab({ url: '/pages/mine/mine' }); }
+    });
+    return true;
   },
 
   // 新用户（头像昵称都为空）首次登录拉起资料设置页；设置/跳过后置标记，不再打扰。
@@ -40,14 +58,25 @@ App({
   },
 
   onShow() {
-    sync.flush();
+    activity.record('app_open', { source: 'system' });
+    sync.flush().then(() => this._syncRecords()).catch(() => null);
     // 天气兜底：每天首次打开时补昨日/缺失天气（不依赖云函数定时触发器）
-    sync.login().then(() => weather.bootFill()).catch(() => null);
+    sync.login().then(() => { if (!this._maybeLocalReview()) return weather.bootFill(); }).catch(() => null);
   },
 
   // store 每次写入后调用，做节流同步
   onDataChanged() {
     clearTimeout(this._syncTimer);
-    this._syncTimer = setTimeout(() => sync.flush(), 3000);
+    this._syncTimer = setTimeout(() => sync.flush().then(() => this._syncRecords()).catch(() => null), 3000);
+  },
+
+  _syncRecords() {
+    const state = sync.status();
+    const failed = !!(state.dead || state.failed || state.pullError || state.conflicts);
+    if (failed && !this._syncFailed) activity.record('sync_failed', { source: 'system', status: state.conflicts ? 'conflict' : state.pullError ? 'pull_failed' : 'upload_failed' });
+    if (!failed && this._syncFailed) activity.record('sync_recovered', { source: 'system', status: 'synced' });
+    this._syncFailed = failed;
+    const chatSync = typeof chatlog.flush === 'function' ? chatlog.flush() : Promise.resolve();
+    return Promise.all([chatSync, activity.flush()]);
   }
 });

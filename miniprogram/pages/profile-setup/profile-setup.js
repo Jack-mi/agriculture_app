@@ -3,7 +3,7 @@
 const sync = require('../../utils/sync.js');
 
 Page({
-  data: { nickName: '', avatarUrl: '' },
+  data: { nickName: '', avatarUrl: '', saving: false },
 
   onChooseAvatar(e) { this.setData({ avatarUrl: e.detail.avatarUrl }); },
   onNick(e) { this.setData({ nickName: e.detail.value }); },
@@ -13,14 +13,17 @@ Page({
   },
 
   async done() {
+    if (this.data.saving) return;
     const { nickName, avatarUrl } = this.data;
     if (nickName.trim() || avatarUrl) {
+      this.setData({ saving: true });
       wx.showLoading({ title: '保存中', mask: true });
-      await sync.updateProfile({ nickName, avatarUrl });
-      wx.hideLoading();
+      try { await sync.updateProfile({ nickName, avatarUrl }); }
+      catch (error) { wx.showToast({ title: '保存未完成，请重试', icon: 'none' }); return; }
+      finally { wx.hideLoading(); this.setData({ saving: false }); }
     }
     this.back();
   },
 
-  skip() { this.back(); }
+  skip() { if (!this.data.saving) this.back(); }
 });

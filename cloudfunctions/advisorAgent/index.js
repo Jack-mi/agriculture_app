@@ -6,10 +6,12 @@
 const cloud = require('wx-server-sdk');
 const https = require('https');
 const { DOCS, PESTICIDES, BLOCKED, STAGES } = require('./kb');
+const { createRecords } = require('./records');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 const _ = db.command;
+const records = createRecords(db);
 
 const COST_CATS = ['agri', 'mach', 'trans', 'labor', 'asset'];
 const MATERIAL_TYPES = ['种子', '农药', '化肥', '其他'];
@@ -609,7 +611,9 @@ async function callDS(cfg, messages, tools) {
   };
   const r = await postJSON(base + '/chat/completions', { authorization: 'Bearer ' + cfg.apiKey }, JSON.stringify(body));
   if (r.status !== 200) throw new Error('upstream ' + r.status + ': ' + (r.body || '').slice(0, 300));
-  return JSON.parse(r.body);
+  const response = JSON.parse(r.body);
+  cfg.actualModel = String(response.model || cfg.model || 'deepseek-flash');
+  return response;
 }
 
 // 一次请求里，总管和子代理加起来最多 20 次模型调用。
@@ -653,11 +657,8 @@ async function runExpert(cfg, spec, request, context, openid, drafts, budget, re
   return { answer: last || '这轮工具用完了，先按已经查到的说', drafted: true };
 }
 
-exports.main = async (event) => {
-  const openid = (cloud.getWXContext() || {}).OPENID || '';
-  if (!openid) return { ok: false, reason: 'noauth' };
+async function runAgent(event, openid, cfg) {
   if (!(await rateLimit(openid, 'agent', RL_CAP))) return { ok: false, reason: 'ratelimit' };
-  const cfg = await cfgDoc(openid);
   if (!cfg || !cfg.apiKey) return { ok: false, reason: 'nokey' };
 
   const message = String(event.message || '').trim();
@@ -682,6 +683,7 @@ exports.main = async (event) => {
   const progress = async () => {
     if (!reqId) return;
     try { await db.collection('advisorProgress').doc(openid).set({ data: { reqId, trace: toolTrace.slice(-30), updatedAt: Date.now() } }); } catch (e) {}
+    await records.progress(openid, reqId, cfg.model || 'deepseek-flash', toolTrace);
   };
   try {
     for (let i = 0; i < MODEL_BUDGET && budget.n > 0; i++) {
@@ -725,4 +727,28 @@ exports.main = async (event) => {
   } catch (e) {
     return { ok: false, reason: 'model', message: String(e.message || e).slice(0, 300), actions: drafts, toolTrace };
   }
+}
+
+exports.main = async (event) => {
+  event = event || {};
+  const openid = (cloud.getWXContext() || {}).OPENID || '';
+  if (!openid) return { ok: false, reason: 'noauth' };
+  if (event.expectedOpenid && event.expectedOpenid !== openid) return { ok: false, reason: 'account_changed' };
+  let admission;
+  let cfg;
+  try {
+    cfg = await cfgDoc(openid);
+    admission = await records.begin(openid, event, cfg && [cfg.apiKey]);
+  }
+  catch (error) { return { ok: false, reason: 'storage' }; }
+  if (!admission.ok) return admission;
+  if (!admission.started) return admission.result || { ok: false, reqId: admission.reqId, reason: admission.status, status: admission.status };
+  event = Object.assign({}, event, { reqId: admission.reqId });
+  let result;
+  try {
+    await records.progress(openid, admission.reqId, cfg && cfg.model || 'deepseek-flash', []);
+    result = await runAgent(event, openid, cfg);
+  } catch (error) { result = { ok: false, reason: /timeout/i.test(error.message || '') ? 'timeout' : 'model' }; }
+  try { return await records.finish(openid, admission.reqId, result, cfg && (cfg.actualModel || cfg.model) || 'deepseek-flash', cfg && [cfg.apiKey]); }
+  catch (error) { return { ok: false, reqId: admission.reqId, reason: 'storage', status: 'running' }; }
 };

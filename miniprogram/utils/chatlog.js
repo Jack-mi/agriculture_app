@@ -1,72 +1,283 @@
-// 参谋对话按微信账户保存。
-// 本机 Storage 跟小程序用户隔离，重开立刻能看到；云端 advisorThreads 按 openid 再存一份，换机也能拉回来。
 const OPENID_KEY = 'guyuji_openid';
-const LOCAL_KEY = 'guyuji_chat_threads';
+const LEGACY_KEY = 'guyuji_chat_threads';
+const OWNER_KEY = 'guyuji_chat_legacy_owner';
+const PREFIX = 'guyuji_chat_v2_';
+const flushing = {};
+const localErrors = {};
 
-function openid() {
-  try { return wx.getStorageSync(OPENID_KEY) || ''; } catch (e) { return ''; }
-}
+function owner() { return wx.getStorageSync(OPENID_KEY) || ''; }
+function storageKey(account) { return PREFIX + account; }
+function clone(value) { return JSON.parse(JSON.stringify(value)); }
 function threadKey(ctx) {
   ctx = ctx || {};
-  const raw = ctx.taskId ? ('t_' + ctx.taskId) : ctx.seasonId ? ('s_' + ctx.seasonId) : 'g';
+  const raw = ctx.threadKey || (ctx.taskId ? 't_' + ctx.taskId : ctx.seasonId ? 's_' + ctx.seasonId : 'g');
   return String(raw).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
 }
-function bucket() {
-  try { return wx.getStorageSync(LOCAL_KEY) || {}; } catch (e) { return {}; }
+function state(account) {
+  if (!account) { const error = new Error('请先登录后保存对话'); error.code = 'noauth'; throw error; }
+  const saved = wx.getStorageSync(storageKey(account));
+  return saved ? clone(saved) : { threads: {}, outbox: [], actions: {}, migrated: false, error: '', version: '1' };
 }
-function slimMsgs(msgs) {
-  return (msgs || []).filter(m => m && !m.thinking).slice(-40).map(m => {
-    const c = {
-      id: m.id, role: m.role, text: m.text || '',
-      reasoning: m.reasoning || '', reasonOpen: !!m.reasonOpen
-    };
-    if (m.img) c.img = m.img;
-    if (m.list) c.list = m.list;
-    if (m.cards && m.cards.length) c.cards = m.cards;
-    if (m.trace && m.trace.length) c.trace = m.trace;
-    return c;
+function write(account, value) {
+  try { wx.setStorageSync(storageKey(account), clone(value)); delete localErrors[account]; }
+  catch (error) { localErrors[account] = 'local_storage'; error.code = 'local_storage'; throw error; }
+}
+function slimMessage(message, cards, timestamp) {
+  const result = { id: message.id, role: ['me', 'user'].includes(message.role) ? 'me' : 'ai', text: String(message.text || message.content || ''), at: message.at || timestamp, reqId: message.reqId || '', source: message.source || (['me', 'user'].includes(message.role) ? 'manual' : 'ai'), status: message.status || '' };
+  if (message.kind === 'image' || message.img) { result.kind = 'image'; if (!result.text) result.text = '查看图片'; }
+  if (message.model) result.model = message.model;
+  if (message.toolNames) result.toolNames = message.toolNames;
+  if (message.cards) result.cards = message.cards.map(view => {
+    const full = cards && cards[view.id] || view;
+    if (!full.type) return null;
+    return { id: full.id, type: full.type, tag: full.tag || '', tagCls: full.tagCls || '', title: full.title || '', rows: full.rows || [], warn: full.warn || '', ok: full.ok === undefined ? '' : full.ok, state: view.state || full.state || 'open', payload: full.payload || {}, reqId: full.reqId || '', actionId: full.actionId || '' };
+  }).filter(Boolean);
+  return result;
+}
+function queue(value, operation) {
+  const index = value.outbox.findIndex(item => item.id === operation.id);
+  if (index < 0) value.outbox.push(operation);
+  else value.outbox[index] = operation;
+}
+function mergeMessages(previous, incoming) {
+  const all = {};
+  (previous || []).forEach(message => { all[message.id] = message; });
+  (incoming || []).forEach(message => {
+    const prior = all[message.id];
+    if (prior && prior.reqId && prior.role === 'ai' && prior.status === 'succeeded' && message.status !== 'succeeded') return;
+    all[message.id] = message;
   });
+  const completed = new Set(Object.values(all).filter(message => message.role === 'ai' && message.reqId && message.status === 'succeeded').map(message => message.reqId));
+  return Object.values(all).filter(message => !(message.role === 'ai' && message.reqId && message.status !== 'succeeded' && completed.has(message.reqId))).sort((first, second) => first.at - second.at || first.id.localeCompare(second.id));
+}
+function putLocal(value, key, pack, upload) {
+  const existing = value.threads[key] || {};
+  const timestamp = pack.updatedAt || Date.now();
+  const messages = (pack.msgs || []).filter(message => message && !message.thinking && !(message.id === 'm0' && message.prompts)).map((message, index) => {
+    const previous = (existing.msgs || []).find(item => item.id === message.id);
+    return slimMessage(message, pack.cards, message.at || previous && previous.at || timestamp + index);
+  });
+  const merged = mergeMessages(existing.msgs, messages);
+  const cards = Object.assign({}, existing.cards || {});
+  messages.forEach(message => (message.cards || []).forEach(full => { cards[full.id] = full; }));
+  value.threads[key] = { threadKey: key, msgs: merged, cards, requests: existing.requests || {}, updatedAt: Math.max(timestamp, existing.updatedAt || 0), cursor: existing.cursor || null, hasMore: !!existing.hasMore };
+  if (upload) messages.forEach(message => {
+    if (message.role === 'ai' && message.reqId && message.status !== 'succeeded') return;
+    const prior = (existing.msgs || []).find(item => item.id === message.id);
+    if (!prior || prior.text !== message.text || prior.status !== message.status || JSON.stringify(prior.cards || []) !== JSON.stringify(message.cards || [])) queue(value, { id: 'message:' + key + ':' + message.id, action: 'putMessages', threadKey: key, messages: [message] });
+  });
+  return value.threads[key];
+}
+function migrate(account) {
+  const value = state(account);
+  if (value.migrated) return value;
+  const legacyOwner = wx.getStorageSync(OWNER_KEY);
+  if (legacyOwner === account) {
+    const legacy = wx.getStorageSync(LEGACY_KEY) || {};
+    Object.keys(legacy).forEach(key => { if (!value.threads[key] || !value.threads[key].deleted) putLocal(value, key, legacy[key], true); });
+  }
+  value.migrated = true;
+  write(account, value);
+  return value;
+}
+function legacyStatus() {
+  const account = owner();
+  const legacy = wx.getStorageSync(LEGACY_KEY) || {};
+  const legacyOwner = wx.getStorageSync(OWNER_KEY);
+  return { quarantined: !!Object.keys(legacy).length && !legacyOwner, belongsToCurrent: !!account && legacyOwner === account };
+}
+function confirmLegacyOwnership() {
+  const account = owner();
+  if (!account) throw new Error('noauth');
+  const previous = wx.getStorageSync(OWNER_KEY);
+  if (previous && previous !== account) throw new Error('account_changed');
+  wx.setStorageSync(OWNER_KEY, account);
+  const value = state(account);
+  value.migrated = false;
+  write(account, value);
+  migrate(account);
+  return flush();
+}
+function clearLegacy(account, thread) {
+  if (wx.getStorageSync(OWNER_KEY) !== account) return;
+  const legacy = wx.getStorageSync(LEGACY_KEY) || {};
+  if (thread) delete legacy[thread];
+  else Object.keys(legacy).forEach(key => delete legacy[key]);
+  wx.setStorageSync(LEGACY_KEY, legacy);
 }
 function load(ctx) {
-  const all = bucket();
-  return all[threadKey(ctx)] || null;
+  const account = owner();
+  if (!account) return null;
+  const pack = migrate(account).threads[threadKey(ctx)];
+  return pack && !pack.deleted ? pack : null;
 }
 function save(ctx, pack) {
+  const account = owner();
+  const value = migrate(account);
   const key = threadKey(ctx);
-  const all = bucket();
-  const rec = {
-    threadKey: key,
-    msgs: slimMsgs(pack.msgs),
-    history: (pack.history || []).slice(-12),
-    cards: pack.cards || {},
-    updatedAt: Date.now()
-  };
-  all[key] = rec;
-  try { wx.setStorageSync(LOCAL_KEY, all); } catch (e) {}
-  pushCloud(key, rec);
-  return rec;
+  if (value.threads[key] && value.threads[key].deleted) { const error = new Error('对话已删除，请新建对话'); error.code = 'thread_deleted'; throw error; }
+  const record = putLocal(value, key, pack, true);
+  write(account, value);
+  return record;
 }
-function cloudDb() {
-  if (!openid() || !wx.cloud || !wx.cloud.database) return null;
-  try { return wx.cloud.database(); } catch (e) { return null; }
+function call(action, data) {
+  if (!wx.cloud || !wx.cloud.callFunction) return Promise.reject(new Error('offline'));
+  return wx.cloud.callFunction({ name: 'userRecords', data: Object.assign({}, data || {}, { action, expectedOpenid: owner() }) }).then(response => {
+    const result = response && response.result;
+    if (!result || !result.ok) { const error = new Error(result && result.reason || 'upload_failed'); error.code = result && result.reason || 'upload_failed'; throw error; }
+    return result;
+  });
 }
-function pushCloud(key, rec) {
-  const db = cloudDb();
-  if (!db) return;
-  const col = db.collection('advisorThreads');
-  const data = { threadKey: key, msgs: rec.msgs, history: rec.history, cards: rec.cards, updatedAt: rec.updatedAt };
-  col.where({ threadKey: key }).limit(1).get().then(r => {
-    const id = r.data && r.data[0] && r.data[0]._id;
-    if (id) return col.doc(id).update({ data: data });
-    return col.add({ data: data });
-  }).catch(() => null);
+function status() {
+  const account = owner();
+  if (!account) return { pending: 0, error: 'noauth' };
+  const value = state(account);
+  return { pending: value.outbox.length, error: localErrors[account] || value.error || '' };
 }
-function pull(ctx) {
-  const db = cloudDb();
-  if (!db) return Promise.resolve(null);
-  return db.collection('advisorThreads').where({ threadKey: threadKey(ctx) }).limit(1).get()
-    .then(r => (r.data && r.data[0]) || null)
-    .catch(() => null);
+function flush() {
+  const account = owner();
+  if (!account) return Promise.resolve({ pending: 0, error: 'noauth' });
+  if (flushing[account]) return flushing[account];
+  flushing[account] = (async () => {
+    migrate(account);
+    while (owner() === account) {
+      const value = state(account);
+      const operation = value.outbox[0];
+      if (!operation) break;
+      try {
+        const result = await call(operation.action, operation);
+        if (owner() !== account) break;
+        if (operation.action === 'putMessages' && (!Array.isArray(result.acceptedIds) || !result.acceptedIds.includes(operation.messages[0].id))) throw new Error('not_accepted');
+        const latest = state(account);
+        latest.outbox = latest.outbox.filter(item => item.id !== operation.id || JSON.stringify(item) !== JSON.stringify(operation));
+        latest.error = '';
+        write(account, latest);
+      } catch (error) {
+        const latest = state(account);
+        latest.error = error.code || 'upload_failed';
+        write(account, latest);
+        break;
+      }
+    }
+    if (owner() === account && !state(account).outbox.length) clearLegacy(account);
+    return owner() === account ? status() : { pending: state(account).outbox.length, error: 'account_changed' };
+  })().finally(() => { delete flushing[account]; });
+  return flushing[account];
+}
+async function pull(ctx, older) {
+  const account = owner();
+  if (!account) return null;
+  migrate(account);
+  const key = threadKey(ctx);
+  const prior = state(account).threads[key] || {};
+  if (prior.deleted) return null;
+  const result = await call('getMessages', { threadKey: key, cursor: older ? prior.cursor : undefined, limit: 30 });
+  if (owner() !== account) return null;
+  const value = state(account);
+  if (value.threads[key] && value.threads[key].deleted) return null;
+  if (result.deleted) { value.threads[key] = { deleted: true }; value.outbox = value.outbox.filter(item => item.threadKey !== key); write(account, value); return null; }
+  const messages = (result.items || []).map(message => Object.assign({}, message, { role: message.role === 'user' ? 'me' : 'ai' }));
+  const pack = putLocal(value, key, { msgs: messages, updatedAt: prior.updatedAt || Date.now() }, false);
+  pack.cursor = result.nextCursor;
+  pack.hasMore = !!result.nextCursor;
+  write(account, value);
+  return pack;
+}
+function trackRequest(ctx, reqId, source, input) {
+  const account = owner();
+  const value = migrate(account);
+  const key = threadKey(ctx);
+  const pack = value.threads[key] || { threadKey: key, msgs: [], cards: {}, requests: {} };
+  if (pack.deleted) throw new Error('thread_deleted');
+  if (input && (input.expectedOpenid !== account || input.reqId !== reqId || input.ctxKey !== key)) throw new Error('account_changed');
+  pack.requests = pack.requests || {};
+  const prior = pack.requests[reqId] || {};
+  const savedInput = input && !input.image ? clone({ message: input.message, context: input.context, history: input.history, reqId: input.reqId, ctxKey: input.ctxKey, source: input.source, expectedOpenid: input.expectedOpenid }) : null;
+  if (prior.input && savedInput && JSON.stringify(prior.input) !== JSON.stringify(savedInput)) throw new Error('id_conflict');
+  pack.requests[reqId] = Object.assign({}, prior, { reqId, at: prior.at || Date.now(), status: prior.status || 'running', source: source || prior.source || 'manual', kind: input && input.image ? 'image' : prior.kind || 'text' });
+  if (savedInput) pack.requests[reqId].input = savedInput;
+  value.threads[key] = pack;
+  write(account, value);
+}
+function requestInput(ctx, reqId) {
+  const pack = load(ctx);
+  const request = pack && pack.requests && pack.requests[reqId];
+  if (!request || !request.input || request.input.expectedOpenid !== owner()) return null;
+  return clone(request.input);
+}
+async function recover(ctx, cursor) {
+  const account = owner();
+  const result = await call('getRequests', { threadKey: threadKey(ctx), limit: 30, cursor });
+  if (owner() !== account) return { items: [], nextCursor: null };
+  const value = state(account);
+  const pack = value.threads[threadKey(ctx)];
+  if (pack && !pack.deleted) {
+    pack.requests = pack.requests || {};
+    (result.items || []).forEach(record => { pack.requests[record.reqId] = Object.assign({}, pack.requests[record.reqId] || {}, { reqId: record.reqId, status: record.status, at: record.startedAt }); });
+    write(account, value);
+  }
+  return result;
+}
+function actionKey(card) { return card.actionId || 'legacy:' + card.id; }
+function cardThread(card) {
+  const value = state(owner());
+  return Object.keys(value.threads).find(key => value.threads[key].cards && value.threads[key].cards[card.id]) || 'g';
+}
+async function claimAction(card) {
+  const account = owner();
+  await flush();
+  const actionId = actionKey(card);
+  const beforeCall = state(account).actions[actionId];
+  const result = await call('claimAction', { actionId, reqId: card.reqId || '', cardId: card.id, threadKey: cardThread(card), claimToken: beforeCall && beforeCall.claimToken });
+  if (owner() !== account) throw new Error('account_changed');
+  const value = state(account);
+  const local = value.actions[actionId];
+  if (result.claimed) {
+    value.actions[actionId] = Object.assign({}, local, { actionId, claimToken: result.claimToken, status: 'claimed' });
+    write(account, value);
+  } else if (local && local.status === 'completed') {
+    queue(value, { id: 'finish:' + actionId, action: 'finishAction', actionId, claimToken: local.claimToken, status: 'completed', targets: local.targets || [] });
+    write(account, value);
+  }
+  return result;
+}
+function finishAction(card, claimToken, status, targets) {
+  const account = owner();
+  const value = state(account);
+  const actionId = actionKey(card);
+  value.actions[actionId] = Object.assign({}, value.actions[actionId], { actionId, claimToken, status, targets: targets || [] });
+  queue(value, { id: 'finish:' + actionId, action: 'finishAction', actionId, claimToken, status, targets: targets || [] });
+  write(account, value);
+  return flush();
+}
+function actionReceipt(card) { return state(owner()).actions[actionKey(card)] || null; }
+function prepareLocal(card, receipt) {
+  const account = owner();
+  const value = state(account);
+  value.actions[actionKey(card)] = Object.assign({}, value.actions[actionKey(card)], receipt);
+  write(account, value);
+}
+function targetsPresent(card, readTarget) {
+  const receipt = actionReceipt(card);
+  return receipt && receipt.targets && receipt.targets.length && receipt.targets.every(target => readTarget(target, actionKey(card)));
+}
+async function reconcileAction(card) {
+  await flush();
+  return call('reconcileAction', { actionId: actionKey(card) });
+}
+async function rejectAction(card) {
+  return call('rejectAction', { actionId: actionKey(card), reqId: card.reqId || '', cardId: card.id, threadKey: cardThread(card) });
+}
+function deleteThread(ctx) {
+  const account = owner();
+  const value = migrate(account);
+  const key = threadKey(ctx);
+  value.threads[key] = { deleted: true, deletedAt: Date.now() };
+  value.outbox = value.outbox.filter(item => item.threadKey !== key);
+  queue(value, { id: 'delete:' + key, action: 'deleteThread', threadKey: key });
+  write(account, value);
+  clearLegacy(account, key);
+  return flush();
 }
 
-module.exports = { threadKey, load, save, pull };
+module.exports = { threadKey, load, save, pull, flush, retry: flush, status, call, trackRequest, requestInput, recover, claimAction, finishAction, rejectAction, reconcileAction, deleteThread, actionKey, actionReceipt, prepareLocal, targetsPresent, legacyStatus, confirmLegacyOwnership, LEGACY_KEY, PREFIX };

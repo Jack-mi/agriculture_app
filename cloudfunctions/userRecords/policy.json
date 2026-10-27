@@ -1,0 +1,22 @@
+{
+  "version": "1",
+  "collections": {
+    "advisorThreads": { "read": false, "write": false },
+    "advisorMessages": { "read": false, "write": false },
+    "advisorRequests": { "read": false, "write": false },
+    "advisorActions": { "read": false, "write": false },
+    "userEvents": { "read": false, "write": false }
+  },
+  "retention": {
+    "automaticDeletion": false,
+    "userDeletion": ["deleteThread", "deleteUserEvents"],
+    "actionReceipts": "Retain minimal idempotency and target receipts after thread deletion to prevent repeated business writes.",
+    "backups": "Live deletion does not erase retained encrypted backups; backup expiry and access are managed separately."
+  },
+  "indexes": {
+    "advisorMessages": [["_openid", "threadKey", "orderKey"]],
+    "advisorThreads": [["_openid", "orderKey"]],
+    "advisorRequests": [["_openid", "threadKey", "orderKey"]],
+    "userEvents": [["_openid", "orderKey"]]
+  }
+}
