@@ -5,7 +5,8 @@ const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 const { createAdmin, ROOT } = require('./cloud-admin');
 
-function probe() {
+function probe(options) {
+  options = options || {};
   const admin = createAdmin();
   const name = 'recordsProbe' + Date.now().toString(36);
   const secret = crypto.randomBytes(32).toString('hex');
@@ -15,6 +16,7 @@ function probe() {
   let created = false;
   try {
     fs.copyFileSync(path.join(ROOT, 'cloudfunctions/userRecords/service.js'), path.join(directory, 'service.js'));
+    fs.copyFileSync(path.join(ROOT, 'cloudfunctions/userRecords/error-info.js'), path.join(directory, 'error-info.js'));
     fs.copyFileSync(path.join(ROOT, 'cloudfunctions/advisorAgent/records.js'), path.join(directory, 'records.js'));
     fs.copyFileSync(path.join(ROOT, 'cloudfunctions/userRecords/package.json'), path.join(directory, 'package.json'));
     fs.writeFileSync(path.join(directory, 'index.js'), `const cloud = require('wx-server-sdk');
@@ -26,6 +28,26 @@ if(event.secret!==${JSON.stringify(secret)})return {ok:false,reason:'noauth'};
 const db=cloud.database(),service=createService(db),records=createRecords(db);
 const first=${JSON.stringify(owners[0])},second=${JSON.stringify(owners[1])},at=Date.now();
 try{
+if(${options.logsOnly === true}){
+const event={id:'log_fixture',name:'runtime_error',at,source:'test',status:'failed',version:'1',appVersion:'0.11.1',envVersion:'trial',diagnostic:{stage:'voice.recognize',code:'unknown',nativeCode:'-30003'}};
+const firstPut=await service.dispatch(first,{action:'putEvents',events:[event]});
+await service.dispatch(first,{action:'putEvents',events:[event]});
+const before=await service.dispatch(first,{action:'getEvents'});
+const other=await service.dispatch(second,{action:'getEvents'});
+let denied=false;
+try{await service.dispatch(first,{action:'putEvents',events:[Object.assign({},event,{id:'bad',diagnostic:{stage:'voice.recognize',code:'unknown',message:'fixture forbidden'}})]})}catch(error){denied=error.code==='badargs'}
+const oldId=require('crypto').createHash('sha256').update(first+'expired').digest('hex');
+await db.collection('userEvents').doc(oldId).set({data:{_openid:first,id:'expired',name:'runtime_error',expiresAt:at-1,at:at-15*86400000,source:'test',version:'1'}});
+await service.dispatch(first,{action:'putEvents',events:[event]});
+const expired=await db.collection('userEvents').doc(oldId).get().then(()=>false).catch(()=>true);
+const reqId='probeDiagnosticRequest';
+await records.begin(first,{message:'fixture only',reqId,threadKey:'probe_diagnostic',source:'test'},[]);
+const diagnostic={stage:'ai.tool',code:'upstream',httpStatus:503};
+const final=await records.finish(first,reqId,{ok:true,reply:'fixture only',diagnostics:[diagnostic,diagnostic]},'fixture',[]);
+const saved=await service.dispatch(first,{action:'getRequest',reqId});
+const checks={logStored:firstPut.acceptedIds.includes(event.id),logIdempotence:before.items.length===1,nativeCodePreserved:before.items[0].diagnostic.nativeCode==='-30003',serverExpiry:before.items[0].expiresAt>=at+14*86400000,foreignOwnerDenied:other.items.length===0,sensitiveFieldDenied:denied,lazyCleanup:expired,aiToolDiagnosticRetained:!!saved.request&&saved.request.diagnostics.length===1&&saved.request.diagnostics[0].httpStatus===503&&final.diagnostics.length===1};
+return {ok:Object.values(checks).every(Boolean),checks};
+}
 const messages=Array.from({length:65},(_,index)=>({id:'m'+index,role:'me',text:'isolated probe '+index,at:at+index,source:'test'}));
 for(let offset=0;offset<messages.length;offset+=30)await service.dispatch(first,{action:'putMessages',threadKey:'probe',messages:messages.slice(offset,offset+30)});
 const page=await service.dispatch(first,{action:'getMessages',threadKey:'probe',limit:30});
@@ -40,9 +62,9 @@ const foreign=await service.dispatch(second,{action:'getRequest',reqId:'probeReq
 const checks={pagination:page.items.length===30&&next.items.length===30&&page.nextCursor!==next.nextCursor,isolation:other.items.length===0&&foreign.request===null,eventReceipt:events.acceptedIds.includes('event1'),durableRequest:begin.started&&final.ok&&!repeat.started};
 return {ok:Object.values(checks).every(Boolean),checks};
 }catch(error){return {ok:false,stage:'probe',code:error.code||error.errCode||'',message:String(error.message).slice(0,400)}}
-finally{for(const collection of ['advisorThreads','advisorMessages','advisorRequests','advisorActions','userEvents'])for(const owner of [first,second])await db.collection(collection).where({_openid:owner}).remove();}
+finally{for(const collection of ['advisorThreads','advisorMessages','advisorRequests','advisorActions','userEvents'])for(const owner of [first,second]){await db.collection(collection).where({_openid:owner}).remove();const count=await db.collection(collection).where({_openid:owner}).count();if(count.total!==0)throw new Error('probe_cleanup_failed');}}
 };`);
-    execFileSync('zip', ['-q', '-r', filename, 'index.js', 'records.js', 'service.js', 'package.json'], { cwd: directory });
+    execFileSync('zip', ['-q', '-r', filename, 'index.js', 'records.js', 'service.js', 'error-info.js', 'package.json'], { cwd: directory });
     const original = admin.cloud('scf', 'GetFunction', { FunctionName: 'login', Namespace: admin.env, ShowCode: 'FALSE' }, '2018-04-16');
     admin.cloud('tcb', 'CreateFunction', { FunctionName: name, EnvId: admin.env, Stamp: 'MINI_QCBASE', Code: { ZipFile: fs.readFileSync(filename).toString('base64') }, CodeSource: 'ZipFile', Handler: 'index.main', InstallDependency: 'TRUE', Runtime: original.Runtime, Role: original.Role, Timeout: 60, MemorySize: 256 });
     created = true;
@@ -54,8 +76,8 @@ finally{for(const collection of ['advisorThreads','advisorMessages','advisorRequ
     }
     if (!active) throw new Error('测试函数尚未可用');
     const result = admin.cloud('scf', 'Invoke', { FunctionName: name, Namespace: admin.env, InvocationType: 'RequestResponse', ClientContext: JSON.stringify({ secret }) }, '2018-04-16').Result;
-    const receipt = { at: new Date().toISOString(), ...JSON.parse(result.RetMsg), productionUserWrites: 0 };
-    fs.writeFileSync(path.join(os.homedir(), '.local/share/agriculture/records-probe-status.json'), JSON.stringify(receipt, null, 2), { mode: 0o600 });
+    const receipt = { at: new Date().toISOString(), ...JSON.parse(result.RetMsg), cleanup: true, productionUserWrites: 0 };
+    fs.writeFileSync(path.join(os.homedir(), '.local/share/agriculture', options.logsOnly ? 'log-probe-status.json' : 'records-probe-status.json'), JSON.stringify(receipt, null, 2), { mode: 0o600 });
     return receipt;
   } finally {
     if (created) admin.cloud('tcb', 'DeleteFunction', { EnvId: admin.env, FunctionName: name });
@@ -64,7 +86,7 @@ finally{for(const collection of ['advisorThreads','advisorMessages','advisorRequ
 }
 
 if (require.main === module) {
-  try { const receipt = probe(); console.log(JSON.stringify(receipt)); if (!receipt.ok) process.exitCode = 1; } catch (error) { console.error(error.message); process.exitCode = 1; }
+  try { const receipt = probe({ logsOnly: process.argv.includes('--logs-only') }); console.log(JSON.stringify(receipt)); if (!receipt.ok) process.exitCode = 1; } catch (error) { console.error('隔离记录探针未通过；请核对私有回执和云函数状态。'); process.exitCode = 1; }
 }
 
 module.exports = { probe };

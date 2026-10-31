@@ -9,6 +9,7 @@ const weather = require('./utils/weather.js');
 const activity = require('./utils/activity.js');
 const chatlog = require('./utils/chatlog.js');
 const store = require('./utils/store.js');
+const diagnostics = require('./utils/diagnostics.js');
 
 App({
   // aiModel：配置后「跟参谋说」先走云开发 AI 大模型理解（结果仍经白名单 + 确认卡片）；留空 = 纯本地规则解析
@@ -27,7 +28,13 @@ App({
       if (r.isConnected) sync.pull().then(() => sync.flush()).then(() => this._syncRecords()).catch(() => null);
     });
     // 先静默登录建档，再增量拉取，最后把本地积压的变更推上去
-    sync.login().then(() => { activity.record('app_open', { source: 'system' }); if (!this._maybeLocalReview()) this._maybeProfileSetup(); return sync.pull(); }).then(() => sync.flush()).then(() => this._syncRecords()).catch(() => null);
+    sync.login().then(() => { this._recordOpen(); this._newAccountNotice(); if (sync.manuallyLoggedOut() || this._deletedNotice()) return null; if (!this._maybeLocalReview()) this._maybeProfileSetup(); return sync.pull(); }).then(() => sync.flush()).then(() => this._syncRecords()).catch(() => null);
+  },
+
+  _newAccountNotice() {
+    if (!wx.getStorageSync('guyuji_account_created_notice')) return;
+    wx.removeStorageSync('guyuji_account_created_notice');
+    wx.showToast({ title: '已创建微信专属账号', icon: 'none' });
   },
 
   _maybeLocalReview() {
@@ -58,11 +65,30 @@ App({
   },
 
   onShow() {
-    activity.record('app_open', { source: 'system' });
+    this._recordOpen();
     sync.flush().then(() => this._syncRecords()).catch(() => null);
     // 天气兜底：每天首次打开时补昨日/缺失天气（不依赖云函数定时触发器）
-    sync.login().then(() => { if (!this._maybeLocalReview()) return weather.bootFill(); }).catch(() => null);
+    sync.login().then(() => { if (sync.manuallyLoggedOut() || this._deletedNotice()) return null; if (!this._maybeLocalReview()) return weather.bootFill(); }).catch(() => null);
   },
+
+  _deletedNotice() {
+    if (sync.accountState().status !== 'deleted') return false;
+    if (this._deletedShown) return true;
+    this._deletedShown = true;
+    wx.showModal({ title: '账号已注销', content: '云端账号已注销，旧本机数据不会自动上传。请到「我的」选择是否重新使用空白账号。', showCancel: false });
+    return true;
+  },
+
+  _recordOpen() {
+    const account = wx.getStorageSync('guyuji_openid') || '';
+    if (this._openAccount === account && Date.now() - this._openedAt < 30000) return;
+    this._openAccount = account;
+    this._openedAt = Date.now();
+    activity.record('app_open', { source: 'system' });
+  },
+
+  onError(error) { diagnostics.report('app.error', error); },
+  onUnhandledRejection(event) { diagnostics.report('app.unhandled', event && event.reason); },
 
   // store 每次写入后调用，做节流同步
   onDataChanged() {

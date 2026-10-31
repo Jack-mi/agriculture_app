@@ -11,8 +11,9 @@
       <view class="flex1">
         <input class="nick" type="nickname" value="{{profile.nickName}}" placeholder="点这里用微信昵称" placeholder-class="nick-ph"
                bindblur="onNickBlur" bindconfirm="onNickBlur" confirm-type="done" />
-        <!-- 登录是无感的（账号=微信本身，没有退出登录），这里只报状态；没连上时点一下重连 -->
+        <!-- 账号跟随当前微信；本机退出只暂停此设备的登录与同步，不删除云端数据 -->
         <view class="muted" style="color:{{login.ok ? 'var(--green)' : 'var(--sub)'}}" bindtap="relogin">{{login.state}}</view>
+        <view wx:if="{{login.ok}}" class="muted" style="font-size:24rpx">数据跟随当前微信，换机自动恢复</view>
       </view>
     </view>
   </view>
@@ -77,6 +78,24 @@
     <view class="item" bindtap="dataPrivacy">
       <view class="it-ic"><image class="it-img" src="/assets/icons/info_green.svg" /></view>
       <view class="flex1"><view class="it">数据与隐私</view><view class="muted" style="font-size:26rpx">查看保存范围与删除方式</view></view>
+      <text class="muted">›</text>
+    </view>
+
+    <view wx:if="{{accountLifecycle.status === 'closing'}}" class="item" bindtap="cancelDeletion">
+      <view class="it-ic"><image class="it-img" src="/assets/icons/info_green.svg" /></view>
+      <view class="flex1"><view class="it">撤销账号注销</view><view class="muted" style="font-size:26rpx">15 天处理期内可恢复账号</view></view>
+      <text class="muted">›</text>
+    </view>
+
+    <view wx:if="{{accountLifecycle.status === 'deleted'}}" class="item" bindtap="reactivateAccount">
+      <view class="it-ic"><image class="it-img" src="/assets/icons/users_green.svg" /></view>
+      <view class="flex1"><view class="it">重新使用空白账号</view><view class="muted" style="font-size:26rpx">清空本机旧副本，不恢复已删除的云端数据</view></view>
+      <text class="muted">›</text>
+    </view>
+
+    <view wx:if="{{accountLifecycle.status !== 'deleted' && login.ok}}" class="item" bindtap="requestDeletion">
+      <view class="it-ic"><image class="it-img" src="/assets/icons/info_green.svg" /></view>
+      <view class="flex1"><view class="it">注销账号</view><view class="muted" style="font-size:26rpx">申请后进入 15 天可撤销处理期</view></view>
       <text class="muted">›</text>
     </view>
 

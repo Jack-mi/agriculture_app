@@ -52,7 +52,7 @@ function ask(kinds, today) {
         accepted.forEach(k => sync.subInc(k, 1));
         resolve({ accepted, rejected });
       },
-      fail: () => resolve({ accepted: [], rejected: list })
+      fail: error => { require('./diagnostics.js').report('subscription.request', error); resolve({ accepted: [], rejected: list }); }
     });
   });
 }

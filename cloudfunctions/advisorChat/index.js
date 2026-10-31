@@ -11,6 +11,7 @@
 // action: chat（默认）/ setKey / setModel / status
 const cloud = require('wx-server-sdk');
 const https = require('https');
+const errorInfo = require('./error-info');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
@@ -122,14 +123,22 @@ exports.main = async (event) => {
       { authorization: 'Bearer ' + c.apiKey },
       JSON.stringify({ model: c.model || DEFAULT_MODEL, messages, stream: false }));
   } catch (e) {
-    return { ok: false, reason: 'network', message: String(e.message || e) };
+    const diagnostic = errorInfo.build(e, 'ai.model');
+    console.error(JSON.stringify(Object.assign({ event: 'agriculture.error' }, diagnostic)));
+    return { ok: false, reason: 'network', diagnostic };
   }
-  if (r.status !== 200) return { ok: false, reason: 'upstream', status: r.status, body: (r.body || '').slice(0, 300) };
+  if (r.status !== 200) {
+    const diagnostic = errorInfo.build({ reason: 'upstream', httpStatus: r.status }, 'ai.model');
+    console.error(JSON.stringify(Object.assign({ event: 'agriculture.error' }, diagnostic)));
+    return { ok: false, reason: 'upstream', status: r.status, diagnostic };
+  }
   try {
     const j = JSON.parse(r.body);
     const text = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
     return { ok: true, text: text || '' };
   } catch (e) {
-    return { ok: false, reason: 'parse' };
+    const diagnostic = errorInfo.build(e, 'ai.model');
+    console.error(JSON.stringify(Object.assign({ event: 'agriculture.error' }, diagnostic)));
+    return { ok: false, reason: 'parse', diagnostic };
   }
 };

@@ -24,19 +24,25 @@ async function fillSeason(season, opts) {
   const missing = force ? days : days.filter(d => !w[d] || (w[d].src === 'api' && d >= U.addDays(today, -1)));
   if (!missing.length) return { ok: true, added: 0 };
 
+  const owner = wx.getStorageSync('guyuji_openid') || '';
   try {
     const r = await wx.cloud.callFunction({
       name: 'weatherBackfill',
       data: { plotId: plot.id, start: missing[0], end: missing[missing.length - 1] }
     });
+    if (owner !== (wx.getStorageSync('guyuji_openid') || '')) return { ok: false, reason: 'account_changed' };
     const map = (r.result && r.result.map) || {};
     const keys = Object.keys(map).filter(k => k >= season.sowDate && k <= end);
-    if (!keys.length) return { ok: false, reason: 'network' };
+    if (!keys.length) {
+      require('./diagnostics.js').report('weather.fill', r.result || new Error('Empty weather response'), { owner, entityType: 'plot', entityId: plot.id });
+      return { ok: false, reason: 'network' };
+    }
     const put = {};
     keys.forEach(k => { put[k] = map[k]; });
     store.weather.putApi(plot.id, put, { fromCloud: true });
     return { ok: true, added: keys.length };
   } catch (e) {
+    require('./diagnostics.js').report('weather.fill', e, { owner, entityType: 'plot', entityId: plot.id });
     return { ok: false, reason: 'network' };
   }
 }

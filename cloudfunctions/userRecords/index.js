@@ -1,5 +1,6 @@
 const cloud = require('wx-server-sdk');
 const { createService } = require('./service');
+const errorInfo = require('./error-info');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const service = createService(cloud.database());
@@ -10,6 +11,8 @@ exports.main = async (event) => {
   try {
     return await service.dispatch(openid, event || {});
   } catch (error) {
-    return { ok: false, reason: error.code || 'storage' };
+    const diagnostic = errorInfo.build(error, 'records.write');
+    console.error(JSON.stringify(Object.assign({ event: 'agriculture.error' }, diagnostic)));
+    return { ok: false, reason: error.code || 'storage', diagnostic };
   }
 };

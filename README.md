@@ -9,8 +9,10 @@
 miniprogram/      小程序前端（原生 WXML/WXSS/JS，设计已定稿，UI 不改动）
 cloudfunctions/   login（建档）/ weatherDaily（每日定时拉天气）/ weatherBackfill（回补）
 docs/deploy.md    部署文档：AppID、云环境、集合、云函数、隐私配置、验收 checklist
+docs/releases.md  唯一版本入口、跨会话上传顺序、审核与线上状态边界
 docs/data-safety.md 用户数据、AI历史、加密备份与隔离恢复说明
 docs/data-safety-status.md 已验证和未完成的交付状态
+docs/logging.md    最小日志字段、数据库索引、查询清理与交付边界
 design_handoff/   设计交付留档（高保真原型 + 说明）
 PRD.md / MVP-PRD.md
 ```

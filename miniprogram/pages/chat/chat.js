@@ -87,11 +87,27 @@ Page({
     catch (error) { this.setData({ syncError: '保存失败，输入和回答仍留在页面，请勿清缓存' }); }
   },
   restoreLegacy() {
-    wx.showModal({ title: '确认旧对话归属', content: '本机旧版对话没有账号归属记录，目前已隔离且未上传。只有确认这些对话属于你时才恢复至当前账号；不要认领他人的对话。', success: async result => {
-      if (!result.confirm) return;
-      try { await chatlog.confirmLegacyOwnership(); this.setData({ legacyQuarantined: false }); const pack = chatlog.load(this.ctx); if (pack) this.applyPack(pack); this.updateSync(); }
-      catch (error) { this.setData({ syncError: '旧对话恢复待同步，请勿清缓存' }); }
-    } });
+    wx.showModal({
+      title: '如何处理旧对话',
+      content: '旧对话没有可信账号归属，默认继续隔离且不上传。只有确认属于当前微信后才并入。',
+      confirmText: '并入当前微信',
+      confirmColor: '#c04848',
+      cancelText: '继续隔离',
+      success: result => {
+        if (!result.confirm) return;
+        wx.showModal({
+          title: '确认并入当前微信？',
+          content: '旧对话将上传到当前微信账号；若不属于你，请返回并选择继续隔离。',
+          confirmText: '确认并入',
+          confirmColor: '#c04848',
+          success: async second => {
+            if (!second.confirm) return;
+            try { await chatlog.confirmLegacyOwnership(); this.setData({ legacyQuarantined: false }); const pack = chatlog.load(this.ctx); if (pack) this.applyPack(pack); this.updateSync(); }
+            catch (error) { this.setData({ syncError: '旧对话恢复待同步，请勿清缓存' }); }
+          }
+        });
+      }
+    });
   },
   async restoreRecords() {
     try {
@@ -195,7 +211,7 @@ Page({
   initVoice() {
     this.rec = si.getRecordRecognitionManager();
     this.rec.onStop = r => { this.setData({ recording: false }); if (r && r.result) this.send(r.result.replace(/[。]$/, ''), 'ai'); };
-    this.rec.onError = () => { this.setData({ recording: false }); wx.showToast({ title: '没听清，再说一次', icon: 'none' }); };
+    this.rec.onError = r => { require('../../utils/diagnostics.js').report('voice.recognize', r); this.setData({ recording: false }); wx.showToast({ title: '没听清，再说一次', icon: 'none' }); };
   },
   holdStart() {
     if (!this.rec) return this.setData({ typing: true });

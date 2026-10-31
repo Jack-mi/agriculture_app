@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const errorInfo = require('./error-info');
 
 const TYPES = ['plot.create', 'plot.update', 'plot.remove', 'plot.locate', 'season.create', 'season.harvest', 'season.remove', 'season.variety', 'season.update', 'task.create', 'task.update', 'task.dismiss', 'task.complete', 'log.create', 'log.update', 'log.remove', 'cost.create', 'cost.remove', 'debt.settle', 'recurring.create', 'stock.adjust', 'tag.cost', 'tag.income', 'tag.log', 'weather.set', 'stage.calibrate', 'memory.add', 'memory.remove'];
 const FIELDS = new Set(['type', 'plotId', 'seasonId', 'seasonIds', 'taskId', 'logId', 'costId', 'id', 'name', 'area', 'address', 'crop', 'sowDate', 'variety', 'seedRate', 'tillage', 'date', 'yieldJin', 'note', 'dir', 'cat', 'sub', 'cost', 'log', 'recurring', 'money', 'allocations', 'calc', 'split', 'account', 'debt', 'title', 'dueStart', 'dueEnd', 'ops', 'source', 'why', 'steps', 'ref', 'matType', 'target', 'key', 'reason', 'remember', 'text', 'machine', 'materials', 'areaMu', 'amount', 'freq', 'day', 'month', 'unit', 'qty', 'price', 't', 'p', 'wind', 'stage', 'mode', 'unitPrice', 'mu', 'people', 'rate', 'party', 'dueDate', 'settled', 'paidAmount']);
@@ -92,7 +93,14 @@ function createRecords(db, clock) {
       const actions = (result.actions || []).map((draft, index) => draft && TYPES.includes(draft.type) ? Object.assign(clean(draft, secrets, 0), { actionId: reqId + ':' + index, reqId }) : null).filter(Boolean).slice(0, 30);
       const status = result.ok ? 'succeeded' : result.reason === 'timeout' ? 'timed_out' : 'failed';
       const final = { ok: !!result.ok, reply: safeText(result.reply, secrets).slice(0, 64000), actions: result.ok ? actions : [], toolTrace, reqId, status, reason: result.ok ? '' : ['nokey', 'ratelimit', 'empty', 'badargs', 'timeout', 'model', 'storage'].includes(result.reason) ? result.reason : 'model', model: safeText(model).slice(0, 100), elapsedMs: Math.max(0, now() - record.startedAt), source: record.source };
+      if (!final.ok) final.diagnostic = errorInfo.valid(result.diagnostic) ? Object.assign({}, result.diagnostic) : errorInfo.build({ reason: final.reason }, 'ai.model');
+      const diagnostics = [];
+      for (const value of (Array.isArray(result.diagnostics) ? result.diagnostics : []).concat(final.diagnostic || []).slice(0, 10)) {
+        if (errorInfo.valid(value) && diagnostics.length < 5 && !diagnostics.some(previous => JSON.stringify(previous) === JSON.stringify(value))) diagnostics.push(Object.assign({}, value));
+      }
+      if (diagnostics.length) { record.diagnostics = diagnostics; final.diagnostics = diagnostics; }
       Object.assign(record, { status, result: final, model: final.model, toolNames: toolTrace, elapsedMs: final.elapsedMs, finishedAt: now(), reason: final.reason });
+      if (final.diagnostic) record.diagnostic = final.diagnostic;
       await txn.collection('advisorRequests').doc(key(openid, reqId)).set({ data: writable(record) });
       if (final.ok) await putMessage(txn, openid, record.threadKey, { id: 'ai:' + reqId, role: 'assistant', text: final.reply, reqId, at: record.finishedAt, source: 'ai', status, model: final.model, toolNames: toolTrace });
       return final;

@@ -7,6 +7,19 @@ const cloud = require('wx-server-sdk');
 const https = require('https');
 const { DOCS, PESTICIDES, BLOCKED, STAGES } = require('./kb');
 const { createRecords } = require('./records');
+const errorInfo = require('./error-info');
+const loggedErrors = new Map();
+
+function logError(stage, error, reqId) {
+  const diagnostic = errorInfo.build(error, stage);
+  const key = JSON.stringify([reqId || '', stage, diagnostic.code, diagnostic.httpStatus || '']);
+  if (!loggedErrors.has(key) || Date.now() - loggedErrors.get(key) > 60000) {
+    loggedErrors.set(key, Date.now());
+    if (loggedErrors.size > 100) loggedErrors.delete(loggedErrors.keys().next().value);
+    console.error(JSON.stringify(Object.assign({ event: 'agriculture.error', reqId: /^[a-zA-Z0-9_-]{1,80}$/.test(reqId || '') ? reqId : '' }, diagnostic)));
+  }
+  return diagnostic;
+}
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
@@ -610,7 +623,7 @@ async function callDS(cfg, messages, tools) {
     reasoning_effort: 'high'
   };
   const r = await postJSON(base + '/chat/completions', { authorization: 'Bearer ' + cfg.apiKey }, JSON.stringify(body));
-  if (r.status !== 200) throw new Error('upstream ' + r.status + ': ' + (r.body || '').slice(0, 300));
+  if (r.status !== 200) { const error = new Error('upstream'); error.httpStatus = r.status; throw error; }
   const response = JSON.parse(r.body);
   cfg.actualModel = String(response.model || cfg.model || 'deepseek-flash');
   return response;
@@ -626,7 +639,7 @@ const EXPERTS = {
   ask_agronomist: { label: '农事决策', tools: AGRI_TOOLS, role: 'agronomist' }
 };
 
-async function runExpert(cfg, spec, request, context, openid, drafts, budget, reasons, toolTrace, progress) {
+async function runExpert(cfg, spec, request, context, openid, drafts, budget, reasons, toolTrace, progress, reqId, diagnostics) {
   const messages = [
     { role: 'system', content: expertPrompt(spec.role, context) },
     { role: 'user', content: String(request || '').slice(0, 800) }
@@ -650,7 +663,7 @@ async function runExpert(cfg, spec, request, context, openid, drafts, budget, re
       try { args = JSON.parse(fn.arguments || '{}'); } catch (e) { args = {}; }
       let res;
       try { res = await impl(openid, fn.name, args, drafts); }
-      catch (e) { res = { error: String(e.message || e).slice(0, 200) }; }
+      catch (e) { const diagnostic = logError('ai.tool', e, reqId); if (diagnostics.length < 5) diagnostics.push(diagnostic); res = { error: 'tool_failed', diagnostic }; }
       messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(res).slice(0, 4000) });
     }
   }
@@ -675,6 +688,7 @@ async function runAgent(event, openid, cfg) {
 
   const drafts = [];
   const toolTrace = [];
+  const diagnostics = [];
   const reasons = [];
   const budget = { n: MODEL_BUDGET };
   // 干活实况：每次工具调用把 toolTrace 快照写到 advisorProgress（_id=openid），
@@ -682,7 +696,7 @@ async function runAgent(event, openid, cfg) {
   const reqId = String(event.reqId || '');
   const progress = async () => {
     if (!reqId) return;
-    try { await db.collection('advisorProgress').doc(openid).set({ data: { reqId, trace: toolTrace.slice(-30), updatedAt: Date.now() } }); } catch (e) {}
+    try { await db.collection('advisorProgress').doc(openid).set({ data: { reqId, trace: toolTrace.slice(-30), updatedAt: Date.now() } }); } catch (e) { const diagnostic = logError('ai.progress', e, reqId); if (diagnostics.length < 5) diagnostics.push(diagnostic); }
     await records.progress(openid, reqId, cfg.model || 'deepseek-flash', toolTrace);
   };
   try {
@@ -690,12 +704,12 @@ async function runAgent(event, openid, cfg) {
       budget.n -= 1;
       const r = await callDS(cfg, messages, ORCH_TOOLS);
       const msg = r.choices && r.choices[0] && r.choices[0].message;
-      if (!msg) return { ok: false, reason: 'empty' };
+      if (!msg) return { ok: false, reason: 'empty', diagnostics };
       takeReason(msg, reasons);
       const calls = msg.tool_calls || [];
       const reasoning = reasons.filter(Boolean).join('\n\n').slice(0, 4000);
       if (!calls.length) {
-        return { ok: true, reply: String(msg.content || ''), reasoning, actions: drafts, toolTrace };
+        return { ok: true, reply: String(msg.content || ''), reasoning, actions: drafts, toolTrace, diagnostics };
       }
       messages.push(msg);
       for (const tc of calls) {
@@ -708,8 +722,8 @@ async function runAgent(event, openid, cfg) {
         let res;
         if (!spec) res = { error: '总管只能调用三个子代理' };
         else {
-          try { res = await runExpert(cfg, spec, args.request, event.context || {}, openid, drafts, budget, reasons, toolTrace, progress); }
-          catch (e) { res = { error: String(e.message || e).slice(0, 200) }; }
+          try { res = await runExpert(cfg, spec, args.request, event.context || {}, openid, drafts, budget, reasons, toolTrace, progress, reqId, diagnostics); }
+          catch (e) { const diagnostic = logError('ai.tool', e, reqId); if (diagnostics.length < 5) diagnostics.push(diagnostic); res = { error: 'tool_failed', diagnostic }; }
         }
         messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(res).slice(0, 4000) });
       }
@@ -723,9 +737,9 @@ async function runAgent(event, openid, cfg) {
       } catch (e) {}
     });
     const reply = notes.length ? notes.join('\n') : (drafts.length ? '给你准备好了，确认就记上。' : '想了好几圈没理清楚，换个说法再问一次？');
-    return { ok: true, reply, reasoning: reasons.filter(Boolean).join('\n\n').slice(0, 4000), actions: drafts, toolTrace };
+    return { ok: true, reply, reasoning: reasons.filter(Boolean).join('\n\n').slice(0, 4000), actions: drafts, toolTrace, diagnostics };
   } catch (e) {
-    return { ok: false, reason: 'model', message: String(e.message || e).slice(0, 300), actions: drafts, toolTrace };
+    return { ok: false, reason: /timeout/i.test(e.message || '') ? 'timeout' : 'model', diagnostic: logError('ai.model', e, reqId), actions: drafts, toolTrace, diagnostics };
   }
 }
 
@@ -740,7 +754,7 @@ exports.main = async (event) => {
     cfg = await cfgDoc(openid);
     admission = await records.begin(openid, event, cfg && [cfg.apiKey]);
   }
-  catch (error) { return { ok: false, reason: 'storage' }; }
+  catch (error) { return { ok: false, reason: 'storage', diagnostic: logError('ai.admit', error, event.reqId) }; }
   if (!admission.ok) return admission;
   if (!admission.started) return admission.result || { ok: false, reqId: admission.reqId, reason: admission.status, status: admission.status };
   event = Object.assign({}, event, { reqId: admission.reqId });
@@ -748,7 +762,7 @@ exports.main = async (event) => {
   try {
     await records.progress(openid, admission.reqId, cfg && cfg.model || 'deepseek-flash', []);
     result = await runAgent(event, openid, cfg);
-  } catch (error) { result = { ok: false, reason: /timeout/i.test(error.message || '') ? 'timeout' : 'model' }; }
+  } catch (error) { result = { ok: false, reason: /timeout/i.test(error.message || '') ? 'timeout' : 'model', diagnostic: logError('ai.model', error, admission.reqId) }; }
   try { return await records.finish(openid, admission.reqId, result, cfg && (cfg.actualModel || cfg.model) || 'deepseek-flash', cfg && [cfg.apiKey]); }
-  catch (error) { return { ok: false, reqId: admission.reqId, reason: 'storage', status: 'running' }; }
+  catch (error) { return { ok: false, reqId: admission.reqId, reason: 'storage', status: 'running', diagnostic: logError('ai.finish', error, admission.reqId) }; }
 };

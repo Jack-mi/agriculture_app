@@ -9,6 +9,7 @@
   },
   "retention": {
     "automaticDeletion": false,
+    "runtimeErrors": { "days": 14, "cleanup": "Bounded per-account lazy cleanup on putEvents; explicit admin cleanup for inactive accounts. No scheduler or TTL assumed." },
     "userDeletion": ["deleteThread", "deleteUserEvents"],
     "actionReceipts": "Retain minimal idempotency and target receipts after thread deletion to prevent repeated business writes.",
     "backups": "Live deletion does not erase retained encrypted backups; backup expiry and access are managed separately."
@@ -17,6 +18,6 @@
     "advisorMessages": [["_openid", "threadKey", "orderKey"]],
     "advisorThreads": [["_openid", "orderKey"]],
     "advisorRequests": [["_openid", "threadKey", "orderKey"]],
-    "userEvents": [["_openid", "orderKey"]]
+    "userEvents": [["_openid", "orderKey"], ["name", "at", "_id"], ["_openid", "name", "expiresAt"]]
   }
 }

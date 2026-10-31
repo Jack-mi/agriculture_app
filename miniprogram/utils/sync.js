@@ -1,5 +1,6 @@
 const store = require('./store.js');
 const constants = require('./const.js');
+const diagnostics = require('./diagnostics.js');
 
 let enabled = false;
 let flushing = null;
@@ -11,11 +12,16 @@ const HARD_DEL_COLS = ['plots', 'seasons', 'tasks', 'memory'];
 const OPENID_KEY = 'guyuji_openid';
 const PROFILE_KEY = 'guyuji_profile';
 const SUBS_KEY = 'guyuji_subs';
+const LOGOUT_KEY = 'guyuji_manual_logout_v1';
+const ACCOUNT_STATE_KEY = 'guyuji_account_state_v1';
 const MAX_FAILS = 5;
 const PULL_OVERLAP_MS = 10 * 60 * 1000;
 const CLIENT_PAGE_SIZE = 20;
 
 function account() { return wx.getStorageSync(OPENID_KEY) || ''; }
+function accountState() { return wx.getStorageSync(ACCOUNT_STATE_KEY) || { status: 'active' }; }
+function manuallyLoggedOut() { return !!wx.getStorageSync(LOGOUT_KEY); }
+function syncBlocked() { return manuallyLoggedOut() || accountState().status === 'deleted'; }
 function checkIdentity(expected) {
   if (!expected || account() !== expected) { const error = new Error('account_changed'); error.code = 'account_changed'; throw error; }
 }
@@ -45,21 +51,48 @@ function notFound(error) {
 function init(env) {
   enabled = false;
   if (!env || !wx.cloud) return;
-  try { wx.cloud.init({ env, traceUser: true }); enabled = true; } catch (error) { enabled = false; }
+  try { wx.cloud.init({ env, traceUser: true }); enabled = true; } catch (error) { enabled = false; diagnostics.report('app.init', error); }
 }
-async function login() {
-  if (!enabled) return null;
+async function login(options) {
+  if (!enabled || (manuallyLoggedOut() && !(options && options.reconnect))) return null;
+  if (options && options.reconnect) wx.removeStorageSync(LOGOUT_KEY);
   const owner = account();
   let response;
-  try { response = await wx.cloud.callFunction({ name: 'login' }); } catch (error) { return null; }
+  try { response = await wx.cloud.callFunction({ name: 'login' }); } catch (error) { diagnostics.report('auth.login', error, { owner }); return null; }
   const result = response.result || {};
+  if (manuallyLoggedOut() && !(options && options.reconnect)) throw new Error('account_changed');
   const current = account();
   if ((owner && current !== owner) || (!owner && current && current !== result.openid) || (owner && result.openid && result.openid !== owner)) throw new Error('account_changed');
+  wx.setStorageSync(ACCOUNT_STATE_KEY, { status: result.status || (result.deleted ? 'deleted' : 'active') });
   if (result.openid) wx.setStorageSync(OPENID_KEY, result.openid);
+  if (result.isNew) wx.setStorageSync('guyuji_account_created_notice', 1);
+  if (result.deleted || result.status === 'deleted') return null;
   if (result.user) wx.setStorageSync(PROFILE_KEY, { nickName: result.user.nickName || '', avatarUrl: result.user.avatarUrl || '' });
   if (result.user && result.user.subs) wx.setStorageSync(SUBS_KEY, result.user.subs);
   return result.openid || null;
 }
+function logout() {
+  wx.setStorageSync(LOGOUT_KEY, 1);
+  [OPENID_KEY, PROFILE_KEY, SUBS_KEY].forEach(key => wx.removeStorageSync(key));
+  wx.setStorageSync(ACCOUNT_STATE_KEY, { status: 'logged_out' });
+}
+async function accountAction(action) {
+  const owner = account();
+  if (!enabled || !owner) throw new Error('noauth');
+  const response = await wx.cloud.callFunction({ name: 'login', data: { action } });
+  checkIdentity(owner);
+  const result = response.result || {};
+  if (!result.ok) throw new Error(result.reason || 'account_action_failed');
+  wx.setStorageSync(ACCOUNT_STATE_KEY, { status: result.status || 'active', deletionScheduledAt: result.deletionScheduledAt || 0 });
+  return result;
+}
+function requestDeletion() {
+  const current = status();
+  if (current.pending || current.dead || current.conflicts || current.pullError || current.attachments) return Promise.reject(new Error('sync_required'));
+  return accountAction('requestDeletion');
+}
+function cancelDeletion() { return accountAction('cancelDeletion'); }
+function reactivate() { return accountAction('reactivate'); }
 function subs() { return wx.getStorageSync(SUBS_KEY) || {}; }
 async function subInc(kind, amount) {
   const owner = account();
@@ -77,7 +110,7 @@ async function subInc(kind, amount) {
   return subs();
 }
 function profile() { return wx.getStorageSync(PROFILE_KEY) || { nickName: '', avatarUrl: '' }; }
-async function updateProfile(patch) {
+async function updateProfileRaw(patch) {
   const owner = account();
   if (enabled && !owner) throw new Error('noauth');
   const current = profile();
@@ -97,6 +130,10 @@ async function updateProfile(patch) {
   }
   return next;
 }
+function updateProfile(patch) {
+  const owner = account();
+  return updateProfileRaw(patch).catch(error => { diagnostics.report('profile.save', error, { owner }); throw error; });
+}
 function state() { return store.db()._sync; }
 function conflict(data, entry, remote, reason, remoteDocId) {
   const list = data._sync.conflicts;
@@ -107,6 +144,7 @@ function conflictError(entry, remote, reason, remoteDocId) {
   store.updateSync(data => conflict(data, entry, remote, reason, remoteDocId));
   const error = new Error(reason);
   error.code = 'SYNC_CONFLICT';
+  diagnostics.report('sync.conflict', error, { entityType: ['memory', 'weather', 'tags'].includes(entry.col) ? entry.col : entry.col.slice(0, -1), entityId: entry.id });
   return error;
 }
 async function readRemote(name, id, owner) {
@@ -257,6 +295,7 @@ async function pushOne(entry, owner) {
   return next;
 }
 function markFail(entry, error) {
+  if (error.code !== 'SYNC_CONFLICT') diagnostics.report('sync.push', error, { entityType: ['memory', 'weather', 'tags'].includes(entry.col) ? entry.col : entry.col.slice(0, -1), entityId: entry.id });
   store.updateSync((data, sync) => {
     const latest = data._outbox.find(item => item.col === entry.col && item.id === entry.id && item.version === entry.version);
     if (!latest) return;
@@ -297,7 +336,7 @@ function status() {
   return Object.assign({ enabled, pending: pending.length, failed, dead: current.dead.length, conflicts, pullError, pullErrors: copy(current.pullErrors), ownershipPending, dirty: !!(ownershipPending || pending.length || current.dead.length || conflicts || files.attachments || pullError || store.storageError()), syncedAt: current.syncedAt || 0, lastPullAt: Math.max(0, ...Object.values(current.pullAt)), collectionPullAt: copy(current.pullAt), storageError: store.storageError(), busy: !!flushing, pulling: !!pulling }, files);
 }
 function flush() {
-  if (!enabled) return Promise.resolve(status());
+  if (!enabled || syncBlocked()) return Promise.resolve(status());
   const owner = account();
   if (!owner) return Promise.resolve(status());
   if (store.ownershipPending()) return Promise.resolve(status());
@@ -435,6 +474,7 @@ async function reconcile(owner) {
     }
   } catch (error) {
     checkAccount(owner);
+    diagnostics.report('sync.reconcile', error, { owner });
     store.updateSync((data, sync) => { sync.pullErrors.reconcile = message(error); });
     return false;
   }
@@ -452,7 +492,7 @@ async function reconcile(owner) {
   return true;
 }
 function pull() {
-  if (!enabled) return Promise.resolve(status());
+  if (!enabled || syncBlocked()) return Promise.resolve(status());
   const owner = account();
   if (!owner) return Promise.resolve(status());
   if (store.ownershipPending()) return Promise.resolve(status());
@@ -466,6 +506,7 @@ function pull() {
       try { records = await pullCol(name, since, owner); }
       catch (error) {
         checkAccount(owner);
+        diagnostics.report('sync.pull', error, { owner, entityType: ['memory', 'weather', 'tags'].includes(name) ? name : name.slice(0, -1) });
         store.updateSync((data, sync) => { sync.pullErrors[name] = message(error); });
         continue;
       }
@@ -481,6 +522,7 @@ function pull() {
     }
     await reconcile(owner);
     checkAccount(owner);
+    state().conflicts.filter(item => !item.resolvedAt).forEach(item => diagnostics.report('sync.conflict', { code: 'SYNC_CONFLICT' }, { owner, entityType: ['memory', 'weather', 'tags'].includes(item.col) ? item.col : item.col.slice(0, -1), entityId: item.id }));
     return Object.assign(status(), { pulling: false });
   })().finally(() => { pulling = null; pullingOwner = ''; });
   return pulling;
@@ -517,4 +559,4 @@ function resolveConflict(key, choice) {
   });
 }
 
-module.exports = { init, login, flush, pull, status, retryDead, reconcile, profile, updateProfile, subs, subInc, conflicts, resolveConflict };
+module.exports = { init, login, logout, requestDeletion, cancelDeletion, reactivate, accountState, manuallyLoggedOut, flush, pull, status, retryDead, reconcile, profile, updateProfile, subs, subInc, conflicts, resolveConflict };

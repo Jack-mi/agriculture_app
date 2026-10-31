@@ -18,7 +18,7 @@ function ago(ts) {
 }
 
 Page({
-  data: { sync: { state: '', ok: false }, profile: { nickName: '', avatarUrl: '' }, login: { state: '', ok: false }, subState: '' },
+  data: { sync: { state: '', ok: false }, profile: { nickName: '', avatarUrl: '' }, login: { state: '', ok: false }, accountLifecycle: { status: 'active' }, subState: '' },
 
   onShow() {
     const gd = (getApp() || {}).globalData || {};
@@ -32,13 +32,17 @@ Page({
     const ok = display.ok;
     const state = display.state + (ok && syncedAt ? ' · ' + ago(syncedAt) : '');
     const openid = wx.getStorageSync('guyuji_openid');
+    const accountLifecycle = sync.accountState();
     const login = !gd.cloudEnv ? { state: '未连接云端', ok: false }
+      : sync.manuallyLoggedOut() ? { state: '本机已退出，点我重新连接', ok: false }
+      : accountLifecycle.status === 'deleted' ? { state: '账号已注销', ok: false }
+      : accountLifecycle.status === 'closing' ? { state: '注销处理中，可撤销', ok: true }
       : openid ? { state: '微信已登录', ok: true }
       : { state: '未登录，点我重新登录', ok: false };
     const sb = submsg.credits();
     const subState = '剩 ' + (sb.weather || 0) + ' 条天气 · ' + (sb.alert || 0) + ' 条预警 · ' + (sb.task || 0) + ' 条任务提醒';
     this.setData({
-      sync: { state, ok }, login, profile: sync.profile(), subState, localSources: store.localSources()
+      sync: { state, ok }, login, accountLifecycle, profile: sync.profile(), subState, localSources: store.localSources()
     });
     // 首次进「我的」且还没设过头像昵称：一次性引导（各点一下就用微信的）
     const p = this.data.profile;
@@ -56,7 +60,7 @@ Page({
   relogin() {
     if (this.data.login.ok) return;
     U.toast('正在登录…');
-    sync.login().then((openid) => {
+    sync.login({ reconnect: true }).then((openid) => {
       if (openid) { U.toast('已登录', 'success'); sync.pull().then(() => sync.flush()).catch(() => U.toast('同步未完成，数据已保留')); }
       else U.toast('登录失败，检查网络后重试');
       this.onShow();
@@ -73,8 +77,7 @@ Page({
       confirmColor: '#c04848',
       success: (r) => {
         if (!r.confirm) return;
-        wx.removeStorageSync('guyuji_profile');
-        wx.removeStorageSync('guyuji_openid');
+        sync.logout();
         this.onShow();
       }
     });
@@ -122,21 +125,80 @@ Page({
     const source = store.localSources()[0];
     if (!source) return this.onShow();
     wx.showModal({
-      title: '本机数据属于谁',
-      content: '本机保留了 ' + source.plots + ' 个地块、' + source.costs + ' 笔账、' + source.logs + ' 条农事记录。它们没有可信的账号归属，不会自动上传。请核对：这些数据是否全部属于当前微信账号？',
-      confirmText: '属于我',
-      cancelText: '先分开存',
+      title: '如何处理本机旧数据',
+      content: '发现 ' + source.plots + ' 个地块、' + source.costs + ' 笔账、' + source.logs + ' 条农事记录。默认创建独立空间，不上传；只有明确核对属于当前微信后才并入。',
+      confirmText: '并入当前微信',
+      confirmColor: '#c04848',
+      cancelText: '创建独立空间',
       success: response => {
         if (!response.confirm && !response.cancel) return;
+        if (response.cancel) {
+          try { store.keepLocal(owner); this.onShow(); U.toast('旧数据已单独保留'); }
+          catch (error) { U.toast('处理未完成，原数据未动'); }
+          return;
+        }
+        wx.showModal({
+          title: '确认并入当前微信？',
+          content: '这些旧数据将上传到当前微信账号。若数据不属于你，请返回并选择独立空间。',
+          confirmText: '确认并入',
+          confirmColor: '#c04848',
+          cancelText: '再想想',
+          success: second => {
+            if (!second.confirm) return;
         try {
-          if (response.confirm) store.claimLocal(source.key, owner, source.version);
-          else store.keepLocal(owner);
+          store.claimLocal(source.key, owner, source.version);
           this.onShow();
-          U.toast(response.confirm ? '归属已确认，原副本保留' : '旧数据已单独保留');
+          U.toast('归属已确认，原副本保留');
         } catch (error) {
           if (error.message === 'local_import_conflict') wx.showModal({ title: '两份数据都已保留', content: '当前账号已有本机数据，不能直接覆盖。请先分开存并分别核对；旧数据不会删除，也不会自动上传。', showCancel: false });
           else U.toast('确认未完成，原数据未动，请重试');
         }
+          }
+        });
+      }
+    });
+  },
+
+  requestDeletion() {
+    wx.showModal({
+      title: '注销当前账号？',
+      content: '申请后进入 15 天处理期，期间可撤销。到期删除云端账本、AI 记录、配置和附件；各手机本机缓存不会自动消失。',
+      confirmText: '申请注销',
+      confirmColor: '#c04848',
+      success: response => {
+        if (!response.confirm) return;
+        sync.requestDeletion().then(() => { this.onShow(); U.toast('已进入 15 天处理期'); })
+          .catch(error => U.toast(error.message === 'sync_required' ? '请先完成数据同步再注销' : '申请未完成，请重试'));
+      }
+    });
+  },
+
+  cancelDeletion() {
+    sync.cancelDeletion().then(() => { this.onShow(); U.toast('已撤销注销', 'success'); })
+      .catch(() => U.toast('撤销未完成，请重试'));
+  },
+
+  reactivateAccount() {
+    const owner = wx.getStorageSync('guyuji_openid') || '';
+    if (!owner) return U.toast('请先连接当前微信');
+    wx.showModal({
+      title: '重新使用空白账号？',
+      content: '将清空本机旧账号副本，再创建空白账号。此操作不会恢复已删除的云端数据。',
+      confirmText: '清空并重新开始',
+      confirmColor: '#c04848',
+      success: response => {
+        if (!response.confirm) return;
+        sync.reactivate().then(() => {
+          try {
+            store.discardAccount(owner);
+            ['guyuji_chat_v2_' + owner, 'guyuji_activity_pending_v2_' + owner, 'guyuji_activity_status_v2_' + owner, 'guyuji_profile', 'guyuji_subs'].forEach(key => wx.removeStorageSync(key));
+            this.onShow();
+            U.toast('已创建空白账号', 'success');
+          } catch (error) {
+            sync.logout();
+            U.toast('本机清理失败，已暂停同步，请重试');
+          }
+        }).catch(() => U.toast('创建未完成，请重试'));
       }
     });
   },
@@ -183,12 +245,12 @@ Page({
     });
   },
   dataPrivacy() {
-    wx.showModal({ title: '数据与隐私', content: '账本、地块、农事和参谋问答按微信账号隔离保存，用于跨设备恢复。参谋记录保存问题、最终回答和工具摘要，不保存原始语音或内部推理全文。使用记录只包含操作类型、记录编号、状态和时间，用于排查失败；不采集完整点击轨迹。\n对话页可删除会话。独立备份保留30天；删除内容在备份到期后清除。同步未完成时不要清缓存。', confirmText: '知道了', cancelText: '删除记录', success: response => {
+    wx.showModal({ title: '数据与隐私', content: '账本、地块、农事和参谋问答按微信账号隔离保存，用于跨设备恢复。参谋记录不保存原始语音或内部推理全文。使用记录包括操作类型、记录编号、状态和时间；错误诊断另记错误码、出错环节、代码位置和版本，不收集问答、账目、录音或密钥原文。诊断按14天窗口查询并在后续上传时清理过期项，长期不活跃账号由管理员清理。微信实时日志按平台规则保留。\n对话页可删除会话。加密备份按保留期清除，同步未完成时不要清缓存。', confirmText: '知道了', cancelText: '删除记录', success: response => {
       if (response.cancel) this.deleteActivity();
     } });
   },
   deleteActivity() {
-    wx.showModal({ title: '删除使用记录', content: '删除此账号截至现在的操作类型、时间与失败记录，不影响账本或参谋问答。备份中的副本在30天保留期到期后清除。', confirmText: '删除', confirmColor: '#c04848', success: response => {
+    wx.showModal({ title: '删除使用记录', content: '删除此账号截至现在的操作类型、时间与错误诊断，不影响账本或参谋问答。微信实时日志按平台规则保留，无法通过此按钮删除；加密备份在保留期到期后清除。', confirmText: '删除', confirmColor: '#c04848', success: response => {
       if (!response.confirm) return;
       activity.deleteAll().then(() => { this.onShow(); U.toast('使用记录已删除', 'success'); }).catch(() => U.toast('删除失败，请联网后重试'));
     } });

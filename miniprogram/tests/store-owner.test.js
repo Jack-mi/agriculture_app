@@ -10,6 +10,7 @@ global.wx = {
     if (key === failedKey) throw new Error('Storage full');
     storage[key] = JSON.parse(JSON.stringify(value));
   },
+  removeStorageSync(key) { delete storage[key]; },
   cloud: {
     init() {},
     async uploadFile() { cloudCalls++; return { fileID: 'cloud://receipt' }; },
@@ -25,6 +26,7 @@ function reset(owner = 'accountA', legacy) {
   Object.keys(storage).forEach(key => delete storage[key]);
   failedKey = '';
   cloudCalls = 0;
+  wx.cloud.callFunction = async () => ({ result: { openid: storage.nextOwner || 'accountA' } });
   storage.guyuji_openid = owner;
   if (legacy) storage.guyuji_db_v1 = JSON.parse(JSON.stringify(legacy));
   for (const name of ['store', 'sync', 'attach']) delete require.cache[require.resolve('../utils/' + name + '.js')];
@@ -41,6 +43,50 @@ test('new local records and outbox have one atomic trusted owner stamp', () => {
   assert.equal(storage[store.KEY]._ledgerVersion, 2);
   assert.equal(storage[store.KEY].accounts.accountA.plots[0].id, 'p1');
   assert.equal(storage[store.KEY].accounts.accountA._outbox[0].id, 'p1');
+});
+
+test('manual logout survives reload and blocks login, pull and flush until reconnect', async () => {
+  reset();
+  store.plots.save({ id: 'p1', name: 'private' });
+  sync.logout();
+  for (const name of ['store', 'sync', 'attach']) delete require.cache[require.resolve('../utils/' + name + '.js')];
+  store = require('../utils/store.js');
+  sync = require('../utils/sync.js');
+  sync.init('test-env');
+  assert.equal(sync.manuallyLoggedOut(), true);
+  assert.equal(await sync.login(), null);
+  await sync.pull();
+  await sync.flush();
+  assert.equal(cloudCalls, 0);
+  assert.equal(storage.guyuji_openid, undefined);
+  assert.equal(await sync.login({ reconnect: true }), 'accountA');
+  assert.equal(sync.manuallyLoggedOut(), false);
+});
+
+test('deleted account blocks cloud sync and explicit reactivation starts with a clean local ledger', async () => {
+  reset();
+  store.plots.save({ id: 'old', name: 'old data' });
+  wx.cloud.callFunction = async ({ data }) => {
+    if (data && data.action === 'reactivate') return { result: { ok: true, openid: 'accountA', status: 'active' } };
+    return { result: { openid: 'accountA', deleted: true, status: 'deleted', user: { status: 'deleted' } } };
+  };
+  assert.equal(await sync.login(), null);
+  assert.equal(sync.accountState().status, 'deleted');
+  const callsBefore = cloudCalls;
+  await sync.pull();
+  await sync.flush();
+  assert.equal(cloudCalls, callsBefore);
+  await sync.reactivate();
+  store.discardAccount('accountA');
+  assert.equal(store.db().plots.length, 0);
+  assert.equal(store.outbox().length, 0);
+  assert.equal(sync.accountState().status, 'active');
+});
+
+test('deletion request requires clean sync state first', async () => {
+  reset();
+  store.plots.save({ id: 'pending', name: 'not uploaded' });
+  await assert.rejects(sync.requestDeletion(), /sync_required/);
 });
 
 test('logout and another login never expose or upload previous account ledger', async () => {

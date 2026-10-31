@@ -12,6 +12,7 @@ const db = cloud.database();
 const _ = db.command;
 
 const SUB_KINDS = ['weather', 'task', 'alert'];
+const DELETION_GRACE_MS = 15 * 86400000;
 function subIncOf(event) {
   const out = {};
   const raw = event && event.subInc;
@@ -27,6 +28,25 @@ exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
   const now = Date.now();
   const col = db.collection('users');
+  const action = event && event.action;
+  if (['requestDeletion', 'cancelDeletion', 'reactivate'].includes(action)) {
+    const current = await col.where({ _openid: OPENID }).limit(1).get();
+    const user = current.data[0];
+    if (!user) return { ok: false, reason: 'not_found' };
+    if (action === 'requestDeletion') {
+      const scheduled = now + DELETION_GRACE_MS;
+      await col.doc(user._id).update({ data: { status: 'closing', deletionRequestedAt: now, deletionScheduledAt: scheduled, deletedAt: 0 } });
+      return { ok: true, openid: OPENID, status: 'closing', deletionRequestedAt: now, deletionScheduledAt: scheduled };
+    }
+    if (action === 'cancelDeletion') {
+      if (user.status !== 'closing') return { ok: false, reason: 'not_closing' };
+      await col.doc(user._id).update({ data: { status: 'active', deletionRequestedAt: 0, deletionScheduledAt: 0, deletedAt: 0 } });
+      return { ok: true, openid: OPENID, status: 'active', deletionScheduledAt: 0 };
+    }
+    if (user.status !== 'deleted') return { ok: false, reason: 'not_deleted' };
+    await col.doc(user._id).update({ data: { status: 'active', nickName: '', avatarUrl: '', subs: { weather: 0, task: 0, alert: 0 }, createdAt: now, lastLoginAt: now, deletionRequestedAt: 0, deletionScheduledAt: 0, deletedAt: 0 } });
+    return { ok: true, openid: OPENID, status: 'active', deletionScheduledAt: 0 };
+  }
   const profile = {};
   if (event && typeof event.nickName === 'string' && event.nickName.trim()) profile.nickName = event.nickName.trim().slice(0, 32);
   if (event && typeof event.avatarUrl === 'string' && event.avatarUrl) profile.avatarUrl = event.avatarUrl;
@@ -36,6 +56,8 @@ exports.main = async (event) => {
 
   const q = await col.where({ _openid: OPENID }).get();
   if (q.data.length) {
+    const existing = q.data[0];
+    if (existing.status === 'deleted') return { openid: OPENID, isNew: false, deleted: true, status: 'deleted', user: existing };
     // 历史并发重复建档的兜底清理：保留最早一条，其余删掉（唯一索引已防新增）
     if (q.data.length > 1) {
       const keep = q.data.slice().sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
@@ -49,19 +71,19 @@ exports.main = async (event) => {
     const fresh = Object.keys(inc).length
       ? await col.doc(q.data[0]._id).get().then(r => r.data).catch(() => q.data[0])
       : q.data[0];
-    return { openid: OPENID, isNew: false, user: Object.assign({}, fresh, profile) };
+    return { openid: OPENID, isNew: false, status: existing.status || 'active', deletionScheduledAt: existing.deletionScheduledAt || 0, user: Object.assign({}, fresh, profile) };
   }
   const subs = { weather: 0, task: 0, alert: 0 };
   Object.keys(inc).forEach(k => { subs[k] = inc[k]; });
-  const user = Object.assign({ _openid: OPENID, nickName: '', avatarUrl: '', createdAt: now, lastLoginAt: now, subs }, profile);
+  const user = Object.assign({ _openid: OPENID, nickName: '', avatarUrl: '', createdAt: now, lastLoginAt: now, subs, status: 'active', deletionRequestedAt: 0, deletionScheduledAt: 0, deletedAt: 0 }, profile);
   try {
     const r = await col.add({ data: user });
-    return { openid: OPENID, isNew: true, user: Object.assign({ _id: r._id }, user) };
+    return { openid: OPENID, isNew: true, status: 'active', deletionScheduledAt: 0, user: Object.assign({ _id: r._id }, user) };
   } catch (e) {
     // 并发首登：另一请求已先建档（撞 _openid 唯一索引），重查后走更新路径
     const q2 = await col.where({ _openid: OPENID }).limit(1).get();
     if (!q2.data.length) throw e;
     await col.doc(q2.data[0]._id).update({ data: Object.assign({ lastLoginAt: now }, profile, incPatch) });
-    return { openid: OPENID, isNew: false, user: Object.assign({}, q2.data[0], profile) };
+    return { openid: OPENID, isNew: false, status: q2.data[0].status || 'active', deletionScheduledAt: q2.data[0].deletionScheduledAt || 0, user: Object.assign({}, q2.data[0], profile) };
   }
 };

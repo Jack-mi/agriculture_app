@@ -61,14 +61,11 @@
   "permission": {
     "scope.userLocation": {
       "desc": "用于确定地块位置，自动获取当地每日气温和降雨"
-    },
-    "scope.userFuzzyLocation": {
-      "desc": "用于确定地块位置，自动获取当地每日气温和降雨"
     }
   },
   "plugins": {
     "WechatSI": {
-      "version": "0.3.5",
+      "version": "0.3.10",
       "provider": "wx069ba97219f66d99"
     }
   },

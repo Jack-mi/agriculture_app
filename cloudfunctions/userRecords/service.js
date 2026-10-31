@@ -1,9 +1,12 @@
 const crypto = require('crypto');
+const errorInfo = require('./error-info');
+const DIAGNOSTIC_RETENTION_MS = 14 * 86400000;
 
 const EVENT_NAMES = ['app_open', 'plot_created', 'plot_updated', 'season_created', 'season_updated', 'cost_saved', 'cost_updated', 'cost_deleted', 'cost_restored', 'log_saved', 'log_updated', 'log_deleted', 'log_restored', 'sync_failed', 'sync_recovered', 'restore_completed', 'ai_requested', 'ai_succeeded', 'ai_failed', 'ai_action_confirmed', 'ai_action_rejected'];
+EVENT_NAMES.push('runtime_error');
 const SOURCES = ['manual', 'ai', 'test', 'system'];
 const EVENT_STATUSES = ['', 'opened', 'created', 'updated', 'deleted', 'restored', 'saved_local', 'saved', 'synced', 'pending', 'failed', 'recovered', 'completed', 'requested', 'running', 'succeeded', 'timed_out', 'confirmed', 'rejected', 'uncertain', 'success', 'error', 'local_storage', 'upload_failed', 'offline', 'conflict', 'pull_failed'];
-const EVENT_FIELDS = ['id', 'name', 'at', 'entityType', 'entityId', 'reqId', 'status', 'source', 'version'];
+const EVENT_FIELDS = ['id', 'name', 'at', 'entityType', 'entityId', 'reqId', 'status', 'source', 'version', 'diagnostic', 'envVersion', 'appVersion'];
 const TYPES = ['', 'plot', 'plots', 'season', 'seasons', 'cost', 'costs', 'log', 'logs', 'task', 'tasks', 'memory', 'weather', 'tags', 'account', 'stock', 'recurring', 'thread', 'request', 'action'];
 const ACTION_TYPES = ['plot.create', 'plot.update', 'plot.remove', 'plot.locate', 'season.create', 'season.harvest', 'season.remove', 'season.variety', 'season.update', 'task.create', 'task.update', 'task.dismiss', 'task.complete', 'log.create', 'log.update', 'log.remove', 'cost.create', 'cost.remove', 'debt.settle', 'recurring.create', 'stock.adjust', 'tag.cost', 'tag.income', 'tag.log', 'weather.set', 'stage.calibrate', 'memory.add', 'memory.remove'];
 const CARD_KEYS = ['id', 'type', 'tag', 'tagCls', 'title', 'rows', 'warn', 'ok', 'state', 'reqId', 'actionId', 'payload'];
@@ -62,7 +65,20 @@ function card(value) {
 }
 function eventRecord(value) {
   if (!value || Object.keys(value).some(field => !EVENT_FIELDS.includes(field)) || !EVENT_NAMES.includes(value.name) || !SOURCES.includes(value.source) || !TYPES.includes(value.entityType || '') || !EVENT_STATUSES.includes(value.status || '') || value.version !== '1') fail('badargs');
-  return { id: id(value.id), name: value.name, at: at(value.at), entityType: value.entityType || '', entityId: id(value.entityId, ''), reqId: id(value.reqId, ''), status: id(value.status, ''), source: value.source, version: '1' };
+  const result = { id: id(value.id), name: value.name, at: at(value.at), entityType: value.entityType || '', entityId: id(value.entityId, ''), reqId: id(value.reqId, ''), status: id(value.status, ''), source: value.source, version: '1' };
+  if (value.name === 'runtime_error') {
+    if (!errorInfo.valid(value.diagnostic)) fail('badargs');
+    result.diagnostic = Object.assign({}, value.diagnostic);
+  } else if (value.diagnostic !== undefined) fail('badargs');
+  if (value.envVersion !== undefined) {
+    if (!['develop', 'trial', 'release'].includes(value.envVersion)) fail('badargs');
+    result.envVersion = value.envVersion;
+  }
+  if (value.appVersion !== undefined) {
+    if (typeof value.appVersion !== 'string' || !/^[0-9]{1,3}(?:\.[0-9]{1,3}){1,3}$/.test(value.appVersion)) fail('badargs');
+    result.appVersion = value.appVersion;
+  }
+  return result;
 }
 function messageRecord(value) {
   if (!value || !['me', 'ai', 'user', 'assistant'].includes(value.role)) fail('badargs');
@@ -160,15 +176,24 @@ function createService(db, clock) {
   async function putEvents(openid, list) {
     if (!Array.isArray(list) || list.length > 100) fail('badargs');
     const values = list.map(eventRecord);
+    try {
+      const expired = await db.collection('userEvents').where({ _openid: openid, name: 'runtime_error', expiresAt: db.command.lte(now()) }).limit(100).get();
+      for (const value of expired.data) await db.collection('userEvents').doc(value._id).remove();
+    } catch (ignored) {}
     const acceptedIds = [];
     for (const value of values) {
+      if (value.name === 'runtime_error' && value.at < now() - DIAGNOSTIC_RETENTION_MS) { acceptedIds.push(value.id); continue; }
       const docId = key(openid, value.id);
       await transaction(async txn => {
         const existing = await read('userEvents', docId, txn);
         const marker = await read('userEvents', key(openid, 'delete_marker'), txn);
         if (marker && value.at <= marker.cutoffAt) return;
-        if (existing && EVENT_FIELDS.some(field => existing[field] !== value[field])) fail('id_conflict');
-        if (!existing) await txn.collection('userEvents').doc(docId).set({ data: Object.assign({}, value, { _openid: openid, orderKey: order(value.at, docId) }) });
+        if (existing && EVENT_FIELDS.some(field => JSON.stringify(existing[field]) !== JSON.stringify(value[field]))) fail('id_conflict');
+        if (!existing) {
+          const record = Object.assign({}, value, { _openid: openid, orderKey: order(value.at, docId) });
+          if (value.name === 'runtime_error') { record.receivedAt = now(); record.expiresAt = now() + DIAGNOSTIC_RETENTION_MS; }
+          await txn.collection('userEvents').doc(docId).set({ data: record });
+        }
       });
       acceptedIds.push(value.id);
     }
@@ -321,7 +346,7 @@ function createService(db, clock) {
       case 'getEvents':
       case 'listEvents': {
         const result = await page('userEvents', openid, event);
-        result.items = result.items.filter(value => EVENT_NAMES.includes(value.name));
+        result.items = result.items.filter(value => EVENT_NAMES.includes(value.name) && (value.name !== 'runtime_error' || value.expiresAt > now()));
         return result;
       }
       case 'deleteUserEvents': {

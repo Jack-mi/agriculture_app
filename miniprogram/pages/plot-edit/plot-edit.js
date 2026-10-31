@@ -30,26 +30,15 @@ Page({
     wx.chooseLocation(opts);
   },
 
-  // 站在地头，用当前位置
-  // 优先精确位置（wx.getLocation，需接口开通 + 声明 requiredPrivateInfos），
-  // 拿不到时回退模糊定位（wx.getFuzzyLocation，约 1 公里，按地块取天气够用）。
-  // PRECISE_LOCATION 开关：接口开通并在 app.json 声明后置 true，否则不调用未声明的隐私接口。
+  // 站在地头，只使用精确位置；失败时引导用户授权或改在地图选点。
   useCurrent() {
-    const PRECISE_LOCATION = true;
     const done = r => this.setData({
       lat: Math.round(r.latitude * 1000) / 1000,
       lng: Math.round(r.longitude * 1000) / 1000,
       address: '当前位置'
     });
-    const fuzzy = () => {
-      if (!wx.getFuzzyLocation) return U.toast('没拿到位置，请在地图上选位置');
-      wx.getFuzzyLocation({ type: 'gcj02', success: done, fail: () => U.toast('没拿到位置，请在设置里允许定位') });
-    };
-    if (PRECISE_LOCATION && wx.getLocation) {
-      wx.getLocation({ type: 'gcj02', success: done, fail: fuzzy });
-    } else {
-      fuzzy();
-    }
+    if (!wx.getLocation) return U.toast('当前微信版本不支持定位，请在地图上选位置');
+    wx.getLocation({ type: 'gcj02', success: done, fail: () => U.toast('没拿到精确位置，请在设置里允许定位') });
   },
 
   save() {

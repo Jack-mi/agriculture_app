@@ -57,7 +57,7 @@ def tc3(action, params):
         'X-TC-Region': region, 'X-TC-Token': token})
     return json.load(urllib.request.urlopen(req))
 
-for fn, timeout in [('advisorAgent', 60), ('advisorChat', 30),
+for fn, timeout in [('accountCleanup', 60), ('advisorAgent', 60), ('advisorChat', 30),
                     ('weatherBackfill', 20), ('weatherDaily', 120), ('weatherForecast', 10)]:
     r = tc3('UpdateFunctionConfiguration',
             {'FunctionName': fn, 'Namespace': env_id, 'Timeout': timeout})

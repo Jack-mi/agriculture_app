@@ -79,6 +79,7 @@ function writeLedger(ledger) {
   try { wx.setStorageSync(KEY, ledger); }
   catch (error) {
     storageFailed = true;
+    require('./diagnostics.js').report('local.save', error);
     try { wx.setStorageSync('guyuji_storage_err', 1); } catch (ignored) {}
     throw error;
   }
@@ -139,6 +140,15 @@ function claimLocal(key, owner, expectedVersion) {
   }
   ledger.accounts[owner] = copy(next);
   writeLedger(ledger);
+  cache = next;
+  cacheOwner = owner;
+  persisted = copy(next);
+  clearStorageError();
+}
+function discardAccount(owner) {
+  if (!owner || account() !== owner) throw accountError();
+  const next = prepare(empty(), owner);
+  commit(next, owner);
   cache = next;
   cacheOwner = owner;
   persisted = copy(next);
@@ -1068,4 +1078,4 @@ const tags = {
   colorOf(name) { const t = tags.logTag(name); return t ? t.color : '#9A8F7A'; }
 };
 
-module.exports = { tasks, memory, tags, costs, stock, accounts, recurring, trash, logs, weather, plots, seasons, varieties, tillage, db, save, replaceAll, notify, outbox, updateSync, acknowledge, localSources, ownershipPending, keepLocal, claimLocal, storageError: () => storageFailed, weatherId, dirOf, isIncome, isDebtOpen, allocTotal, pushAudit, setAuditSrc, softRemove, TRASH_DAYS, KEY, OUTBOX_KEY };
+module.exports = { tasks, memory, tags, costs, stock, accounts, recurring, trash, logs, weather, plots, seasons, varieties, tillage, db, save, replaceAll, notify, outbox, updateSync, acknowledge, localSources, ownershipPending, keepLocal, claimLocal, discardAccount, storageError: () => storageFailed, weatherId, dirOf, isIncome, isDebtOpen, allocTotal, pushAudit, setAuditSrc, softRemove, TRASH_DAYS, KEY, OUTBOX_KEY };

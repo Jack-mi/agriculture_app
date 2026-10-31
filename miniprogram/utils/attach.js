@@ -1,4 +1,5 @@
 const store = require('./store.js');
+const diagnostics = require('./diagnostics.js');
 const running = new Map();
 
 function account() { return wx.getStorageSync('guyuji_openid') || ''; }
@@ -52,6 +53,7 @@ function flush(costId) {
         if (!response || !response.fileID) throw new Error('Missing attachment fileID');
       } catch (error) {
         checkAccount(owner);
+        diagnostics.report('attach.upload', error, { owner, entityType: 'cost', entityId: costId });
         store.updateSync(data => {
           const latest = data.costs.find(record => record.id === costId);
           const attachment = latest && (latest.attachments || []).find(record => record && record.localPath === item.attachment.localPath && record.name === item.attachment.name && !record.fileID);

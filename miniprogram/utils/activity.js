@@ -1,6 +1,10 @@
 const KEY = 'guyuji_activity_pending_v2_';
 const STATUS_KEY = 'guyuji_activity_status_v2_';
+const errorInfo = require('./error-info.js');
+const BUILD_VERSION = require('./build-version.js');
+const MAX_PENDING = 500;
 const EVENTS = ['app_open', 'plot_created', 'plot_updated', 'season_created', 'season_updated', 'cost_saved', 'cost_updated', 'cost_deleted', 'cost_restored', 'log_saved', 'log_updated', 'log_deleted', 'log_restored', 'sync_failed', 'sync_recovered', 'restore_completed', 'ai_requested', 'ai_succeeded', 'ai_failed', 'ai_action_confirmed', 'ai_action_rejected'];
+EVENTS.push('runtime_error');
 const flushing = new Map();
 const deleting = new Set();
 let currentSource = 'manual';
@@ -20,16 +24,26 @@ function record(name, metadata) {
   if (!account) return null;
   const details = metadata || {};
   const event = { id: 'e_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10), name, at: Date.now(), version: '1' };
+  if (name === 'runtime_error') {
+    if (!errorInfo.valid(details.diagnostic)) return null;
+    event.diagnostic = Object.assign({}, details.diagnostic);
+  }
   ['entityType', 'entityId', 'reqId', 'status'].forEach(field => {
     if (typeof details[field] === 'string') event[field] = details[field].slice(0, 120);
   });
+  try {
+    const miniProgram = wx.getAccountInfoSync && wx.getAccountInfoSync().miniProgram;
+    if (miniProgram && /^(?:develop|trial|release)$/.test(miniProgram.envVersion)) event.envVersion = miniProgram.envVersion;
+  } catch (ignored) {}
+  event.appVersion = BUILD_VERSION;
   event.source = ['manual', 'ai', 'test', 'system'].includes(details.source) ? details.source : currentSource;
   try {
     const device = wx.getDeviceInfo ? wx.getDeviceInfo() : wx.getSystemInfoSync ? wx.getSystemInfoSync() : {};
     if (device.platform === 'devtools') event.source = 'test';
   } catch (ignored) {}
   try {
-    wx.setStorageSync(KEY + account, pending(account).concat([event]));
+    const queue = pending(account).filter(item => item.name !== 'runtime_error' || item.at >= Date.now() - 14 * 86400000).concat([event]);
+    wx.setStorageSync(KEY + account, queue.slice(-MAX_PENDING));
     return event.id;
   } catch (error) {
     try { wx.setStorageSync(STATUS_KEY + account, { error: 'local_storage', at: Date.now() }); } catch (ignored) {}
@@ -52,7 +66,8 @@ function flush() {
     wx.setStorageSync(KEY + account, pending(account).filter(event => !accepted.has(event.id)));
     wx.setStorageSync(STATUS_KEY + account, { at: Date.now(), error: '' });
     return status(account);
-  }).catch(() => {
+  }).catch(error => {
+    require('./diagnostics.js').report('records.write', error, { owner: account, persist: false });
     try { wx.setStorageSync(STATUS_KEY + account, { at: Date.now(), error: 'upload_failed' }); } catch (ignored) {}
     return status(account);
   }).finally(() => { flushing.delete(account); });

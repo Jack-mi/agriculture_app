@@ -11,6 +11,8 @@ set -uo pipefail
 CLIENT="${WECHATIDE_CLIENT:-codex}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
+node "$HERE/check-release-version.js" "$@" || exit 2
+
 TOKEN="${WECHATIDE_TOKEN:-}"
 if [ -z "$TOKEN" ] && [ -f "$HOME/.wechatide-token" ]; then
   TOKEN="$(tr -d '[:space:]' < "$HOME/.wechatide-token")"

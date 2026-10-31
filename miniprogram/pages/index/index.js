@@ -16,6 +16,13 @@ Page({
     nick: '', lm: null,
     money: {}, stock: {}, dueCount: 0, showWeek: false, weekShow: [], weekRest: 0 },
 
+  onShareAppMessage() {
+    return { title: '田祖记 · 种粮大户的农田电子账本', path: '/pages/index/index' };
+  },
+  onShareTimeline() {
+    return { title: '田祖记 · 种粮大户的农田电子账本', path: '/pages/index/index' };
+  },
+
   onShow() {
     this.render();
     this.setData({ loading: true });

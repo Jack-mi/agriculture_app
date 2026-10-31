@@ -27,7 +27,9 @@ test('ownership modal only binds data after explicit current-account confirmatio
   const { page, state } = setup();
   page.reviewLocalData();
   assert.equal(state.claimed.length, 0);
-  assert.match(state.modal.content, /不会自动上传/);
+  assert.match(state.modal.content, /不上传/);
+  state.modal.success({ confirm: true });
+  assert.equal(state.claimed.length, 0);
   state.modal.success({ confirm: true });
   assert.equal(state.claimed.length, 1);
   assert.equal(state.claimed[0].version, 'legacy:123');
@@ -54,6 +56,7 @@ test('account switch while confirmation is open cannot claim or hide another acc
   const { page, state } = setup();
   page.reviewLocalData();
   state.owner = 'accountB';
+  state.modal.success({ confirm: true });
   state.modal.success({ confirm: true });
   assert.equal(state.claimed.length, 0);
   assert.equal(state.kept.length, 0);

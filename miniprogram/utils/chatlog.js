@@ -4,6 +4,7 @@ const OWNER_KEY = 'guyuji_chat_legacy_owner';
 const PREFIX = 'guyuji_chat_v2_';
 const flushing = {};
 const localErrors = {};
+const diagnostics = require('./diagnostics.js');
 
 function owner() { return wx.getStorageSync(OPENID_KEY) || ''; }
 function storageKey(account) { return PREFIX + account; }
@@ -20,7 +21,7 @@ function state(account) {
 }
 function write(account, value) {
   try { wx.setStorageSync(storageKey(account), clone(value)); delete localErrors[account]; }
-  catch (error) { localErrors[account] = 'local_storage'; error.code = 'local_storage'; throw error; }
+  catch (error) { localErrors[account] = 'local_storage'; error.code = 'local_storage'; diagnostics.report('chat.storage', error, { owner: account }); throw error; }
 }
 function slimMessage(message, cards, timestamp) {
   const result = { id: message.id, role: ['me', 'user'].includes(message.role) ? 'me' : 'ai', text: String(message.text || message.content || ''), at: message.at || timestamp, reqId: message.reqId || '', source: message.source || (['me', 'user'].includes(message.role) ? 'manual' : 'ai'), status: message.status || '' };
@@ -121,11 +122,15 @@ function save(ctx, pack) {
   return record;
 }
 function call(action, data) {
+  const account = owner();
   if (!wx.cloud || !wx.cloud.callFunction) return Promise.reject(new Error('offline'));
   return wx.cloud.callFunction({ name: 'userRecords', data: Object.assign({}, data || {}, { action, expectedOpenid: owner() }) }).then(response => {
     const result = response && response.result;
     if (!result || !result.ok) { const error = new Error(result && result.reason || 'upload_failed'); error.code = result && result.reason || 'upload_failed'; throw error; }
     return result;
+  }).catch(error => {
+    diagnostics.report(/^get/.test(action) ? 'chat.request' : /Action$/.test(action) ? 'chat.action' : 'chat.storage', error, { owner: account, reqId: data && data.reqId || '' });
+    throw error;
   });
 }
 function status() {
