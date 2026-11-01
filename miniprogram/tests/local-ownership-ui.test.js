@@ -63,25 +63,25 @@ test('account switch while confirmation is open cannot claim or hide another acc
   assert.match(state.messages[0], /原数据未动/);
 });
 
-test('startup makes the isolated old ledger visible without automatically claiming it', () => {
+test('startup and restart keep old ledger isolated without a modal or automatic claiming', () => {
   let definition;
   const modals = [];
   const tabs = [];
+  let pending = true;
+  let claims = 0;
   const filename = path.join(__dirname, '../app.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     App(value) { definition = value; },
-    require(name) { return name.includes('store') ? { ownershipPending() { return true; } } : {}; },
+    require(name) { return name.includes('store') ? { ownershipPending() { return pending; }, claimLocal() { claims++; }, keepLocal() { claims++; } } : {}; },
     wx: { showModal(options) { modals.push(options); }, switchTab(options) { tabs.push(options.url); } }
   }, { filename });
   const app = Object.assign({}, definition);
   assert.equal(app._maybeLocalReview(), true);
   assert.equal(app._maybeLocalReview(), true);
-  assert.equal(modals.length, 1);
-  assert.match(modals[0].content, /没有删除/);
-  assert.match(modals[0].content, /不会自动上传/);
+  assert.equal(Object.assign({}, definition)._maybeLocalReview(), true);
+  assert.equal(modals.length, 0);
   assert.equal(tabs.length, 0);
-  modals[0].success({ cancel: true });
-  assert.equal(tabs.length, 0);
-  modals[0].success({ confirm: true });
-  assert.deepEqual(tabs, ['/pages/mine/mine']);
+  assert.equal(claims, 0);
+  pending = false;
+  assert.equal(app._maybeLocalReview(), false);
 });

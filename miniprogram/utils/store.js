@@ -918,7 +918,8 @@ const weather = {
     const fromCloud = opts && opts.fromCloud;
     Object.keys(map).forEach(date => {
       if (w[date] && w[date].src === 'manual') return;
-      w[date] = { t: map[date].t, p: map[date].p, wind: map[date].wind, src: 'api', updatedAt: Date.now() };
+      if (fromCloud && db()._outbox.concat(db()._sync.dead).some(entry => entry.col === 'weather' && entry.id === weatherId(plotId, date))) return;
+      w[date] = { t: map[date].t, p: map[date].p, wind: map[date].wind, src: fromCloud && map[date].src === 'manual' ? 'manual' : 'api', updatedAt: fromCloud && map[date].updatedAt || Date.now() };
       if (!fromCloud) notify('weather', 'upsert', weatherId(plotId, date));
     });
     save({ silent: !!fromCloud });

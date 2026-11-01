@@ -144,21 +144,26 @@ function conflictError(entry, remote, reason, remoteDocId) {
   store.updateSync(data => conflict(data, entry, remote, reason, remoteDocId));
   const error = new Error(reason);
   error.code = 'SYNC_CONFLICT';
-  diagnostics.report('sync.conflict', error, { entityType: ['memory', 'weather', 'tags'].includes(entry.col) ? entry.col : entry.col.slice(0, -1), entityId: entry.id });
   return error;
+}
+function reportConflicts(owner) {
+  const reported = [];
+  state().conflicts.filter(item => !item.resolvedAt && !item.reportedAt).forEach(item => {
+    const eventId = diagnostics.report('sync.conflict', { code: 'SYNC_CONFLICT' }, { owner, entityType: ['memory', 'weather', 'tags'].includes(item.col) ? item.col : item.col.slice(0, -1), entityId: item.id });
+    if (eventId) reported.push(item.key);
+  });
+  if (reported.length) store.updateSync((data, sync) => {
+    // Persist the receipt per evidence snapshot, not just the logging time window.
+    sync.conflicts.filter(item => reported.includes(item.key)).forEach(item => { item.reportedAt = Date.now(); });
+  });
 }
 async function readRemote(name, id, owner) {
   checkAccount(owner);
-  try {
-    const response = await db().collection(name).doc(id).get();
-    checkAccount(owner);
-    if (!response || !response.data || Array.isArray(response.data)) throw new Error('Invalid document response');
-    return response.data;
-  } catch (error) {
-    checkAccount(owner);
-    if (notFound(error)) return null;
-    throw error;
-  }
+  // doc.get conflates missing records with permission errors in the client SDK.
+  const response = await db().collection(name).where({ _id: id, _openid: owner }).limit(1).get();
+  checkAccount(owner);
+  if (!response || !Array.isArray(response.data)) throw new Error('Invalid document response');
+  return response.data[0] || null;
 }
 function remoteRecord(record, name) {
   if (!record) return null;
@@ -174,6 +179,7 @@ function comparable(value) {
     delete result.plotId;
     delete result.date;
   }
+  if (result.src === 'api' && result.t !== undefined && result.p !== undefined) delete result.updatedAt;
   return result;
 }
 function equalRecord(left, right) { return same(comparable(left), comparable(right)); }
@@ -235,8 +241,9 @@ async function pushTags(entry, owner) {
     if (previous && !equalRecord(remote, entry.data)) throw conflictError(entry, remote, 'Legacy tags change needs conflict review', id);
     Object.assign(next, clean(entry.data || {}));
   } else {
+    const snapshot = tagsSnapshot(remote);
     for (const field of entry.fields) {
-      if (previous && !same((entry.base || {})[field], remote[field]) && !same((entry.data || {})[field], remote[field])) throw conflictError(entry, remote, 'Tags field changed on another device: ' + field, id);
+      if (previous && !same((entry.base || {})[field], snapshot[field]) && !same((entry.data || {})[field], snapshot[field])) throw conflictError(entry, remote, 'Tags field changed on another device: ' + field, id);
       if (Object.prototype.hasOwnProperty.call(entry.data || {}, field)) next[field] = copy(entry.data[field]);
       else delete next[field];
     }
@@ -295,7 +302,8 @@ async function pushOne(entry, owner) {
   return next;
 }
 function markFail(entry, error) {
-  if (error.code !== 'SYNC_CONFLICT') diagnostics.report('sync.push', error, { entityType: ['memory', 'weather', 'tags'].includes(entry.col) ? entry.col : entry.col.slice(0, -1), entityId: entry.id });
+  if (error.code === 'SYNC_CONFLICT') return;
+  diagnostics.report('sync.push', error, { entityType: ['memory', 'weather', 'tags'].includes(entry.col) ? entry.col : entry.col.slice(0, -1), entityId: entry.id });
   store.updateSync((data, sync) => {
     const latest = data._outbox.find(item => item.col === entry.col && item.id === entry.id && item.version === entry.version);
     if (!latest) return;
@@ -351,6 +359,7 @@ function flush() {
     for (const entry of queue) {
       checkAccount(owner);
       if (!store.outbox().some(item => item.version === entry.version)) continue;
+      if (state().conflicts.some(item => !item.resolvedAt && item.col === entry.col && item.id === entry.id && item.version === entry.version)) continue;
       try {
         const written = await pushOne(entry, owner);
         checkAccount(owner);
@@ -363,6 +372,7 @@ function flush() {
         markFail(entry, error);
       }
     }
+    reportConflicts(owner);
     const result = status();
     if (!result.dirty && !errors && (pushed || uploaded)) store.updateSync((data, sync) => { sync.syncedAt = Date.now(); });
     return Object.assign(status(), { pushed, uploaded, errors, busy: false });
@@ -449,7 +459,7 @@ function mergeTags(data, records) {
       return;
     }
     pending.fields.forEach(field => {
-      if (latest && !same((pending.base || {})[field], remote[field]) && !same((pending.data || {})[field], remote[field])) conflict(data, pending, remote, 'Pending tags field conflicts: ' + field, remoteDocId);
+      if (latest && !same((pending.base || {})[field], next[field]) && !same((pending.data || {})[field], next[field])) conflict(data, pending, remote, 'Pending tags field conflicts: ' + field, remoteDocId);
       if (Object.prototype.hasOwnProperty.call(data.tags, field)) next[field] = copy(data.tags[field]);
       else delete next[field];
     });
@@ -522,7 +532,7 @@ function pull() {
     }
     await reconcile(owner);
     checkAccount(owner);
-    state().conflicts.filter(item => !item.resolvedAt).forEach(item => diagnostics.report('sync.conflict', { code: 'SYNC_CONFLICT' }, { owner, entityType: ['memory', 'weather', 'tags'].includes(item.col) ? item.col : item.col.slice(0, -1), entityId: item.id }));
+    reportConflicts(owner);
     return Object.assign(status(), { pulling: false });
   })().finally(() => { pulling = null; pullingOwner = ''; });
   return pulling;

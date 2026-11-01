@@ -1,8 +1,10 @@
 # 发布记录与唯一版本入口
 
-最后核对：2026-10-30，北京时间。两个会话均实际操作 `/Users/miller/Projects/Agriculture`，不是两份不同产品；会话标题或工作树目录不能代表上传代码的来源。
+项目发布 skill：`/Users/miller/Projects/Agriculture/.codex/skills/agriculture-release/SKILL.md`。后续上传、正式提审、审核后发布按该 skill 执行；本文件保存已核验的各阶段证据，历史快照不能代替当前包内版本或官方后台状态。
 
-当前包内版本的唯一入口是 `miniprogram/utils/build-version.js`：**0.12.0**。日志使用该值；后续上传统一走本项目 `scripts/wxrun.sh`，上传前检查工程路径和版本一致，拒绝再次用0.9.5旧编号上传当前源码。
+以下发布状态的历史核对时间：2026-10-30，北京时间；不是当前后台状态。本次 skill 整理未执行上传、提审或发布。两个会话均实际操作 `/Users/miller/Projects/Agriculture`，不是两份不同产品；会话标题或工作树目录不能代表上传代码的来源。
+
+当前包内版本的唯一入口是 `miniprogram/utils/build-version.js`，每次从实际文件读取，不使用本文的历史编号。日志使用该值；后续上传统一走本项目 `scripts/wxrun.sh`，上传前检查工程路径和版本一致，拒绝再次用0.9.5旧编号上传当前源码。
 
 ## 已核对的上传顺序
 

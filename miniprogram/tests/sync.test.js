@@ -24,6 +24,7 @@ function matches(record, where) {
   return Object.entries(where).every(([key, value]) => {
     if (value && value.kind === 'gt') return record[key] > value.value;
     if (value && value.kind === 'exists') return (record[key] !== undefined) === value.value;
+    if (key === '_openid' && record[key] === undefined) return value === mem.guyuji_openid;
     return record[key] === value;
   });
 }
@@ -68,9 +69,10 @@ function collection(name) {
       },
       async add({ data }) {
         writeGuard();
+        if (Object.prototype.hasOwnProperty.call(data, '_openid')) throw new Error('Invalid Key Name: _openid');
         const id = data._id || name + '-new';
         if ((cloudData[name] || []).some(record => record._id === id)) throw new Error('Duplicate document');
-        cloudData[name] = (cloudData[name] || []).concat(Object.assign({ _id: id }, clone(data)));
+        cloudData[name] = (cloudData[name] || []).concat(Object.assign({ _id: id, _openid: mem.guyuji_openid }, clone(data)));
         if (afterWrite) await afterWrite(name);
         return { _id: id };
       },
@@ -137,6 +139,97 @@ function reload() { store.replaceAll(clone(mem[store.KEY].accounts[mem.guyuji_op
 function sampleTags() {
   return { _id: 'tags-user', cost: { agri: ['custom'] }, income: ['custom-income'], log: [], templates: [{ id: 'template-user' }], accounts: [{ id: 'bank-user', name: 'custom-bank', initial: 55 }], accountsVer: 999, stock: [{ id: 'stock-user', onHand: 90 }], stockInit: true, logStock: false, recurring: [{ id: 'rec-user' }], budget: { season: 500 }, varieties: { wheat: ['custom-variety'] }, tillage: ['custom-tillage'], unknownExtension: { nested: 44 }, updatedAt: 10, revision: 7 };
 }
+
+test('remote record reads are owner-filtered and missing doc permission errors cannot block new writes', async () => {
+  reset();
+  failReads = (name, type) => type === 'doc';
+  store.plots.save({ id: 'p1', name: 'new' });
+  await sync.flush();
+  assert.equal(store.outbox().length, 0);
+  assert.equal(cloudData.plots[0]._openid, 'test-user');
+  assert.ok(calls.some(call => call.type === 'get' && call.where._id === 'p1' && call.where._openid === 'test-user'));
+});
+
+test('unchanged API weather timestamps and default tags do not create false conflicts', async () => {
+  reset();
+  cloudData.tags = [{ _id: 'tags-user', updatedAt: 10 }];
+  cloudData.weather = [{ _id: 'p1@2026-10-30', plotId: 'p1', date: '2026-10-30', t: 20, p: 1, wind: 2, src: 'api', updatedAt: 10 }];
+  await sync.pull();
+  store.weather.putApi('p1', { '2026-10-30': { t: 20, p: 1, wind: 2 } });
+  store.db().tags.logStock = false;
+  store.save();
+  await sync.pull();
+  assert.equal(sync.status().conflicts, 0);
+  await sync.flush();
+  assert.equal(sync.status().conflicts, 0);
+  assert.equal(store.outbox().length, 0);
+  assert.equal(cloudData.tags[0].logStock, false);
+});
+
+test('unresolved conflicts retain pending payload without automatic retry or deadletter churn', async () => {
+  reset();
+  cloudData.plots = [{ _id: 'p1', name: 'base', updatedAt: 1 }];
+  await sync.pull();
+  store.plots.save({ id: 'p1', name: 'local' });
+  cloudData.plots[0].name = 'remote';
+  cloudData.plots[0].updatedAt = 2;
+  await sync.flush();
+  const evidence = clone(store.outbox());
+  const reads = calls.length;
+  for (let attempt = 0; attempt < 8; attempt++) await sync.flush();
+  assert.deepEqual(store.outbox(), evidence);
+  assert.equal(calls.length, reads);
+  assert.equal(sync.status().dead, 0);
+  assert.equal(sync.status().conflicts, 1);
+  assert.equal(cloudData.plots[0].name, 'remote');
+});
+
+test('cloud weather merge respects pending manual edits and preserves remote manual provenance', () => {
+  reset();
+  store.weather.setManual('p1', '2026-10-29', 99, 5);
+  store.weather.putApi('p1', { '2026-10-29': { t: 20, p: 1 }, '2026-10-30': { t: 21, p: 2, src: 'manual', updatedAt: 10 } }, { fromCloud: true });
+  assert.equal(store.weather.ofPlot('p1')['2026-10-29'].t, 99);
+  assert.equal(store.weather.ofPlot('p1')['2026-10-30'].src, 'manual');
+  assert.equal(store.weather.ofPlot('p1')['2026-10-30'].updatedAt, 10);
+  assert.equal(store.outbox().length, 1);
+});
+
+test('conflict reporting survives restart and time windows without losing new remote evidence', async () => {
+  reset();
+  const diagnostics = require('../utils/diagnostics.js');
+  const original = diagnostics.report;
+  const clock = Date.now;
+  const reported = [];
+  diagnostics.report = (stage, error, metadata) => {
+    if (stage !== 'sync.conflict') return null;
+    reported.push(metadata);
+    return 'receipt_' + reported.length;
+  };
+  try {
+    cloudData.plots = [{ _id: 'p1', name: 'base', updatedAt: 1 }];
+    await sync.pull();
+    store.plots.save({ id: 'p1', name: 'local' });
+    cloudData.plots[0] = { _id: 'p1', name: 'remote', updatedAt: 2 };
+    await sync.flush();
+    assert.equal(reported.length, 1);
+    const evidence = clone(sync.conflicts());
+    const pending = clone(store.outbox());
+    reload();
+    Date.now = () => clock() + 6 * 60 * 1000;
+    for (let attempt = 0; attempt < 3; attempt++) { await sync.pull(); await sync.flush(); }
+    assert.equal(reported.length, 1);
+    assert.deepEqual(sync.conflicts(), evidence);
+    assert.deepEqual(store.outbox(), pending);
+    cloudData.plots[0] = { _id: 'p1', name: 'new remote', updatedAt: 3 };
+    await sync.pull();
+    assert.equal(reported.length, 2);
+    assert.equal(sync.conflicts().length, 2);
+    assert.equal(sync.conflicts()[1].local.name, 'local');
+    assert.equal(sync.conflicts()[1].base.name, 'base');
+    assert.equal(sync.conflicts()[1].remote.name, 'new remote');
+    assert.equal(sync.status().dead, 0);
+  } finally { diagnostics.report = original; Date.now = clock; }
+});
 
 test('deadletter keeps payload and does not mark synced; retry writes actual cloud data', async () => {
   reset();
@@ -561,7 +654,7 @@ test('remove permission failures stay pending even when remote document is absen
 test('notfound delete is idempotent but ordinary read failures cannot count as notfound', async () => {
   reset({ plots: [{ id: 'p1', updatedAt: 1 }] });
   store.plots.remove('p1');
-  failReads = (name, type) => name === 'plots' && type === 'doc';
+  failReads = (name, type) => name === 'plots' && type === 'get';
   await sync.flush();
   assert.equal(sync.status().pending, 1);
   failReads = null;

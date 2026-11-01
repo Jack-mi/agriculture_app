@@ -24,6 +24,17 @@ function clean(value, secrets, depth) {
 }
 function createRecords(db, clock) {
   const now = clock || Date.now;
+  async function transact(callback) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await db.runTransaction(callback); }
+      catch (error) {
+        const conflict = [error.code, error.errCode, error.message, error.errMsg].some(value => /DATABASE_TRANSACTION_CONFLICT|TransactionConflict/i.test(String(value || '')));
+        if (!conflict || attempt >= 2) throw error;
+        // SDK-wrapped commit conflicts can bypass its built-in retry.
+        await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)));
+      }
+    }
+  }
   async function read(collection, docId, database) {
     try { const result = await (database || db).collection(collection).doc(docId).get(); return Array.isArray(result.data) ? result.data[0] || null : result.data || null; }
     catch (error) { if (error.errCode === -502005 || error.code === 'DOCUMENT_NOT_FOUND' || /document.*(?:not exist|not found)/i.test(error.message || '')) return null; throw error; }
@@ -56,7 +67,7 @@ function createRecords(db, clock) {
     if (!input && !event.image) return { ok: false, reason: 'badargs' };
     const source = SOURCES.includes(event.source) ? event.source : event.image ? 'ai' : 'manual';
     const inputHash = key(threadKey, JSON.stringify({ input: rawInput, image: event.image ? key('image', String(event.image)) : '', context: event.context || {}, history: event.history || [] }));
-    return db.runTransaction(async txn => {
+    return transact(async txn => {
       const existing = await read('advisorRequests', key(openid, reqId), txn);
       if (existing) {
         if (existing.inputHash !== inputHash) return { ok: false, reason: 'id_conflict', reqId };
@@ -74,7 +85,7 @@ function createRecords(db, clock) {
     });
   }
   async function progress(openid, reqId, model, toolTrace) {
-    return db.runTransaction(async txn => {
+    return transact(async txn => {
       const record = await read('advisorRequests', key(openid, reqId), txn);
       if (!record || record.deletedAt || record.status !== 'running') return;
       record.model = safeText(model).slice(0, 100);
@@ -84,7 +95,7 @@ function createRecords(db, clock) {
     });
   }
   async function finish(openid, reqId, result, model, secrets) {
-    return db.runTransaction(async txn => {
+    return transact(async txn => {
       const record = await read('advisorRequests', key(openid, reqId), txn);
       if (!record) throw new Error('request_missing');
       if (record.deletedAt || (await read('advisorThreads', key(openid, record.threadKey), txn) || {}).deletedAt) return { ok: false, reqId, reason: 'deleted', status: 'deleted' };

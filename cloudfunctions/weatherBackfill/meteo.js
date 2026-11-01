@@ -7,13 +7,19 @@ const DAILY = 'temperature_2m_mean,precipitation_sum,wind_speed_10m_max';
 
 function getJSON(url) {
   return new Promise((resolve, reject) => {
-    https.get(url, res => {
-      let buf = '';
-      res.on('data', c => { buf += c; });
+    let timer;
+    const done = (error, value) => { clearTimeout(timer); if (error) reject(error); else resolve(value); };
+    const req = https.get(url, res => {
+      const chunks = [];
+      res.on('error', done);
+      res.on('aborted', () => done(new Error('upstream response aborted')));
+      res.on('data', c => { chunks.push(c); });
       res.on('end', () => {
-        try { resolve(JSON.parse(buf)); } catch (e) { reject(e); }
+        if (res.statusCode !== 200) return done(new Error('upstream status ' + res.statusCode));
+        try { done(null, JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (e) { done(e); }
       });
-    }).on('error', reject);
+    }).on('error', done);
+    timer = setTimeout(() => req.destroy(new Error('timeout')), 8000);
   });
 }
 
@@ -21,7 +27,7 @@ function round1(n) { return Math.round((+n || 0) * 10) / 10; }
 
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
 function fmtDate(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
-function today() { return fmtDate(new Date()); }
+function today() { return new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10); }
 function addDays(s, n) {
   const p = s.split('-');
   const d = new Date(+p[0], +p[1] - 1, +p[2]);
@@ -49,13 +55,14 @@ async function fetchRange(lat, lng, start, end) {
   const merged = {};
   const recentStart = addDays(t, -30);
   const tasks = [];
+  const failures = [];
 
   if (start < recentStart) {
     const oldEnd = end < recentStart ? end : addDays(recentStart, -1);
     const url = 'https://archive-api.open-meteo.com/v1/archive?latitude=' + lat +
       '&longitude=' + lng + '&daily=' + DAILY + '&timezone=Asia%2FShanghai&wind_speed_unit=ms' +
       '&start_date=' + start + '&end_date=' + oldEnd;
-    tasks.push(getJSON(url).then(r => Object.assign(merged, toMap(r.daily || {}))).catch(() => null));
+    tasks.push(getJSON(url).then(r => Object.assign(merged, toMap(r.daily || {}))).catch(error => failures.push(error)));
   }
   if (end >= recentStart) {
     const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat +
@@ -64,11 +71,12 @@ async function fetchRange(lat, lng, start, end) {
     tasks.push(getJSON(url).then(r => {
       const m = toMap(r.daily || {});
       Object.keys(m).forEach(k => { if (k <= t && k >= start) merged[k] = m[k]; });
-    }).catch(() => null));
+    }).catch(error => failures.push(error)));
   }
   await Promise.all(tasks);
   const out = {};
   Object.keys(merged).forEach(k => { if (k >= start && k <= end) out[k] = merged[k]; });
+  if (failures.length) throw failures[0];
   return out;
 }
 

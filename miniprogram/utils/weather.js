@@ -25,10 +25,15 @@ async function fillSeason(season, opts) {
   if (!missing.length) return { ok: true, added: 0 };
 
   const owner = wx.getStorageSync('guyuji_openid') || '';
+  if (!owner || sync.manuallyLoggedOut() || store.db()._owner !== owner || store.ownershipPending()) return { ok: false, reason: 'noauth' };
   try {
+    await sync.flush();
+    if (store.outbox().concat(store.db()._sync.dead).some(entry => entry.col === 'plots' && entry.id === plot.id)) return { ok: false, reason: 'sync_required' };
+    if (owner !== (wx.getStorageSync('guyuji_openid') || '')) return { ok: false, reason: 'account_changed' };
     const r = await wx.cloud.callFunction({
       name: 'weatherBackfill',
-      data: { plotId: plot.id, start: missing[0], end: missing[missing.length - 1] }
+      data: { plotId: plot.id, start: missing[0], end: missing[missing.length - 1], expectedOpenid: owner },
+      config: { timeout: 25000 }
     });
     if (owner !== (wx.getStorageSync('guyuji_openid') || '')) return { ok: false, reason: 'account_changed' };
     const map = (r.result && r.result.map) || {};
@@ -40,6 +45,11 @@ async function fillSeason(season, opts) {
     const put = {};
     keys.forEach(k => { put[k] = map[k]; });
     store.weather.putApi(plot.id, put, { fromCloud: true });
+    if (!r.result.ok) {
+      require('./diagnostics.js').report('weather.fill', r.result, { owner, entityType: 'plot', entityId: plot.id });
+      return { ok: false, reason: r.result.reason || 'network', added: keys.length };
+    }
+    if (missing.some(date => !store.weather.ofPlot(plot.id)[date])) return { ok: false, reason: 'upstream', added: keys.length };
     return { ok: true, added: keys.length };
   } catch (e) {
     require('./diagnostics.js').report('weather.fill', e, { owner, entityType: 'plot', entityId: plot.id });
@@ -54,12 +64,20 @@ function fillAllGrowing() {
 
 // 启动兜底：每天首次打开小程序时，为所有在种的季补齐昨日 + 缺失天气（不依赖定时触发器）
 const BOOT_KEY = 'guyuji_wx_bootdate';
+let booting = null;
 function bootFill() {
   if (!cloudReady()) return Promise.resolve(null);
   const today = U.today();
-  if (wx.getStorageSync(BOOT_KEY) === today) return Promise.resolve(null); // 每天只跑一次
-  wx.setStorageSync(BOOT_KEY, today);
-  return fillAllGrowing();
+  const owner = wx.getStorageSync('guyuji_openid') || '';
+  if (!owner || sync.manuallyLoggedOut()) return Promise.resolve(null);
+  const stamp = owner + ':' + today;
+  if (wx.getStorageSync(BOOT_KEY) === stamp) return Promise.resolve(null);
+  if (booting) return booting;
+  booting = fillAllGrowing().then(results => {
+    if (owner === (wx.getStorageSync('guyuji_openid') || '') && results.every(result => result && result.ok)) wx.setStorageSync(BOOT_KEY, stamp);
+    return results;
+  }).finally(() => { booting = null; });
+  return booting;
 }
 
 module.exports = { fillSeason, fillAllGrowing, bootFill };

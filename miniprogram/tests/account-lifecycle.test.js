@@ -20,6 +20,35 @@ function loadCloudFunction(name, openid, db, extras = {}) {
   } finally { Module._load = original; }
 }
 
+test('login rejects missing identity and retains unexpected duplicate profiles', async () => {
+  const db = createAccountDatabase();
+  assert.equal((await loadCloudFunction('login', '', db)({})).reason, 'noauth');
+  await db.collection('users').add({ data: { _openid: 'one', nickName: 'first' } });
+  await db.collection('users').add({ data: { _openid: 'one', nickName: 'second' } });
+  assert.equal((await loadCloudFunction('login', 'one', db)({})).reason, 'storage');
+  assert.equal(db.dump('users').length, 2);
+});
+
+test('unique owner constraint admits concurrent logins once and returns fresh subscription quota', async () => {
+  const db = createAccountDatabase();
+  const collection = db.collection.bind(db);
+  db.collection = name => {
+    const col = collection(name);
+    const add = col.add.bind(col);
+    col.add = async options => {
+      if (db.dump(name).some(row => row._openid === options.data._openid)) throw new Error('duplicate owner');
+      return add(options);
+    };
+    return col;
+  };
+  const login = loadCloudFunction('login', 'one', db);
+  const results = await Promise.all(Array.from({ length: 8 }, () => login({ subInc: { weather: 1 } })));
+  assert.equal(results.filter(result => result.isNew).length, 1);
+  assert.equal(db.dump('users').length, 1);
+  assert.equal(db.dump('users')[0].subs.weather, 8);
+  assert.equal(results.filter(result => !result.isNew).every(result => result.user.subs.weather === 8), true);
+});
+
 test('login supports closing, cancellation, tombstone and explicit reactivation', async () => {
   const db = createAccountDatabase();
   const login = loadCloudFunction('login', 'accountA', db);

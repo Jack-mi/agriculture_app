@@ -443,7 +443,7 @@ function sendRequest(input, ctx) {
   const cf = typeof wx !== 'undefined' && wx.cloud && wx.cloud.callFunction;
   if (input.expectedOpenid !== (wx.getStorageSync('guyuji_openid') || '')) return Promise.reject(new Error('account_changed'));
   if (!cf) return Promise.resolve({ reply: '暂时无法联网，问题已保留，可查询结果。', reqId: input.reqId, status: 'running', cards: [], chips: [] });
-  return cf({ name: 'advisorAgent', data: input }).then(response => {
+  return cf({ name: 'advisorAgent', data: input, config: { timeout: 70000 } }).then(response => {
     const result = response && response.result;
     if (!result || !result.ok && result.reason === 'storage') require('./diagnostics.js').report('ai.request', result || new Error('Invalid response'), { owner: input.expectedOpenid, reqId: input.reqId, diagnostic: result && result.diagnostic });
     return responseResult(result, ctx);

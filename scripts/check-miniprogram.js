@@ -25,6 +25,23 @@ pages.forEach(rel => {
 });
 (app.tabBar && app.tabBar.list ? app.tabBar.list : []).forEach(t => {
   if (pages.indexOf(t.pagePath) < 0) errors.push(`tabBar 指向未注册页面：${t.pagePath}`);
+  // Native tabBar icons must be bundled bitmaps, not the SVGs used inside pages.
+  ['iconPath', 'selectedIconPath'].forEach(key => {
+    const rel = t[key];
+    if (typeof rel !== 'string' || !/\.png$/i.test(rel)) {
+      errors.push(`tabBar ${t.text} 缺少本地 PNG 图标：${key}`);
+      return;
+    }
+    const file = path.join(ROOT, rel);
+    if (!fs.existsSync(file)) {
+      errors.push(`tabBar 图标不存在：${rel}`);
+      return;
+    }
+    const image = fs.readFileSync(file);
+    if (image.length < 24 || !image.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) || image.length > 40 * 1024) {
+      errors.push(`tabBar 图标须为有效 PNG 且不超过 40KB：${rel}`);
+    }
+  });
 });
 
 // 静态模块的方法表

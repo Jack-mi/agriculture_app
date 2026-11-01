@@ -219,34 +219,36 @@ exports.main = async () => {
   const yesterday = meteo.addDays(today, -1);
 
   // 所有在种的季 → 去重的地块 id
-  const seasons = await db.collection('seasons').where({ status: 'growing' }).limit(1000).get()
-    .catch(() => ({ data: [] }));
+  const seasons = await db.collection('seasons').where({ status: 'growing' }).limit(1000).get();
   const plotIds = [];
   seasons.data.forEach(s => { if (s.plotId && plotIds.indexOf(s.plotId) < 0) plotIds.push(s.plotId); });
 
-  const col = db.collection('weather');
   const now = Date.now();
   let updated = 0;
+  let failed = 0;
   const plotMap = {};
 
   for (const plotId of plotIds) {
     const plot = await db.collection('plots').doc(plotId).get().then(r => r.data).catch(() => null);
-    if (!plot || plot.lat === undefined || plot.lat === null || plot.lat === '') continue;
+    if (!plot || !plot._openid || plot.lat === undefined || plot.lat === null || plot.lat === '' || plot.lng === undefined || plot.lng === null || plot.lng === '') { failed++; continue; }
     plotMap[plotId] = plot;
 
-    // 已有记录且为 manual 则跳过
     const docId = plotId + '@' + yesterday;
-    const exist = await col.doc(docId).get().then(r => r.data).catch(() => null);
-    if (exist && exist.src === 'manual') continue;
-
-    const map = await meteo.fetchRange(plot.lat, plot.lng, yesterday, yesterday).catch(() => ({}));
-    if (!map[yesterday]) continue;
-
-    await col.doc(docId).set({
-      data: { _openid: plot._openid || '', plotId, date: yesterday, t: map[yesterday].t, p: map[yesterday].p, wind: map[yesterday].wind, src: 'api', updatedAt: now }
-    }).catch(() => null);
-    updated++;
+    try {
+      const map = await meteo.fetchRange(plot.lat, plot.lng, yesterday, yesterday);
+      if (!map[yesterday]) { failed++; continue; }
+      const written = await db.runTransaction(async txn => {
+        let exist;
+        try { exist = (await txn.collection('weather').doc(docId).get()).data; }
+        catch (error) { if (error.errCode !== -502005 && error.code !== 'DOCUMENT_NOT_FOUND' && !/document.*(?:not exist|not found)/i.test(error.message || '')) throw error; }
+        if (exist && exist._openid !== plot._openid) throw new Error('weather ownership mismatch');
+        if (exist && exist.src === 'manual') return false;
+        await txn.collection('weather').doc(docId).set({ data: Object.assign({ _openid: plot._openid, plotId, date: yesterday, src: 'api', updatedAt: now }, map[yesterday]) });
+        return true;
+      });
+      if (written) updated++;
+    } catch (error) { failed++; }
   }
   const push = await pushAll(seasons.data, plotMap, today, tomorrow).catch(e => ({ weather: 0, alert: 0, task: 0, errs: ['pushAll: ' + String(e).slice(0, 120)] }));
-  return { ok: true, plots: plotIds.length, updated, push };
+  return { ok: failed === 0 && !push.errs.length, plots: plotIds.length, updated, failed, push };
 };

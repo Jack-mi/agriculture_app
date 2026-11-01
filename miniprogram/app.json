@@ -42,19 +42,27 @@
     "list": [
       {
         "pagePath": "pages/index/index",
-        "text": "今天"
+        "text": "今天",
+        "iconPath": "assets/icons/tab_today.png",
+        "selectedIconPath": "assets/icons/tab_today_selected.png"
       },
       {
         "pagePath": "pages/ledger/ledger",
-        "text": "账本"
+        "text": "账本",
+        "iconPath": "assets/icons/tab_ledger.png",
+        "selectedIconPath": "assets/icons/tab_ledger_selected.png"
       },
       {
         "pagePath": "pages/plots/plots",
-        "text": "地块"
+        "text": "地块",
+        "iconPath": "assets/icons/tab_plots.png",
+        "selectedIconPath": "assets/icons/tab_plots_selected.png"
       },
       {
         "pagePath": "pages/mine/mine",
-        "text": "我的"
+        "text": "我的",
+        "iconPath": "assets/icons/tab_mine.png",
+        "selectedIconPath": "assets/icons/tab_mine_selected.png"
       }
     ]
   },

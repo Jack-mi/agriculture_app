@@ -26,6 +26,7 @@ function subIncOf(event) {
 
 exports.main = async (event) => {
   const { OPENID } = cloud.getWXContext();
+  if (!OPENID) return { ok: false, reason: 'noauth' };
   const now = Date.now();
   const col = db.collection('users');
   const action = event && event.action;
@@ -56,15 +57,10 @@ exports.main = async (event) => {
 
   const q = await col.where({ _openid: OPENID }).get();
   if (q.data.length) {
+    // Preserve unexpected duplicates for a backed-up administrative merge.
+    if (q.data.length > 1) return { ok: false, reason: 'storage' };
     const existing = q.data[0];
     if (existing.status === 'deleted') return { openid: OPENID, isNew: false, deleted: true, status: 'deleted', user: existing };
-    // 历史并发重复建档的兜底清理：保留最早一条，其余删掉（唯一索引已防新增）
-    if (q.data.length > 1) {
-      const keep = q.data.slice().sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))[0];
-      await Promise.all(q.data.filter(x => x._id !== keep._id)
-        .map(x => col.doc(x._id).remove().catch(() => null)));
-      q.data = [keep];
-    }
     const upd = Object.assign({ lastLoginAt: now }, profile, incPatch);
     await col.doc(q.data[0]._id).update({ data: upd });
     // 有额度变动时重读一次，把最新 subs 带回客户端（本地据此决定何时再请用户订阅）
@@ -83,7 +79,9 @@ exports.main = async (event) => {
     // 并发首登：另一请求已先建档（撞 _openid 唯一索引），重查后走更新路径
     const q2 = await col.where({ _openid: OPENID }).limit(1).get();
     if (!q2.data.length) throw e;
+    if (q2.data[0].status === 'deleted') return { openid: OPENID, isNew: false, deleted: true, status: 'deleted', user: q2.data[0] };
     await col.doc(q2.data[0]._id).update({ data: Object.assign({ lastLoginAt: now }, profile, incPatch) });
-    return { openid: OPENID, isNew: false, status: q2.data[0].status || 'active', deletionScheduledAt: q2.data[0].deletionScheduledAt || 0, user: Object.assign({}, q2.data[0], profile) };
+    const fresh = await col.doc(q2.data[0]._id).get();
+    return { openid: OPENID, isNew: false, status: fresh.data.status || 'active', deletionScheduledAt: fresh.data.deletionScheduledAt || 0, user: fresh.data };
   }
 };

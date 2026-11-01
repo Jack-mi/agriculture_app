@@ -102,7 +102,17 @@ function createService(db, clock) {
     try { const result = await (database || db).collection(col).doc(docId).get(); return Array.isArray(result.data) ? result.data[0] || null : result.data || null; }
     catch (error) { if (error.errCode === -502005 || error.code === 'DOCUMENT_NOT_FOUND' || /document.*(?:not exist|not found)/i.test(error.message || '')) return null; throw error; }
   }
-  async function transaction(callback) { return db.runTransaction(callback); }
+  async function transaction(callback) {
+    for (let attempt = 0; ; attempt++) {
+      try { return await db.runTransaction(callback); }
+      catch (error) {
+        const conflict = [error.code, error.errCode, error.message, error.errMsg].some(value => /DATABASE_TRANSACTION_CONFLICT|TransactionConflict/i.test(String(value || '')));
+        if (!conflict || attempt >= 2) throw error;
+        // SDK-wrapped commit conflicts can bypass its built-in retry.
+        await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)));
+      }
+    }
+  }
   function order(timestamp, docId) { return String(timestamp).padStart(16, '0') + ':' + docId; }
   async function page(col, openid, event, extra) {
     const limit = event.limit === undefined ? 30 : event.limit;

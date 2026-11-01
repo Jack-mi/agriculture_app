@@ -38,17 +38,8 @@ App({
   },
 
   _maybeLocalReview() {
-    if (!store.ownershipPending()) return false;
-    if (this._localReviewShown) return true;
-    this._localReviewShown = true;
-    wx.showModal({
-      title: '旧账本还在',
-      content: '本机旧账本已单独保留，没有删除。它的账号归属未确认，暂不显示在当前账号下，也不会自动上传。请到「我的 → 本机待认领数据」核对。',
-      confirmText: '去核对',
-      cancelText: '稍后',
-      success: response => { if (response.confirm) wx.switchTab({ url: '/pages/mine/mine' }); }
-    });
-    return true;
+    // Keep ownership protection; review is available in Mine, never forced on startup.
+    return store.ownershipPending();
   },
 
   // 新用户（头像昵称都为空）首次登录拉起资料设置页；设置/跳过后置标记，不再打扰。

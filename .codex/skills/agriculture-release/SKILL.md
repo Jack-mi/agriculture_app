@@ -1,0 +1,216 @@
+---
+name: agriculture-release
+description: >-
+  Run the verified Tianzuji/Guyuji Agriculture WeChat Mini Program release
+  workflow: release checks, development/trial upload, public review submission,
+  expedited review when requested, and publication after approval. Use for
+  Agriculture release, submission for review, audit status, or production
+  publishing requests. Documentation or workflow questions are read-only;
+  an upload-only request does not authorize public review or publication.
+---
+
+# Agriculture release
+
+## Scope and source of truth
+
+- Project: `/Users/miller/Projects/Agriculture`.
+- AppID: `wxd63b1265355b0538`; production CloudBase environment:
+  `cloud1-d5gzevmwkdff99eb5`, Shanghai. Compare these with current project
+  configuration and the authenticated account before any mutation.
+- Read `docs/releases.md` for prior operations and unfinished upload task IDs.
+  Read `miniprogram/utils/build-version.js` for the actual package version.
+  The historical version numbers in deployment documents are not current state.
+- Read `docs/deploy.md` only for a relevant deployment or compliance issue;
+  its older location, plugin, filing, timer, and version snapshots are not
+  instructions to revert current working behavior.
+- The successful production precedent is 0.11.3 on 2026-10-30: upload,
+  privacy update, public review, requested free expedited review, approval,
+  administrator QR verification, then an observed online version at 19:07:39.
+  Do not repeat the original exploration or assume those statuses persist.
+
+## Select the requested endpoint
+
+| Request | Finish condition |
+| --- | --- |
+| Explain/check the workflow | Inspect relevant local records; no upload or remote mutation |
+| Upload/test/trial version | Successful upload and, when accessible, matching trial designation; no public review |
+| Submit for public review | Target version appears in the review section with submitted time and status |
+| Publish production | Target version appears in the online section with publication time |
+
+Preserve any explicit choice of normal or expedited review. If no choice exists,
+use normal review and disclose that choice before submission; do not cancel an
+explicitly requested expedited review merely because its confirmation appears.
+Free expedited review spends a limited quota; paid expedited review also spends
+money. Confirm the current quota/cost and requested scope before consuming either.
+Do not treat a past blanket confirmation authorization as permission to purchase,
+withdraw unrelated reviews, change ownership, or publish an unrequested version.
+
+## 1. Establish the release candidate
+
+1. Read current project instructions and `git status --short`. Preserve the dirty
+   working tree; uploading does not mean uploading only committed files. Agree on
+   the candidate through the user's request and existing changes, not a guessed
+   version increment. Do not commit, push, reset, or clean data as a release step.
+2. Read the authenticated platform's development, review, and online sections
+   when platform access is allowed. Keep all three states separate. A pending
+   task or matching review must be inspected before issuing another submission.
+3. Run from the project root for a new or changed candidate:
+
+```bash
+node --test miniprogram/tests/*.test.js
+node scripts/check-miniprogram.js
+node scripts/check-kb-sync.js
+```
+
+4. Use `wechatide-skill` and its compiler/automator/debugger scenes for compilation
+   and relevant simulator checks. At minimum, check startup, all four native
+   tabBar icons (normal/selected), and the changed business path. Account/sync
+   releases need account isolation and record/log checks. Preserve legacy data,
+   outbox, dead letters, and conflicts; never clear production storage or claim
+   old data just to make a test pass. Do not restore the removed startup legacy
+   ledger modal. Existing tests already enforce key protections.
+5. If the exact candidate was just validated, reuse its evidence after verifying
+   that its inputs have not changed. Do not call simulator checks phone acceptance.
+6. Deploy changed cloud functions only within the requested scope, via the
+   cloudbase-operator scene or the relevant existing project deploy helper.
+   Verify Active state, the changed dependency files, and the actual timeouts.
+   `config.json` is not proof that timeouts or timers were applied. Inspect
+   `scripts/deploy-records.js` and `scripts/fix-fn-timeout.sh` when relevant;
+   the latter updates multiple functions, so it is not a mandatory blanket step.
+   Do not recreate canceled daily jobs or change database ACLs merely to upload.
+   Cloud changes affect existing clients before the new frontend is published.
+
+## 2. Upload without repeating token/confirmation exploration
+
+Read the installed project's `wechatide-skill/SKILL.md` and previewer scene;
+complete their runtime readiness gate once per session. For this project,
+`scripts/wxrun.sh` is the established upload wrapper and automatically checks
+project path and package version. Inspect it before use. It reads a user-provided
+CLI token from `WECHATIDE_TOKEN` or `~/.wechatide-token`; do not search application
+internals for tokens, print credentials, or source/print the entire `.env`.
+
+```bash
+PROJECT=/Users/miller/Projects/Agriculture
+VERSION=$(node -p "require('$PROJECT/miniprogram/utils/build-version.js')")
+node "$PROJECT/scripts/check-release-version.js" upload --project "$PROJECT" --upload-version "$VERSION"
+bash "$PROJECT/scripts/wxrun.sh" upload --project "$PROJECT" --upload-version "$VERSION" --desc "$RELEASE_DESCRIPTION"
+```
+
+Set `RELEASE_DESCRIPTION` to the actual verified changes before the command.
+Use the wrapper's automatic IDE confirmation only when the user authorized
+automatic confirmation for this operation and the installed tool policy permits
+it. Otherwise retain the pending task and use the previewer confirmation flow.
+The wrapper's historical geometry-based fallback is not permission to click an
+unidentified dialog or weaken a tool policy. No app patching is needed.
+
+Inspect the final tool JSON, not just the shell exit code. Capture the task ID,
+target version, package bytes, and terminal success/error. A timeout or unknown
+result requires querying the same task, not running upload again. If a matching
+candidate has already uploaded successfully, skip the redundant upload. CLI
+success alone does not prove trial designation, public review, or publication.
+
+## 3. Open the known public-review route
+
+Use an available permitted authenticated browser tool. The existing
+`kimi-webbridge` skill is one established route; read it before using its API.
+Select the intended `mp.weixin.qq.com` tab by its observed tab ID. Preserve user
+forms and QR tabs; never navigate an arbitrary active tab. Do not save or reuse
+session-token URLs. Navigate through the visible authenticated platform:
+
+`Management -> Version management -> matching Development version -> Submit for review`
+
+The observed version-management path was `/wxamp/wacodepage/getcodepage`; the
+submission form was under `/wxamp/wadevelopcode/get_class`. These are navigation
+landmarks, not stable API contracts or token-bearing URLs to replay.
+
+If a browser or tool explicitly refuses access to this backend, stop that route.
+Do not switch plugins, screenshot methods, sessions, CDP, or same-origin requests
+to bypass the refusal. State the missing verification and request a user-provided
+view or permitted access. Do not rediscover hidden submission APIs.
+
+## 4. Check compliance and complete the form
+
+1. Confirm the form says it is submitting the intended development version.
+2. Check current account settings for certification, filing, service categories,
+   plugin authorization, and privacy declarations. The 2026-10-30 account was
+   certified and filed, with bookkeeping/calendar/memo/weather/AI Q&A categories;
+   verify status, but do not redo completed filing or category applications.
+3. Review the actual collected information against current source and the
+   platform's detected APIs. The verified privacy edit route is:
+   `Account settings -> Service content declaration -> User privacy protection
+   guide -> Complete/update -> Preview -> Submit` (also linked from review).
+   The prior completed guide covered these real purposes; reuse only if unchanged:
+
+| Information | Verified purpose to compare with current behavior |
+| --- | --- |
+| Nickname/avatar | Optional profile setup and identifying one's own farm records |
+| Precise location | Locate a plot and match temperature, rainfall, accumulated temperature |
+| Chosen location | Select the plot on a map and match local weather |
+| Microphone | Speech-to-text for farm records and advisor questions |
+| Selected photos/videos | Attachments or crop images for records/advisor questions |
+| Camera | Capture those attachments or crop images |
+| Operation logs | Sync reliability, fault diagnosis, and service improvement |
+| Clipboard | Copy repayment reminders or other actual copy interactions |
+
+4. Preserve valid existing contact, storage, and rights details. No blank purposes
+   or invented contact data; check plugin/SDK disclosures. Do not turn clipboard
+   writing into a claim that the app reads clipboard history. Return to the review
+   form after privacy submission and verify the update is actually saved.
+5. Location must match `app.json` and current implementation. As of this workflow,
+   `requiredPrivateInfos` uses `chooseLocation` and `getLocation`, not fuzzy
+   location. If the platform warns of an unconfigured/unavailable API, investigate
+   the named API and real impact; do not blindly accept loss of location capability
+   to get through the wizard. Do not copy the historical empty warning workaround.
+6. Read and acknowledge the review rules, then the server security-test notice
+   if present. Locate controls in the currently visible dialog; the page may keep
+   old hidden dialogs in its DOM, so global text matches/first-button clicks can
+   confirm the wrong action. Refresh observations after each navigation.
+7. Fill the release description within the current form limit (previously 200
+   characters). For test-account options, inspect the candidate's actual access:
+   WeChat identity does not imply a separate username/password account. Select
+   no separate login only if reviewers can use the app without custom credentials;
+   otherwise provide an authorized working review account, not invented passwords.
+8. The existing app is not enterprise-WeChat-only and has no transaction order
+   center. Use `No` and leave optional order-center path empty only while that
+   remains true. Optional screenshots/video are not mandatory rediscovery work;
+   provide real evidence when needed, never fabricate screenshots.
+9. Select `Collects user privacy` for the actual location/media/log functionality.
+   Select the requested review speed and read its current confirmation. Do not
+   hardcode the old remaining quota or promise the old two-hour estimate.
+
+## 5. Submit, resume, and publish
+
+- Submit once, then confirm both the success notice and the target version in the
+  version-management review section. Record review status, submitted time, speed,
+  and quota consumption when applicable. An uncertain response is a state-read
+  problem, not grounds for an immediate duplicate submission.
+- If the target is already under review, report/resume that review. A change from
+  normal to expedited may require withdrawal and resubmission, as it did for
+  0.11.3. Do this only when requested, after verifying the existing target and that
+  withdrawal is allowed. Never cancel another version's review blindly.
+- Review can take longer than a chat turn. If only submission was requested,
+  finish there. If production release was requested, retain the target and next
+  step; use bounded status checks. Create monitoring only if the user requests it.
+  Rejection means read the reasons and fix/revalidate the affected candidate,
+  not blindly resubmit. Do not claim online status during external review.
+- When approved, verify the matching review version says `Approved, pending
+  publication`, then `Submit publication` only with publication authorization.
+- Administrator WeChat QR verification is a human identity step. Present the
+  platform QR when permitted and retain that tab; the user must scan/confirm.
+  A displayed QR is not a successful publication or an automatable IDE dialog.
+- After verification, reread version management. Finish production only when the
+  online section shows the target version and publication time. Deliver the online
+  Mini Program code or WeChat search entry, not a developer preview/trial QR.
+
+## Evidence and stopping rules
+
+For an executed release, update the existing `docs/releases.md` with newly verified
+version, source/candidate identity (including dirty changes), validation results,
+upload task/bytes, and separate trial/review/online states with Shanghai timestamps.
+Do not fabricate missing states or create another release README/checklist. Preserve
+historical evidence. This workflow does not authorize updates to user memory.
+
+Final response: what stage succeeded, exact version, verified platform status,
+and any remaining review/QR/phone-acceptance step. Ask only for an actual missing
+decision, credential, identity verification, or access. Reuse this route unless a
+concrete UI/tool change or new platform error warrants a focused investigation.

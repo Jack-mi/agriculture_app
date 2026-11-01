@@ -62,13 +62,17 @@ async function rateLimit(openid, action, cap) {
 }
 function postJSON(url, headers, body, timeoutMs) {
   return new Promise((resolve, reject) => {
+    let timer;
+    const done = (error, value) => { clearTimeout(timer); if (error) reject(error); else resolve(value); };
     const req = https.request(url, { method: 'POST', headers: Object.assign({ 'content-type': 'application/json' }, headers) }, res => {
       const chunks = []; // 不能 buf += c：中文跨 TCP 包被切开时会解码成永久的 �
+      res.on('error', done);
+      res.on('aborted', () => done(new Error('upstream response aborted')));
       res.on('data', c => chunks.push(c));
-      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
+      res.on('end', () => done(null, { status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }));
     });
-    req.on('error', reject);
-    req.setTimeout(timeoutMs || 60000, () => req.destroy(new Error('timeout')));
+    timer = setTimeout(() => req.destroy(new Error('timeout')), timeoutMs || 60000);
+    req.on('error', done);
     req.write(body);
     req.end();
   });
@@ -612,6 +616,8 @@ function takeReason(msg, reasons) {
   if (t) reasons.push(t);
 }
 async function callDS(cfg, messages, tools) {
+  const remaining = cfg.deadlineAt - Date.now();
+  if (remaining <= 0) throw new Error('timeout');
   const base = (cfg.baseUrl || 'https://api.deepseek.com').replace(/\/+$/, '');
   const body = {
     model: cfg.model || 'deepseek-flash',
@@ -622,7 +628,7 @@ async function callDS(cfg, messages, tools) {
     thinking: { type: 'enabled' },
     reasoning_effort: 'high'
   };
-  const r = await postJSON(base + '/chat/completions', { authorization: 'Bearer ' + cfg.apiKey }, JSON.stringify(body));
+  const r = await postJSON(base + '/chat/completions', { authorization: 'Bearer ' + cfg.apiKey }, JSON.stringify(body), remaining);
   if (r.status !== 200) { const error = new Error('upstream'); error.httpStatus = r.status; throw error; }
   const response = JSON.parse(r.body);
   cfg.actualModel = String(response.model || cfg.model || 'deepseek-flash');
@@ -631,7 +637,7 @@ async function callDS(cfg, messages, tools) {
 
 // 一次请求里，总管和子代理加起来最多 20 次模型调用。
 // 原来写死 8 轮，是怕云函数 60 秒超时；这个 20 是调用次数上限，不是业务上只能问 20 句。
-// 云函数墙钟仍大约 60 秒，轮次多、模型慢时，可能在用满 20 次之前就被平台掐掉。
+// 所有模型轮次共享 45 秒截止时间，给结果落库留出平台超时前的余量。
 const MODEL_BUDGET = 20;
 const EXPERTS = {
   ask_bookkeeper: { label: '记账', tools: BOOK_TOOLS, role: 'bookkeeper' },
@@ -744,6 +750,7 @@ async function runAgent(event, openid, cfg) {
 }
 
 exports.main = async (event) => {
+  const deadlineAt = Date.now() + 45000;
   event = event || {};
   const openid = (cloud.getWXContext() || {}).OPENID || '';
   if (!openid) return { ok: false, reason: 'noauth' };
@@ -752,6 +759,7 @@ exports.main = async (event) => {
   let cfg;
   try {
     cfg = await cfgDoc(openid);
+    if (cfg) cfg = Object.assign({}, cfg, { deadlineAt });
     admission = await records.begin(openid, event, cfg && [cfg.apiKey]);
   }
   catch (error) { return { ok: false, reason: 'storage', diagnostic: logError('ai.admit', error, event.reqId) }; }

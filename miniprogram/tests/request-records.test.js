@@ -4,6 +4,30 @@ const { createDatabase } = require('./ai-records-db');
 const { createRecords } = require('../../cloudfunctions/advisorAgent/records');
 const { createService } = require('../../cloudfunctions/userRecords/service');
 
+test('wrapped commit conflicts retry admission without duplicate messages; other errors never retry', async () => {
+  const db = createDatabase();
+  const transaction = db.runTransaction.bind(db);
+  let attempts = 0;
+  db.runTransaction = async callback => {
+    attempts++;
+    if (attempts <= 2) throw new Error('database.runTransaction:fail TransactionConflict');
+    return transaction(callback);
+  };
+  const records = createRecords(db);
+  assert.equal((await records.begin('one', { reqId: 'conflict', message: 'fixture', source: 'test' })).started, true);
+  assert.equal(attempts, 3);
+  assert.equal(db.dump('advisorRequests').length, 1);
+  assert.equal(db.dump('advisorMessages').length, 1);
+  attempts = 0;
+  db.runTransaction = async () => { attempts++; throw new Error('permission denied'); };
+  await assert.rejects(records.begin('one', { reqId: 'permission', message: 'fixture' }), /permission/);
+  assert.equal(attempts, 1);
+  attempts = 0;
+  db.runTransaction = async () => { attempts++; throw new Error('TransactionConflict'); };
+  await assert.rejects(records.begin('one', { reqId: 'persistent', message: 'fixture' }), /TransactionConflict/);
+  assert.equal(attempts, 3);
+});
+
 test('CloudBase _id readback: progress and finish strip immutable _id', async () => {
   const db = createDatabase();
   const records = createRecords(db);
@@ -20,6 +44,22 @@ test('CloudBase _id readback: progress and finish strip immutable _id', async ()
   assert.ok(!serialized.includes('credential'));
   const service = createService(db);
   assert.equal((await service.dispatch('test_owner', { action: 'getRequest', reqId: 'r1' })).request.result.reply, '拟好了');
+});
+
+test('user message transactions retry wrapped conflicts but not unrelated failures', async () => {
+  const db = createDatabase();
+  const original = db.runTransaction.bind(db);
+  let attempts = 0;
+  db.runTransaction = callback => ++attempts <= 2 ? Promise.reject(new Error('DATABASE_TRANSACTION_CONFLICT')) : original(callback);
+  const service = createService(db);
+  const event = { action: 'putMessages', threadKey: 'retry', messages: [{ id: 'm1', role: 'me', text: 'fixture', at: Date.now(), source: 'test' }] };
+  assert.equal((await service.dispatch('one', event)).acceptedIds.length, 1);
+  assert.equal(attempts, 3);
+  assert.equal(db.dump('advisorMessages').length, 1);
+  attempts = 0;
+  db.runTransaction = async () => { attempts++; throw new Error('permission denied'); };
+  await assert.rejects(service.dispatch('one', Object.assign({}, event, { messages: [Object.assign({}, event.messages[0], { id: 'm2' })] })), /permission/);
+  assert.equal(attempts, 1);
 });
 
 test('reqId atomically admits once, changed intent conflicts, owners are isolated', async () => {
