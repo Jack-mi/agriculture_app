@@ -40,7 +40,7 @@ async function runtimeIdentity(client) {
   return evaluate(client, 'function(){const store=require("utils/store.js"),db=store.db(),auth=require("utils/auth.js").state(),parts={};for(const name of ["plots","seasons","costs","logs","memory","tags","tasks","weather"])parts[name]=store.businessDomain.fingerprint(db[name]);return {owner:auth.openid||"",status:auth.status,pending:store.outbox().length,commands:store.business.pending().length,original:store.businessDomain.fingerprint({plots:db.plots,seasons:db.seasons,costs:db.costs,logs:db.logs,memory:db.memory,tags:db.tags,tasks:db.tasks,weather:db.weather}),parts,page:getCurrentPages().map(item=>item.route).slice(-1)[0]};}');
 }
 
-async function waitPage(client, expected, signal, { attempts = 12, intervalMs = 500, timeoutMs = 15000, record = null, readyFields = [] } = {}) {
+async function waitPage(client, expected, signal, { attempts = 12, intervalMs = 500, timeoutMs = 15000, record = null, readyFields = [], expectedData = {} } = {}) {
   let observed, recovered = false;
   const deadline = Date.now() + timeoutMs;
   const source = 'function(){const page=getCurrentPages().slice(-1)[0];return page?{path:page.route,data:page.data}:null;}';
@@ -55,7 +55,8 @@ async function waitPage(client, expected, signal, { attempts = 12, intervalMs = 
     }
     if (!observed || typeof observed.path !== 'string') throw Object.assign(new Error('原生页面状态缺少route，不用SDK缓存路由替代'), { code: 'SCRIPT_FAILURE' });
     const data = observed.data || {};
-    if (observed.path.replace(/^\//, '') === expected && (!record || data[record.key] === record.value) && readyFields.every(field => data[field] !== undefined)) return observed;
+    const valueAt = field => field.split('.').reduce((value, key) => value?.[key], data);
+    if (observed.path.replace(/^\//, '') === expected && (!record || valueAt(record.key) === record.value) && readyFields.every(field => valueAt(field) !== undefined) && Object.entries(expectedData).every(([field, value]) => valueAt(field) === value)) return observed;
     if (attempt < attempts - 1) await new Promise(resolve => setTimeout(resolve, intervalMs));
   }
   throw Object.assign(new Error('原生页面路由、记录或就绪状态未完成: ' + expected), { code: 'PAGE_TIMEOUT', observed });

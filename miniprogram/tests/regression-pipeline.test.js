@@ -682,6 +682,18 @@ test('长链断点先固化请求，已提交回执丢失只观察原命令，�
   await assert.rejects(resumeScenario({ scenario: { ...scenario, inputHash: 'changed' }, environment: { owner: 'fixture' }, checkpoint, steps }), error => error.code === 'CHECKPOINT_CHANGED');
 }));
 
+test('原生路由已到达仍等精确交互结果，嵌套记录和零结果不误判为未就绪', async () => {
+  let reads = 0;
+  const page = await waitPage(async tool => {
+    assert.equal(tool, 'automation_evaluate');
+    reads++;
+    return { result: { result: { path: 'pages/ledger/ledger', data: reads === 1 ? { sheet: '', view: 'list', total: { count: 6 }, target: { id: 'wrong' }, loading: true } : { sheet: 'filter', view: 'week', total: { count: 0 }, target: { id: 'original' }, loading: false } } } };
+  }, 'pages/ledger/ledger', null, { intervalMs: 0, record: { key: 'target.id', value: 'original' }, readyFields: ['total.count'], expectedData: { sheet: 'filter', view: 'week', 'total.count': 0, loading: false } });
+  assert.equal(reads, 2);
+  assert.equal(page.data.total.count, 0);
+  await assert.rejects(waitPage(async () => ({ result: { result: { path: 'pages/ledger/ledger', data: { loading: true } } } }), 'pages/ledger/ledger', null, { attempts: 2, intervalMs: 0, expectedData: { loading: false } }), error => error.code === 'PAGE_TIMEOUT');
+});
+
 test('云端证据不靠IDE环境或离线声明复用，缺实时云代码指纹必须拒绝', () => fixture(({ root, baseline }) => {
   const result = buildPlan({ ...captureManifest(root), mode: 'full' });
   const scenario = result.scenarios.find(item => item.id === 'business-chain');

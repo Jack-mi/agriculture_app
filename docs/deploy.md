@@ -594,6 +594,8 @@ IDE 客户端使用可取消的异步子进程，逐调用前检查取消；pend
 - `candidate --run --ide`自动加载私有`evidence.json`；也可加`--evidence /绝对路径/bundles.json`导入既有执行器的结构化回执。文件只能提供证据，不能提供执行命令。无`--ide`不允许采纳离线环境声明。通过证据需包含本轮场景的inputHash、contractHash、evidenceLevel、全部T-ID的checks、cleanup、原件和全部附件SHA256、原件执行时间及实时环境指纹。24小时内且账号、业务夹具、IDE/基础库环境相同才复用；缺件、改件、过期、部分成功、清理失败、未完成task均拒绝。云端还需实时cloudFingerprint，模型还需modelFingerprint；当前IDE执行器没有读取这些指纹，不自动把云证据变绿。
 - 真实编译仍用已有静态依赖/编译环境缓存；四Tab的完整路由/截图/原账号数据不变回执可复用。仅文件存在不代表视觉签收。旧裸`ok:true`、仅截图、部分账本探针或旧规则回执不能转换为全场景通过；失败原件不修改。
 - 原生页面等待直接读取`getCurrentPages()`的route与data，可指定目标原记录字段及就绪字段；默认最多12次500ms间隔、15秒观察截止，单次正在执行的工具另有30秒上限。观察通道失败只允许一次只读恢复，不重发导航、保存或模型请求。回执区分product-assertion、test-script、tool-failure、external-blocker；页面恢复/数据核对失败与业务断言失败分别记录，不能互相盖掉。
+
+  2026-11-08只读原生测试证明tap/input响应可能先于页面setData和布局完成。`waitPage`增加`expectedData`精确字段条件并支持record/readyFields点路径，例如`expectedData: { sheet: 'filter', view: 'week', 'total.count': 0, loading: false }`；字段存在并不表示目标值已生效，0/false仍是合法就绪结果。相关反例在regression-pipeline覆盖旧值、嵌套编号、零结果和超时；不通过重复点击掩盖异步。使用官方SDK读数据/调用方法时同样先确认原生route与精确字段，SDK缓存页对象不作为当前实例证据。
 - 长链共用`resumeScenario`契约：调用前固化原请求编号；恢复只查询原请求并重新断言，不重放start。清理也是独立步骤，失败保留断点和原请求，不能换runId绕过。该契约已用隔离步骤验证；既有临时云探针不自动迁移或执行，不能宣称其已支持恢复。
 - 已有领域命令负责写前白名单、金额、分摊、库存、预期版本和事务校验，已有同步日志负责恢复原commandId。本次不另写一套业务层；新增序列反例覆盖云端已结款但回执丢失、同命令重试只结一次、开下一季后更正仍绑定往季。
 - `acceptance.complete`仅在candidate/full本轮所有必需场景和可追溯证据齐全、G1非空且通过、运行前后候选不变时为true；只指本轮选测契约，不指全部历史功能。没有证据的手填passed仍blocked。`releaseAllowed`永远不会由测试自动授权；部署、上传、体验版、提审和正式发布独立核对。工具改动不改0.14.7客户端，不重复上传。
