@@ -5,8 +5,21 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const crypto = require('node:crypto');
-const { capture, verify, publish, decrypt, restoreDrill, readString } = require('../../scripts/local-data-backup');
+const { capture, verify, publish, decrypt, restoreDrill, readString, skillVersion } = require('../../scripts/local-data-backup');
 const { sha256 } = require('../../scripts/data-backup');
+
+test('backup runtime follows the project WeChat skill version instead of a stale hardcoded version', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agriculture-skill-version-'));
+  try {
+    const directory = path.join(root, '.codex/skills/wechatide-skill');fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, 'SKILL.md'), '---\nversion: 0.3.11\n---\n');
+    assert.equal(skillVersion(root), '0.3.11');
+    fs.writeFileSync(path.join(directory, 'SKILL.md'), '---\nversion: 0.3.12\n---\n');
+    assert.equal(skillVersion(root), '0.3.12');
+    fs.writeFileSync(path.join(directory, 'SKILL.md'), 'missing version');
+    assert.throws(() => skillVersion(root), /版本缺失/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 
 function fixture() {
   const localPath = 'wxfile://receipt';
@@ -165,7 +178,7 @@ test('successful publication prunes only its own expired encrypted local snapsho
   } finally { fs.rmSync(options.root, { recursive: true, force: true }); }
 });
 
-test('guest data restores only in logged-out snapshot and does not become a different account ledger', () => {
+test('old guest data is preserved in backup but hidden from browsing and other account ledgers', () => {
   const value = fixture();
   value.storage.guyuji_openid = '';
   value.storage.guyuji_db_v1.guest = { _owner: '', plots: [{ id: 'guest-plot' }], _outbox: [], _sync: {} };

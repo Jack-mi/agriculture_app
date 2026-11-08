@@ -71,6 +71,16 @@ node scripts/check-kb-sync.js
    ledger modal. Existing tests already enforce key protections.
 5. If the exact candidate was just validated, reuse its evidence after verifying
    that its inputs have not changed. Do not call simulator checks phone acceptance.
+   The user removed mandatory phone testing on 2026-11-08. Do not request phone
+   screenshots, connect a handset, or block iteration/release for phone acceptance
+   unless the user explicitly asks for it again. Record those checks as not run,
+   never passed. Keep simulator, money, sync, account-isolation and cloud checks.
+   For selective iteration use `node scripts/regression.js --mode candidate --run --ide`.
+   It keeps cheap local gates full and parallel, scopes expensive scenarios, and
+   validates private evidence artifacts, contracts and live environment before reuse.
+   Partial probes, absent cleanup, stale cloud/model fingerprints or naked `ok:true`
+   are not acceptance. `acceptance.complete` covers only the selected contracts;
+   `releaseAllowed:false` never authorizes upload, review or publication.
 6. Deploy changed cloud functions only within the requested scope, via the
    cloudbase-operator scene or the relevant existing project deploy helper.
    Verify Active state, the changed dependency files, and the actual timeouts.
@@ -122,11 +132,6 @@ session-token URLs. Navigate through the visible authenticated platform:
 The observed version-management path was `/wxamp/wacodepage/getcodepage`; the
 submission form was under `/wxamp/wadevelopcode/get_class`. These are navigation
 landmarks, not stable API contracts or token-bearing URLs to replay.
-
-If a browser or tool explicitly refuses access to this backend, stop that route.
-Do not switch plugins, screenshot methods, sessions, CDP, or same-origin requests
-to bypass the refusal. State the missing verification and request a user-provided
-view or permitted access. Do not rediscover hidden submission APIs.
 
 ## 4. Check compliance and complete the form
 
@@ -211,6 +216,6 @@ Do not fabricate missing states or create another release README/checklist. Pres
 historical evidence. This workflow does not authorize updates to user memory.
 
 Final response: what stage succeeded, exact version, verified platform status,
-and any remaining review/QR/phone-acceptance step. Ask only for an actual missing
+and any remaining authorized review/QR or required non-phone acceptance step. Ask only for an actual missing
 decision, credential, identity verification, or access. Reuse this route unless a
 concrete UI/tool change or new platform error warrants a focused investigation.

@@ -9,9 +9,13 @@ const stats = require('../../utils/stats.js');
 const pref = require('../../utils/pref.js');
 const attach = require('../../utils/attach.js');
 const R = require('../../utils/rec.js');
+const advisorEntry = require('../../utils/advisor-entry.js');
+const auth = require('../../utils/auth.js');
 
 const LAST_KEY = 'guyuji_last_cat';
 const PARTY_KEY = 'guyuji_debt_parties';
+const BATCH_DRAFT_KEY = 'tianzuji_batch_draft_v1';
+const BATCH_FIELDS = ['dir', 'amountExpr', 'exprMemo', 'priceExpr', 'muExpr', 'peopleExpr', 'qtyExpr', 'note', 'attachments', 'debt', 'picked', 'split', 'manual', 'cat', 'sub', 'mode', 'field', 'account', 'acctName', 'party', 'dueTag', 'dueDate', 'unit', 'muTouched', 'saleQty', 'soldQty', 'settlementState', 'paidAmountText', 'paymentDate', 'logId', 'rec'];
 // 三种计算方式对应的键盘字段
 function fieldOf(mode) {
   if (mode === 'perMu') return 'price';
@@ -22,7 +26,7 @@ function fieldOf(mode) {
 }
 
 function parties() {
-  try { return wx.getStorageSync(PARTY_KEY) || []; } catch (e) { return []; }
+  try { return wx.getStorageSync(pref.accountKey(PARTY_KEY)) || []; } catch (e) { return []; }
 }
 function pushParty(name) {
   name = (name || '').trim();
@@ -30,7 +34,7 @@ function pushParty(name) {
   const list = parties().filter(x => x !== name);
   list.unshift(name);
   const next = list.slice(0, 8);
-  try { wx.setStorageSync(PARTY_KEY, next); } catch (e) {}
+  try { wx.setStorageSync(pref.accountKey(PARTY_KEY), next); } catch (e) {}
   return next;
 }
 
@@ -58,7 +62,8 @@ Page({
     rec: null, recFreqs: R.FREQS, weekDays: R.WEEK_DAYS, monthOpts: R.MONTH_OPTS, dayOpts: R.DAY_OPTS,
     recNeedMonth: false, recRule: '', recNext: '', recSaved: '', recLabel: '周期',
     dueTags: C.DUE_TAGS,
-    kpPref: {}
+    kpPref: {}, settlementState: 'unknown', paidAmountText: '', paymentDate: '', soldQty: '', saleQty: {},
+    settlementOpts: [{ k: 'unknown', n: '还没核对' }, { k: 'unpaid', n: '还没结' }, { k: 'partial', n: '结了一部分' }, { k: 'paid', n: '全部结清' }]
   },
 
   onLoad(q) {
@@ -69,6 +74,7 @@ Page({
     });
     const kpPref = pref.all();
     this.setData({ seasonOpts, today, kpPref, acctList: store.accounts.items() });
+    this.setData({ paymentDate: today });
 
     // 连续补账模式：算出这段里有哪几天没记，日期跟着进度条走
     if (q.batch) this.initBatch(q, today);
@@ -76,79 +82,135 @@ Page({
     if (q.id) {
       const c = store.costs.get(q.id);
       if (!c) { wx.navigateBack(); return; }
+      this._originalCost = JSON.parse(JSON.stringify(c));
+      const domain = require('../../utils/business-domain.js');
+      const inactiveAllocations = domain.ledgerOf(c).filter(allocation => allocation.attributionState !== 'active');
+      this._inactiveLedger = inactiveAllocations;
+      this.setData({ inactiveAllocations: inactiveAllocations.map(allocation => ({ key: allocation.originSeasonId, name: allocation.attributionState === 'deletedSeason' ? '已删除种植季 ' + allocation.originSeasonId : '未归属（原季 ' + allocation.originSeasonId + '）', amountText: U.money(allocation.amountCents / 100) })) });
+      const settlement = domain.settlementOf(c);
+      const grain = c.soldQtyJinDecimal === undefined ? c.calc && c.calc.mode === 'perJin' ? c.calc.qty : null : c.soldQtyJinDecimal;
+      this.setData({ settlementState: settlement.state, paidAmountText: String(domain.paidCents(c) / 100), soldQty: grain === null || grain === undefined ? '' : String(grain) });
       const allocs = store.costs.allocOf(c);
+      const saleQty = {}; (c.grainAllocations || c.saleQtyAllocations || []).forEach(allocation => { saleQty[allocation.seasonId] = String(allocation.quantityJinDecimal === undefined ? allocation.qty : allocation.quantityJinDecimal); });
       const calc = c.calc || (c.cat === 'labor' && c.people && c.unitPrice ? { mode: 'perDay', unitPrice: c.unitPrice, people: c.people } : null);
       const manual = {}; allocs.forEach(a => { manual[a.seasonId] = String(a.amount); });
       const dir = c.dir === 'in' ? 'in' : 'out';
+      if (dir === 'in') this._incomeIdentity = { cat: c.cat, sub: c.sub || C.catOf(c.cat).name };
       this.setData({
         id: c.id, isEdit: true, dir, logId: c.logId || '', cat: c.cat, sub: c.sub, date: c.date, note: c.note || '',
         mode: calc ? calc.mode : 'fixed',
-        amountExpr: c.expr || K.fromNumber(c.amount),
-        priceExpr: calc ? K.fromNumber(calc.unitPrice) : '',
-        muExpr: calc && calc.mu ? K.fromNumber(calc.mu) : '',
-        qtyExpr: calc && calc.qty ? K.fromNumber(calc.qty) : '',
+        amountExpr: c.expr || K.fromNumber(domain.totalCents(c) / 100),
+        priceExpr: calc ? K.fromNumber(calc.unitPriceDecimal === undefined ? calc.unitPrice : calc.unitPriceDecimal) : '',
+        muExpr: calc && (calc.areaMuDecimal || calc.mu) ? K.fromNumber(calc.areaMuDecimal || calc.mu) : '',
+        qtyExpr: calc && (calc.quantityDecimal || calc.qty) ? K.fromNumber(calc.quantityDecimal || calc.qty) : '',
         unit: calc && calc.unit ? calc.unit : '斤',
-        peopleExpr: calc && calc.people ? K.fromNumber(calc.people) : '',
+        peopleExpr: calc && (calc.people || calc.mode === 'perDay' && calc.quantityDecimal) ? K.fromNumber(calc.quantityDecimal || calc.people) : '',
         muTouched: !!(calc && calc.mu),
         field: fieldOf(calc ? calc.mode : 'fixed'),
         picked: allocs.map(a => a.seasonId),
         split: allocs.length > 1 ? (c.split || 'manual') : 'area',
         attachments: (c.attachments || []).slice(),
-        debt: c.debt || null, party: (c.debt && c.debt.party) || '', dueTag: (c.debt && c.debt.dueTag) || '不约定', dueDate: (c.debt && c.debt.dueDate) || '',
+        debt: c.debt || null, party: settlement.party || (c.debt && c.debt.party) || '', dueTag: (c.debt && c.debt.dueTag) || '不约定', dueDate: settlement.dueDate || (c.debt && c.debt.dueDate) || '',
         account: c.account || '', acctName: store.accounts.name(c.account),
-        manual
+        manual, saleQty
       });
       wx.setNavigationBarTitle({ title: '修改账目' });
     } else {
       const dir = q.dir === 'in' ? 'in' : 'out';
-      const last = wx.getStorageSync(LAST_KEY) || {};
+      const last = wx.getStorageSync(pref.accountKey(LAST_KEY)) || {};
       const sameDir = (last.dir || 'out') === dir;
       const cat = q.cat || (sameDir ? last.cat : '') || C.catsFor(dir)[0].key;
       const sub = q.sub ? decodeURIComponent(q.sub) : (q.cat ? '' : (sameDir && last.cat === cat ? last.sub : ''));
-      const picked = q.seasonId ? [q.seasonId] : (store.seasons.growing()[0] ? [store.seasons.growing()[0].id] : []);
+      const picked = q.seasonId ? [q.seasonId] : q.chooseSeason ? [] : (store.seasons.growing()[0] ? [store.seasons.growing()[0].id] : []);
       // 收入类型自带默认算法（卖粮=按斤×价）；支出：雇工默认按人天，带亩数则按亩
       const mode = C.catOf(cat).mode || (dir === 'out' && cat === 'labor' ? 'perDay' : (q.mu ? 'perMu' : 'fixed'));
       this.setData({
         dir, logId: q.logId || '', cat, sub: dir === 'in' ? (sub || store.tags.income()[0] || '卖粮') : sub,
-        date: q.date || today, note: q.note ? decodeURIComponent(q.note) : '',
+        date: q.date || (this.data.batch ? this.data.date : today), note: q.note ? decodeURIComponent(q.note) : '',
         picked, mode, field: fieldOf(mode),
-        muExpr: q.mu ? K.fromNumber(q.mu) : '', muTouched: !!q.mu
+        muExpr: q.mu ? K.fromNumber(q.mu) : '', muTouched: !!q.mu,
+        amountExpr: q.amount ? K.fromNumber(q.amount) : ''
       });
       if (q.tpl) this.applyTemplate(q.tpl);
-      if (q.recurring) this.applyRecurring(q.recurring);
+      if (q.recurring) { this.setData({ recurringId: q.recurring, recurringDate: q.recurringDate || today }); this.applyRecurring(q.recurring); }
       if (q.debt) this.setData({ sheet: 'debt' });
+      if (q.debt) this.setData({ settlementState: 'unpaid' });
+    }
+    if (q.draftToken) {
+      const draft = advisorEntry.takeDraft(decodeURIComponent(q.draftToken), 'cost');
+      if (!draft) { U.toast('草稿已过期，回原对话重新核对'); wx.navigateBack(); return; }
+      this._advisorDraft = draft;
+      this.setData({ editingAdvisorDraft: true });
+      let payload = draft.payload;
+      if (payload.costId && payload.patch) {
+        const original = store.costs.get(payload.costId);
+        if (!original) { U.toast('原账已删除，请回对话核对'); wx.navigateBack(); return; }
+        this._originalCost = JSON.parse(JSON.stringify(original));
+        payload = Object.assign({}, original, payload.patch, { id: original.id, costId: original.id });
+        if (payload.patch && payload.patch.allocations) payload.allocationLedger = payload.patch.allocationLedger;
+      }
+      if (payload.dir === 'in') this._incomeIdentity = { cat: payload.category || payload.cat, sub: payload.subtypeName || payload.sub || C.catOf(payload.cat).name };
+      if (payload.dir === 'in') this._incomeIdentity = { cat: payload.cat, sub: payload.sub || C.catOf(payload.cat).name };
+      const calc = payload.calc || {};
+      const allocations = payload.allocationLedger ? require('../../utils/business-domain.js').activeAllocations(payload) : payload.allocations || store.costs.allocEven(payload.amount || 0, payload.seasonIds || []);
+      const manual = {}; allocations.forEach(allocation => { manual[allocation.seasonId] = String(allocation.amount); });
+      this.setData({ id: payload.costId || '', isEdit: !!payload.costId, dir: payload.dir || 'out', cat: payload.cat || 'agri', sub: payload.sub || '', date: payload.date || today, note: payload.note || '', logId: payload.logId || '', account: payload.account || '', debt: payload.debt || null, party: payload.debt && payload.debt.party || '', dueDate: payload.debt && payload.debt.dueDate || '', attachments: payload.attachments || [], picked: allocations.map(allocation => allocation.seasonId), manual, split: payload.split || 'manual', mode: calc.mode || 'fixed', amountExpr: K.fromNumber(payload.total || payload.amount || allocations.reduce((sum, allocation) => sum + allocation.amount, 0)), priceExpr: K.fromNumber(calc.unitPrice || 0), muExpr: K.fromNumber(calc.mu || 0), peopleExpr: K.fromNumber(calc.people || 0), qtyExpr: K.fromNumber(calc.qty || 0), unit: calc.unit || '斤', field: fieldOf(calc.mode || 'fixed') });
+      const patch = {};
+      if (payload.id) { patch.id = payload.id; patch.isEdit = !!store.costs.get(payload.id); }
+      if (payload.category) patch.cat = payload.category;
+      if (payload.subtypeName) patch.sub = payload.subtypeName;
+      if (payload.totalCents !== undefined) patch.amountExpr = K.fromNumber(payload.totalCents / 100);
+      if (payload.accountKey !== undefined) patch.account = payload.accountKey || '';
+      if (payload.splitMode) patch.split = payload.splitMode;
+      if (payload.settlement) { patch.settlementState = payload.settlement.state; patch.party = payload.settlement.party || ''; patch.dueDate = payload.settlement.dueDate || ''; }
+      else if (payload.debt) { patch.settlementState = payload.debt.settled ? 'paid' : payload.debt.paidAmount ? 'partial' : 'unpaid'; patch.paidAmountText = String(payload.debt.paidAmount || 0); }
+      if (payload.id && store.costs.get(payload.id)) patch.paidAmountText = String(require('../../utils/business-domain.js').paidCents(store.costs.get(payload.id)) / 100);
+      if (payload.soldQtyJinDecimal !== undefined) patch.soldQty = payload.soldQtyJinDecimal || '';
+      if (payload.grainAllocations) { patch.saleQty = {}; payload.grainAllocations.forEach(allocation => { patch.saleQty[allocation.seasonId] = allocation.quantityJinDecimal; }); }
+      if (calc.unitPriceDecimal !== undefined) patch.priceExpr = calc.unitPriceDecimal;
+      if (calc.areaMuDecimal !== undefined) patch.muExpr = calc.areaMuDecimal;
+      if (calc.quantityDecimal !== undefined) patch[calc.mode === 'perDay' ? 'peopleExpr' : 'qtyExpr'] = calc.quantityDecimal;
+      this.setData(patch);
     }
     this.syncCat();
     this.recalc();
+    if (this.data.isEdit && !this._originalCost) this._originalCost = JSON.parse(JSON.stringify(store.costs.get(this.data.id)));
     this.setData({ partyList: parties() });
+    if (this.data.batch && !this.data.isEdit && !this._advisorDraft) this.restoreBatchDraft();
   },
 
   // ---------- 连续补账 ----------
   initBatch(q, today) {
+    this._batchSession = auth.requireSession();
+    this._batchStorageKey = pref.accountKey(BATCH_DRAFT_KEY) + '_' + (q.seasonId || 'all');
     const sid = q.seasonId || '';
     let from = today.slice(0, 7) + '-01';
+    let to = today;
     let scope = '本月至今 · 全部地块';
     if (sid) {
       const s = store.seasons.get(sid);
       if (s) {
         from = s.sowDate > today ? today : s.sowDate;
+        to = store.seasons.endDate(s) < today ? store.seasons.endDate(s) : today;
         scope = (store.plots.get(s.plotId) || {}).name + ' · ' + C.cropOf(s.crop).name;
       }
     }
-    const days = stats.missingDays(from, today, sid);
-    const date = days.length ? days[0] : today;
+    const days = stats.missingDays(from, to, sid);
+    const date = days.length ? days[0] : to;
     this.setData({
-      batch: true, batchFrom: from, batchTo: today, batchSeasonId: sid, batchScope: scope,
+      batch: true, batchFrom: from, batchTo: to, batchSeasonId: sid, batchScope: scope,
       batchDays: days, batchIdx: 0, batchTotal: days.length, date
     });
     if (sid) this.setData({ picked: [sid] });
     wx.setNavigationBarTitle({ title: '连续补账' });
   },
-  batchMissing() { return stats.missingDays(this.data.batchFrom, this.data.batchTo, this.data.batchSeasonId); },
+  batchMissing() { return [...new Set(stats.missingDays(this.data.batchFrom, this.data.batchTo, this.data.batchSeasonId).concat(Object.keys(this._batchDrafts || {}).filter(date => date >= this.data.batchFrom && date <= this.data.batchTo)))].sort(); },
   // 补完一天 → 跳到下一个还没记的日子；一个都不剩就退出
   batchAdvance() {
+    if (this._batchDrafts) delete this._batchDrafts[this.data.date];
     const days = this.batchMissing();
     if (!days.length) {
+      this.clearBatchDraft();
       U.toast('这批都补完了', 'success');
       setTimeout(() => wx.navigateBack(), 600);
       return;
@@ -156,20 +218,75 @@ Page({
     const cur = this.data.date;
     const next = days.filter(d => d > cur)[0] || days[0];
     this.setData({ batchDays: days, batchTotal: days.length, batchIdx: days.indexOf(next), date: next });
-    this.recalcAlloc();
+    if (this._batchDrafts && this._batchDrafts[next]) {
+      const input = {}; BATCH_FIELDS.forEach(field => { if (Object.prototype.hasOwnProperty.call(this._batchDrafts[next], field)) input[field] = this._batchDrafts[next][field]; });
+      this.setData(input); this.syncCat();
+    }
+    this.recalc();
+    this.saveBatchDraft();
   },
   batchPrev() {
     if (this.data.batchIdx <= 0) return;
     const i = this.data.batchIdx - 1;
-    this.setData({ batchIdx: i, date: this.data.batchDays[i] });
+    this.switchBatchDay(i);
     this.recalcAlloc();
   },
   batchNext() {
-    if (this.data.batchIdx + 1 >= this.data.batchTotal) { U.toast('这批都补完了', 'success'); setTimeout(() => wx.navigateBack(), 600); return; }
+    if (this.data.batchIdx + 1 >= this.data.batchTotal) { this.saveBatchDraft(); U.toast('已到最后一天，未保存输入仍保留'); return; }
     const i = this.data.batchIdx + 1;
-    this.setData({ batchIdx: i, date: this.data.batchDays[i] });
+    this.switchBatchDay(i);
     this.recalcAlloc();
   },
+  switchBatchDay(index) {
+    this._batchDrafts = this._batchDrafts || {};
+    const current = {}; BATCH_FIELDS.forEach(field => { current[field] = JSON.parse(JSON.stringify(this.data[field] === undefined ? null : this.data[field])); });
+    this._batchDrafts[this.data.date] = current;
+    const date = this.data.batchDays[index];
+    this.setData(Object.assign({ batchIdx: index, date, amountExpr: '', priceExpr: '', peopleExpr: '', qtyExpr: '', note: '', attachments: [], debt: null, party: '', dueTag: '不约定', dueDate: '', manual: {}, saleQty: {}, soldQty: '', settlementState: 'unknown', paidAmountText: '', paymentDate: U.today() }, this._batchDrafts[date] || {}));
+    this.recalc();
+    this.saveBatchDraft();
+  },
+
+  restoreBatchDraft() {
+    try {
+      const saved = wx.getStorageSync(this._batchStorageKey);
+      if (!saved || saved.owner !== this._batchSession.openid || saved.from !== this.data.batchFrom || saved.seasonId !== this.data.batchSeasonId || !saved.drafts || typeof saved.drafts !== 'object') return;
+      const drafts = {};
+      Object.keys(saved.drafts).filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= this.data.batchFrom && date <= this.data.batchTo).forEach(date => {
+        const input = saved.drafts[date];
+        if (!input || typeof input !== 'object' || Array.isArray(input)) return;
+        drafts[date] = {}; BATCH_FIELDS.forEach(field => { if (Object.prototype.hasOwnProperty.call(input, field)) drafts[date][field] = input[field]; });
+      });
+      this._batchDrafts = drafts;
+      const days = this.batchMissing();
+      this.setData({ batchDays: days, batchTotal: days.length });
+      const index = days.indexOf(saved.date);
+      if (index < 0) return;
+      const input = drafts[saved.date] || {};
+      const restored = {}; BATCH_FIELDS.forEach(field => { if (Object.prototype.hasOwnProperty.call(input, field)) restored[field] = input[field]; });
+      this.setData(Object.assign({ date: saved.date, batchIdx: index }, restored));
+      this.syncCat(); this.recalc();
+    } catch (error) { U.toast('补账输入未能读取，请勿清缓存'); }
+  },
+  saveBatchDraft() {
+    if (!this.data.batch || this.data.isEdit || this._advisorDraft || !this._batchStorageKey || this._batchComplete) return;
+    try {
+      auth.check(this._batchSession);
+      const input = {}; BATCH_FIELDS.forEach(field => { input[field] = JSON.parse(JSON.stringify(this.data[field] === undefined ? null : this.data[field])); });
+      const drafts = Object.assign({}, this._batchDrafts, { [this.data.date]: input });
+      const saved = { owner: this._batchSession.openid, from: this.data.batchFrom, seasonId: this.data.batchSeasonId, date: this.data.date, drafts };
+      if (JSON.stringify(saved).length > 200000) throw new Error('draft_capacity');
+      wx.setStorageSync(this._batchStorageKey, saved);
+      this._batchDrafts = drafts;
+    } catch (error) { if (error.code !== 'account_changed' && error.code !== 'noauth') U.toast('补账输入未保存，请留在本页重试'); }
+  },
+  clearBatchDraft() {
+    this._batchComplete = true;
+    try { auth.check(this._batchSession); wx.removeStorageSync(this._batchStorageKey); }
+    catch (error) { if (error.code !== 'account_changed' && error.code !== 'noauth') U.toast('记录已保存，补账进度清理失败，请核对'); }
+  },
+  onHide() { this.saveBatchDraft(); },
+  onUnload() { this.saveBatchDraft(); },
 
   onShow() { if (this.data.cat) { this.syncCat(); this.setData({ kpPref: pref.all(), recents: pref.recentFor(this.data.dir, pref.all().recentCount, pref.all().recentSub) }); } },
 
@@ -196,11 +313,12 @@ Page({
     let list, subs = [];
     if (dir === 'in') {
       const names = store.tags.income();
-      const cur = (this.data.sub && names.indexOf(this.data.sub) >= 0) ? this.data.sub : (names[0] || '卖粮');
-      const key = C.incomeKeyOf(cur);
+      const cur = this.data.sub || (names[0] || '卖粮');
+      const options = names.includes(cur) ? names : names.concat([cur]);
+      const key = this._incomeIdentity && this._incomeIdentity.sub === cur ? this._incomeIdentity.cat : C.incomeKeyOf(cur);
       this.setData({
         notePh, modes: C.modesFor('in'),
-        incList: names.map(n => { const k = C.incomeKeyOf(n); return { name: n, key: k, icon: C.iconOf('', k), iconOn: C.iconOf('', k, 'w') }; }),
+        incList: options.map(n => { const k = this._incomeIdentity && this._incomeIdentity.sub === n ? this._incomeIdentity.cat : C.incomeKeyOf(n); return { name: n, key: k, icon: C.iconOf('', k), iconOn: C.iconOf('', k, 'w') }; }),
         cat: key, catName: cur, sub: cur, catColor: C.INCOME_COLOR,
         subIcon: C.iconOf('', key), iconOn: C.iconOf('', key, 'w'),
         cats: C.COST_CATS, subs: []
@@ -275,11 +393,7 @@ Page({
     if (mode === this.data.mode) return;
     const patch = { mode, field: fieldOf(mode) };
     if (mode === 'perMu' && !this.data.muTouched) patch.muExpr = K.fromNumber(store.costs.areaOf(this.data.picked));
-    if ((mode === 'perJin' || mode === 'perMuPrice') && !this.data.qtyExpr) {
-      const s = store.seasons.get(this.data.picked[0]);
-      if (mode === 'perJin' && s && s.yieldJin) patch.qtyExpr = K.fromNumber(s.yieldJin);
-      if (mode === 'perMuPrice' && !this.data.muTouched) patch.muExpr = K.fromNumber(store.costs.areaOf(this.data.picked));
-    }
+    if (mode === 'perMuPrice' && !this.data.muTouched) patch.muExpr = K.fromNumber(store.costs.areaOf(this.data.picked));
     this.setData(patch); this.recalc();
   },
   pickField(e) { this.setData({ field: e.currentTarget.dataset.f }); this.recalc(); },
@@ -289,7 +403,8 @@ Page({
     const patch = { [this.fieldKey(f)]: e.detail.expr };
     if (f === 'mu') patch.muTouched = true;
     if (f === 'amount') patch.exprMemo = e.detail.evaluated ? e.detail.from : (K.hasOp(e.detail.expr) ? '' : this.data.exprMemo);
-    this.setData(patch); this.recalc();
+    if (f === 'qty' && this.data.cat === 'grain') patch.soldQty = String(K.evalExpr(e.detail.expr));
+    this.setData(patch); this.recalc(); this.saveBatchDraft();
   },
   onKeyDone() { this.save(false); },
   onKeyAgain() { this.save(true); },
@@ -317,6 +432,10 @@ Page({
     } else {
       total = Math.round(v(d.priceExpr) * v(d.peopleExpr) * 100) / 100;
     }
+    if (d.mode !== 'fixed') {
+      try { total = require('../../utils/business-domain.js').calculatedCents({ mode: d.mode, unitPriceDecimal: String(v(d.priceExpr)), ...(d.mode === 'perMu' || d.mode === 'perMuPrice' ? { areaMuDecimal: String(v(d.muExpr)) } : { quantityDecimal: String(v(d.mode === 'perDay' ? d.peopleExpr : d.qtyExpr)) }) }) / 100; }
+      catch (error) { total = 0; }
+    }
     this.setData({
       total, totalText: U.money(total), exprShow,
       kpExpr: d[this.fieldKey(d.field)] || '',
@@ -330,12 +449,14 @@ Page({
     const d = this.data;
     const opt = id => d.seasonOpts.find(o => o.id === id) || { name: '未知种植季', area: 0 };
     let allocs;
-    if (d.picked.length <= 1) allocs = d.picked.map(id => ({ seasonId: id, amount: d.total }));
-    else if (d.split === 'area') allocs = store.costs.allocByArea(d.total, d.picked);
-    else if (d.split === 'even') allocs = store.costs.allocEven(d.total, d.picked);
+    const preserved = (this._inactiveLedger || []).reduce((sum, allocation) => sum + allocation.amountCents, 0) / 100;
+    const allocatable = Math.max(0, Math.round((d.total - preserved) * 100) / 100);
+    if (d.picked.length <= 1) allocs = d.picked.map(id => ({ seasonId: id, amount: allocatable }));
+    else if (d.split === 'area') allocs = store.costs.allocByArea(allocatable, d.picked);
+    else if (d.split === 'even') allocs = store.costs.allocEven(allocatable, d.picked);
     else allocs = d.picked.map(id => ({ seasonId: id, amount: parseFloat(d.manual[id]) || 0 }));
-    const sum = Math.round(allocs.reduce((a, x) => a + x.amount, 0) * 100) / 100;
-    const err = d.picked.length > 1 && d.split === 'manual' && d.total > 0 && Math.abs(sum - d.total) > 0.005
+    const sum = Math.round((allocs.reduce((a, x) => a + x.amount, 0) + preserved) * 100) / 100;
+    const err = d.total < preserved ? '原被删或未归属份额超过新总额，须先核对归属' : (d.picked.length > 1 && d.split === 'manual' || preserved > 0) && d.total > 0 && Math.abs(sum - d.total) > 0.005
       ? (sum < d.total ? '还差 ¥' + U.money(d.total - sum) : '多了 ¥' + U.money(sum - d.total)) : '';
     const splitName = (C.SPLIT_MODES.find(m => m.key === d.split) || {}).name;
     const allocText = !d.picked.length ? '选种植季' : d.picked.length === 1 ? opt(d.picked[0]).name.split(' · ')[0] : d.picked.length + ' 季 · ' + splitName;
@@ -370,7 +491,8 @@ Page({
   onManual(e) { this.setData({ ['manual.' + e.currentTarget.dataset.id]: e.detail.value }); this.recalcAlloc(); },
   closeSheet() {
     // 关闭就是关闭：不再拦着校验（✕ / 取消 / 点遮罩 都必须能退出）
-    this.setData({ sheet: '', debtPending: null });
+    this.setData(Object.assign({ sheet: '', debtPending: null }, this.data.sheet === 'debt' && this._settlementBefore || {}));
+    this._settlementBefore = null;
   },
   noop() {},
 
@@ -384,16 +506,20 @@ Page({
       let idx = days.indexOf(date);
       if (idx < 0) { days.push(date); days.sort(); idx = days.indexOf(date); }
       Object.assign(patch, { batchDays: days, batchTotal: days.length, batchIdx: idx });
+      this.setData({ batchDays: days, batchTotal: days.length });
+      this.switchBatchDay(idx);
+      return;
     }
     this.setData(patch);
     this.recalcAlloc();
   },
-  onNote(e) { this.setData({ note: e.detail.value }); },
+  onNote(e) { this.setData({ note: e.detail.value }); this.saveBatchDraft(); },
 
   // ---------- 附件 ----------
   // 附件就在页面里，键盘上的功能键直接进「拍照 / 选图」
   openAtt() { this.addAtt(); },
   addAtt() {
+    if (this.data.attachments.length >= 9) return U.toast('最多9张附件');
     wx.chooseMedia({
       count: 9 - this.data.attachments.length, mediaType: ['image'], sourceType: ['camera', 'album'], sizeType: ['original'],
       success: r => {
@@ -410,6 +536,7 @@ Page({
 
   // ---------- 赊账 ----------
   openDebt() {
+    this._settlementBefore = { settlementState: this.data.settlementState, paidAmountText: this.data.paidAmountText, party: this.data.party, dueTag: this.data.dueTag, dueDate: this.data.dueDate, paymentDate: this.data.paymentDate };
     if (this.data.dir === 'in') this.setData({ debtPending: { kind: 'receive' } });
     else this.setData({ debtPending: { kind: 'pay' } });
     this.setData({ sheet: 'debt', partyList: parties() });
@@ -421,14 +548,20 @@ Page({
   onParty(e) { this.setData({ party: e.detail.value }); },
   pickDueTag(e) { this.setData({ dueTag: e.currentTarget.dataset.n }); },
   onDueDate(e) { this.setData({ dueDate: e.detail.value, dueTag: '不约定' }); },
+  pickSettlement(e) { this.setData({ settlementState: e.currentTarget.dataset.k }); },
+  onPaidAmount(e) { this.setData({ paidAmountText: e.detail.value }); },
+  onPaymentDate(e) { this.setData({ paymentDate: e.detail.value }); },
+  onSoldQty(e) { this.setData({ soldQty: e.detail.value }); },
   confirmDebt() {
     const p = this.data.party.trim();
-    if (!p) return U.toast('填一下' + (this.data.dir === 'in' ? '谁欠' : '欠给谁'));
+    if (['unpaid', 'partial'].includes(this.data.settlementState) && !p) return U.toast('填一下' + (this.data.dir === 'in' ? '谁还没给' : '还没给谁'));
+    if (this.data.settlementState === 'partial' && !(Number(this.data.paidAmountText) > 0 && Number(this.data.paidAmountText) < this.data.total)) return U.toast('部分结款须大于0且小于总额');
     pushParty(p);
-    this.setData({ debt: { party: p, dueTag: this.data.dueDate ? '' : this.data.dueTag, dueDate: this.data.dueDate, settled: false, paidAmount: 0 }, partyList: parties(), sheet: '' });
-    U.toast('挂成' + (this.data.dir === 'in' ? '应收' : '应付'));
+    this.setData({ debt: ['unpaid', 'partial'].includes(this.data.settlementState) ? { party: p, dueTag: this.data.dueDate ? '' : this.data.dueTag, dueDate: this.data.dueDate, settled: false, paidAmount: Number(this.data.paidAmountText) || 0 } : null, partyList: parties(), sheet: '' });
+    this._settlementBefore = null;
+    U.toast('结款信息已核对，保存账目后生效');
   },
-  clearDebt() { this.setData({ debt: null, party: '', dueTag: '不约定', dueDate: '', sheet: '' }); },
+  clearDebt() { this.setData({ settlementState: 'unknown', debt: null, sheet: '' }); this._settlementBefore = null; },
 
   // ---------- 资金账户 ----------
   openAcct() { this.setData({ sheet: 'acct', acctList: store.accounts.items() }); },
@@ -466,22 +599,22 @@ Page({
   saveRec() {
     const d = this.data;
     if (!(d.total > 0)) return U.toast('先输入金额');
+    if (!d.date || d.date > U.today()) return U.toast('账目日期不能晚于今天');
     const name = d.sub || d.catName || C.catOf(d.cat).name;
-    store.recurring.save({
-      name, dir: d.dir, cat: d.cat, sub: d.sub, mode: d.mode,
-      amount: d.mode === 'fixed' ? d.total : 0, unitPrice: K.evalExpr(d.priceExpr),
-      freq: d.rec.freq, day: d.rec.day, month: R.NEED_MONTH(d.rec.freq) ? (d.rec.month || 1) : undefined,
-      dueTag: d.dueTag, startAt: d.date, enabled: true
-    });
+    try { store.executeBusiness('recurring.create', { id: U.uid('rule'), name, dir: d.dir, category: d.cat, sub: d.sub, calc: d.mode === 'fixed' ? { mode: 'fixed', amount: d.total } : { mode: d.mode, unitPriceDecimal: String(K.evalExpr(d.priceExpr)) }, frequency: d.rec.freq, day: d.rec.day, ...(R.NEED_MONTH(d.rec.freq) ? { anchorMonth: d.rec.month || 1 } : {}), startAt: d.date, enabled: true }); }
+    catch (error) { return U.toast('周期规则未保存，输入保留，请核对日期和金额'); }
     U.toast('存成周期账了，到日子会提醒');
     this.setData({ sheet: '', recSaved: name, recLabel: '已成周期账' });
   },
   applyRecurring(id) {
-    const r = store.recurring.get(id);
+    const r = store.recurring.get(id, this.data.recurringDate || U.today());
     if (!r) return;
-    const patch = { dir: r.dir, cat: r.cat, sub: r.sub, mode: r.mode, field: fieldOf(r.mode), note: this.data.note || '', recSaved: r.name || '周期账', recLabel: '已成周期账' };
-    if (r.mode === 'fixed') patch.amountExpr = K.fromNumber(r.amount);
-    else patch.priceExpr = K.fromNumber(r.unitPrice);
+    const mode = r.mode || r.calc && r.calc.mode || 'fixed';
+    const patch = { dir: r.dir, cat: r.category || r.cat, sub: r.sub, mode, field: fieldOf(mode), note: this.data.note || '', recSaved: r.name || '周期账', recLabel: '已成周期账' };
+    if (mode === 'fixed') patch.amountExpr = K.fromNumber(r.amount || r.calc && r.calc.amount || 0);
+    else patch.priceExpr = K.fromNumber(r.unitPrice || r.calc && r.calc.unitPriceDecimal || 0);
+    if (r.calc && r.calc.quantityDecimal) patch[mode === 'perDay' ? 'peopleExpr' : 'qtyExpr'] = r.calc.quantityDecimal;
+    if (r.accountKey || r.account) { patch.account = r.accountKey || r.account; patch.acctName = store.accounts.name(patch.account); }
     this.setData(patch);
   },
 
@@ -494,13 +627,27 @@ Page({
   },
   useTpl(e) { this.applyTemplate(e.currentTarget.dataset.id); this.setData({ sheet: '' }); this.syncCat(); this.recalc(); },
   applyTemplate(id) {
-    const t = store.tags.template(id);
+    let t = store.tags.template(id);
     if (!t) return;
+    t = Object.assign({}, t, { cat: t.category || t.cat, sub: t.subtypeName || t.sub, mode: t.calc && t.calc.mode || t.mode, split: t.splitMode || t.split });
+    if (t.calc) t = Object.assign({}, t, { unitPrice: t.calc.unitPriceDecimal || t.unitPrice, qty: t.calc.quantityDecimal || t.qty, people: t.calc.peopleDecimal || (t.calc.mode === 'perDay' ? t.calc.quantityDecimal : '') || t.people, mu: t.calc.areaMuDecimal || t.mu });
+    if (t.totalCents !== undefined) t.amount = t.totalCents / 100;
     const dir = t.dir === 'in' ? 'in' : 'out';
     const patch = { dir, cat: t.cat, sub: t.sub, mode: t.mode, field: fieldOf(t.mode), note: this.data.note || t.note || '' };
     if (t.mode === 'fixed') Object.assign(patch, { amountExpr: K.fromNumber(t.amount) });
     else Object.assign(patch, { priceExpr: K.fromNumber(t.unitPrice) });
     if (t.mode === 'perDay' && t.people) patch.peopleExpr = K.fromNumber(t.people);
+    if (t.mode === 'perJin' && t.qty) patch.qtyExpr = K.fromNumber(t.qty);
+    if (t.unit) patch.unit = t.unit;
+    if (t.account) { patch.account = t.account; patch.acctName = store.accounts.name(t.account); }
+    if (t.accountKey) { patch.account = t.accountKey; patch.acctName = store.accounts.name(t.accountKey); }
+    if (t.allocationLedger) {
+      const allocations = require('../../utils/business-domain.js').activeAllocations(t);
+      const available = allocations.filter(allocation => store.seasons.get(allocation.seasonId));
+      if (available.length !== allocations.length) return U.toast('模板中的原季不可用，请核对后选季');
+      patch.picked = available.map(allocation => allocation.seasonId);
+      patch.manual = {}; available.forEach(allocation => { patch.manual[allocation.seasonId] = String(allocation.amount); });
+    }
     if (t.split !== 'current') {
       const growing = store.seasons.growing().map(s => s.id);
       if (growing.length > 1) { patch.picked = growing; patch.split = t.split; }
@@ -517,6 +664,7 @@ Page({
         const rec = store.tags.saveTemplate({
           name: r.content, dir: d.dir, cat: d.cat, sub: d.sub, mode: d.mode,
           unitPrice: K.evalExpr(d.priceExpr), amount: d.mode === 'fixed' ? d.total : 0, people: K.evalExpr(d.peopleExpr),
+          qty: K.evalExpr(d.qtyExpr), mu: K.evalExpr(d.muExpr), unit: d.unit, account: d.account,
           split: d.picked.length > 1 ? d.split : 'current', note: d.note
         });
         if (!rec) return U.toast('请填写名称');
@@ -526,43 +674,103 @@ Page({
     });
   },
   goTplManage() { this.setData({ sheet: '' }); wx.navigateTo({ url: '/pages/tags/tags?tab=tpl' }); },
+  setSaleQuantity(e) { this.setData({ ['saleQty.' + e.currentTarget.dataset.id]: e.detail.value }); },
 
   // ---------- 保存 ----------
-  save(again) {
+  async save(again) {
+    if (this._saving || this._leaving) return;
     const d = this.data;
     if (!(d.total > 0)) return U.toast('先输入金额');
-    if (!d.picked.length) return U.toast('请选择种植季');
+    if (!d.picked.length && !(this._inactiveLedger || []).length) return U.toast('请选择种植季');
     if (d.allocErr) { this.setData({ sheet: 'alloc' }); return U.toast('分摊合计要等于总额'); }
-    const allocations = d.allocs.filter(a => a.amount > 0);
-    if (!allocations.length) return U.toast('分摊金额要大于 0');
+    const allocations = d.allocs.filter(a => d.picked.includes(a.seasonId));
+    if ((!allocations.length || !allocations.some(allocation => allocation.amount > 0)) && !(this._inactiveLedger || []).some(allocation => allocation.amountCents > 0)) return U.toast('整笔金额要大于 0');
+    const previous = d.id && store.costs.get(d.id);
+    if (d.isEdit && this._originalCost && require('../../utils/business-domain.js').version(previous) !== require('../../utils/business-domain.js').version(this._originalCost)) return U.toast('原账已变化，输入保留，请返回核对新版本');
+    if (previous && previous.debt && (+previous.debt.paidAmount || 0) > d.total + 0.005) return U.toast('新金额低于已结款，请先核对结款');
     const v = x => K.evalExpr(x);
     const calc = d.mode === 'perMu' ? { mode: 'perMu', unitPrice: v(d.priceExpr), mu: v(d.muExpr) }
       : d.mode === 'perDay' ? { mode: 'perDay', unitPrice: v(d.priceExpr), people: v(d.peopleExpr) }
         : d.mode === 'perJin' ? { mode: 'perJin', unitPrice: v(d.priceExpr), qty: v(d.qtyExpr), unit: d.unit }
-          : d.mode === 'perMuPrice' ? { mode: 'perMuPrice', unitPrice: v(d.priceExpr), mu: v(d.muExpr) } : null;
+          : d.mode === 'perMuPrice' ? { mode: 'perMuPrice', unitPrice: v(d.priceExpr), mu: v(d.muExpr) } : { mode: 'fixed' };
+    let saleQtyAllocations;
+    if (d.dir === 'in' && d.cat === 'grain' && calc && calc.mode === 'perJin' && !store.executeBusiness) {
+      if (d.picked.length === 1) saleQtyAllocations = [{ seasonId: d.picked[0], qty: calc.qty }];
+      else {
+        saleQtyAllocations = d.picked.map(seasonId => ({ seasonId, qty: Number(d.saleQty && d.saleQty[seasonId]) }));
+        if (saleQtyAllocations.some(allocation => !Number.isFinite(allocation.qty) || allocation.qty < 0) || Math.abs(saleQtyAllocations.reduce((sum, allocation) => sum + allocation.qty, 0) - calc.qty) > 0.005) return U.toast('请明确每季售出斤数，合计等于总斤数');
+      }
+    }
     store.setAuditSrc(d.batch ? 'catchup' : (d.attachments.length ? 'attach' : 'local'));
-    const saved = store.costs.save({
+    const record = {
       id: d.id || undefined, dir: d.dir, seasonId: d.picked[0], logId: d.logId, date: d.date, cat: d.cat, sub: d.sub, allocations,
-      calc: calc || undefined,
-      expr: d.mode !== 'fixed' ? undefined : K.hasOp(d.amountExpr) ? d.amountExpr : (d.exprMemo && K.evalExpr(d.exprMemo) === d.total ? d.exprMemo : undefined),
+      recurringId: d.recurringId || undefined, recurringDate: d.recurringDate || undefined,
+      saleQtyAllocations,
+      calc,
+      expr: d.mode !== 'fixed' ? null : K.hasOp(d.amountExpr) ? d.amountExpr : (d.exprMemo && K.evalExpr(d.exprMemo) === d.total ? d.exprMemo : null),
       split: d.picked.length > 1 ? d.split : undefined,
       debt: d.debt || undefined,
       account: d.account || undefined,
       attachments: d.attachments.length ? d.attachments : undefined,
       people: calc && calc.mode === 'perDay' ? calc.people : '', unitPrice: calc && calc.mode === 'perDay' ? calc.unitPrice : '',
       note: d.note.trim()
-    });
+    };
+    let saved;
+    {
+      this._saving = true;
+      try {
+        if (!store.executeBusiness) return U.toast('领域保存接口尚未就绪，输入已保留');
+        const domain = require('../../utils/business-domain.js');
+        const totalCents = domain.moneyCents(String(d.total));
+        const settlement = { state: d.settlementState };
+        if (d.party.trim()) settlement.party = d.party.trim();
+        if (d.dueDate) settlement.dueDate = d.dueDate;
+        if (d.isEdit && ['partial', 'paid'].includes(d.settlementState) && domain.paidCents(previous) !== (d.settlementState === 'paid' ? totalCents : domain.moneyCents(d.paidAmountText))) { U.toast('请在原账详情核对实际收付款，不通过改状态代替结款'); return; }
+        if (!d.isEdit && ['partial', 'paid'].includes(d.settlementState)) settlement.initialPayments = [{ id: U.uid('payment'), amountCents: d.settlementState === 'paid' ? totalCents : domain.moneyCents(d.paidAmountText), occurredOn: d.paymentDate, timePrecision: 'date', ...(d.account ? { accountKey: d.account } : {}) }];
+        const canonicalCalc = { mode: d.mode };
+        if (d.mode !== 'fixed') canonicalCalc.unitPriceDecimal = String(v(d.priceExpr));
+        if (['perMu', 'perMuPrice'].includes(d.mode)) canonicalCalc.areaMuDecimal = String(v(d.muExpr));
+        if (d.mode === 'perDay') { canonicalCalc.quantityDecimal = String(v(d.peopleExpr)); canonicalCalc.quantityBasis = 'personDays'; }
+        if (d.mode === 'perJin') canonicalCalc.quantityDecimal = String(v(d.qtyExpr));
+        const payload = { dir: d.dir, date: d.date, category: d.cat, subtypeName: d.sub, totalCents, allocationLedger: allocations.map(allocation => ({ seasonId: allocation.seasonId, originSeasonId: allocation.seasonId, amountCents: domain.moneyCents(String(allocation.amount)), attributionState: 'active' })), splitMode: d.picked.length > 1 ? d.split : 'current', calc: canonicalCalc, expr: record.expr, settlement, accountKey: d.account || null, note: d.note.trim(), logId: d.logId || null, attachments: d.attachments };
+        payload.allocationLedger = payload.allocationLedger.concat(this._inactiveLedger || []);
+        if (d.cat === 'grain' && d.dir === 'in') {
+          payload.soldQtyJinDecimal = d.soldQty || null;
+          payload.grainAllocations = d.soldQty ? d.picked.length === 1 ? [{ seasonId: d.picked[0], quantityJinDecimal: d.soldQty }] : d.picked.map(seasonId => ({ seasonId, quantityJinDecimal: String(d.saleQty[seasonId] || '') })) : null;
+        }
+        let outcome;
+        if (this._advisorDraft && this._advisorDraft.card) {
+          const updated = await advisorEntry.updateDraft(this._advisorDraft, d.isEdit ? { costId: d.id, patch: payload } : payload);
+          if (this.getOpenerEventChannel) this.getOpenerEventChannel().emit('advisorDraftUpdated', updated);
+          U.toast('草稿已修改，返回参谋核对确认');
+          wx.navigateBack();
+          return;
+        } else if (d.recurringId) outcome = store.executeBusiness('recurring.recordOccurrence', { ruleId: d.recurringId, occurrenceKey: domain.occurrenceKey(store.recurring.get(d.recurringId), d.recurringDate), date: d.recurringDate, costPayload: Object.assign({ id: U.uid('cost') }, payload) });
+        else outcome = store.executeBusiness(d.isEdit ? 'cost.update' : 'cost.create', d.isEdit ? { id: d.id, patch: payload } : Object.assign({ id: U.uid('cost') }, payload));
+        if (!outcome.ok) return U.toast(outcome.message || '保存失败，输入保留，请核对原账');
+        const reference = (outcome.changes || []).find(change => change.collection === 'costs');
+        saved = outcome.costId ? store.costs.get(outcome.costId) : reference ? store.costs.get(reference.id) : (outcome.records || []).map(id => store.costs.get(id)).find(Boolean);
+        if (!saved) { U.toast('已存本机，请从账本核对回执'); return; }
+        this._originalCost = JSON.parse(JSON.stringify(saved));
+      } catch (error) { U.toast(error.code === 'INSTALLMENT_AMOUNT_MISMATCH' ? '金额与本期不符，输入保留，请先更正分期规则' : '保存失败，输入保留，请核对金额、结款或分摊'); return; }
+      finally { this._saving = false; }
+    }
     store.setAuditSrc('local');
+    if (saved && d.recurringId) {
+      if (!store.executeBusiness || this._advisorDraft) store.recurring.fire(d.recurringId, d.recurringDate);
+      if (this.getOpenerEventChannel) this.getOpenerEventChannel().emit('recurringSaved', { costId: saved.id });
+    }
     // 附件联网后补传（不阻塞保存，传完回填 fileID）
     if (saved && d.attachments.length) attach.flush(saved.id).catch(() => null);
-    wx.setStorageSync(LAST_KEY, { dir: d.dir, cat: d.cat, sub: d.sub });
+    wx.setStorageSync(pref.accountKey(LAST_KEY), { dir: d.dir, cat: d.cat, sub: d.sub });
     pref.pushRecent(d.cat, d.sub, d.dir);
     if (d.batch) {
       // 补账：清金额接着补下一天，分类/方向留着（连着几天记同一类账时少点几下）
       U.toast('记好了', 'success');
       this.setData({
         exprMemo: '', amountExpr: '', priceExpr: d.mode === 'fixed' ? '' : d.priceExpr,
-        peopleExpr: '', note: '', attachments: [], debt: null, field: fieldOf(d.mode)
+        peopleExpr: '', qtyExpr: '', note: '', attachments: [], debt: null, field: fieldOf(d.mode),
+        soldQty: '', saleQty: {}, settlementState: 'unknown', paidAmountText: '', party: '', dueDate: '', logId: ''
       });
       this.recalc();
       this.batchAdvance();
@@ -570,17 +778,20 @@ Page({
       U.toast('记好了，接着记');
       this.setData({
         exprMemo: '', amountExpr: '', priceExpr: d.mode === 'fixed' ? '' : d.priceExpr, peopleExpr: '', qtyExpr: d.mode === 'perJin' ? '' : this.data.qtyExpr,
-        note: '', logId: '', debt: null, attachments: [], field: fieldOf(d.mode)
+        note: '', logId: '', debt: null, attachments: [], field: fieldOf(d.mode),
+        soldQty: '', saleQty: {}, settlementState: 'unknown', paidAmountText: '', party: '', dueDate: ''
       });
       this.recalc();
     } else {
+      this._leaving = true;
       U.toast('记好了', 'success');
       setTimeout(() => wx.navigateBack(), 450);
     }
   },
 
   del() {
-    store.costs.remove(this.data.id);
+    try { if (store.executeBusiness) store.executeBusiness('cost.remove', { costId: this.data.id }); else store.costs.remove(this.data.id); }
+    catch (error) { return U.toast('删除未完成，原账保留'); }
     U.toast('已删除，可在「我的 → 回收站」恢复');
     setTimeout(() => wx.navigateBack(), 450);
   }

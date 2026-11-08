@@ -16,19 +16,19 @@
       <view class="s" wx:if="{{brief.perMuText}}">¥{{brief.perMuText}}/亩</view>
     </view>
     <view class="kpi" bindtap="setTab" data-t="cost">
-      <view class="k">已收</view>
-      <view class="v num">{{nv.hasIncome ? '¥' + nv.income : '—'}}</view>
-      <view class="s">{{nv.hasIncome ? '已结/含未结' : '未收粮'}}</view>
+      <view class="k">账面收入</view>
+      <view class="v num">¥{{nv.income}}</view>
+      <view class="s">{{nv.hasIncome ? '含待收款' : '未记收入'}}</view>
     </view>
     <view class="kpi" bindtap="setTab" data-t="cost">
-      <view class="k">净收益</view>
-      <view class="v num">{{nv.hasIncome ? (nv.netPos ? '＋' : '−') + '¥' + nv.net : '—'}}</view>
-      <view class="s">{{nv.catText || '收了才有'}}</view>
+      <view class="k">收支差额</view>
+      <view class="v num">{{nv.netPos ? '＋' : '−'}}¥{{nv.net}}</view>
+      <view class="s">{{nv.catText || '账面口径'}}</view>
     </view>
     <view class="kpi" bindtap="setTab" data-t="wx">
       <view class="k">累计积温</view>
       <view class="v num">{{met.gdd}}</view>
-      <view class="s">℃·天 · 雨 {{met.rain}}mm</view>
+      <view class="s">℃·天 · 已知雨量 {{met.rain}}mm</view>
     </view>
   </view>
   <view wx:if="{{sd.has}}" class="topdebt" bindtap="goDebt">待收 ¥{{sd.recv}} · 待付 ¥{{sd.pay}}<text style="opacity:.9"> ›</text></view>
@@ -36,26 +36,24 @@
 
 <!-- Tab -->
 <view class="tabs">
-  <view wx:if="{{adv}}" class="tab {{tab === 'advisor' ? 'on' : ''}}" bindtap="setTab" data-t="advisor">参谋</view>
+  <view class="tab {{tab === 'advisor' ? 'on' : ''}}" bindtap="setTab" data-t="advisor">概览</view>
+  <view class="tab {{tab === 'log' ? 'on' : ''}}" bindtap="setTab" data-t="log">农事</view>
   <view class="tab {{tab === 'cost' ? 'on' : ''}}" bindtap="setTab" data-t="cost">账本</view>
-  <view class="tab {{tab === 'log' ? 'on' : ''}}" bindtap="setTab" data-t="log">记事</view>
   <view class="tab {{tab === 'wx' ? 'on' : ''}}" bindtap="setTab" data-t="wx">天气</view>
-  <view class="tab {{tab === 'info' ? 'on' : ''}}" bindtap="setTab" data-t="info">信息</view>
 </view>
+<view class="season-info-entry" bindtap="setTab" data-t="info">季信息 · 播种 {{seasonInfo.sow}} · {{seasonInfo.seed}} ›</view>
 
 <view class="wrap" style="padding-top:24rpx">
 
   <!-- ===== 参谋 ===== -->
   <block wx:if="{{tab === 'advisor' && adv}}">
     <!-- AI 入口：参谋的核心就是对话，做成整页最显眼的大卡片。showAI=false 期间前端隐藏，后端能力不动 -->
-    <view wx:if="{{showAI}}" class="ai-hero" bindtap="talkSeason" hover-class="btn-hover">
-      <view class="ai-ribbon">✨ AI</view>
-      <view class="ai-mic ai-mic-glow"><image src="/assets/icons/mic_w.svg" class="ai-mic-img" mode="aspectFit" /></view>
+    <view wx:if="{{showAI}}" class="row" bindtap="talkSeason" hover-class="btn-hover" style="padding:20rpx 28rpx;margin-bottom:20rpx;background:#E8EFE6;border-radius:20rpx">
       <view class="flex1">
-        <view class="ai-t">跟参谋说</view>
-        <view class="ai-s"><text class="ai-spark">✨ </text><text class="ai-s-ai">AI 语音参谋</text> · 问建议 · 记一笔 · 改任务</view>
+        <view style="font-weight:700;color:var(--green)">问这一季</view>
+        <view class="muted" style="font-size:24rpx">携带本季身份 · 查询、拟草稿、核对后保存</view>
       </view>
-      <text class="ai-go">›</text>
+      <text class="muted">›</text>
     </view>
 
     <view class="card" style="padding:28rpx">
@@ -63,12 +61,7 @@
         <view><view class="muted">现在是</view><view class="adv-st">{{adv.stage}}</view></view>
         <view style="text-align:right"><view class="muted">有效积温</view><view class="num adv-g">{{adv.gdd}}<text class="u"> ℃·天</text></view></view>
       </view>
-      <view class="stl">
-        <view wx:for="{{adv.bar}}" wx:key="name" class="sg {{item.cur ? 'cur' : ''}}">
-          <view class="tr"><view style="width:{{item.on ? 100 : (item.cur ? adv.pct : 0)}}%"></view></view>
-          <view class="lb">{{item.name}}</view>
-        </view>
-      </view>
+      <view class="muted" style="margin-top:18rpx">{{adv.calibrated ? '用户校准的阶段' : '规则参考阶段，需结合田间实际核对'}}</view>
       <view wx:if="{{adv.next}}" class="adv-next">下一阶段 <text class="b">{{adv.next}}</text>{{adv.eta ? '，预计 ' : ''}}<text wx:if="{{adv.eta}}" class="b">{{adv.eta}}</text><text wx:if="{{adv.eta}}" class="muted">（±{{adv.etaSpan}} 天）</text><text wx:if="{{!adv.eta}}" class="muted">，天冷暂停生长，暂不预估</text></view>
       <view class="row between" style="margin-top:14rpx">
         <text class="muted" style="font-size:22rpx">{{adv.variety ? '按「' + adv.variety + '」参数' : '未填品种，按常见品种推算'}}{{adv.calibrated ? ' · 已按你说的校准' : ''}}{{adv.missing ? ' · ' + adv.missing + ' 天缺天气' : ''}}</text>
@@ -76,7 +69,7 @@
       </view>
     </view>
 
-    <view wx:if="{{adv.alert}}" class="card adv-row adv-alert" bindtap="goWx">
+    <view wx:if="{{adv.alert}}" class="card adv-row adv-alert" bindtap="goAlert">
       <image src="/assets/icons/rain_heat.svg" class="adv-ic" />
       <view class="flex1"><text class="b">{{adv.alert.text}}</text></view><text class="adv-alink">天气 ›</text>
     </view>
@@ -88,7 +81,13 @@
         <text class="adv-due {{item.bucket}}">{{item.due}}</text>
       </view>
     </view>
-    <view wx:else class="card muted" style="padding:28rpx;text-align:center">这块地眼下没有要紧的活</view>
+    <view wx:else class="card muted" style="padding:28rpx;text-align:center">没有已登记的待办，不代表无需现场查看。</view>
+    <view class="card">
+      <view class="sec-title" style="margin-top:0">本季收获</view>
+      <view class="muted">{{season.harvestDate ? '收获日期 ' + season.harvestDate : '尚未记录收获'}} · {{seasonInfo.yieldText || '产量未填写'}}</view>
+      <view class="btn ghost small" style="margin-top:16rpx" bindtap="harvest">{{season.harvestDate ? '核对 / 更正原季收获' : '填写收获'}}</view>
+    </view>
+    <view class="muted" style="font-size:24rpx">收入含待收款；收支差额不是现金余额，也不代表最终经营利润。</view>
   </block>
 
   <!-- ===== 账本 ===== -->
@@ -105,7 +104,7 @@
           <text class="muted">{{budget.over ? '超支 ¥' : '还剩 ¥'}}{{budget.remainText}}</text>
         </view>
       </block>
-      <view wx:else class="muted">设个预算，花超了首页和账本都会提醒。</view>
+      <view wx:else class="muted">设个预算，在预算和账本中核对剩余或超支。</view>
       <view class="btn ghost small" style="margin-top:20rpx" bindtap="goBudget">设预算 / 看进度</view>
     </view>
 
@@ -132,23 +131,25 @@
       </view>
       <view class="row between" style="padding:14rpx 0 0">
         <text style="font-weight:700">本季收入</text>
-        <text class="num" style="font-size:36rpx;font-weight:800;color:var(--green)">{{nv.hasIncome ? '＋¥' + nv.income : '—'}}</text>
+        <text class="num" style="font-size:36rpx;font-weight:800;color:var(--green)">＋¥{{nv.income}}</text>
       </view>
       <view class="row between sum-row" style="padding:14rpx 0 20rpx">
-        <text style="font-weight:800">净收益</text>
-        <text class="num" style="font-size:44rpx;font-weight:800;color:{{nv.netPos ? 'var(--green)' : 'var(--heat)'}}">{{nv.hasIncome ? (nv.netPos ? '＋' : '−') + '¥' + nv.net : '—'}}</text>
+        <text style="font-weight:800">账面收支差额</text>
+        <text class="num" style="font-size:44rpx;font-weight:800;color:{{nv.netPos ? 'var(--green)' : 'var(--heat)'}}">{{nv.netPos ? '＋' : '−'}}¥{{nv.net}}</text>
       </view>
     </view>
 
     <view class="row between flow-head">
-      <view class="sec-title" style="margin:0">流水（{{costList.length}}{{costFilter ? ' / ' + costTotalCount : ''}}）{{costFilter ? ' · 小计 ¥' + costFilterSum : ''}}</view>
+      <view class="sec-title" style="margin:0">流水（{{costList.length}}{{costFilter ? ' / ' + costTotalCount : ''}}）</view>
       <view class="vsw">
         <view class="{{costView === 'list' ? 'on' : ''}}" bindtap="setCostView" data-v="list">列表</view>
         <view class="{{costView === 'cal' ? 'on' : ''}}" bindtap="setCostView" data-v="cal">月历</view>
         <view class="{{costView === 'week' ? 'on' : ''}}" bindtap="setCostView" data-v="week">周历</view>
       </view>
     </view>
-    <scroll-view wx:if="{{costView === 'list' && costSubs.length > 1}}" scroll-x class="fscroll">
+    <view wx:if="{{showAI}}" class="season-ledger-advisor"><view class="btn ghost small" bindtap="talkSeason">问这些账</view></view>
+    <view wx:if="{{costFilter}}" class="muted">筛选合计 · 收 ¥{{costFilterIncome}} · 支 ¥{{costFilterExpense}}</view>
+    <scroll-view wx:if="{{costSubs.length > 1 || costFilter}}" scroll-x class="fscroll">
       <view class="fchip {{!costFilter ? 'on' : ''}}" bindtap="setCostFilter" data-k="">全部</view>
       <view wx:for="{{costSubs}}" wx:key="k" class="fchip {{costFilter === item.k ? 'on' : ''}}" bindtap="setCostFilter" data-k="{{item.k}}"><text class="fdot" style="background:{{item.color}}"></text>{{item.name}}</view>
     </scroll-view>
@@ -157,7 +158,7 @@
       <view wx:if="{{!costDays.length}}" class="card empty"><view class="muted">还没有记账，点下面「记一笔账」</view></view>
       <view wx:for="{{costDays}}" wx:for-item="g" wx:key="date" class="cday">
         <view class="cday-h">
-          <text class="cday-d">{{g.dateText}}</text><text class="muted"> {{g.week}} · 第{{g.dayN}}天</text>
+          <text class="cday-d">{{g.dateText}}</text><text class="muted"> {{g.week}} · {{g.phaseLabel}}</text>
           <text class="cday-s"><text wx:if="{{g.incomeText}}" class="num" style="color:var(--green)">＋{{g.incomeText}}</text><text wx:if="{{g.incomeText && g.expenseText}}"> · </text><text wx:if="{{g.expenseText}}" class="num" style="color:var(--heat)">−{{g.expenseText}}</text></text>
         </view>
         <view class="card" style="padding:0 28rpx">
@@ -183,7 +184,7 @@
       </view>
       <view class="cal-w"><text>日</text><text>一</text><text>二</text><text>三</text><text>四</text><text>五</text><text>六</text></view>
       <view class="cal-g">
-        <view wx:for="{{cal.cells}}" wx:key="date" class="cc {{item.inMonth ? '' : 'om'}} {{!item.inSeason || item.future ? 'out' : ''}} {{item.spend ? (item.big ? 'big' : 'sp') : ''}} {{item.isToday ? 'today' : ''}}" bindtap="openDay" data-i="{{index}}">
+        <view wx:for="{{cal.cells}}" wx:key="date" class="cc {{item.inMonth ? '' : 'om'}} {{(!item.inSeason && !item.hasRecord) || item.future ? 'out' : ''}} {{item.spend ? (item.big ? 'big' : 'sp') : ''}} {{item.isToday ? 'today' : ''}}" bindtap="openDay" data-i="{{index}}">
           <text class="cc-d">{{item.isToday ? '今' : item.day}}</text>
           <text wx:if="{{item.netText && item.inMonth}}" class="cc-m num" style="color:{{item.netPos ? 'var(--green)' : 'var(--heat)'}}">{{item.netPos ? '+' : '-'}}{{item.netText}}</text>
           <text wx:elif="{{item.unrecorded}}" class="cc-u">未记</text>
@@ -210,7 +211,7 @@
       </view>
       <view class="cal-w"><text>日</text><text>一</text><text>二</text><text>三</text><text>四</text><text>五</text><text>六</text></view>
       <view class="cal-g ccw">
-        <view wx:for="{{wk.cells}}" wx:key="date" class="cc {{!item.inSeason || item.future ? 'out' : ''}} {{item.isToday ? 'today' : ''}}" bindtap="openDay" data-i="{{index}}">
+        <view wx:for="{{wk.cells}}" wx:key="date" class="cc {{(!item.inSeason && !item.hasRecord) || item.future ? 'out' : ''}} {{item.isToday ? 'today' : ''}}" bindtap="openDay" data-i="{{index}}">
           <text class="cc-d">{{item.isToday ? '今' : item.day}}</text>
           <text wx:if="{{item.netText}}" class="cc-m num" style="color:{{item.netPos ? 'var(--green)' : 'var(--heat)'}}">{{item.netPos ? '+' : '-'}}{{item.netText}}</text>
           <text wx:elif="{{item.unrecorded}}" class="cc-u">未记</text>
@@ -238,7 +239,7 @@
     <view wx:if="{{!logGroups.length}}" class="card empty"><view class="muted">{{logFilter ? '没有「' + logFilter + '」的记事' : '这一季还没有日期可记'}}</view></view>
     <view wx:for="{{logGroups}}" wx:key="date" class="day">
       <view class="day-head">
-        <text class="day-date">{{item.dateText}}</text><text class="muted"> {{item.week}} · 第{{item.dayN}}天</text>
+        <text class="day-date">{{item.dateText}}</text><text class="muted"> {{item.week}} · {{item.phaseLabel}}</text>
         <text class="day-wx" wx:if="{{item.w}}">{{item.w}}</text>
         <text class="day-wx muted" wx:else>天气待补</text>
       </view>
@@ -276,6 +277,7 @@
         共 {{met.days}} 天，已获取 {{met.known}} 天{{met.manual ? '（手工修正 ' + met.manual + ' 天）' : ''}}{{met.missing ? '，缺 ' + met.missing + ' 天' : ''}}{{met.gdd0 !== met.gdd ? ' · 仅计0℃以上：' + met.gdd0 : ''}}{{met.maxWind !== null && met.maxWind !== undefined ? ' · 全周期最大风力 ' + met.maxWind + ' m/s' : ''}}
       </view>
       <view wx:if="{{wxMsg}}" class="warn-box">{{wxMsg}}<text wx:if="{{!met.hasLoc}}" class="link" bindtap="goPlot"> 去定位 ›</text></view>
+      <view class="muted" style="margin-top:12rpx">气温缺 {{met.temperatureMissing}} 天 · 雨量缺 {{met.rainMissing}} 天；缺气温不补积温，缺雨量不当作零雨量。</view>
       <view class="btn ghost small" style="margin-top:20rpx" hover-class="btn-hover" bindtap="refreshWx">{{wxLoading ? '获取中…' : '重新获取天气'}}</view>
     </view>
 
@@ -291,6 +293,7 @@
         <text class="c6 num">{{item.windText}}</text>
         <text class="c4 num">{{item.gdd}}</text>
         <text class="c5 num">{{item.rain}}</text>
+        <view class="wx-field-sources">{{item.sources}}</view>
       </view>
     </view>
     <view class="muted" style="font-size:24rpx;text-align:center;margin-top:12rpx">数据来源：Open-Meteo 开源天气</view>
@@ -298,6 +301,7 @@
 
   <!-- ===== 信息 ===== -->
   <block wx:if="{{tab === 'info'}}">
+    <view class="card"><view class="label">阶段 · 规则参考 / 现场观察</view><view class="muted">{{stageObserved ? '已校准为 ' + stageObserved : '尚无现场校准，阶段仅为规则参考'}}</view><picker range="{{stageOptions}}" range-key="name" bindchange="calibrateStage"><view class="picker">按现场观察校准 ›</view></picker></view>
     <view class="card">
       <view class="kv" bindtap="editVariety" hover-class="btn-hover"><text class="muted">品种</text><text class="{{season.variety ? '' : 'muted'}}">{{season.variety || '未填 · 点此补填'}} ›</text></view>
       <picker mode="date" value="{{season.sowDate}}" end="{{todayDate}}" bindchange="editSow">
@@ -339,7 +343,7 @@
     <view class="sh-close" bindtap="closeDay">✕</view>
     <view class="row" style="margin-bottom:16rpx;align-items:baseline">
       <text class="sheet-title" style="margin:0">{{daySheet.title}}</text>
-      <text class="muted" style="margin-left:16rpx">第 {{daySheet.dayN}} 天 · {{daySheet.w}}</text>
+      <text class="muted" style="margin-left:16rpx">{{daySheet.phaseLabel}} · {{daySheet.w}}</text>
     </view>
     <scroll-view scroll-y style="max-height:620rpx">
       <view class="muted ds-t">当天记事</view>
@@ -348,12 +352,12 @@
         <text wx:for="{{item.opTags}}" wx:for-item="o" wx:key="name" class="otag" style="color:{{o.color}};border-color:{{o.color}}">{{o.name}}</text>
         <text>{{item.text}}</text>
       </view>
-      <view class="row between ds-t"><text class="muted">当天账目</text><text wx:if="{{daySheet.costs.length}}" class="num" style="font-weight:800">¥{{daySheet.totalText}}</text></view>
+      <view class="row between ds-t"><text class="muted">当天账目{{costFilter ? ' · 已筛选' : ''}}</text><text wx:if="{{daySheet.costs.length}}" class="num" style="font-weight:800">收 ¥{{daySheet.incomeText}} · 支 ¥{{daySheet.expenseText}}</text></view>
       <view wx:if="{{!daySheet.costs.length}}" class="muted ds-e">没有账目</view>
       <view wx:for="{{daySheet.costs}}" wx:key="id" class="cf" bindtap="editCostFromDay" data-id="{{item.id}}">
         <view class="cf-ic" style="background:{{item.color}}1F"><image src="{{item.icon}}" class="cf-img" /></view>
         <view class="flex1" style="min-width:0"><view class="cf-t">{{item.sub || item.catName}}<text wx:if="{{item.shared}}" class="tag share">共用</text></view><view wx:if="{{item.calc}}" class="muted ellipsis">{{item.calc}}</view></view>
-        <view class="num cf-a">¥{{item.amount}}</view>
+        <view class="num cf-a">{{item.inc ? '＋' : '−'}}¥{{item.amount}}</view>
       </view>
     </scroll-view>
     <view class="row" style="margin-top:28rpx">
@@ -371,21 +375,24 @@
     <view class="row">
       <view class="field flex1" style="margin-right:20rpx">
         <view class="label">平均气温</view>
-        <view class="input-unit"><input class="input" type="digit" value="{{edit.t}}" bindinput="onEditT" /><text class="unit">℃</text></view>
+        <view class="input-unit"><input id="weather-temperature" class="input" type="text" value="{{edit.t}}" bindinput="onEditT" /><text class="unit">℃</text></view>
       </view>
       <view class="field flex1">
         <view class="label">降雨量</view>
-        <view class="input-unit"><input class="input" type="digit" value="{{edit.p}}" bindinput="onEditP" /><text class="unit">mm</text></view>
+        <view class="input-unit"><input id="weather-rainfall" class="input" type="digit" value="{{edit.p}}" bindinput="onEditP" /><text class="unit">mm</text></view>
       </view>
     </view>
     <view class="field">
       <view class="label">最大风速</view>
-      <view class="input-unit" style="width:320rpx"><input class="input" type="digit" value="{{edit.wind}}" bindinput="onEditWind" /><text class="unit">m/s</text></view>
+      <view class="input-unit" style="width:320rpx"><input id="weather-wind" class="input" type="digit" value="{{edit.wind}}" bindinput="onEditWind" /><text class="unit">m/s</text></view>
     </view>
     <view class="muted" style="font-size:26rpx;margin:-12rpx 0 24rpx">零下气温可直接输入负号，如 -3.5</view>
+    <view class="muted">留空表示手工标缺测，恢复自动才移除手工覆盖。</view>
+    <view wx:if="{{edit.src === 'manual'}}" class="chips"><view class="chip {{resetFields.t ? 'on' : ''}}" bindtap="toggleResetField" data-k="t">温度</view><view class="chip {{resetFields.p ? 'on' : ''}}" bindtap="toggleResetField" data-k="p">雨量</view><view class="chip {{resetFields.wind ? 'on' : ''}}" bindtap="toggleResetField" data-k="wind">风速</view></view>
     <view class="row">
-      <view wx:if="{{edit.src === 'manual'}}" class="btn ghost" style="flex:1;margin-right:20rpx" bindtap="resetEdit">恢复自动</view>
+      <view wx:if="{{edit.src === 'manual'}}" class="btn ghost" style="flex:1;margin-right:20rpx" bindtap="resetEdit">恢复选中自动值</view>
       <view class="btn" style="flex:2" bindtap="saveEdit">保存</view>
     </view>
   </view>
 </view>
+<advisor-panel wx:if="{{advisorOpen}}" context="{{advisorContext}}" bindclose="closeAdvisor" />

@@ -1,0 +1,559 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { authenticate, clientFixture } = require('./account-test-db');
+clientFixture();
+const entry = require('../utils/advisor-entry');
+const chatlog = require('../utils/chatlog');
+const store = require('../utils/store');
+const chat = require('../utils/chat');
+const runtime = require('../utils/advisor-runtime');
+let memory;
+function reset() {
+  memory = { guyuji_openid: 'one' };
+  global.wx = {
+    getStorageSync: key => memory[key] && JSON.parse(JSON.stringify(memory[key])),
+    setStorageSync: (key, value) => { memory[key] = JSON.parse(JSON.stringify(value)); },
+    showToast() {}, showModal() {}
+  };
+  authenticate('one');
+  store.replaceAll({});
+}
+function instance(definition = runtime) {
+  return Object.assign({}, definition, { data: JSON.parse(JSON.stringify(definition.data)), ctx: {}, history: [], cards: {}, _account: 'one', setData(update) { Object.assign(this.data, update); } });
+}
+function read(file) { return fs.readFileSync(path.join(__dirname, '..', file), 'utf8'); }
+function homepage() {
+  const filename = path.join(__dirname, '../pages/index/index.js');
+  let definition;
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { Page: value => { definition = value; }, require: name => require(path.resolve(path.dirname(filename), name)), wx }, { filename });
+  const home = instance(definition);
+  home.setData = function(update, callback) { Object.assign(this.data, update); if (callback) callback(); };
+  return home;
+}
+function swipe(panel, surface, horizontal, vertical) {
+  const touch = { identifier: 1, clientX: 100, clientY: 200 };
+  panel.onAdvisorTouchStart({ currentTarget: { dataset: { advisorSurface: surface } }, touches: [touch] });
+  const moved = { identifier: 1, clientX: touch.clientX + horizontal, clientY: touch.clientY + vertical };
+  panel.onAdvisorTouchMove({ touches: [moved] });
+  panel.onAdvisorTouchEnd({ changedTouches: [moved] });
+}
+
+test('returning from draft edit keeps a matching unexecuted cloud draft confirmable', async () => {
+  reset();
+  const originalCall = chatlog.call;
+  const originalReceipt = chatlog.actionReceipt;
+  const panel = instance();
+  const card = { id: 'edited-draft', type: 'cost.create', draftVersion: 2, draftHash: 'new-hash', scopeDigest: 'scope', metadata: { payloadHash: 'new-hash' } };
+  panel.cards[card.id] = card;
+  panel.data.msgs = [{ cards: [{ id: card.id, state: 'open' }] }];
+  const action = { status: 'draft', draftVersion: 2, draftHash: 'new-hash', scopeDigest: 'scope' };
+  let local;
+  try {
+    chatlog.call = async () => ({ action });
+    chatlog.actionReceipt = () => local;
+    await panel.reconcileCards();
+    assert.equal(panel.data.msgs[0].cards[0].state, 'open');
+    for (const update of [{ status: 'cancelled' }, { status: 'localSaving', confirmedCommand: {} }, { draftVersion: 1 }, { draftHash: 'old-hash' }, { scopeDigest: 'other-scope' }]) assert.equal(panel.isUnexecutedDraft(card, { ...action, ...update }), false);
+    local = { status: 'cloudClaimed', commandId: 'already-started' };
+    assert.equal(panel.isUnexecutedDraft(card, action), false);
+    local = undefined;
+    const originalReconcile = chatlog.reconcileAction;
+    try {
+      chatlog.reconcileAction = async () => ({ action });
+      panel.setCardState(card.id, 'uncertain');
+      await panel.reconcileCard({ currentTarget: { dataset: { id: card.id } } });
+      assert.equal(panel.data.msgs[0].cards[0].state, 'open');
+    } finally { chatlog.reconcileAction = originalReconcile; }
+  } finally { chatlog.call = originalCall; chatlog.actionReceipt = originalReceipt; }
+});
+
+test('late automatic and manual reconciliation cannot reopen a revised card or another account view', async () => {
+  reset();
+  const originalCall = chatlog.call;
+  const originalReceipt = chatlog.actionReceipt;
+  const originalReconcile = chatlog.reconcileAction;
+  try {
+    for (const method of ['reconcileCards', 'reconcileCard']) {
+    for (const change of ['revision', 'account', 'generation', 'closed', 'busy']) {
+      const panel = instance();
+      const card = { id: 'draft', type: 'cost.create', draftVersion: 1 };
+      panel.cards[card.id] = card;
+      panel.data.msgs = [{ cards: [{ id: card.id, state: 'no' }] }];
+      let release;
+      chatlog.call = () => new Promise(resolve => { release = resolve; });
+      chatlog.reconcileAction = () => new Promise(resolve => { release = resolve; });
+      chatlog.actionReceipt = () => null;
+      const pending = method === 'reconcileCards' ? panel.reconcileCards() : panel.reconcileCard({ currentTarget: { dataset: { id: card.id } } });
+      if (change === 'revision') panel.cards[card.id] = { ...card, draftVersion: 2 };
+      if (change === 'account') panel._account = 'two';
+      if (change === 'generation') panel._sessionGeneration = 2;
+      if (change === 'closed') panel._closed = true;
+      if (change === 'busy') panel._busy = card.id;
+      release({ action: { status: 'draft', draftVersion: 1 } });
+      await pending;
+      assert.equal(panel.data.msgs[0].cards[0].state, 'no', method + ':' + change);
+    }
+    }
+  } finally { chatlog.call = originalCall; chatlog.actionReceipt = originalReceipt; chatlog.reconcileAction = originalReconcile; }
+});
+test('参谋删地卡仅打开专用核对页，不直接删除或宣称已完成', async () => {
+  reset();
+  store.plots.save({ id: 'delete-plot', name: '待核对地块', area: 2 });
+  const panel = instance();
+  const card = { id: 'remove-card', type: 'plot.remove', payload: { plotId: 'delete-plot' } };
+  panel.cards[card.id] = card;
+  panel.data.msgs = [{ cards: [{ id: card.id, state: 'open' }] }];
+  let destination;
+  wx.navigateTo = options => { destination = options.url; };
+  await panel.confirm({ currentTarget: { dataset: { id: card.id } } });
+  assert.equal(destination, '/pages/plot-edit/plot-edit?id=delete-plot');
+  assert.equal(panel.data.msgs[0].cards[0].state, 'open');
+  assert.ok(store.plots.get('delete-plot'));
+  assert.deepEqual(await chat.executeConfirmed(card), { ok: false, reason: 'PLOT_REMOVAL_DEDICATED_SERVICE' });
+});
+
+test('embedded business panels preserve conversation state during click and swipe expansion', () => {
+  reset();
+  const panel = instance();
+  panel.embedded = true;
+  panel.ctx = { plotId: 'south', returnState: { scrollTop: 240 } };
+  panel.data.text = '还没说完';
+  panel.data.typing = true;
+  panel.data.msgs = [{ id: 'saved', text: '这季花费' }];
+  panel.history = [{ role: 'user', content: '问过的话' }];
+  panel.cards = { card: { state: 'open' } };
+  panel._messageHeight = 180;
+  panel._following = false;
+  const context = panel.ctx, messages = panel.data.msgs, history = panel.history, cards = panel.cards;
+  for (const expand of [() => panel.toggleExpanded(), () => swipe(panel, 'header', 3, -90), () => swipe(panel, 'messages', 3, -90)]) {
+    expand();
+    assert.equal(panel.data.expanded, true);
+    swipe(panel, 'header', 2, 90);
+    assert.equal(panel.data.expanded, false);
+    assert.equal(panel.ctx, context);
+    assert.equal(panel.data.msgs, messages);
+    assert.equal(panel.history, history);
+    assert.equal(panel.cards, cards);
+    assert.equal(panel.data.text, '还没说完');
+    assert.equal(panel.data.typing, true);
+    assert.equal(panel._following, false);
+  }
+});
+
+test('short, horizontal, cancelled, multi-touch and standalone gestures do not toggle the panel', () => {
+  reset();
+  const panel = instance();
+  panel.embedded = true;
+  panel.triggerEvent = name => { if (name === 'expand') assert.fail('rejected gesture must not emit expansion'); };
+  for (const surface of ['header', 'messages']) {
+    for (const [horizontal, vertical] of [[0, -47], [100, -60], [0, 90], [0, 0]]) swipe(panel, surface, horizontal, vertical);
+    const start = { currentTarget: { dataset: { advisorSurface: surface } }, touches: [{ identifier: 1, clientX: 100, clientY: 200 }] };
+    const end = { changedTouches: [{ identifier: 1, clientX: 100, clientY: 100 }] };
+    panel.onAdvisorTouchStart(start);
+    panel.onAdvisorTouchCancel();
+    panel.onAdvisorTouchEnd(end);
+    panel.onAdvisorTouchStart(start);
+    panel.onAdvisorTouchMove({ touches: [{ identifier: 1 }, { identifier: 2 }] });
+    panel.onAdvisorTouchEnd(end);
+    panel.onAdvisorTouchStart(start);
+    panel.onAdvisorTouchEnd({ changedTouches: [{ identifier: 2, clientX: 100, clientY: 100 }] });
+    panel.onAdvisorTouchStart(start);
+    panel.onHide();
+    panel.onAdvisorTouchEnd(end);
+    assert.equal(panel.data.expanded, false);
+  }
+  panel.embedded = false;
+  swipe(panel, 'header', 0, -100);
+  assert.equal(panel.data.expanded, false);
+});
+
+test('homepage no longer owns embedded expansion or swipe handlers', () => {
+  reset();
+  const home = homepage();
+  for (const name of ['onAdvisorExpand', 'onAdvisorKeyboard', 'onAdvisorSwipeStart', 'onAdvisorSwipeMove', 'onAdvisorSwipeEnd', 'measureAdvisor']) assert.equal(home[name], undefined);
+  assert.doesNotMatch(read('pages/index/index.wxml'), /advisor-panel|bindtouchstart|home-panel-toggle/);
+});
+
+test('expanded messages scroll in either direction without collapsing or retriggering expansion', () => {
+  reset();
+  const panel = instance();
+  panel.embedded = true;
+  panel.data.expanded = true;
+  panel.triggerEvent = () => assert.fail('normal message scroll cannot toggle expansion');
+  for (const vertical of [-100, 100]) {
+    swipe(panel, 'messages', 0, vertical);
+    panel.onMessageScroll({ detail: { scrollHeight: 1600, scrollTop: 300 } });
+    assert.equal(panel.data.expanded, true);
+  }
+  swipe(panel, 'header', 0, -100);
+  assert.equal(panel.data.expanded, true);
+});
+
+test('workbench uses independent native scrolling and leaves shared panels available for business pages', () => {
+  assert.match(read('pages/index/index.wxss'), /\.home-scroll \{[^}]*flex: 1;[^}]*min-height: 0;[^}]*height: 0/);
+  assert.doesNotMatch(read('pages/index/index.js'), /hideTabBar|showTabBar/);
+  const shared = read('utils/advisor-template.wxml');
+  assert.match(shared, /data-advisor-surface="header"[^>]*bindtouchcancel="onAdvisorTouchCancel"/);
+  assert.match(shared, /data-advisor-surface="messages"[^>]*bindtouchmove="onAdvisorTouchMove"/);
+  assert.doesNotMatch(shared.match(/<scroll-view scroll-y class="body"[^>]*>/)[0], /catchtouchmove/);
+});
+
+test('standalone entry accepts encoded or native-decoded context and legacy season routes', () => {
+  reset();
+  const filename = path.join(__dirname, '../pages/chat/chat.js');
+  let page;
+  const contexts = [];
+  vm.runInNewContext(read('pages/chat/chat.js'), { Page: value => { page = value; }, require: () => ({ data: {}, onLoad(context) { contexts.push(context); } }), wx }, { filename });
+  const context = { sourcePage: 'index', seasonId: 'past', note: '50% 地块', ledgerRange: { filter: { currentGrowing: true } } };
+  page.onLoad({ context: encodeURIComponent(JSON.stringify(context)) });
+  page.onLoad({ context: JSON.stringify(context) });
+  page.onLoad({ seasonId: 'legacy', taskId: 'task', history: '1' });
+  for (const invalid of ['broken%xx', 'null', '[]', '3']) {
+    page.onLoad({ context: invalid });
+    assert.equal(contexts.at(-1).ledgerRange.filter.currentGrowing, true);
+  }
+  assert.deepEqual(JSON.parse(JSON.stringify(contexts[0])), context);
+  assert.deepEqual(JSON.parse(JSON.stringify(contexts[1])), context);
+  assert.deepEqual(contexts[2], { seasonId: 'legacy', taskId: 'task', history: '1' });
+});
+
+test('scope and history selection keep expanded layout and save the outgoing unsent text', () => {
+  reset();
+  for (const selection of ['scope', 'history']) {
+    const panel = instance();
+    panel.embedded = true;
+    panel.ctx = { plotId: 'south' };
+    panel.data.expanded = true;
+    panel.data.text = '南地待发送';
+    panel.data.typing = true;
+    panel.data.threadList = [{ key: 's_old' }];
+    let loaded;
+    panel.onLoad = context => { loaded = context; panel.ctx = context; };
+    if (selection === 'scope') {
+      wx.showActionSheet = options => options.success({ tapIndex: 0 });
+      panel.chooseScope();
+      assert.ok(loaded.ledgerRange);
+    } else {
+      panel.chooseHistory({ currentTarget: { dataset: { key: 's_old' } } });
+      assert.equal(loaded.seasonId, 'old');
+    }
+    assert.equal(panel.data.expanded, true);
+    assert.equal(panel.data.typing, true);
+    assert.equal(chatlog.loadDraft({ plotId: 'south' }), '南地待发送');
+  }
+});
+
+test('page and embedded panel reuse one runtime and one message/card/composer template', () => {
+  assert.match(read('pages/chat/chat.js'), /require\('\.\.\/\.\.\/utils\/advisor-runtime.js'\)/);
+  assert.match(read('pages/chat/chat.js'), /Page\(Object.assign\(\{\}, runtime/);
+  assert.match(read('components/advisor-panel/advisor-panel.js'), /require\('\.\.\/\.\.\/utils\/advisor-runtime.js'\)/);
+  assert.equal(read('pages/chat/chat.wxml').trim(), read('components/advisor-panel/advisor-panel.wxml').trim());
+  assert.match(read('pages/chat/chat.wxss'), /advisor-template.wxss/);
+  assert.match(read('components/advisor-panel/advisor-panel.wxss'), /advisor-template.wxss/);
+});
+
+test('shared advisor removes the redundant bottom suggestions but retains opening prompts and composer', () => {
+  const template = read('utils/advisor-template.wxml');
+  assert.doesNotMatch(template, /class="chips"|bindtap="tapChip"/);
+  assert.doesNotMatch(read('utils/advisor-template.wxss'), /\.chips\s*\{/);
+  assert.match(template, /class="prompts"/);
+  assert.match(template, /class="tin"/);
+});
+
+test('draft token preserves complete form data, validates kind before one-time consumption and isolates owner', () => {
+  reset();
+  const payload = { allocations: [{ seasonId: 'old', amount: 12 }, { seasonId: 'new', amount: 7 }], calc: { qty: 3, price: 6 }, debt: { amount: 19 }, materials: [{ name: '尿素', rate: 2, unit: '袋' }] };
+  const token = entry.putDraft({ kind: 'cost', payload, context: { returnState: { scrollTop: 340 } } });
+  assert.equal(entry.takeDraft(token, 'log'), null);
+  memory.guyuji_openid = 'two'; authenticate('two');
+  assert.equal(entry.takeDraft(token, 'cost'), null);
+  memory.guyuji_openid = 'one'; authenticate('one');
+  assert.deepEqual(entry.takeDraft(token, 'cost').payload, payload);
+  assert.equal(entry.takeDraft(token, 'cost'), null);
+});
+
+test('draft expires without admitting stale business form data', () => {
+  reset();
+  const token = entry.putDraft({ kind: 'log', payload: { text: '旧草稿' } });
+  const clock = Date.now;
+  Date.now = () => clock() + entry.TTL + 1;
+  try { assert.equal(entry.takeDraft(token, 'log'), null); } finally { Date.now = clock; }
+});
+
+test('thread scopes preserve legacy keys and isolate objects and filters, not return scroll or snapshots', () => {
+  reset();
+  assert.equal(chatlog.threadKey({}), 'g');
+  assert.equal(chatlog.threadKey({ seasonId: 'old' }), 's_old');
+  assert.equal(chatlog.threadKey({ taskId: 'task' }), 't_task');
+  const first = { ledgerRange: { filter: { from: '2026-01-01', plotId: 'p' }, q: '尿素' } };
+  const same = { ledgerRange: { q: '尿素', filter: { plotId: 'p', from: '2026-01-01' } }, returnState: { scrollTop: 44 }, rangeSnapshot: { capturedAt: 234 } };
+  assert.equal(chatlog.threadKey(first), chatlog.threadKey(same));
+  assert.notEqual(chatlog.threadKey(first), chatlog.threadKey({ ledgerRange: { filter: { plotId: 'p' }, q: '种子' } }));
+  assert.notEqual(chatlog.threadKey({ plotId: 'p' }), chatlog.threadKey({ plotId: 'q' }));
+});
+
+test('unsent text survives thread and account switching without cloud upload', () => {
+  reset();
+  chatlog.saveDraft({ plotId: 'p' }, '还没说完');
+  chatlog.saveDraft({ plotId: 'q' }, '另一块地');
+  assert.equal(chatlog.loadDraft({ plotId: 'p' }), '还没说完');
+  assert.equal(chatlog.status().pending, 0);
+  memory.guyuji_openid = 'two'; authenticate('two');
+  assert.equal(chatlog.loadDraft({ plotId: 'p' }), '');
+  memory.guyuji_openid = 'one'; authenticate('one');
+  assert.equal(chatlog.loadDraft({ plotId: 'q' }), '另一块地');
+});
+
+test('form draft tokens cannot survive a recreated account epoch', () => {
+  reset();
+  const token = entry.putDraft({ kind: 'cost', payload: { amount: 10 } });
+  memory.guyuji_account_epoch_one = 2;
+  assert.equal(entry.takeDraft(token, 'cost'), null);
+});
+
+test('message following uses the measured viewport rather than a fixed fallback height', () => {
+  reset();
+  const page = instance();
+  page.createSelectorQuery = () => ({ select() { return this; }, boundingClientRect(callback) { callback({ height: 50 }); return this; }, exec() {} });
+  page.onMessageScroll({ detail: { scrollHeight: 500, scrollTop: 100 } });
+  assert.equal(page._following, false);
+  page.onMessageScroll({ detail: { scrollHeight: 500, scrollTop: 460 } });
+  assert.equal(page._following, true);
+});
+
+test('standalone Today return saves unsent text and reentry restores the same scoped draft', () => {
+  reset();
+  const restore = runtime.restoreRecords;
+  runtime.restoreRecords = () => {};
+  let destination;
+  wx.switchTab = options => { destination = options.url; };
+  try {
+    const page = instance();
+    const context = { sourcePage: 'index', ledgerRange: { filter: { currentGrowing: true }, version: 1 } };
+    page.onLoad(context);
+    page.onInput({ detail: { value: '还没写完，不发送' } });
+    page.onKeyboardHeight({ detail: { height: 240 } });
+    page.returnToday();
+    assert.equal(destination, '/pages/index/index');
+    assert.equal(chatlog.loadDraft(entry.normalizeContext(context)), '还没写完，不发送');
+    page.onUnload();
+    const reentered = instance();
+    reentered.onLoad(context);
+    assert.equal(reentered.data.text, '还没写完，不发送');
+    assert.equal(reentered.data.typing, true);
+    reentered.onUnload();
+  } finally { runtime.restoreRecords = restore; }
+});
+
+test('guest drafts survive standalone navigation and scope changes without persistent or account storage', () => {
+  reset();
+  const auth = require('../utils/auth');
+  const authenticated = auth.isAuthenticated, state = auth.state;
+  let generation = 100;
+  auth.isAuthenticated = () => false;
+  auth.state = () => ({ status: 'guest', generation });
+  wx.switchTab = () => {};
+  wx.showActionSheet = options => options.success({ tapIndex: 0 });
+  try {
+    const context = { sourcePage: 'index', ledgerRange: { filter: { currentGrowing: true }, version: 1 } };
+    const page = instance();
+    page.onLoad(context);
+    page.onInput({ detail: { value: '游客还没说完' } });
+    const before = JSON.stringify(memory);
+    page.chooseScope();
+    assert.equal(page.data.text, '游客还没说完');
+    page.returnToday();
+    page.onUnload();
+    const next = instance();
+    next.onLoad(context);
+    assert.equal(next.data.text, '游客还没说完');
+    assert.equal(JSON.stringify(memory), before);
+    next.onUnload();
+    generation += 1;
+    const newSession = instance();
+    newSession.onLoad(context);
+    assert.equal(newSession.data.text, '');
+    newSession.onUnload();
+  } finally { auth.isAuthenticated = authenticated; auth.state = state; }
+});
+
+test('standalone history selection reports the chosen thread back to the homepage', () => {
+  reset();
+  const page = instance();
+  page.ctx = { sourcePage: 'index', returnState: { scrollTop: 240 } };
+  page.data.threadList = [{ key: 's_past' }];
+  page.onLoad = context => { page.ctx = context; };
+  let event;
+  page.getOpenerEventChannel = () => ({ emit: (name, context) => { event = { name, context }; } });
+  page.chooseHistory({ currentTarget: { dataset: { key: 's_past' } } });
+  assert.equal(event.name, 'advisorScope');
+  assert.equal(event.context.threadKey, 's_past');
+  assert.equal(event.context.seasonId, 'past');
+  assert.equal(event.context.returnState.scrollTop, 240);
+});
+
+test('stop waiting leaves a queryable request and never invokes cancellation', () => {
+  reset();
+  const page = instance();
+  page._activeReqId = 'req';
+  page.data.sending = true;
+  page.data.msgs = [{ id: 'thinking', thinking: true, role: 'ai' }];
+  page.stopWaiting();
+  assert.equal(page.data.sending, false);
+  assert.equal(page.data.msgs[0].status, 'running');
+  assert.equal(page.data.msgs[0].reqId, 'req');
+  assert.match(page.data.msgs[0].text, /云端可能仍在处理/);
+});
+
+test('voice recognition fills a reviewable draft and denied permission returns to text', () => {
+  reset();
+  const filename = path.join(__dirname, '../utils/advisor-runtime.js');
+  const recorder = { start() { throw new Error('must not start'); } };
+  const sandbox = { module: { exports: {} }, require: name => require(path.resolve(path.dirname(filename), name)), requirePlugin: () => ({ getRecordRecognitionManager: () => recorder }), wx, setInterval, clearInterval };
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename });
+  const page = instance(sandbox.module.exports);
+  page.send = () => assert.fail('voice must not send automatically');
+  page.initVoice();
+  recorder.onStop({ result: '今天打药。' });
+  assert.equal(page.data.text, '今天打药');
+  assert.equal(page.data.voiceReview, true);
+  assert.equal(chatlog.loadDraft({}), '今天打药');
+  wx.authorize = options => options.fail();
+  page.holdStart();
+  assert.equal(page.data.typing, true);
+  assert.equal(page.data.recording, false);
+});
+
+test('editing a card passes only token in URL and leaves the card confirmable', () => {
+  reset();
+  const page = instance();
+  const card = { id: 'card', type: 'cost.create', payload: { allocations: [{ seasonId: 'old', amount: 75 }], note: '私密备注' } };
+  page.cards.card = card;
+  page.data.msgs = [{ cards: [{ id: 'card', state: 'open' }] }];
+  let url;
+  wx.navigateTo = options => { url = options.url; };
+  page.edit({ currentTarget: { dataset: { id: 'card' } } });
+  assert.match(url, /^\/pages\/cost-edit\/cost-edit\?draftToken=/);
+  assert.ok(!url.includes('私密备注'));
+  const token = decodeURIComponent(url.split('draftToken=')[1]);
+  assert.deepEqual(entry.takeDraft(token, 'cost').payload, card.payload);
+  assert.equal(page.cardOpen('card'), true);
+});
+
+test('oversized and unsupported photos are rejected before any inference or encoding', () => {
+  reset();
+  const page = instance();
+  page.newRequest = () => assert.fail('invalid photo cannot begin request');
+  for (const file of [{ tempFilePath: '/tmp/photo.jpg', size: 6 * 1024 * 1024 }, { tempFilePath: '/tmp/photo.gif', size: 100 }, { tempFilePath: '/tmp/photo.png', size: 0 }]) {
+    wx.chooseMedia = options => options.success({ tempFiles: [file] });
+    page.photo();
+  }
+});
+
+test('request forwards full snapshot and historical/current season metadata', async () => {
+  reset();
+  store.plots.save({ id: 'p', name: '南地', area: 10 });
+  store.seasons.save({ id: 'old', plotId: 'p', crop: 'wheat', sowDate: '2025-10-01', status: 'done' });
+  store.seasons.save({ id: 'new', plotId: 'p', crop: 'wheat', sowDate: '2026-10-01', status: 'growing' });
+  const snapshot = { title: '南地往季', records: [{ id: 'cost', amount: 12 }], seasons: [{ id: 'old', seasonId: 'old', plotId: 'p' }] };
+  let seen;
+  wx.cloud = { callFunction: async options => { seen = options.data; return { result: { ok: true, reqId: 'request', reply: '已读', actions: [] } }; } };
+  await chat.ask('看往季', { plotId: 'p', ledgerRange: { filter: { seasonId: 'old' } }, rangeSnapshot: snapshot }, null, [], 'request');
+  assert.deepEqual(seen.context.rangeSnapshot, snapshot);
+  assert.equal(seen.context.seasons.length, 2);
+  assert.ok(seen.context.seasons.every(season => season.id === season.seasonId && season.plotId === 'p'));
+});
+
+test('homepage hero matches baseline and non-hero area has independent scroll plus the original standalone AI entry', () => {
+  const home = read('pages/index/index.wxml');
+  function hero(content) { return content.slice(content.indexOf('<view class="hero">'), content.indexOf('\n\n', content.indexOf('<view class="hero">'))).trim().replace('<view class="hero-wx" bindtap="weatherPosition"><image class="hero-wx-ic" src="/assets/icons/location_w.svg" /><text>{{wxLine}}</text></view>', '<view wx:if="{{wxLine}}" class="hero-wx"><image class="hero-wx-ic" src="/assets/icons/rain_w.svg" />{{wxLine}}</view>'); }
+  const hash = value => require('node:crypto').createHash('sha256').update(value).digest('hex');
+  assert.equal(hash(hero(home)), 'bd1c943240547aeec1aacef1176ca384a4ee844647305f0279537165e9fae52e');
+  const heroRules = content => content.split('\n').filter(line => /^\.hero[^ ]*\s*\{/.test(line));
+  assert.equal(hash(JSON.stringify(heroRules(read('pages/index/index.wxss')))), '23d5da620ef358d56784f43d0b5b8956935e7f1fe3971f1f34e7782a37d6350c');
+  assert.match(home, /scroll-y class="home-scroll"/);
+  assert.equal((home.match(/<advisor-panel /g) || []).length, 0);
+  assert.match(home, /class="ai-hero" bindtap="talk"/);
+  assert.ok(!/class="mbar|class="alertbar|class="card sbs/.test(home));
+});
+
+test('inline context switch keeps each draft and suppresses stale runtime rendering', () => {
+  reset();
+  const filename = path.join(__dirname, '../components/advisor-panel/advisor-panel.js');
+  let component;
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { Component: definition => { component = definition; }, require: name => require(path.resolve(path.dirname(filename), name)), wx }, { filename });
+  const panel = Object.assign({}, component.methods, { properties: { context: { plotId: 'p' } }, data: {}, events: [], setData(update) { Object.assign(this.data, update); }, triggerEvent(name, detail) { this.events.push({ name, detail }); } });
+  const restore = runtime.restoreRecords;
+  runtime.restoreRecords = () => {};
+  try {
+    component.lifetimes.attached.call(panel);
+    panel.onInput({ detail: { value: '南地还没写完' } });
+    const first = panel._runtime;
+    panel.setContext({ plotId: 'q' });
+    assert.notEqual(panel._runtime, first);
+    assert.equal(first._closed, true);
+    assert.equal(panel.data.text, '');
+    first.setData({ text: '迟到的旧线程结果' });
+    assert.equal(panel.data.text, '');
+    panel.onInput({ detail: { value: '北地草稿' } });
+    panel.setContext({ plotId: 'p', returnState: { scrollTop: 20 } });
+    assert.equal(panel.data.text, '南地还没写完');
+    const same = panel._runtime;
+    panel.setContext({ plotId: 'p', returnState: { scrollTop: 900 } });
+    assert.equal(panel._runtime, same);
+    assert.equal(panel._runtime.ctx.returnState.scrollTop, 900);
+    panel.toggleExpanded();
+    panel.setContext({ plotId: 'q' });
+    assert.equal(panel.data.expanded, true);
+    assert.equal(panel._runtime.data.expanded, true);
+    assert.equal(panel.data.text, '北地草稿');
+    panel.setContext({ plotId: 'p' });
+    assert.equal(panel.data.expanded, true);
+    assert.equal(panel.data.text, '南地还没写完');
+    component.lifetimes.detached.call(panel);
+    assert.equal(chatlog.loadDraft({ plotId: 'p' }), '南地还没写完');
+    assert.equal(chatlog.loadDraft({ plotId: 'q' }), '北地草稿');
+  } finally { runtime.restoreRecords = restore; }
+});
+
+test('inline panel rejects cached identity as a session and reinitializes on session change', () => {
+  reset();
+  const auth = require('../utils/auth');
+  const authenticated = auth.isAuthenticated, state = auth.state, restore = runtime.restoreRecords;
+  let live = false;
+  auth.isAuthenticated = () => live;
+  auth.state = () => ({ status: live ? 'authenticated' : 'guest', generation: live ? 2 : 1 });
+  runtime.restoreRecords = () => {};
+  const filename = path.join(__dirname, '../components/advisor-panel/advisor-panel.js');
+  let component;
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { Component: value => { component = value; }, require: name => require(path.resolve(path.dirname(filename), name)), wx }, { filename });
+  const panel = Object.assign({}, component.methods, { properties: { context: {} }, data: {}, setData(update) { Object.assign(this.data, update); }, triggerEvent() {} });
+  try {
+    component.lifetimes.attached.call(panel);
+    component.pageLifetimes.show.call(panel);
+    assert.equal(panel.data.guest, true);
+    const guest = panel._runtime;
+    live = true;
+    component.pageLifetimes.show.call(panel);
+    assert.notEqual(panel._runtime, guest);
+    assert.equal(panel.data.guest, false);
+    component.lifetimes.detached.call(panel);
+  } finally { auth.isAuthenticated = authenticated; auth.state = state; runtime.restoreRecords = restore; }
+});
+
+test('inline close returns original view state and keyboard/expand events remain component-scoped', () => {
+  reset();
+  const page = instance();
+  page.ctx.returnState = { view: 'calendar', scrollTop: 240 };
+  const events = [];
+  page.triggerEvent = (name, detail) => events.push({ name, detail });
+  page.onKeyboardHeight({ detail: { height: 260 } });
+  page.toggleExpanded();
+  page.closePanel();
+  assert.deepEqual(events, [{ name: 'keyboard', detail: { height: 260 } }, { name: 'expand', detail: { expanded: true } }, { name: 'close', detail: { returnState: { view: 'calendar', scrollTop: 240 } } }]);
+  page.onHide();
+  assert.equal(events.at(-1).detail.height, 0);
+});

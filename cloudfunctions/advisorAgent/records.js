@@ -2,8 +2,13 @@ const crypto = require('crypto');
 const errorInfo = require('./error-info');
 
 const TYPES = ['plot.create', 'plot.update', 'plot.remove', 'plot.locate', 'season.create', 'season.harvest', 'season.remove', 'season.variety', 'season.update', 'task.create', 'task.update', 'task.dismiss', 'task.complete', 'log.create', 'log.update', 'log.remove', 'cost.create', 'cost.remove', 'debt.settle', 'recurring.create', 'stock.adjust', 'tag.cost', 'tag.income', 'tag.log', 'weather.set', 'stage.calibrate', 'memory.add', 'memory.remove'];
+TYPES.push('cost.update');
+TYPES.push(...Object.keys(require('./business-domain').AI_COMMAND_SCHEMAS));
 const FIELDS = new Set(['type', 'plotId', 'seasonId', 'seasonIds', 'taskId', 'logId', 'costId', 'id', 'name', 'area', 'address', 'crop', 'sowDate', 'variety', 'seedRate', 'tillage', 'date', 'yieldJin', 'note', 'dir', 'cat', 'sub', 'cost', 'log', 'recurring', 'money', 'allocations', 'calc', 'split', 'account', 'debt', 'title', 'dueStart', 'dueEnd', 'ops', 'source', 'why', 'steps', 'ref', 'matType', 'target', 'key', 'reason', 'remember', 'text', 'machine', 'materials', 'areaMu', 'amount', 'freq', 'day', 'month', 'unit', 'qty', 'price', 't', 'p', 'wind', 'stage', 'mode', 'unitPrice', 'mu', 'people', 'rate', 'party', 'dueDate', 'settled', 'paidAmount']);
+['patch', 'settlement', 'state', 'paidCents', 'totalCents', 'category', 'subtypeName', 'splitMode', 'allocationLedger', 'originSeasonId', 'attributionState', 'amountCents', 'accountKey', 'grainAllocations', 'quantityJinDecimal', 'soldQtyJinDecimal', 'unitPriceDecimal', 'areaMuDecimal', 'quantityDecimal', 'quantityBasis', 'initialPayments', 'occurredOn', 'timePrecision'].forEach(field => FIELDS.add(field));
 const SOURCES = ['manual', 'ai', 'test', 'system'];
+['phase', 'stockChoice', 'baseUnit'].forEach(field => FIELDS.add(field));
+['method', 'occurredAt'].forEach(field => FIELDS.add(field));
 function key(openid, value) { return crypto.createHash('sha256').update(openid + '\0' + value).digest('hex'); }
 function validId(value) { return typeof value === 'string' && /^[a-zA-Z0-9_@#.:/-]{1,160}$/.test(value); }
 function writable(record) { const data = JSON.parse(JSON.stringify(record)); delete data._id; return data; }
@@ -19,16 +24,16 @@ function clean(value, secrets, depth) {
   if (Array.isArray(value)) return value.slice(0, 100).map(item => clean(item, secrets, depth + 1));
   if (!value || typeof value !== 'object') return null;
   const result = {};
-  Object.keys(value).forEach(field => { if (FIELDS.has(field)) result[field] = clean(value[field], secrets, depth + 1); });
+  Object.keys(value).forEach(field => { if (FIELDS.has(field) || field === 'payload') result[field] = field === 'payload' ? JSON.parse(JSON.stringify(value[field])) : clean(value[field], secrets, depth + 1); });
   return result;
 }
-function createRecords(db, clock) {
+function createRecords(db, clock, guard) {
   const now = clock || Date.now;
   async function transact(callback) {
     for (let attempt = 0; ; attempt++) {
-      try { return await db.runTransaction(callback); }
+      try { return await db.runTransaction(async txn => { if (guard) await guard(txn); return callback(txn); }); }
       catch (error) {
-        const conflict = [error.code, error.errCode, error.message, error.errMsg].some(value => /DATABASE_TRANSACTION_CONFLICT|TransactionConflict/i.test(String(value || '')));
+        const conflict = [error.code, error.errCode, error.message, error.errMsg].some(value => /DATABASE_TRANSACTION_CONFLICT|TransactionConflict|-501001/i.test(String(value || '')));
         if (!conflict || attempt >= 2) throw error;
         // SDK-wrapped commit conflicts can bypass its built-in retry.
         await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)));
@@ -66,7 +71,8 @@ function createRecords(db, clock) {
     const input = safeText(rawInput, secrets);
     if (!input && !event.image) return { ok: false, reason: 'badargs' };
     const source = SOURCES.includes(event.source) ? event.source : event.image ? 'ai' : 'manual';
-    const inputHash = key(threadKey, JSON.stringify({ input: rawInput, image: event.image ? key('image', String(event.image)) : '', context: event.context || {}, history: event.history || [] }));
+    const inputHash = key(threadKey, JSON.stringify({ input: rawInput, image: event.image ? key('image', String(event.image)) : '', context: event.context || {}, history: event.history || [], pendingInteraction: event.pendingInteraction || null }));
+    const frozenRange = await require('./scope').freeze(db, openid, event.context || {});
     return transact(async txn => {
       const existing = await read('advisorRequests', key(openid, reqId), txn);
       if (existing) {
@@ -79,6 +85,8 @@ function createRecords(db, clock) {
       const configured = Number(process.env.ADVISOR_RECORD_DEADLINE_MS || 65000);
       const deadline = Number.isFinite(configured) && configured >= 10000 && configured <= 300000 ? configured : 65000;
       const record = { _openid: openid, reqId, threadKey, input, inputHash, source, kind: event.image ? 'image' : 'text', status: 'running', startedAt: timestamp, deadlineAt: timestamp + deadline, elapsedMs: 0, model: '', toolNames: [], orderKey: order(timestamp, key(openid, reqId)), version: '1' };
+      record.scopeRange = frozenRange;
+      record.scopeDigest = require('./business-domain').fingerprint(record.scopeRange);
       if (!(await putMessage(txn, openid, threadKey, { id: 'user:' + reqId, role: 'user', text: input || '查看图片', kind: record.kind, reqId, at: timestamp, source }))) return { ok: false, reason: 'thread_deleted' };
       await txn.collection('advisorRequests').doc(key(openid, reqId)).set({ data: writable(record) });
       return { ok: true, started: true, reqId, threadKey, record };
@@ -88,9 +96,13 @@ function createRecords(db, clock) {
     return transact(async txn => {
       const record = await read('advisorRequests', key(openid, reqId), txn);
       if (!record || record.deletedAt || record.status !== 'running') return;
+      const signature = JSON.stringify(toolTrace || []);
+      if (record.progressSignature === signature && now() - (record.progressUpdatedAt || 0) < 2000) return;
       record.model = safeText(model).slice(0, 100);
       record.toolNames = (toolTrace || []).filter(name => typeof name === 'string' && /^[\w\u4e00-\u9fff:.-]{1,100}$/.test(name)).slice(0, 100);
       record.elapsedMs = Math.max(0, now() - record.startedAt);
+      record.progressSignature = signature;
+      record.progressUpdatedAt = now();
       await txn.collection('advisorRequests').doc(key(openid, reqId)).set({ data: writable(record) });
     });
   }
@@ -104,16 +116,30 @@ function createRecords(db, clock) {
       const actions = (result.actions || []).map((draft, index) => draft && TYPES.includes(draft.type) ? Object.assign(clean(draft, secrets, 0), { actionId: reqId + ':' + index, reqId }) : null).filter(Boolean).slice(0, 30);
       const status = result.ok ? 'succeeded' : result.reason === 'timeout' ? 'timed_out' : 'failed';
       const final = { ok: !!result.ok, reply: safeText(result.reply, secrets).slice(0, 64000), actions: result.ok ? actions : [], toolTrace, reqId, status, reason: result.ok ? '' : ['nokey', 'ratelimit', 'empty', 'badargs', 'timeout', 'model', 'storage'].includes(result.reason) ? result.reason : 'model', model: safeText(model).slice(0, 100), elapsedMs: Math.max(0, now() - record.startedAt), source: record.source };
+      if (['model_timeout', 'draft_explanation_timeout', 'evidence_guard'].includes(result.recoveredFrom)) final.recoveredFrom = result.recoveredFrom;
+      if (result.explanationComplete === false) final.explanationComplete = false;
+      if (result.evidenceGuarded === true) final.evidenceGuarded = true;
+      if (typeof result.route === 'string') final.route = safeText(result.route).slice(0, 50);
+      if (typeof result.intent === 'string') final.intent = safeText(result.intent).slice(0, 50);
+      if (result.stageDurations && typeof result.stageDurations === 'object') {
+        final.stageDurations = {};
+        ['admitMs', 'runMs', 'modelMs', 'toolMs'].forEach(field => { if (Number.isFinite(result.stageDurations[field]) && result.stageDurations[field] >= 0) final.stageDurations[field] = Math.round(result.stageDurations[field]); });
+        ['modelCalls', 'toolCalls'].forEach(field => { if (Number.isSafeInteger(result.stageDurations[field]) && result.stageDurations[field] >= 0) final.stageDurations[field] = Math.min(1000, result.stageDurations[field]); });
+      }
+      const normalizedInteraction = require('./task-flow').interaction(result.interaction);
+      if (normalizedInteraction) final.interaction = normalizedInteraction;
+      if (Array.isArray(result.evidenceRefs)) final.evidenceRefs = result.evidenceRefs.filter(reference => reference && validId(reference.id) && ['plot', 'season', 'weather', 'kb', 'cost'].includes(reference.kind)).slice(0, 30).map(reference => ({ kind: reference.kind, id: reference.id, label: safeText(reference.label).slice(0, 120), fields: Array.isArray(reference.fields) ? reference.fields.map(field => safeText(field).slice(0, 40)).filter(Boolean).slice(0, 12) : [], source: ['local_snapshot', 'local_pending_upload', 'cloud'].includes(reference.source) ? reference.source : 'cloud', updatedAt: Number.isFinite(reference.updatedAt) ? reference.updatedAt : 0 }));
+      if (Array.isArray(result.references)) final.references = result.references.filter(reference => reference && validId(reference.id) && reference.kind === 'cost').slice(0, 30).map(reference => ({ id: reference.id, kind: 'cost', updatedAt: Number.isFinite(reference.updatedAt) ? reference.updatedAt : 0, source: ['local_snapshot', 'local_pending_upload', 'cloud'].includes(reference.source) ? reference.source : 'cloud' }));
       if (!final.ok) final.diagnostic = errorInfo.valid(result.diagnostic) ? Object.assign({}, result.diagnostic) : errorInfo.build({ reason: final.reason }, 'ai.model');
       const diagnostics = [];
       for (const value of (Array.isArray(result.diagnostics) ? result.diagnostics : []).concat(final.diagnostic || []).slice(0, 10)) {
         if (errorInfo.valid(value) && diagnostics.length < 5 && !diagnostics.some(previous => JSON.stringify(previous) === JSON.stringify(value))) diagnostics.push(Object.assign({}, value));
       }
       if (diagnostics.length) { record.diagnostics = diagnostics; final.diagnostics = diagnostics; }
-      Object.assign(record, { status, result: final, model: final.model, toolNames: toolTrace, elapsedMs: final.elapsedMs, finishedAt: now(), reason: final.reason });
+      Object.assign(record, { status, result: final, model: final.model, toolNames: toolTrace, elapsedMs: final.elapsedMs, finishedAt: now(), reason: final.reason, route: final.route || '', intent: final.intent || '', stageDurations: final.stageDurations || {}, interactionKind: final.interaction && final.interaction.kind || '', evidenceCount: (final.evidenceRefs || []).length, recoveredFrom: final.recoveredFrom || '', evidenceGuarded: final.evidenceGuarded === true });
       if (final.diagnostic) record.diagnostic = final.diagnostic;
       await txn.collection('advisorRequests').doc(key(openid, reqId)).set({ data: writable(record) });
-      if (final.ok) await putMessage(txn, openid, record.threadKey, { id: 'ai:' + reqId, role: 'assistant', text: final.reply, reqId, at: record.finishedAt, source: 'ai', status, model: final.model, toolNames: toolTrace });
+      if (final.ok) await putMessage(txn, openid, record.threadKey, { id: 'ai:' + reqId, role: 'assistant', text: final.reply, reqId, at: record.finishedAt, source: 'ai', status, model: final.model, toolNames: toolTrace, references: final.references || [], interaction: final.interaction, evidenceRefs: final.evidenceRefs });
       return final;
     });
   }

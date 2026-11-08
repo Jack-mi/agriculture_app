@@ -4,6 +4,7 @@
 // 否则「仅创建者可读写」权限下客户端和 advisorAgent 都读不到这些记录。
 const cloud = require('wx-server-sdk');
 const meteo = require('./meteo.js');
+const auth = require('./auth');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
@@ -14,7 +15,8 @@ exports.main = async (event) => {
   if (typeof plotId !== 'string' || !plotId || plotId.length > 160 || !validDate(start) || !validDate(end) || start > end || (Date.parse(end) - Date.parse(start)) / 86400000 > 732) return { ok: false, reason: 'badargs', map: {} };
   const openid = (cloud.getWXContext() || {}).OPENID || '';
   if (!openid) return { ok: false, reason: 'noauth', map: {} };
-  if (expectedOpenid && expectedOpenid !== openid) return { ok: false, reason: 'account_changed', map: {} };
+  try { await auth.verify(db, openid, event); }
+  catch (error) { return { ok: false, reason: error.code || 'storage', map: {} }; }
 
   const plots = await db.collection('plots').where({ _id: plotId, _openid: openid }).limit(1).get();
   const plot = plots.data[0];
@@ -30,27 +32,27 @@ exports.main = async (event) => {
 
   const saved = {};
   let added = 0;
-  for (let offset = 0; offset < dates.length; offset += 5) {
+  for (const date of dates.sort()) {
     if (Date.now() >= deadline) return { ok: false, reason: 'timeout', added, map: saved };
-    const batch = await Promise.allSettled(dates.slice(offset, offset + 5).map(date => db.runTransaction(async txn => {
-      let previous;
-      try { previous = (await txn.collection('weather').doc(plotId + '@' + date).get()).data; }
-      catch (error) {
-        if (error.errCode !== -502005 && error.code !== 'DOCUMENT_NOT_FOUND' && !/document.*(?:not exist|not found)/i.test(error.message || '')) throw error;
-      }
-      if (previous && previous._openid !== openid) throw new Error('weather ownership mismatch');
-      if (previous && (previous.src === 'manual' || previous.t === map[date].t && previous.p === map[date].p && previous.wind === map[date].wind)) return { date, record: previous, written: false };
-      const record = Object.assign({ _openid: openid, plotId, date, src: 'api', updatedAt: Date.now() }, map[date]);
-      await txn.collection('weather').doc(plotId + '@' + date).set({ data: record });
-      return { date, record, written: true };
-    })));
-    batch.forEach(result => {
-      if (result.status !== 'fulfilled') return;
-      const value = result.value;
+    try {
+      const value = await db.runTransaction(async txn => {
+        await auth.touch(txn, openid, event);
+        let previous;
+        try { previous = (await txn.collection('weather').doc(plotId + '@' + date).get()).data; }
+        catch (error) {
+          if (error.errCode !== -502005 && error.code !== 'DOCUMENT_NOT_FOUND' && !/document.*(?:not exist|not found)/i.test(error.message || '')) throw error;
+        }
+        if (previous && previous._openid !== openid) throw new Error('weather ownership mismatch');
+        if (previous && (previous.src === 'manual' || previous.t === map[date].t && previous.p === map[date].p && previous.wind === map[date].wind)) return { date, record: previous, written: false };
+        const record = Object.assign({ _openid: openid, plotId, date, src: 'api', updatedAt: Date.now() }, map[date]);
+        await txn.collection('weather').doc(plotId + '@' + date).set({ data: record });
+        return { date, record, written: true };
+      });
       saved[value.date] = value.record;
       if (value.written) added++;
-    });
-    if (batch.some(result => result.status === 'rejected')) return { ok: false, reason: 'storage', added, map: saved };
+    } catch (error) {
+      return { ok: false, reason: error.code || 'storage', added, map: saved };
+    }
   }
   return { ok: true, added, map: saved };
 };

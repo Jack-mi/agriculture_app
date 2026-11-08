@@ -1,11 +1,13 @@
+const { authenticate, clientFixture } = require('./account-test-db');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const { createDatabase } = require('./ai-records-db');
-const { createService } = require('../../cloudfunctions/userRecords/service');
+const { createAuthenticatedService: createService } = require('./ai-records-db');
 const { createRecords } = require('../../cloudfunctions/advisorAgent/records');
+clientFixture();
 const chat = require('../utils/chat');
 const chatlog = require('../utils/chatlog');
 const store = require('../utils/store');
@@ -24,6 +26,7 @@ function reset() {
     cloud: { callFunction: async ({ name, data }) => { assert.equal(name, 'userRecords'); return { result: await service.dispatch('one', data) }; } },
     showToast() {}
   };
+  authenticate('one');
   store.replaceAll({});
 }
 async function prepare() {
@@ -77,7 +80,7 @@ test('crash after prepared checkpoint resumes only original device; other device
   const normal = wx.cloud.callFunction;
   let drop = true;
   wx.cloud.callFunction = async args => {
-    if (args.data.action === 'prepareAction' && drop) { drop = false; throw new Error('crashed before effect'); }
+    if (args.data.action === 'prepareBusinessAction' && drop) { drop = false; throw new Error('crashed before effect'); }
     return normal(args);
   };
   await assert.rejects(chat.executeConfirmed(card));
@@ -96,16 +99,16 @@ test('saved local effect with lost finish retries receipt only, target ids avail
   const card = await prepare();
   const normal = wx.cloud.callFunction;
   wx.cloud.callFunction = async args => {
-    if (args.data.action === 'finishAction') throw new Error('offline');
+    if (args.data.action === 'markBusinessLocalSaved') throw new Error('offline');
     return normal(args);
   };
   assert.equal((await chat.executeConfirmed(card)).ok, true);
   assert.equal(store.plots.all().length, 1);
-  assert.ok(chatlog.status().pending);
+  assert.ok(store.business.pending().length);
   wx.cloud.callFunction = normal;
   assert.equal((await chat.executeConfirmed(card)).duplicate, true);
   assert.equal(store.plots.all().length, 1);
-  assert.equal((await service.dispatch('one', { action: 'getAction', actionId: 'r1:0' })).action.targets[0].entityId, 'ai_r1:0:0');
+  assert.equal((await service.dispatch('one', { action: 'getAction', actionId: 'r1:0' })).action.confirmedCommand.payload.id, 'ai_r1:0:0');
 });
 function page() {
   let definition;
@@ -115,6 +118,33 @@ function page() {
   const instance = Object.assign({}, definition, { data: JSON.parse(JSON.stringify(definition.data)), ctx: {}, history: [], cards: {}, _account: 'one', setData(update) { Object.assign(this.data, update); } });
   return instance;
 }
+
+test('删除会话后迟到真实请求结果不能进入新会话或恢复旧正文', async () => {
+  reset();
+  const records = createRecords(db);
+  let finish;
+  const normal = wx.cloud.callFunction;
+  wx.showModal = options => { options.success({ confirm: true }); };
+  wx.cloud.callFunction = async args => {
+    if (args.name !== 'advisorAgent') return normal(args);
+    await records.begin('one', args.data);
+    return new Promise(resolve => { finish = async () => { const result = await records.finish('one', args.data.reqId, { ok: true, reply: '迟到的旧正文', actions: [] }, 'fixture'); resolve({ result }); }; });
+  };
+  const instance = page();
+  instance.ctx = { threadKey: 'deleting' };
+  instance.send('原会话问题');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(typeof finish, 'function');
+  instance.deleteHistory();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const newKey = chatlog.threadKey(instance.ctx);
+  assert.notEqual(newKey, 'deleting');
+  await finish();
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(chatlog.load({ threadKey: 'deleting' }), null);
+  assert.ok(!instance.data.msgs.some(message => String(message.text).includes('迟到的旧正文')));
+  instance.onUnload();
+});
 test('page send uses same server/client message IDs, passes ctxKey, no reasoning persists', async () => {
   reset();
   const records = createRecords(db);

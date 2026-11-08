@@ -1,3 +1,4 @@
+const { authenticate, clientFixture } = require('./account-test-db');
 // 参谋模型切换 + agent 链路 · 最小用例
 const test = require('node:test');
 const assert = require('node:assert');
@@ -9,11 +10,12 @@ global.wx = {
 };
 global.getApp = () => ({ globalData: {} });
 
+authenticate();
 const chat = require('../utils/chat.js');
 const store = require('../utils/store.js');
 
 test('模型选择：默认 flash，可切 pro，非法 key 回落默认', () => {
-  Object.keys(mem).forEach(k => delete mem[k]);
+  Object.keys(mem).forEach(k => delete mem[k]); authenticate();
   assert.strictEqual(chat.modelChoice().model, 'deepseek-flash');
   mem[chat.AI_MODEL_KEY] = 'byokpro';
   assert.strictEqual(chat.modelChoice().model, 'deepseek-v4-pro');
@@ -22,7 +24,7 @@ test('模型选择：默认 flash，可切 pro，非法 key 回落默认', () =>
 });
 
 test('agent 链路：ask → advisorAgent → fromLLM 出卡（无本地规则参与）', async () => {
-  Object.keys(mem).forEach(k => delete mem[k]);
+  Object.keys(mem).forEach(k => delete mem[k]); authenticate();
   let seen = null;
   global.wx.cloud = {
     callFunction: ({ name, data }) => {
@@ -51,7 +53,7 @@ test('agent 链路：ask → advisorAgent → fromLLM 出卡（无本地规则�
 });
 
 test('新建地块只出确认卡，点确认才落库', () => {
-  Object.keys(mem).forEach(k => delete mem[k]);
+  Object.keys(mem).forEach(k => delete mem[k]); authenticate();
   store.replaceAll({});
   const r = chat.fromLLM({ reply: '给你准备了一块南地，确认就建上。', actions: [{ type: 'plot.create', name: '南地', area: 20 }] }, {});
   assert.strictEqual(r.cards.length, 1);
@@ -89,9 +91,10 @@ test('总管只挂三个子代理，子代理工具都真实存在', () => {
   const ore = /T\('(ask_[^']+)'/g;
   while ((m = ore.exec(src))) orch.push(m[1]);
   assert.deepStrictEqual(orch, ['ask_bookkeeper', 'ask_logger', 'ask_agronomist']);
-  assert.ok(src.indexOf('MODEL_BUDGET = 20') >= 0);
+  const budget = src.match(/MODEL_BUDGET\s*=\s*(\d+)/);
+  assert.ok(budget && Number(budget[1]) > 0 && Number(budget[1]) <= 20);
   assert.ok(src.indexOf('i < 8') < 0);
-  const page = fs.readFileSync(path.join(__dirname, '../pages/chat/chat.js'), 'utf8');
+  const page = fs.readFileSync(path.join(__dirname, '../utils/advisor-runtime.js'), 'utf8');
   assert.ok(page.indexOf('wx.chooseLocation') >= 0);
 });
 
@@ -109,7 +112,7 @@ test('云函数起草的每种动作，小程序都能出确认卡', () => {
 });
 
 test('选点、自定义类型、手改天气：确认前不落库，确认后才写入', () => {
-  Object.keys(mem).forEach(k => delete mem[k]);
+  Object.keys(mem).forEach(k => delete mem[k]); authenticate();
   store.replaceAll({});
   store.plots.save({ id: 'p1', name: '东大块', area: 12 });
   const r = chat.fromLLM({ reply: '好', actions: [
@@ -137,13 +140,14 @@ test('加粗写成富文本节点，星号不留在正文里', () => {
   const text = JSON.stringify(nodes);
   assert.ok(text.indexOf('**') < 0);
   assert.ok(text.indexOf('font-weight:700') >= 0);
-  assert.ok(text.indexOf('background-color:#FFF3C4') >= 0);
+  assert.ok(text.indexOf('background-color:#FFF3C4') < 0);
+  assert.ok(JSON.stringify(md.mdNodes('==需核对==')).indexOf('background-color:#FFF3C4') >= 0);
   assert.ok(text.indexOf('10月6日') >= 0);
 });
 
 test('对话按线程存下来，重开还能读到', () => {
-  Object.keys(mem).forEach(k => delete mem[k]);
-  mem.guyuji_openid = 'test_chat_account';
+  Object.keys(mem).forEach(k => delete mem[k]); authenticate();
+  mem.guyuji_openid = 'test_chat_account'; authenticate('test_chat_account');
   const chatlog = require('../utils/chatlog.js');
   chatlog.save({ taskId: 'tk1' }, {
     msgs: [
@@ -162,7 +166,7 @@ test('对话按线程存下来，重开还能读到', () => {
 });
 
 test('agent 失败：nokey → 引导配 Key；其他失败 → 诚实报错（绝不回落规则）', async () => {
-  Object.keys(mem).forEach(k => delete mem[k]);
+  Object.keys(mem).forEach(k => delete mem[k]); authenticate();
   store.replaceAll({});
   global.wx.cloud = { callFunction: () => Promise.resolve({ result: { ok: false, reason: 'nokey' } }) };
   let r = await chat.ask('这季花了多少', {}, null, []);

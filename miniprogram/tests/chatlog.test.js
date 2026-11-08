@@ -1,7 +1,9 @@
+const { authenticate, clientFixture } = require('./account-test-db');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createDatabase } = require('./ai-records-db');
-const { createService } = require('../../cloudfunctions/userRecords/service');
+const { createAuthenticatedService: createService } = require('./ai-records-db');
+clientFixture();
 const chatlog = require('../utils/chatlog');
 let memory;
 let db;
@@ -19,6 +21,7 @@ function reset() {
     setStorageSync: (key, value) => { if (failStorage) throw new Error('storage full'); memory[key] = JSON.parse(JSON.stringify(value)); },
     cloud: { callFunction: async ({ name, data }) => { if (failCloud) throw new Error('offline'); assert.equal(name, 'userRecords'); return { result: await service.dispatch(memory.guyuji_openid, data) }; } }
   };
+  authenticate(memory && memory.guyuji_openid || 'one');
 }
 function messages(count) { return Array.from({ length: count }, (_, index) => ({ id: 'm' + index, role: index % 2 ? 'ai' : 'me', text: '消息' + index, at: 1000 + index })); }
 test('upgrade preserves 85 messages, auto outbox survives offline/restart and retries only userRecords', async () => {
@@ -42,11 +45,11 @@ test('account switching never uploads legacy/current outbox under another owner'
   memory[chatlog.LEGACY_KEY] = { g: { msgs: messages(2), updatedAt: 2000 } };
   memory.guyuji_chat_legacy_owner = 'one';
   chatlog.load({});
-  memory.guyuji_openid = 'two';
+  memory.guyuji_openid = 'two'; authenticate('two');
   assert.equal(chatlog.load({}), null);
   await chatlog.flush();
   assert.equal(db.dump('advisorMessages').length, 0);
-  memory.guyuji_openid = 'one';
+  memory.guyuji_openid = 'one'; authenticate('one');
   await chatlog.flush();
   assert.ok(db.dump('advisorMessages').every(record => record._openid === 'one'));
 });
@@ -112,6 +115,15 @@ test('unknown legacy owner remains quarantined until explicit ownership recovery
   assert.deepEqual(memory[chatlog.LEGACY_KEY], {});
   assert.equal(chatlog.load({}), null);
 });
+test('draft field provenance survives local conversation save and reload without becoming authority', () => {
+  reset();
+  const metadata = { schemaVersion: 2, draftVersion: 2, fieldSources: { '0.note': 'user_input', '0.settlement.state': 'model_suggestion' }, status: 'draft' };
+  const card = { id: 'provenance', type: 'cost.create', payload: {}, draftVersion: 2, metadata };
+  chatlog.save({}, { msgs: [{ id: 'ai:provenance', role: 'ai', text: '请核对', cards: [card] }], cards: { provenance: card } });
+  assert.deepEqual(chatlog.load({}).cards.provenance.metadata, metadata);
+  assert.deepEqual(chatlog.load({}).msgs[0].cards[0].metadata, metadata);
+});
+
 test('same-id pending to success queues its final message and cannot downgrade durable success', async () => {
   reset();
   chatlog.save({}, { msgs: [{ id: 'ai:r1', role: 'ai', reqId: 'r1', text: '处理中', status: 'running' }] });

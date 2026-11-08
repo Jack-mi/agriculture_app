@@ -68,7 +68,7 @@
   },
   "permission": {
     "scope.userLocation": {
-      "desc": "用于确定地块位置，自动获取当地每日气温和降雨"
+      "desc": "用于获取当前位置天气，也可由你选择地块或天气位置"
     }
   },
   "plugins": {

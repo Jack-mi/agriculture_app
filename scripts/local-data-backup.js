@@ -11,6 +11,13 @@ const HOME = path.join(os.homedir(), '.local/share/agriculture');
 const DIRECTORY = path.join(HOME, 'local-backups');
 const CHUNK_SIZE = 12000;
 
+function skillVersion(root = ROOT) {
+  const source = fs.readFileSync(path.join(root, '.codex/skills/wechatide-skill/SKILL.md'), 'utf8');
+  const match = source.match(/^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\s*$/m);
+  if (!match) throw new Error('项目微信工具技能版本缺失');
+  return match[1];
+}
+
 function executor() {
   const token = process.env.WECHATIDE_TOKEN || fs.readFileSync(path.join(os.homedir(), '.wechatide-token'), 'utf8').trim();
   function command(tool, flags) {
@@ -26,7 +33,7 @@ function executor() {
     if (!response.ok || !response.result || response.result.success !== true) throw new Error('微信工具未成功: ' + tool);
     return response.result;
   }
-  const status = command('check_wechatide_status', ['--skill-version', '0.3.9']);
+  const status = command('check_wechatide_status', ['--skill-version', skillVersion()]);
   if (status.loginExpired !== false || !['equal', 'agent_ahead'].includes(status.versionRelation)) throw new Error('微信工具登录或版本尚未核验');
   return source => {
     const response = command('automation_evaluate', ['--project', ROOT, '--fn-source', source]);
@@ -213,8 +220,9 @@ function restoreDrill(filename, options) {
       if (modules.has(filename)) return modules.get(filename).exports;
       const module = { exports: {} };
       modules.set(filename, module);
-      const context = vm.createContext({ wx, getApp: () => null, module, exports: module.exports, require: name => { if (!name.startsWith('.')) throw new Error('隔离恢复不调用外部服务'); return load(path.resolve(path.dirname(filename), name.endsWith('.js') ? name : name + '.js')); } });
-      vm.runInContext(fs.readFileSync(filename, 'utf8'), context, { filename, timeout: 3000 });
+      const context = vm.createContext({ wx, Date, Promise, setTimeout: () => 0, clearTimeout() {}, getApp: () => null, module, exports: module.exports, require: name => { if (!name.startsWith('.')) throw new Error('隔离恢复不调用外部服务'); return load(path.resolve(path.dirname(filename), name.endsWith('.js') ? name : name + '.js')); } });
+      const fixture = filename.endsWith('/auth.js') ? '\nmodule.exports.verifyRestore = accept; module.exports.resetRestore = invalidate;' : '';
+      vm.runInContext(fs.readFileSync(filename, 'utf8') + fixture, context, { filename, timeout: 3000 });
       return module.exports;
     }
     const store = load(path.join(root, 'utils/store.js'));
@@ -224,10 +232,16 @@ function restoreDrill(filename, options) {
     const originalLegacy = JSON.stringify(storage.get('guyuji_chat_threads'));
     const owners = ledger && ledger._ledgerVersion === 2 ? Object.keys(ledger.accounts) : ledger && ledger._owner ? [ledger._owner] : [];
     const originalOwner = storage.get('guyuji_openid') || '';
-    const checkOwners = [...new Set(owners.concat(originalOwner, 'verify_unrelated_owner'))];
+    const checkOwners = [...new Set(owners.concat(originalOwner, 'verify_unrelated_owner'))].filter(Boolean);
+    const auth = load(path.join(root, 'utils/auth.js'));
+    function assume(owner) {
+      auth.resetRestore('checking');
+      auth.verifyRestore({ ok: true, openid: owner, accountStatus: 'active', sessionToken: 'a'.repeat(64), expiresAt: Date.now() + 86400000, serverTime: Date.now() }, auth.state().generation);
+    }
     const count = { accounts: owners.length, legacySources: 0, preservedLegacyThreads: 0 };
     for (const owner of checkOwners) {
       storage.set('guyuji_openid', owner);
+      assume(owner);
       const data = store.db();
       if (data._owner !== owner) throw new Error('隔离恢复账本归属不一致');
       const expected = ledger && ledger._ledgerVersion === 2 ? owner ? ledger.accounts[owner] : ledger.guest : ledger && ledger._owner === owner && owner ? ledger : null;
@@ -242,7 +256,14 @@ function restoreDrill(filename, options) {
       count.legacySources = Math.max(count.legacySources, store.localSources().length);
     }
     storage.set('guyuji_openid', originalOwner);
-    if (originalOwner) chatlog.status();
+    if (originalOwner) { assume(originalOwner); chatlog.status(); }
+    else {
+      auth.resetRestore('logged_out');
+      const view = store.db();
+      if (['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory'].some(name => view[name].length) || store.outbox().length) throw new Error('logout_data_exposed');
+      try { store.plots.save({ id: 'verify_forbidden_guest_write' }); throw new Error('logout_gate_missing'); }
+      catch (error) { if (error.code !== 'noauth') throw error; }
+    }
     const legacy = storage.get('guyuji_chat_threads') || {};
     count.preservedLegacyThreads = Object.keys(legacy).length;
     if (JSON.stringify(storage.get('guyuji_db_v1')) !== originalLedger || JSON.stringify(storage.get('guyuji_chat_threads')) !== originalLegacy) throw new Error('隔离恢复擅自改写了原账本或旧问答');
@@ -273,4 +294,4 @@ if (require.main === module) {
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 
-module.exports = { capture, verify, decrypt, publish, restoreDrill, readString, executor };
+module.exports = { capture, verify, decrypt, publish, restoreDrill, readString, executor, skillVersion };

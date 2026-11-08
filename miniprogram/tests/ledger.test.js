@@ -1,3 +1,4 @@
+const { authenticate, clientFixture } = require('./account-test-db');
 // 随手记式记账 P0/P1 用例（node --test miniprogram/tests/）
 const test = require('node:test');
 const assert = require('node:assert');
@@ -6,12 +7,13 @@ const mem = {};
 global.wx = { getStorageSync: k => mem[k], setStorageSync: (k, v) => { mem[k] = v; } };
 global.getApp = () => null;
 
+authenticate();
 const store = require('../utils/store.js');
 const stats = require('../utils/stats.js');
 const K = require('../utils/keypad.js');
 const U = require('../utils/util.js');
 
-function reset() { Object.keys(mem).forEach(k => delete mem[k]); store.replaceAll({}); }
+function reset() { Object.keys(mem).forEach(k => delete mem[k]); authenticate(); store.replaceAll({ _owner: wx.getStorageSync('guyuji_openid'),}); }
 function seed() {
   reset();
   store.plots.save({ id: 'pa', name: '村东大块', area: 52 });
@@ -148,6 +150,51 @@ test('常用账：增改删排序，入 outbox，恢复默认类型不丢常用�
   assert.strictEqual(store.tags.saveTemplate({ name: ' ' }), null);
 });
 
+test('恢复默认类型只重置收支和农事类型，业务字段及持久化数据不变', () => {
+  seed();
+  const constants = require('../utils/const.js');
+  const data = store.db();
+  Object.assign(data.tags, {
+    cost: { agri: ['自定义肥料'], mach: ['自定义机械'] },
+    income: ['自定义收入'],
+    log: [{ name: '自定义农事', fields: [], color: '#123456' }],
+    stock: [{ id: 'fert', name: '肥料', unit: '袋', onHand: 10, openingQtyDecimal: '10', openingUnitCostDecimal: '10', openingOn: '2026-11-01', costCents: 10000, valuationRevision: 2 }],
+    stockMoves: [{ id: 'move', itemId: 'fert', quantityDeltaDecimal: '2', occurredOn: '2026-11-02' }],
+    stockInit: true,
+    accounts: [{ key: 'custom', name: '农资账户', openingCents: 100000, openingDate: '2026-11-01', openingAsOfAt: '2026-11-01T12:00:00+08:00', openingKnown: true, openingRevision: 3 }],
+    recurring: [{ id: 'rent', name: '地租', enabled: true, occurrences: [{ key: 'rent:M:2026-11', costId: 'rent-cost' }] }],
+    templates: [{ id: 'template', name: '自定义肥料账', sub: '自定义肥料', split: 'manual' }],
+    logStock: false,
+    varieties: { corn: ['自留种'] },
+    tillage: ['耙地'],
+    keyboard: { vibration: false },
+    memoryDeletionGeneration: 4,
+    futureBusinessField: { preserved: true }
+  });
+  store.costs.save({ id: 'original-cost', seasonId: 'sa', date: '2026-09-28', cat: 'agri', sub: '自定义肥料', allocations: [{ seasonId: 'sa', amount: 100 }] });
+  store.logs.save({ id: 'original-log', seasonId: 'sa', date: '2026-09-28', ops: ['自定义农事'] });
+  store.updateSync(current => { current._outbox = []; current._sync.dead = []; });
+  const before = JSON.parse(JSON.stringify(store.db()));
+  store.tags.resetDefault();
+  const after = store.db();
+  const expectedCost = Object.fromEntries(constants.COST_CATS.map(category => [category.key, category.subs]));
+  assert.deepStrictEqual(after.tags.cost, expectedCost);
+  assert.deepStrictEqual(after.tags.income, constants.INCOME_CATS.map(category => category.name));
+  assert.deepStrictEqual(after.tags.log, constants.DEFAULT_LOG_TAGS);
+  Object.keys(before.tags).filter(field => !['cost', 'income', 'log', 'updatedAt', 'revision'].includes(field)).forEach(field => {
+    assert.deepStrictEqual(after.tags[field], before.tags[field], field + ' must survive type reset');
+  });
+  ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'weather'].forEach(collection => {
+    assert.deepStrictEqual(after[collection], before[collection], collection + ' must not be rewritten');
+  });
+  assert.deepStrictEqual(mem[store.KEY].accounts[before._owner].tags, after.tags);
+  const pending = store.outbox();
+  assert.strictEqual(pending.length, 1);
+  assert.strictEqual(pending[0].col, 'tags');
+  assert.deepStrictEqual(pending[0].fields.slice().sort(), ['cost', 'income', 'log']);
+  assert.deepStrictEqual(pending[0].data.stock, before.tags.stock);
+});
+
 test('品种（二级类目）：选填落库，快捷选项 = 用过的在前 + 内置常见品种，去重', () => {
   seed();
   // 不填品种也能开季，brief 不带品种
@@ -194,7 +241,7 @@ test('记事类型带"要填的项"：默认类型有 fields，老库自动补�
   assert.deepStrictEqual(t('其他').fields, []);
   // 老库：记事类型没有 fields 字段
   mem[store.KEY] = { plots: [], seasons: [], costs: [], logs: [], weather: {}, tags: { cost: {}, log: [{ name: '施肥', color: '#000' }, { name: '镇压', color: '#111' }] } };
-  store.replaceAll(mem[store.KEY]);
+  store.replaceAll(Object.assign({ _owner: mem.guyuji_openid }, mem[store.KEY]));
   assert.deepStrictEqual(t('施肥').fields, ['mat', 'machine', 'area']);
   assert.deepStrictEqual(t('镇压').fields, []);
   store.tags.addLog({ name: '中耕' });
@@ -206,6 +253,6 @@ test('记事类型带"要填的项"：默认类型有 fields，老库自动补�
 test('旧库无 templates / calc / expr 字段时正常读取', () => {
   reset();
   mem[store.KEY] = { plots: [], seasons: [], costs: [], logs: [], weather: {}, tags: { cost: { agri: ['种子'] }, log: [] } };
-  store.replaceAll(mem[store.KEY]);
+  store.replaceAll(Object.assign({ _owner: mem.guyuji_openid }, mem[store.KEY]));
   assert.deepStrictEqual(store.tags.templates(), []);
 });

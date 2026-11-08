@@ -1,5 +1,10 @@
 // 本机偏好（不同步云端）：记账键盘等只跟设备走的设置
 const KEY = 'guyuji_kp_pref';
+const auth = require('./auth.js');
+function accountKey(key) {
+  const snapshot = auth.requireSession();
+  return key + '_' + snapshot.openid + '_' + (wx.getStorageSync('guyuji_account_epoch_' + snapshot.openid) || 1);
+}
 
 const DEFAULT = {
   preset: 'default',      // default | amount | custom
@@ -17,16 +22,17 @@ function all() {
   return Object.assign({}, DEFAULT, v);
 }
 function set(patch) {
+  auth.requireSession();
   const next = Object.assign(all(), patch || {});
   try { wx.setStorageSync(KEY, next); } catch (e) {}
   return next;
 }
-function reset() { try { wx.removeStorageSync(KEY); } catch (e) {} return all(); }
+function reset() { auth.requireSession(); try { wx.removeStorageSync(KEY); } catch (e) {} return all(); }
 
 // 最近用过的分类（本机记录，最多 8 个，最新的在前）
 const RECENT_KEY = 'guyuji_recent_cat';
 function recents() {
-  try { return wx.getStorageSync(RECENT_KEY) || []; } catch (e) { return []; }
+  try { return wx.getStorageSync(accountKey(RECENT_KEY)) || []; } catch (e) { return []; }
 }
 function pushRecent(cat, sub, dir) {
   if (!cat) return recents();
@@ -34,7 +40,7 @@ function pushRecent(cat, sub, dir) {
   const list = recents().filter(x => x.k !== key);
   list.unshift({ k: key, cat, sub: sub || '', dir: dir || 'out' });
   const next = list.slice(0, 8);
-  try { wx.setStorageSync(RECENT_KEY, next); } catch (e) {}
+  try { wx.setStorageSync(accountKey(RECENT_KEY), next); } catch (e) {}
   return next;
 }
 function recentFor(dir, count, withSub) {
@@ -47,4 +53,4 @@ function recentFor(dir, count, withSub) {
   }));
 }
 
-module.exports = { all, set, reset, DEFAULT, recents, pushRecent, recentFor, KEY };
+module.exports = { all, set, reset, DEFAULT, recents, pushRecent, recentFor, KEY, accountKey };

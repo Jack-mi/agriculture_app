@@ -1,20 +1,23 @@
 <view class="wrap">
   <view class="hero">
     <view class="h1">欢迎来到田祖记</view>
-    <view class="muted">设置头像和昵称，各点一下就用微信的</view>
+    <view class="muted">头像昵称选填，不设置也能记账和记农活。</view>
   </view>
 
-  <view class="card setup">
-    <view class="avatar big" style="position:relative">
-      <image wx:if="{{avatarUrl}}" class="avatar-img" src="{{avatarUrl}}" mode="aspectFill" />
-      <text wx:else>田</text>
-      <button class="share-hit" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar" hover-class="none"></button>
+  <form bindsubmit="done">
+    <view class="card setup">
+      <view class="avatar big" style="position:relative">
+        <image wx:if="{{avatarSrc}}" class="avatar-img" src="{{avatarSrc}}" mode="aspectFill" />
+        <text wx:else>田</text>
+        <button class="share-hit" disabled="{{saving}}" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar" hover-class="none"></button>
+      </view>
+      <view class="muted" style="font-size:24rpx;margin-top:16rpx">点头像选微信头像</view>
+      <input class="nick-input" name="nickName" disabled="{{saving}}" type="nickname" value="{{nickName}}" placeholder="点这里用微信昵称"
+             bindinput="onNick" bindblur="onNick" confirm-type="done" />
+      <view class="muted" style="font-size:24rpx;margin-top:24rpx">头像昵称仅用于展示你的账号，可随时修改，不设置也能使用。</view>
     </view>
-    <view class="muted" style="font-size:24rpx;margin-top:16rpx">点头像选微信头像</view>
-    <input class="nick-input" type="nickname" value="{{nickName}}" placeholder="点这里用微信昵称"
-           bindinput="onNick" confirm-type="done" />
-  </view>
 
-  <view class="btn" bindtap="done">完成</view>
+    <button class="btn" form-type="submit" disabled="{{saving}}" loading="{{saving}}">{{saving ? '保存中' : '保存并继续'}}</button>
+  </form>
   <view class="skip" bindtap="skip">先不设置</view>
 </view>

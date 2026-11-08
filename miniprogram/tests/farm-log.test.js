@@ -1,3 +1,4 @@
+const { authenticate, clientFixture } = require('./account-test-db');
 // 农事日志与成本分摊 · 最小用例（node --test miniprogram/tests/）
 // 用内存 stub 顶替 wx Storage，直接跑 store/stats 的纯逻辑
 const test = require('node:test');
@@ -10,13 +11,14 @@ global.wx = {
 };
 global.getApp = () => null;
 
+authenticate();
 const store = require('../utils/store.js');
 const stats = require('../utils/stats.js');
 const U = require('../utils/util.js');
 
 function reset() {
-  Object.keys(mem).forEach(k => delete mem[k]);
-  store.replaceAll({});
+  Object.keys(mem).forEach(k => delete mem[k]); authenticate();
+  store.replaceAll({ _owner: wx.getStorageSync('guyuji_openid'),});
 }
 function seedPlot() {
   store.plots.save({ id: 'p1', name: '北地', area: 100 });

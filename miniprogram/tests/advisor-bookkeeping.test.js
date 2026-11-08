@@ -1,3 +1,4 @@
+const { authenticate, clientFixture } = require('./account-test-db');
 // 参谋记账能力扩展（0.7 记账模块对齐）：收入/赊账/销账/周期账/库存/收入类型/改季/改记事/软删
 const test = require('node:test');
 const assert = require('node:assert');
@@ -6,12 +7,13 @@ const mem = {};
 global.wx = { getStorageSync: k => mem[k], setStorageSync: (k, v) => { mem[k] = v; } };
 global.getApp = () => null;
 
+authenticate();
 const chat = require('../utils/chat.js');
 const store = require('../utils/store.js');
 
 function reset() {
-  Object.keys(mem).forEach(k => delete mem[k]);
-  store.replaceAll({});
+  Object.keys(mem).forEach(k => delete mem[k]); authenticate();
+  store.replaceAll({ _owner: wx.getStorageSync('guyuji_openid'),});
   store.plots.save({ id: 'p1', name: '东大块', area: 12 });
   store.seasons.save({ id: 's1', plotId: 'p1', crop: 'wheat', sowDate: '2026-09-30' });
 }

@@ -1,1 +1,1 @@
-{ "navigationBarTitleText": "种植季" }
+{ "navigationBarTitleText": "种植季", "usingComponents": { "advisor-panel": "/components/advisor-panel/advisor-panel" } }

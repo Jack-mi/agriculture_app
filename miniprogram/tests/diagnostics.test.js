@@ -1,10 +1,11 @@
+const { authenticate, clientFixture } = require('./account-test-db');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const info = require('../utils/error-info');
 const { createDatabase } = require('./ai-records-db');
-const { createService } = require('../../cloudfunctions/userRecords/service');
+const { createAuthenticatedService: createService } = require('./ai-records-db');
 const { createRecords } = require('../../cloudfunctions/advisorAgent/records');
 const { report } = require('../../scripts/error-report');
 const { cleanup } = require('../../scripts/error-retention');
@@ -29,10 +30,13 @@ function runtime() {
     const module = { exports: {} };
     definitions[filename] = module;
     const vm = require('node:vm');
-    vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { wx, module, exports: module.exports, setTimeout: (callback, delay) => { scheduled.push({ callback, delay }); return scheduled.length; }, require: name => load(path.resolve(path.dirname(filename), name.endsWith('.js') ? name : name + '.js')) }, { filename });
+    vm.runInNewContext(fs.readFileSync(filename, 'utf8') + (filename.endsWith('/auth.js') ? '\nmodule.exports.acceptFixture = accept; module.exports.invalidateFixture = invalidate;' : ''), { wx, Date, Promise, clearTimeout() {}, module, exports: module.exports, setTimeout: (callback, delay) => { scheduled.push({ callback, delay }); return scheduled.length; }, require: name => load(path.resolve(path.dirname(filename), name.endsWith('.js') ? name : name + '.js')) }, { filename });
     return module.exports;
   }
-  return { memory, wx, logs, scheduled, activity: load(path.join(__dirname, '../utils/activity.js')), diagnostics: load(path.join(__dirname, '../utils/diagnostics.js')) };
+  const auth = load(path.join(__dirname, '../utils/auth.js'));
+  auth.acceptFixture({ ok: true, openid: 'ownerA', accountStatus: 'active', sessionToken: 'a'.repeat(64), expiresAt: Date.now() + 86400000, serverTime: Date.now() }, 0);
+  scheduled.length = 0;
+  return { auth, memory, wx, logs, scheduled, activity: load(path.join(__dirname, '../utils/activity.js')), diagnostics: load(path.join(__dirname, '../utils/diagnostics.js')) };
 }
 
 test('diagnostic extraction retains safe codes and source positions but never private error text', () => {
@@ -48,6 +52,21 @@ test('diagnostic extraction retains safe codes and source positions but never pr
   assert.equal(info.build({ reason: 'upstream', httpStatus: 429 }, 'ai.model').httpStatus, 429);
   assert.equal(info.build(new Error('timeout'), 'attach.upload').code, 'timeout');
   assert.equal(info.build('TypeError: private\n at utils/chat.js:12:4', 'app.error').errorType, 'TypeError');
+});
+
+test('login rejection reaches safe realtime diagnostics before an authenticated event uploader exists', async () => {
+  const value = runtime();
+  value.auth.invalidateFixture('checking');
+  delete value.memory.guyuji_openid;
+  value.wx.cloud = { callFunction: async () => ({ result: { ok: false, reason: 'badargs' } }) };
+  value.auth.installCloud();
+  await assert.rejects(value.auth.login({ reconnect: true }), /badargs/);
+  assert.equal(value.logs.length, 1);
+  assert.equal(value.logs[0][0], 'agriculture.error');
+  assert.equal(value.logs[0][1].diagnostic.stage, 'auth.login');
+  assert.equal(value.logs[0][1].diagnostic.code, 'bad_arguments');
+  assert.equal(value.activity.status().pending, 0);
+  assert.equal(JSON.stringify(value.logs).includes('sessionToken'), false);
 });
 
 test('all packaged cloud error contracts are identical to the canonical client contract', () => {
@@ -71,6 +90,8 @@ test('client diagnostics are deduplicated, owner-safe, bounded and automatically
   assert.ok(id);
   assert.equal(value.diagnostics.report('sync.conflict', error, metadata), null);
   value.memory.guyuji_openid = 'ownerB';
+  value.auth.invalidateFixture('checking');
+  value.auth.acceptFixture({ ok: true, openid: 'ownerB', accountStatus: 'active', sessionToken: 'b'.repeat(64), expiresAt: Date.now() + 86400000, serverTime: Date.now() }, value.auth.state().generation);
   assert.equal(value.diagnostics.report('sync.conflict', error, metadata), null);
   assert.equal(value.diagnostics.report('chat.request', new Error('account_changed')), null);
   assert.equal(value.diagnostics.report('voice.recognize', new Error('chooseMedia:fail cancel')), null);

@@ -10,14 +10,16 @@ Component({
     okText: { type: String, value: '完成' },
     tone: { type: String, value: '' },          // '' 支出（麦金） | 'in' 收入（绿）
     showAgain: { type: Boolean, value: true },
-    disabled: { type: Boolean, value: false }
+    disabled: { type: Boolean, value: false },
+    preferences: { type: Object, value: null }
   },
   data: { hasOp: false, fnKey: 'again', fnText: '再记', p: {} },
   lifetimes: {
     attached() { const p = pref.all(); this.setData({ p, fnKey: p.fnKey, fnText: fnLabel(p.fnKey) }); }
   },
   observers: {
-    expr(v) { this.setData({ hasOp: K.hasOp(v) }); }
+    expr(v) { this.setData({ hasOp: K.hasOp(v) }); },
+    preferences(value) { if (value) this.setData({ p: value, fnKey: value.fnKey, fnText: fnLabel(value.fnKey) }); }
   },
   methods: {
     vibe() { if (this.data.p && this.data.p.vibrate === false) return; try { wx.vibrateShort({ type: 'light' }); } catch (e) {} },
@@ -33,6 +35,7 @@ Component({
       this.triggerEvent('input', { expr: '', value: 0 });
     },
     fn() {
+      if (this.data.disabled && this.data.fnKey === 'again') return;
       const k = this.data.fnKey;
       if (k === 'again') return this.again();
       if (k === 'clear') return this.longDel();

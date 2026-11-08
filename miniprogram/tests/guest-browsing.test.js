@@ -1,0 +1,371 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const Module = require('node:module');
+
+function setup(saved = {}) {
+  const memory = JSON.parse(JSON.stringify(saved));
+  const state = { cloudCalls: [], routes: [], modals: [], definitions: [], pages: [], network: null, locationCalls: 0, map: null };
+  const wx = {
+    getStorageSync: key => memory[key] === undefined ? undefined : JSON.parse(JSON.stringify(memory[key])),
+    setStorageSync: (key, value) => { memory[key] = JSON.parse(JSON.stringify(value)); },
+    removeStorageSync: key => { delete memory[key]; },
+    showModal: options => {
+      for (const field of ['confirmText', 'cancelText']) {
+        if (options[field] && Array.from(options[field]).length > 4) {
+          if (options.fail) options.fail({ errMsg: 'showModal:fail ' + field + ' length should not larger than 4 Chinese characters' });
+          return;
+        }
+      }
+      state.modals.push(options);
+    },
+    showToast() {},
+    showLoading() {},
+    hideLoading() {},
+    switchTab: options => { state.routes.push({ method: 'switchTab', url: options.url }); if (options.success) options.success(); },
+    navigateTo: options => { state.routes.push({ method: 'navigateTo', url: options.url }); if (options.success) options.success(); },
+    reLaunch: options => { state.routes.push({ method: 'reLaunch', url: options.url }); },
+    getNetworkType: options => options.success({ networkType: 'wifi' }),
+    getLocation: options => { state.locationCalls++;options.fail({ errMsg: 'getLocation:fail auth deny' }); },
+    chooseLocation: options => { state.map = options; },
+    onNetworkStatusChange: callback => { state.network = callback; },
+    stopPullDownRefresh() {},
+    setTabBarBadge() {},
+    removeTabBarBadge() {},
+    cloud: {
+      init() {},
+      async callFunction(options) {
+        state.cloudCalls.push(options);
+        if (state.loginError && options.name === 'login') return { result: { ok: false, reason: state.loginError } };
+        return { result: { ok: true, openid: 'one', accountStatus: 'active', sessionToken: 'a'.repeat(64), serverTime: Date.now(), expiresAt: Date.now() + 86400000, version: 1, user: {} } };
+      }
+    }
+  };
+  const modules = {};
+  let app;
+  const context = vm.createContext({
+    wx, Date, Promise, setTimeout, clearTimeout, setInterval, clearInterval,
+    getCurrentPages: () => state.pages,
+    getApp: () => app || { globalData: { online: true, cloudEnv: 'test' } },
+    requirePlugin: () => state.voicePlugin || null,
+    Page: value => { state.definitions.push(value); },
+    App: value => { app = value; }
+  });
+  function load(filename) {
+    const resolved = path.resolve(__dirname, '..', filename);
+    if (modules[resolved]) return modules[resolved].exports;
+    const module = { exports: {} };
+    modules[resolved] = module;
+    const requireNative = Module.createRequire(resolved);
+    const localRequire = name => {
+      if (!name.startsWith('.')) return requireNative(name);
+      const target = requireNative.resolve(name);
+      if (target.endsWith('.json')) return JSON.parse(fs.readFileSync(target, 'utf8'));
+      return load(path.relative(path.resolve(__dirname, '..'), target));
+    };
+    const source = fs.readFileSync(resolved, 'utf8');
+    const execute = vm.runInContext('(function(require, module, exports) {' + source + '\n})', context, { filename: resolved });
+    execute(localRequire, module, module.exports);
+    return module.exports;
+  }
+  function page(name, query = {}) {
+    load('pages/' + name + '/' + name + '.js');
+    const definition = state.definitions.at(-1);
+    const instance = Object.assign({}, definition, {
+      route: 'pages/' + name + '/' + name,
+      data: JSON.parse(JSON.stringify(definition.data || {})),
+      setData(patch, callback) { Object.assign(this.data, patch); if (callback) callback(); }
+    });
+    state.pages = [instance];
+    instance.onLoad(query);
+    if (instance.onShow) instance.onShow();
+    return instance;
+  }
+  const auth = load('utils/auth.js');
+  auth.installCloud(); auth.installPages();
+  return { memory, state, auth, load, page, launch() { load('app.js'); app.onLaunch(); app.onShow(); return app; } };
+}
+
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+test('first launch requests current location but foreground and network recovery never log in or create guest records', async () => {
+  const harness = setup({ guyuji_openid: 'old-cached-identity' });
+  harness.launch();
+  harness.state.network({ isConnected: true });
+  await tick();
+  assert.equal(harness.auth.state().status, 'guest');
+  assert.equal(harness.state.locationCalls, 1);
+  assert.equal(harness.state.cloudCalls.length, 0);
+  assert.equal(harness.state.routes.length, 0);
+  assert.equal(harness.state.modals.length, 0);
+  assert.equal(harness.memory.guyuji_device_v1, undefined);
+  assert.equal(harness.memory.guyuji_db_v1, undefined);
+});
+
+test('public current-location forecast is the only guest cloud access and cannot carry private fields', async () => {
+  const harness = setup();
+  await harness.auth.publicForecast({ lat: 31, lng: 121, coordinateSystem: 'wgs84', plotId: 'must-not-send' });
+  const call = harness.state.cloudCalls.at(-1);
+  assert.equal(call.name, 'weatherForecast');
+  assert.deepEqual(JSON.parse(JSON.stringify(call.data)), { mode: 'current_location', lat: 31, lng: 121, coordinateSystem: 'wgs84' });
+  assert.equal(harness.auth.state().status, 'guest');
+  assert.deepEqual(harness.memory, {});
+  await assert.rejects(harness.auth.publicForecast({ lat: NaN, lng: 121 }), /badargs/);
+  await assert.rejects(harness.auth.call({ name: 'userRecords', data: { action: 'list' } }), /noauth/);
+  assert.equal(harness.state.cloudCalls.length, 1);
+});
+test('cancelled map after account change settles the old operation instead of hanging',async()=>{
+  const harness=setup(),weather=harness.load('utils/home-weather.js');
+  const pending=weather.choose();assert.ok(harness.state.map);
+  await harness.auth.login({reconnect:true});
+  harness.state.map.fail({errMsg:'chooseLocation:fail cancel'});
+  await pending;
+  assert.equal(weather.state().status,'locationFailed');
+  assert.equal(harness.state.cloudCalls.filter(call=>call.name==='weatherForecast').length,0);
+});
+
+test('all browsing pages load real empty views without login, cloud calls or local writes', async () => {
+  for (const name of ['index', 'ledger', 'plots', 'mine', 'chat', 'report', 'debt', 'stock', 'budget', 'funds', 'balance', 'recurring', 'tags', 'ledger-settings', 'keypanel', 'trash']) {
+    const harness = setup();
+    harness.page(name);
+    await tick();
+    assert.equal(harness.state.routes.length, 0, name);
+    assert.equal(harness.state.modals.length, 0, name);
+    assert.equal(harness.state.cloudCalls.length, 0, name);
+    assert.deepEqual(harness.memory, {}, name);
+  }
+});
+
+test('guest list filters, calendars and AI composer remain browseable', () => {
+  const harness = setup();
+  const ledger = harness.page('ledger');
+  ledger.setView({ currentTarget: { dataset: { v: 'cal' } } });
+  ledger.onQ({ detail: { value: '化肥' } });
+  ledger.openFilter(); ledger.fClear(); ledger.fApply(); ledger.weekNext();
+  assert.equal(ledger.data.view, 'cal');
+  const chat = harness.page('chat');
+  chat.onInput({ detail: { value: '帮我记一笔' } });
+  chat.toggleType();
+  assert.equal(chat.data.text, '帮我记一笔');
+  assert.equal(harness.state.routes.length, 0);
+  assert.equal(harness.state.cloudCalls.length, 0);
+});
+
+test('guest standalone drafts persist in memory across scope changes and return without logging in', () => {
+  const harness = setup();
+  const context = { sourcePage: 'index', ledgerRange: { filter: { currentGrowing: true }, version: 1 } };
+  const first = harness.page('chat', { context: encodeURIComponent(JSON.stringify(context)) });
+  first.onInput({ detail: { value: '先写着，未发送' } });
+  assert.equal(harness.auth.canBrowse('pages/chat/chat', 'chooseScope'), true);
+  first.returnToday();
+  first.onUnload();
+  const next = harness.page('chat', { context: encodeURIComponent(JSON.stringify(context)) });
+  assert.equal(next.data.text, '先写着，未发送');
+  assert.equal(next.data.contextLabel, '全部在种季');
+  assert.equal(harness.state.routes.filter(item => item.url === '/pages/mine/mine').length, 0);
+  assert.equal(harness.state.cloudCalls.length, 0);
+  assert.deepEqual(harness.memory, {});
+  next.onUnload();
+});
+
+test('AI requests, capture, bookkeeping and every business editor are gated before side effects', () => {
+  for (const [name, method] of [
+    ['index', 'addCost'], ['index', 'addLog'], ['index', 'addPlot'], ['index', 'newSeason'],
+    ['ledger', 'addCost'], ['ledger', 'goCatchup'], ['plots', 'addPlot'],
+    ['chat', 'sendText'], ['chat', 'tapPrompt'], ['chat', 'holdStart'], ['chat', 'photo'], ['chat', 'confirm'],
+    ['stock', 'initStock'], ['stock', 'openMove'], ['stock', 'save'],
+    ['funds', 'add'], ['funds', 'save'], ['budget', 'save'], ['recurring', 'openNew'],
+    ['tags', 'addCost'], ['tags', 'toggleLogStock'], ['keypanel', 'pickPreset'], ['trash', 'empty']
+  ]) {
+    const harness = setup();
+    const page = harness.page(name);
+    page[method]({ currentTarget: { dataset: {} }, detail: {} });
+    assert.equal(harness.state.routes.at(-1).url, '/pages/mine/mine', name + '.' + method);
+    assert.equal(harness.state.cloudCalls.length, 0, name + '.' + method);
+    assert.deepEqual(harness.memory, {}, name + '.' + method);
+  }
+  for (const name of ['plot-edit', 'cost-edit', 'log-edit', 'season-new', 'harvest', 'profile-setup', 'season', 'task', 'cost-detail', 'alert']) {
+    const harness = setup();
+    harness.page(name, { id: 'private' });
+    assert.equal(harness.state.routes.at(-1).url, '/pages/mine/mine', name);
+    assert.equal(harness.state.cloudCalls.length, 0, name);
+    assert.deepEqual(harness.memory, {}, name);
+  }
+});
+
+test('action opens login once, cancellation retains browsing and clears old destination', async () => {
+  const harness = setup();
+  harness.page('ledger').addCost();
+  const mine = harness.page('mine');
+  assert.equal(harness.state.modals.length, 1);
+  assert.equal(harness.state.modals[0].cancelText, '暂不登录');
+  harness.state.modals[0].success({ cancel: true });
+  mine.continueBrowsing();
+  assert.equal(harness.state.routes.at(-1).url, '/pages/index/index');
+  assert.equal(harness.state.cloudCalls.length, 0);
+  await harness.auth.login({ reconnect: true });
+  harness.state.routes.length = 0;
+  harness.auth.restoreRoute();
+  assert.equal(harness.state.routes.length, 0);
+});
+
+test('mine login uses native-valid labels and all guest business entry points can reopen the consent dialog', () => {
+  for (const [name, method] of [['index', 'addCost'], ['index', 'addPlot'], ['ledger', 'addCost'], ['chat', 'sendText']]) {
+    const harness = setup();
+    harness.page(name)[method]();
+    const mine = harness.page('mine');
+    assert.equal(harness.state.modals.length, 1, name + '.' + method);
+    const dialog = harness.state.modals[0];
+    assert.equal(dialog.confirmText, '同意登录');
+    assert.ok(Array.from(dialog.cancelText).length <= 4);
+    dialog.success({ cancel: true });
+    mine.relogin();
+    assert.equal(harness.state.modals.length, 2);
+    assert.equal(harness.state.cloudCalls.length, 0);
+  }
+});
+
+test('explicit login persists consent and restores a private deep link only after login', async () => {
+  const harness = setup();
+  harness.page('cost-edit', { id: 'receipt', note: '田&地' });
+  const mine = harness.page('mine');
+  assert.equal(harness.state.cloudCalls.length, 0);
+  harness.state.modals[0].success({ confirm: true });
+  await tick();
+  assert.equal(harness.memory.guyuji_login_consent_v1, 1);
+  assert.equal(harness.auth.isAuthenticated(), true);
+  assert.equal(mine._loggingIn, false);
+  harness.auth.restoreRoute();
+  const destination = harness.state.routes.find(route => route.url.includes('/pages/cost-edit/cost-edit?'));
+  assert.ok(destination);
+  assert.match(destination.url, /id=receipt/);
+  assert.match(destination.url, /note=%E7%94%B0%26%E5%9C%B0/);
+});
+
+test('logout masks all private, old guest and legacy data without modifying their storage', async () => {
+  const privateData = { _ledgerVersion: 2, accounts: { one: { _owner: 'one', plots: [{ id: 'private' }], costs: [{ id: 'secret' }] } }, guest: { plots: [{ id: 'old-guest' }] }, legacy: { plots: [{ id: 'old-legacy' }] }, archives: [] };
+  const harness = setup({ guyuji_db_v1: privateData });
+  const store = harness.load('utils/store.js');
+  const baseline = JSON.stringify(harness.memory.guyuji_db_v1);
+  assert.equal(store.db().plots.length, 0);
+  assert.throws(() => store.plots.save({ id: 'forbidden' }), /noauth/);
+  assert.throws(() => harness.load('utils/pref.js').set({ vibrate: false }), /noauth/);
+  await assert.rejects(harness.auth.call({ name: 'advisorAgent', data: {} }), /noauth/);
+  await harness.auth.login({ reconnect: true });
+  assert.equal(store.db().plots[0].id, 'private');
+  harness.auth.logout();
+  assert.equal(store.db().plots.length, 0);
+  assert.equal(store.db().costs.length, 0);
+  assert.equal(store.outbox().length, 0);
+  assert.equal(JSON.stringify(harness.memory.guyuji_db_v1), baseline);
+  assert.equal(await harness.auth.login(), null);
+});
+
+test('late guest page writes cannot change a logged-in view or revive a logged-out account', async () => {
+  const harness = setup();
+  const page = harness.page('ledger');
+  const staleWrite = page.setData;
+  await harness.auth.login({ reconnect: true });
+  staleWrite({ q: 'late guest' });
+  assert.equal(page.data.q, '');
+  page.onShow();
+  assert.equal(harness.state.routes.at(-1).method, 'reLaunch');
+  staleWrite({ q: 'late guest after refresh' });
+  assert.equal(page.data.q, '');
+  harness.auth.logout();
+  staleWrite({ q: 'private data' });
+  assert.equal(page.data.q, '');
+});
+
+test('startup restored authentication replaces the tokenless guest view even within the same generation', async () => {
+  const harness = setup({ guyuji_login_consent_v1: 1 });
+  harness.launch();
+  const context = { sourcePage: 'index', ledgerRange: { filter: { currentGrowing: true }, version: 1 } };
+  const query = { context: encodeURIComponent(JSON.stringify(context)) };
+  const page = harness.page('chat', query);
+  assert.equal(page._authSnapshot.token, '');
+  page.onInput({ detail: { value: 'guest must not be claimed' } });
+  const staleWrite = page.setData;
+  await tick();
+  assert.equal(harness.auth.state().status, 'authenticated');
+  const url = harness.state.routes.at(-1).url;
+  assert.ok(url.startsWith('/pages/chat/chat?context='));
+  const received = JSON.parse(decodeURIComponent(url.split('?context=')[1]));
+  assert.equal(received.sourcePage, 'index');
+  assert.equal(received.ledgerRange.filter.currentGrowing, true);
+  assert.equal(harness.state.routes.filter(item => item.method === 'reLaunch' && item.url.startsWith('/pages/chat/chat')).length, 1);
+  staleWrite({ text: 'old guest callback' });
+  assert.notEqual(page.data.text, 'old guest callback');
+  page.onUnload();
+  const signedIn = harness.page('chat', query);
+  assert.equal(signedIn.data.text, '');
+});
+
+test('previous explicit consent restores login, but manual logout suppresses startup restore', async () => {
+  const harness = setup({ guyuji_login_consent_v1: 1 });
+  harness.launch();
+  await tick();
+  assert.equal(harness.auth.isAuthenticated(), true);
+  assert.equal(harness.state.cloudCalls.filter(call => call.name === 'login').length, 1);
+  assert.equal(harness.state.modals.length, 0);
+  const loggedOut = setup({ guyuji_login_consent_v1: 1, guyuji_manual_logout_v1: 1 });
+  loggedOut.launch();
+  await tick();
+  assert.equal(loggedOut.state.cloudCalls.length, 0);
+  assert.equal(loggedOut.auth.isAuthenticated(), false);
+});
+
+test('logout clears the visible account and returns protected editors to guest browsing', async () => {
+  for (const name of ['ledger', 'cost-edit']) {
+    const harness = setup();
+    const app = harness.launch();
+    await harness.auth.login({ reconnect: true });
+    const page = harness.page(name);
+    page.setData({ q: 'private input', note: 'private note' });
+    harness.auth.logout();
+    assert.equal(page._closed, true);
+    assert.notEqual(page.data.note, 'private note');
+    assert.equal(harness.state.routes.at(-1).url, name === 'ledger' ? '/pages/ledger/ledger' : '/pages/index/index');
+    assert.equal(app._syncTimer, undefined);
+  }
+});
+
+test('login failure stays browseable, sets no consent and does not resume silently', async () => {
+  const harness = setup();
+  harness.state.loginError = 'badargs';
+  const mine = harness.page('mine');
+  mine.relogin();
+  harness.state.modals.at(-1).success({ confirm: true });
+  await tick();
+  assert.equal(harness.auth.state().status, 'error');
+  assert.equal(mine._loggingIn, false);
+  mine.continueBrowsing();
+  assert.equal(harness.auth.canRestore(), false);
+  const ledger = harness.page('ledger');
+  ledger.openFilter(); ledger.closeSheet();
+  assert.equal(harness.memory.guyuji_login_consent_v1, undefined);
+  const calls = harness.state.cloudCalls.length;
+  assert.equal(await harness.auth.login(), null);
+  assert.equal(harness.state.cloudCalls.length, calls);
+});
+
+test('stopping voice on logout cannot submit or prompt login from a stale recording', async () => {
+  const harness = setup();
+  harness.launch();
+  let stops = 0;
+  const recorder = { stop() { stops++; this.onStop({ result: '帮我记账' }); } };
+  harness.state.voicePlugin = { getRecordRecognitionManager: () => recorder };
+  await harness.auth.login({ reconnect: true });
+  harness.page('chat');
+  await tick();
+  const modals = harness.state.modals.length;
+  const calls = harness.state.cloudCalls.length;
+  harness.auth.logout();
+  assert.equal(stops, 1);
+  assert.equal(harness.state.modals.length, modals);
+  assert.equal(harness.state.cloudCalls.slice(calls).filter(call => call.name !== 'login').length, 0);
+  assert.equal(harness.auth.consumeLoginRequest(), false);
+  assert.equal(harness.state.routes.at(-1).url, '/pages/chat/chat');
+});

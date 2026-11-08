@@ -21,11 +21,11 @@ async function fillSeason(season, opts) {
   const end = store.seasons.endDate(season) > today ? today : store.seasons.endDate(season);
   const days = U.range(season.sowDate, end);
   const w = store.weather.ofPlot(plot.id);
-  const missing = force ? days : days.filter(d => !w[d] || (w[d].src === 'api' && d >= U.addDays(today, -1)));
+  const missing = force ? days : days.filter(d => !w[d] || (w[d].src === 'api' && (w[d].t === null || w[d].t === undefined || w[d].p === null || w[d].p === undefined || d >= U.addDays(today, -1))));
   if (!missing.length) return { ok: true, added: 0 };
 
   const owner = wx.getStorageSync('guyuji_openid') || '';
-  if (!owner || sync.manuallyLoggedOut() || store.db()._owner !== owner || store.ownershipPending()) return { ok: false, reason: 'noauth' };
+  if (!owner || sync.manuallyLoggedOut() || store.db()._owner !== owner) return { ok: false, reason: 'noauth' };
   try {
     await sync.flush();
     if (store.outbox().concat(store.db()._sync.dead).some(entry => entry.col === 'plots' && entry.id === plot.id)) return { ok: false, reason: 'sync_required' };
@@ -49,7 +49,11 @@ async function fillSeason(season, opts) {
       require('./diagnostics.js').report('weather.fill', r.result, { owner, entityType: 'plot', entityId: plot.id });
       return { ok: false, reason: r.result.reason || 'network', added: keys.length };
     }
-    if (missing.some(date => !store.weather.ofPlot(plot.id)[date])) return { ok: false, reason: 'upstream', added: keys.length };
+    const available = value => value !== null && value !== undefined && value !== '' && Number.isFinite(+value);
+    if (missing.some(date => {
+      const day = store.weather.ofPlot(plot.id)[date];
+      return !day || !available(day.t) || !available(day.p);
+    })) return { ok: false, reason: 'upstream', added: keys.length };
     return { ok: true, added: keys.length };
   } catch (e) {
     require('./diagnostics.js').report('weather.fill', e, { owner, entityType: 'plot', entityId: plot.id });

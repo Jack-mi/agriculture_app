@@ -1,1 +1,1 @@
-{ "enablePullDownRefresh": true }
+{ "enablePullDownRefresh": true, "disableScroll": true }

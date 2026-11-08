@@ -1,4 +1,8 @@
 <view class="wrap">
+  <view wx:if="{{guest}}" class="card">
+    <view style="font-weight:700">地块功能预览</view>
+    <view class="muted">按地块管理面积、位置、作物与每季农事记录。当前未加载个人地块，点击添加时再登录。</view>
+  </view>
   <view class="row between" style="margin:8rpx 8rpx 24rpx">
     <view><text class="num big-n">{{list.length}}</text><text class="muted"> 块地 · 共 </text><text class="num big-n">{{totalArea}}</text><text class="muted"> 亩</text></view>
     <view class="btn small" hover-class="btn-hover" bindtap="addPlot">＋ 添加</view>
@@ -22,18 +26,26 @@
       <view class="crop sm {{item.cur.cropCls}}"><image class="crop-img" src="{{item.cur.cropIcon}}" mode="aspectFit" /></view>
       <view class="flex1" style="margin-left:20rpx">
         <view style="font-weight:700">{{item.cur.yearLabel}} {{item.cur.cropFull}}<text class="tag">在种 · 第{{item.cur.dayN}}天</text></view>
-        <view class="muted">投入 ¥{{item.cur.costText}} · 积温 {{item.cur.gdd}} · 降雨 {{item.cur.rain}}mm</view>
+        <view class="muted">查看本季农事、账本与天气</view>
       </view>
       <view class="muted" style="font-size:44rpx">›</view>
     </view>
-    <view wx:else class="btn ghost" style="margin-top:24rpx" hover-class="btn-hover" bindtap="newSeason" data-id="{{item.id}}">＋ 在这块地开始新一季</view>
+    <view wx:if="{{item.cur}}" class="plot-metrics">
+      <view><text>已记投入</text><view>¥{{item.cur.costText}}</view></view>
+      <view><text>已知积温</text><view>{{item.hasLoc ? item.cur.gdd : '待定位'}}</view></view>
+      <view><text>已知降雨</text><view>{{item.hasLoc ? item.cur.rain + 'mm' : '待定位'}}</view></view>
+    </view>
+    <view wx:if="{{item.cur && item.cur.missing}}" class="muted" style="margin-top:12rpx">{{item.cur.missing}} 天天气未完整记录，积温与降雨仅是已知值。</view>
+    <view wx:if="{{!item.cur}}" class="btn ghost" style="margin-top:24rpx" hover-class="btn-hover" bindtap="newSeason" data-id="{{item.id}}">＋ 在这块地开始新一季</view>
+    <view class="btn ghost small" style="margin-top:20rpx" bindtap="askPlot" data-id="{{item.id}}">问这块地 · {{item.cur ? '当前季' : '含往季记录'}}</view>
 
     <view wx:if="{{item.history.length}}" class="his">
-      <view class="muted" style="margin-bottom:8rpx">往季记录</view>
-      <view wx:for="{{item.history}}" wx:for-item="h" wx:key="id" class="his-row" bindtap="goSeason" data-id="{{h.id}}">
+      <view class="history-toggle" bindtap="toggleHistory" data-id="{{item.id}}">往季 {{item.history.length}} 季 · {{item.history[0].label}} <text>{{historyOpen[item.id] ? '收起' : '展开'}}</text></view>
+      <view wx:for="{{item.history}}" wx:for-item="h" wx:key="id" wx:if="{{historyOpen[item.id] || index === 0}}" class="his-row" bindtap="goSeason" data-id="{{h.id}}">
         <image class="his-ic" src="{{h.icon}}" mode="aspectFit" /><text style="font-weight:600">{{h.label}}</text>
         <text class="muted"> ¥{{h.cost}} · 积温{{h.gdd}}{{h.yieldJin ? ' · 产量' + h.yieldJin + '斤' : ''}}</text>
       </view>
     </view>
   </view>
 </view>
+<advisor-panel wx:if="{{advisorOpen}}" context="{{advisorContext}}" bindclose="closeAdvisor" />

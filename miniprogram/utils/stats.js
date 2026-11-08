@@ -64,29 +64,7 @@ function netOf(seasonId) {
 // 流水筛选（账本页用）：f = { dir, cats[], subs[], amtMin, amtMax, from, to, onlyDebt, onlyAttach, onlyLinked, plotId, seasonId }，q = 关键词
 // 纯函数，页面只负责收集条件；空条件 = 全通过
 function matchesFilter(c, f, q) {
-  f = f || {};
-  if (f.dir && f.dir !== 'all' && store.dirOf(c) !== f.dir) return false;
-  if (f.cats && f.cats.length && f.cats.indexOf(c.cat) < 0) return false;
-  if (f.subs && f.subs.length && (!c.sub || f.subs.indexOf(c.sub) < 0)) return false;
-  const amt = store.allocTotal(c);
-  if (f.amtMin !== '' && f.amtMin !== undefined && f.amtMin !== null && amt < +f.amtMin) return false;
-  if (f.amtMax !== '' && f.amtMax !== undefined && f.amtMax !== null && amt > +f.amtMax) return false;
-  if (f.from && c.date < f.from) return false;
-  if (f.to && c.date > f.to) return false;
-  if (f.onlyDebt && !store.isDebtOpen(c)) return false;
-  if (f.onlyAttach && !(c.attachments || []).length) return false;
-  if (f.onlyLinked && !c.logId) return false;
-  if (f.account && store.accounts.keyOf(c) !== f.account) return false;
-  const allocs = store.costs.allocOf(c);
-  if (f.seasonId && !allocs.some(a => a.seasonId === f.seasonId)) return false;
-  if (f.plotId && !allocs.some(a => { const s = store.seasons.get(a.seasonId); return s && s.plotId === f.plotId; })) return false;
-  const kw = (q || '').trim();
-  if (kw) {
-    const d = c.debt || {};
-    const hay = [c.sub, c.note, d.party, C.catOf(c.cat).name, c.date].join(' ');
-    if (hay.indexOf(kw) < 0) return false;
-  }
-  return true;
+  return require('./ledger-range.js').matches(c, { filter: f || {}, q: q || '' });
 }
 
 // 缺记的日子：区间内既没有账、也没有记事（连续补账页用）
@@ -101,8 +79,9 @@ function scopeFilter(scope, opt) {
   opt = opt || {};
   const y = (opt.today || U.today()).slice(0, 4);
   const m = (opt.today || U.today()).slice(0, 7);
+  const monthEnd = U.fmtDate(new Date(Number(y), Number(m.slice(5, 7)), 0));
   const s = opt.season;
-  return c => {
+  const predicate = c => {
     if (s && !store.costs.allocOf(c).some(a => a.seasonId === s.id)) return false;
     if (opt.plotId && !store.costs.allocOf(c).some(a => { const se = store.seasons.get(a.seasonId); return se && se.plotId === opt.plotId; })) return false;
     if (scope === 'year') return c.date.slice(0, 4) === y;
@@ -110,31 +89,38 @@ function scopeFilter(scope, opt) {
     if (scope === 'season') return !!(s && store.costs.amountFor(c, s.id));
     return true;
   };
+  predicate.range = require('./ledger-range.js').normalize(Object.assign({}, opt.range && opt.range.filter || {}, s ? { seasonId: s.id } : {}, opt.plotId ? { plotId: opt.plotId } : {}, scope === 'year' ? { from: y + '-01-01', to: y + '-12-31' } : scope === 'month' ? { from: m + '-01', to: monthEnd } : {}), opt.range && opt.range.q || '');
+  if (scope === 'season' && !s) predicate.range.filter.seasonIds = [];
+  return predicate;
 }
+
+function amountInFilter(cost, filterFn) { return filterFn && filterFn.range ? require('./ledger-range.js').amountFor(cost, filterFn.range) : store.allocTotal(cost); }
 
 // 收支总览（报表首屏）：净收益 + 三个农业指标
 function overview(filterFn, opt) {
   opt = opt || {};
   const inc = store.costs.income(filterFn), exp = store.costs.expense(filterFn);
-  const sum = list => Math.round(list.reduce((a, c) => a + store.allocTotal(c), 0) * 100) / 100;
+  const sum = list => list.reduce((total, cost) => total + Math.round(amountInFilter(cost, filterFn) * 100), 0) / 100;
   // 面积与产量：按命中的季去重
   const sids = {};
-  inc.concat(exp).forEach(c => store.costs.allocOf(c).forEach(a => { sids[a.seasonId] = true; }));
-  let area = 0, yieldJin = 0;
+  inc.concat(exp).forEach(c => (filterFn && filterFn.range ? require('./ledger-range.js').selectedAllocations(c, filterFn.range) : store.costs.allocOf(c)).forEach(a => { sids[a.seasonId] = true; }));
+  if (opt.season) sids[opt.season.id] = true;
+  let area = 0, yieldJin = 0, yieldMissing = 0;
   Object.keys(sids).forEach(id => {
     const s = store.seasons.get(id); if (!s) return;
     const p = store.plots.get(s.plotId) || {};
     area += (+p.area || 0);
-    if (!store.costs.isIncome({ dir: 'in' })) yieldJin += +s.yieldJin || 0;
+    if (s.yieldJin !== undefined && s.yieldJin !== null && s.yieldJin !== '' && Number.isFinite(+s.yieldJin)) yieldJin += +s.yieldJin;
+    else yieldMissing++;
   });
   const income = sum(inc), expense = sum(exp);
   return {
     income, expense, net: Math.round((income - expense) * 100) / 100,
     incomeText: U.money(income), expenseText: U.money(expense), netText: U.money(Math.abs(Math.round((income - expense) * 100) / 100)),
     incomeCount: inc.length, expenseCount: exp.length,
-    area: Math.round(area * 10) / 10, yieldJin: Math.round(yieldJin),
+    area: Math.round(area * 10) / 10, yieldJin: Math.round(yieldJin), yieldMissing,
     perMuCost: area ? Math.round(expense / area) : 0,
-    costPerJin: yieldJin ? Math.round(expense / yieldJin * 100) / 100 : 0
+    costPerJin: yieldJin && !yieldMissing ? Math.round(expense / yieldJin * 100) / 100 : null
   };
 }
 
@@ -144,7 +130,7 @@ function structureOf(filterFn) {
   const cats = C.COST_CATS.map(c => ({ key: c.key, name: c.name, color: c.color, total: 0, count: 0 }));
   let total = 0;
   list.forEach(c => {
-    const amt = store.allocTotal(c);
+    const amt = amountInFilter(c, filterFn);
     const b = cats.find(x => x.key === c.cat) || cats[0];
     b.total += amt; b.count += 1; total += amt;
   });
@@ -164,7 +150,7 @@ function monthlyTrend(n, filterFn, today) {
   store.costs.all(filterFn).forEach(c => {
     const i = idx[c.date.slice(0, 7)];
     if (i === undefined) return;
-    const amt = store.allocTotal(c);
+    const amt = amountInFilter(c, filterFn);
     if (store.isIncome(c)) out[i].income += amt; else out[i].expense += amt;
   });
   let max = 1;
@@ -176,11 +162,15 @@ function monthlyTrend(n, filterFn, today) {
 // 按种植季（≈按作物/地块）收支
 function bySeasonRows(filterFn) {
   const sids = {};
-  store.costs.all(filterFn).forEach(c => store.costs.allocOf(c).forEach(a => { sids[a.seasonId] = true; }));
+  store.costs.all(filterFn).forEach(c => (filterFn && filterFn.range ? require('./ledger-range.js').selectedAllocations(c, filterFn.range) : store.costs.allocOf(c)).forEach(a => { sids[a.seasonId] = true; }));
   return Object.keys(sids).map(id => {
     const s = store.seasons.get(id);
     const p = s ? store.plots.get(s.plotId) || {} : {};
-    const n = netOf(id);
+    const selected = store.costs.all(filterFn);
+    const income = selected.filter(store.isIncome).reduce((total, cost) => total + Math.round(store.costs.amountFor(cost, id) * 100), 0) / 100;
+    const expense = selected.filter(cost => !store.isIncome(cost)).reduce((total, cost) => total + Math.round(store.costs.amountFor(cost, id) * 100), 0) / 100;
+    const net = Math.round((income - expense) * 100) / 100;
+    const n = { income, expense, net, incomeText: U.money(income), expenseText: U.money(expense), netText: U.money(Math.abs(net)), hasIncome: income > 0 };
     return Object.assign({ id, plotName: p.name || '—', area: +p.area || 0, crop: s ? C.cropOf(s.crop).name : '—', yearLabel: s ? seasonYearLabel(s) : '' },
       n, { perMuNet: p.area ? Math.round(n.net / p.area) : 0, sold: n.hasIncome });
   }).sort((a, b) => b.net - a.net);
@@ -192,11 +182,14 @@ function weatherSeries(season) {
   const today = U.today();
   const days = U.range(season.sowDate, end > today ? today : end);
   const w = store.weather.ofPlot(season.plotId);
-  let gdd = 0, gdd0 = 0, rain = 0, known = 0, manual = 0, maxWind = null;
+  let gdd = 0, gdd0 = 0, rain = 0, known = 0, manual = 0, maxWind = null, temperatureKnown = 0, rainKnown = 0;
+  const available = value => value !== undefined && value !== null && value !== '' && Number.isFinite(+value);
   const rows = days.map(d => {
     const v = w[d];
     if (v) {
-      gdd += v.t; gdd0 += Math.max(0, v.t); rain += v.p; known++;
+      if (available(v.t)) { gdd += +v.t; gdd0 += Math.max(0, +v.t); temperatureKnown++; }
+      if (available(v.p)) { rain += +v.p; rainKnown++; }
+      if (available(v.t) && available(v.p)) known++;
       if (v.src === 'manual') manual++;
       if (v.wind !== undefined && v.wind !== null && v.wind !== '') {
         if (maxWind === null || +v.wind > maxWind) maxWind = +v.wind;
@@ -204,14 +197,15 @@ function weatherSeries(season) {
     }
     return {
       date: d, has: !!v,
-      t: v ? U.round1(v.t) : null, p: v ? U.round1(v.p) : null,
+      t: v && available(v.t) ? U.round1(+v.t) : null, p: v && available(v.p) ? U.round1(+v.p) : null,
       wind: v && v.wind !== undefined && v.wind !== null && v.wind !== '' ? U.round1(v.wind) : null,
       src: v ? v.src : '',
       gdd: U.round1(gdd), rain: U.round1(rain)
     };
   });
   return {
-    rows, days: days.length, known, manual,
+    rows, days: days.length, known, manual, temperatureKnown, rainKnown,
+    temperatureMissing: days.length - temperatureKnown, rainMissing: days.length - rainKnown,
     gdd: U.round1(gdd), gdd0: U.round1(gdd0), rain: U.round1(rain),
     maxWind: maxWind === null ? null : U.round1(maxWind),
     missing: days.length - known
@@ -401,10 +395,15 @@ function tplDesc(t) {
 
 // 流水行"怎么算的"说明
 function calcText(c) {
-  if (c.calc && c.calc.mode === 'perMu') return '¥' + U.money(c.calc.unitPrice) + '/亩 × ' + c.calc.mu + '亩';
-  if (c.calc && c.calc.mode === 'perDay') return c.calc.people + '人 × ¥' + U.money(c.calc.unitPrice);
-  if (c.calc && c.calc.mode === 'perJin') return U.money(c.calc.qty) + ' 斤 × ¥' + U.money(c.calc.unitPrice) + '/斤';
-  if (c.calc && c.calc.mode === 'perMuPrice') return U.money(c.calc.mu) + ' 亩 × ¥' + U.money(c.calc.unitPrice) + '/亩';
+  const calc = c.calc;
+  const price = calc && (calc.unitPriceDecimal === undefined ? calc.unitPrice : calc.unitPriceDecimal);
+  const area = calc && (calc.areaMuDecimal === undefined ? calc.mu : calc.areaMuDecimal);
+  const people = calc && (calc.quantityDecimal === undefined ? calc.people : calc.quantityDecimal);
+  const quantity = calc && (calc.quantityDecimal === undefined ? calc.qty : calc.quantityDecimal);
+  if (calc && calc.mode === 'perMu') return '¥' + U.money(price) + '/亩 × ' + area + '亩';
+  if (calc && calc.mode === 'perDay') return people + (calc.quantityBasis === 'personDays' ? '人·天' : '人') + ' × ¥' + U.money(price);
+  if (calc && calc.mode === 'perJin') return U.money(quantity) + ' 斤 × ¥' + U.money(price) + '/斤';
+  if (calc && calc.mode === 'perMuPrice') return U.money(area) + ' 亩 × ¥' + U.money(price) + '/亩';
   if (!c.calc && c.people && c.unitPrice) return c.people + '人 × ¥' + U.money(c.unitPrice);
   if (c.expr) return c.expr.replace(/\+/g, '+').replace(/-/g, '−');
   return '';
@@ -453,14 +452,14 @@ function stockSummary() {
 // 周期账待记（今天到期、且没记过的）
 function recurringDue(today) {
   const d = today || U.today();
-  return store.recurring.dueList(d).map(r => {
+  return store.recurring.dueOccurrences(d).map(r => {
     const cat = C.catOf(r.cat);
     return Object.assign({}, r, {
       catName: cat.name, color: cat.color, icon: C.iconOf(r.sub, r.cat),
       dirName: r.dir === 'in' ? '收入' : '支出',
       amountText: r.mode === 'fixed' ? U.money(r.amount) : U.money(r.unitPrice) + (r.mode === 'perMu' ? '/亩' : r.mode === 'perJin' ? '/斤' : '/人·天'),
       freqName: { week: '每周', month: '每月', quarter: '每季', year: '每年' }[r.freq] || '每月',
-      dueDate: d
+      dueDate: r.dueDate || d
     });
   });
 }
@@ -553,6 +552,15 @@ function budgetAlerts() {
 // 每个账户：期初 + Σ实收 − Σ实付 = 余额；没挂账户的账不计入
 // 挂了赊账（应收/应付）的账只按已销账金额计入——钱没到手就不算进账户，避免和应收重复
 function accountRows(filterFn) {
+  const data = store.db();
+  if (store.accounts.items().some(account => account.openingKnown !== undefined || account.openingAsOfAt) || data.costs.some(cost => cost.settlement || cost.settlements)) {
+    const rows = store.businessDomain.accountSummary(data, U.today(), filterFn).map(row => Object.assign({}, row, { net: row.netChange, incomeText: U.money(row.income), expenseText: U.money(row.expense), netText: U.money(row.netChange), balanceText: row.balance === null ? '待核对' : U.money(row.balance), initText: row.openingKnown ? U.money(row.init) : '未提供' }));
+    const total = field => Math.round(rows.reduce((sum, row) => sum + (row[field] || 0), 0) * 100) / 100;
+    const complete = rows.every(row => row.complete);
+    const totalBalance = complete ? total('balance') : null;
+    const noAccount = data.costs.filter(cost => !cost.deletedAt && (!filterFn || filterFn(cost)) && !cost.account && !(cost.settlements || []).some(payment => payment.accountKey)).length;
+    return { rows, count: rows.length, noAccount, complete, totalInit: total('init'), totalInitText: U.money(total('init')), totalBalance, totalBalanceText: complete ? U.money(totalBalance) : '待核对', totalIncome: total('income'), totalIncomeText: U.money(total('income')), totalExpense: total('expense'), totalExpenseText: U.money(total('expense')) };
+  }
   const rows = store.accounts.items().map(a => ({ key: a.key, name: a.name, init: +a.init || 0, income: 0, expense: 0, count: 0 }));
   const byKey = {}; rows.forEach(r => { byKey[r.key] = r; });
   let noAccount = 0;
@@ -595,17 +603,17 @@ function balanceSheet(filterFn) {
   const stockValue = ss.totalValue;
   const receivable = ds.receivable.total;
   const payable = ds.payable.total;
-  const assets = Math.round((cash + stockValue + receivable) * 100) / 100;
+  const assets = cash === null ? null : Math.round((cash + stockValue + receivable) * 100) / 100;
   const liabilities = Math.round(payable * 100) / 100;
-  const net = Math.round((assets - liabilities) * 100) / 100;
+  const net = assets === null ? null : Math.round((assets - liabilities) * 100) / 100;
   return {
-    cash, cashText: U.money(cash),
+    cash, cashText: cash === null ? '待核对' : U.money(cash),
     stockValue, stockValueText: U.money(stockValue), stockCount: ss.count,
     receivable, receivableText: U.money(receivable), receivableCount: ds.receivable.count,
     payable, payableText: U.money(payable), payableCount: ds.payable.count,
-    assets, assetsText: U.money(assets),
+    assets, assetsText: assets === null ? '待核对' : U.money(assets),
     liabilities, liabilitiesText: U.money(liabilities),
-    net, netText: U.money(Math.abs(net)), accounts: acc
+    net, netText: net === null ? '待核对' : U.money(Math.abs(net)), accounts: acc
   };
 }
 

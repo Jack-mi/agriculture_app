@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createDatabase } = require('./ai-records-db');
 const { createRecords } = require('../../cloudfunctions/advisorAgent/records');
-const { createService } = require('../../cloudfunctions/userRecords/service');
+const { createAuthenticatedService: createService } = require('./ai-records-db');
 
 test('wrapped commit conflicts retry admission without duplicate messages; other errors never retry', async () => {
   const db = createDatabase();

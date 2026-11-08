@@ -23,7 +23,7 @@ function getJSON(url) {
   });
 }
 
-function round1(n) { return Math.round((+n || 0) * 10) / 10; }
+function round1(n) { return n !== null && n !== undefined && n !== '' && Number.isFinite(+n) ? Math.round(+n * 10) / 10 : null; }
 
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
 function fmtDate(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
@@ -38,11 +38,11 @@ function addDays(s, n) {
 function toMap(daily) {
   const map = {};
   (daily.time || []).forEach((d, i) => {
-    const t = daily.temperature_2m_mean[i];
-    const p = daily.precipitation_sum[i];
-    if (t === null || t === undefined) return;
+    const t = (daily.temperature_2m_mean || [])[i];
+    const p = (daily.precipitation_sum || [])[i];
     const w = (daily.wind_speed_10m_max || [])[i];
-    map[d] = { t: round1(t), p: round1(p || 0) };
+    if (round1(t) === null && round1(p) === null && round1(w) === null) return;
+    map[d] = { t: round1(t), p: round1(p) };
     if (w !== null && w !== undefined) map[d].wind = round1(w);
   });
   return map;
@@ -80,4 +80,4 @@ async function fetchRange(lat, lng, start, end) {
   return out;
 }
 
-module.exports = { fetchRange, today, addDays };
+module.exports = { fetchRange, today, addDays, toMap };

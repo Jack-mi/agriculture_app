@@ -10,6 +10,7 @@
 const cloud = require('wx-server-sdk');
 const meteo = require('./meteo.js');
 const https = require('https');
+const auth = require('./auth');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
@@ -24,8 +25,7 @@ const TEMPLATES = {
   task: 'QMWy3vM6cTQ9047ntC71B3yon6V2QuI4YVLonHwx1eU',    // 农事作业/农事时间/提醒时间/任务名称
   alert: '2Km2bGsLWsuTEYSU9cZ28SeZUEPJ_W-ey5dULONH6z0'    // 预警类型/预警等级/预警内容/发布时间/地块名称
 };
-// 未正式发布前跳体验版；上线后改 'formal'
-const MINIPROGRAM_STATE = 'trial';
+const MINIPROGRAM_STATE = 'formal';
 const PUSH_PAGE = 'pages/index/index';
 
 // 本环境是 CloudBase 独立环境：cloud.openapi 拿不到微信 openapi access_token
@@ -117,16 +117,39 @@ async function sendPush(cfg, openid, kind, data) {
 // 发送成功：额度 -1 并记 notified 去重标记；43101（用户已无订阅）直接清零额度不再撞墙；
 // 其他失败（含 47003 字段不对）不动额度，留日志等人修
 async function afterSend(u, kind, r, notifiedPatch, errs) {
-  const col = db.collection('users');
   if (r.ok) {
-    const upd = { ['subs.' + kind]: _.inc(-1) };
-    Object.keys(notifiedPatch || {}).forEach(k => { upd['notified.' + k] = notifiedPatch[k]; });
-    await col.doc(u._id).update({ data: upd }).catch(() => null);
+    await db.runTransaction(async txn => {
+      const fresh = await auth.read(txn, 'users', u._id);
+      if (!fresh) throw new Error('user_missing');
+      const upd = { ['subs.' + kind]: Math.max(0, (fresh.subs && fresh.subs[kind] || 0) - 1), version: (fresh.version || 1) + 1 };
+      Object.keys(notifiedPatch || {}).forEach(k => { upd['notified.' + k] = notifiedPatch[k]; });
+      await txn.collection('users').doc(u._id).update({ data: upd });
+    });
     return true;
   }
-  if (r.errCode === 43101) await col.doc(u._id).update({ data: { ['subs.' + kind]: 0 } }).catch(() => null);
+  if (r.errCode === 43101) await db.collection('users').doc(u._id).update({ data: { ['subs.' + kind]: 0, version: _.inc(1) } });
   else errs.push(kind + '@' + (u._openid || '').slice(-6) + ': ' + (r.errCode || '') + ' ' + r.errMsg);
   return false;
+}
+
+async function deliver(cfg, user, kind, data, patch, errs, today) {
+  const id = 'push_' + auth.digest(user._openid + '\0' + kind + '\0' + today);
+  const claimed = await db.runTransaction(async txn => {
+    const fresh = await auth.read(txn, 'users', user._id);
+    if (!fresh || fresh.status !== 'active' || !(fresh.subs && fresh.subs[kind] > 0)) return false;
+    if (await auth.read(txn, 'config', id)) return false;
+    await txn.collection('users').doc(user._id).update({ data: { authFence: (fresh.authFence || 0) + 1 } });
+    await txn.collection('config').doc(id).set({ data: { _openid: user._openid, kind, at: Date.now(), status: 'sending' } });
+    return true;
+  });
+  if (!claimed) return false;
+  const fresh = await auth.read(db, 'users', user._id);
+  if (!fresh || fresh.status !== 'active') return false;
+  const result = await sendPush(cfg, user._openid, kind, data);
+  const sent = await afterSend(user, kind, result, patch, errs);
+  // Unknown delivery outcomes are not retried: WeChat has no idempotency key.
+  await db.collection('config').doc(id).update({ data: { status: sent ? 'sent' : 'failed', errCode: result.errCode || 0 } });
+  return sent;
 }
 
 // phrase 类型限 5 字且不能含部分符号；character_string 只允许数字/字母/符号（温度用「8~21°」）；
@@ -159,15 +182,18 @@ function buildTask(today, t) {
 }
 
 async function pushAll(seasonsData, plotMap, today, tomorrow) {
-  const summary = { weather: 0, alert: 0, task: 0, errs: [] };
-  const users = await db.collection('users').limit(200).get().catch(() => ({ data: [] }));
-  const targets = users.data.filter(u => u._openid && u.subs && (u.subs.weather > 0 || u.subs.alert > 0 || u.subs.task > 0));
-  if (!targets.length) return summary;
-  const cfg = await db.collection('config').doc('wx_msgs').get().then(r => r.data).catch(() => null);
+  const summary = { weather: 0, alert: 0, task: 0, errs: [], enabled: false };
+  const cfg = await auth.read(db, 'config', 'wx_msgs');
+  // Registration does not enable delivery; only an explicit server switch does.
+  if (!cfg || cfg.enabled !== true) return summary;
+  summary.enabled = true;
   if (!cfg || !cfg.appid || !cfg.secret) {
     summary.errs.push('config/wx_msgs 缺失（appid+secret），订阅消息未发送');
     return summary;
   }
+  const users = await readAll('users', { status: 'active' });
+  const targets = users.filter(u => u._openid && u.subs && (u.subs.weather > 0 || u.subs.alert > 0 || u.subs.task > 0));
+  if (!targets.length) return summary;
 
   // 每个用户取第一块在种地（与首页天气口径一致）
   const fcCache = {};
@@ -181,8 +207,7 @@ async function pushAll(seasonsData, plotMap, today, tomorrow) {
       const fc = fcCache[s.plotId] || (fcCache[s.plotId] = await meteo.fetchForecast(plot.lat, plot.lng, 10).catch(() => []));
       const t0 = fc.find(d => d.date === today);
       if (t0 && t0.tmin !== null && t0.tmin !== undefined) {
-        const r = await sendPush(cfg, u._openid, 'weather', buildWeather(today, plot, t0));
-        if (await afterSend(u, 'weather', r, { weatherDate: today }, summary.errs)) summary.weather++;
+        if (await deliver(cfg, u, 'weather', buildWeather(today, plot, t0), { weatherDate: today }, summary.errs, today)) summary.weather++;
       }
     }
 
@@ -192,36 +217,49 @@ async function pushAll(seasonsData, plotMap, today, tomorrow) {
       const sent = notified.alerts || {};
       const a = evalAlerts(fc, today).find(x => !sent[x.type + '@' + x.start]);
       if (a) {
-        const r = await sendPush(cfg, u._openid, 'alert', buildAlert(today, plot, a));
-        if (await afterSend(u, 'alert', r, { ['alerts.' + a.type + '@' + a.start]: today }, summary.errs)) summary.alert++;
+        if (await deliver(cfg, u, 'alert', buildAlert(today, plot, a), { ['alerts.' + a.type + '@' + a.start]: today }, summary.errs, today)) summary.alert++;
       }
     }
 
     // ---- 日程提醒：明天（含已过期）到期的待办，每人每天 1 条 ----
     if (u.subs.task > 0) {
-      const tq = await db.collection('tasks').where({ _openid: u._openid, status: 'open' }).limit(100).get().catch(() => ({ data: [] }));
+      const tasks = await readAll('tasks', { _openid: u._openid, status: 'open' });
       const sentT = notified.tasks || {};
-      const t = tq.data
+      const t = tasks
         .filter(x => x.dueStart && x.dueStart <= tomorrow && !sentT[x.id + '@' + x.dueStart])
         .sort((a, b) => (a.dueStart < b.dueStart ? -1 : 1))[0];
       if (t) {
-        const r = await sendPush(cfg, u._openid, 'task', buildTask(today, t));
-        if (await afterSend(u, 'task', r, { ['tasks.' + t.id + '@' + t.dueStart]: today }, summary.errs)) summary.task++;
+        if (await deliver(cfg, u, 'task', buildTask(today, t), { ['tasks.' + t.id + '@' + t.dueStart]: today }, summary.errs, today)) summary.task++;
       }
     }
   }
   return summary;
 }
 
-exports.main = async () => {
+async function readAll(collection, filter = {}) {
+  const rows = [];
+  let cursor;
+  for (;;) {
+    const where = Object.assign({}, filter, cursor ? { _id: _.gt(cursor) } : {});
+    const page = await db.collection(collection).where(where).orderBy('_id', 'asc').limit(100).get();
+    if (!page.data.length) return rows;
+    const next = page.data[page.data.length - 1]._id;
+    if (!next || (cursor && next <= cursor)) throw new Error('pagination_stalled');
+    rows.push(...page.data);
+    cursor = next;
+  }
+}
+
+exports.main = async (event = {}) => {
+  if (!auth.trustedTimer(cloud, event)) return { ok: false, reason: 'noauth' };
   const today = meteo.today();
   const tomorrow = meteo.addDays(today, 1);
   const yesterday = meteo.addDays(today, -1);
 
   // 所有在种的季 → 去重的地块 id
-  const seasons = await db.collection('seasons').where({ status: 'growing' }).limit(1000).get();
+  const seasons = await readAll('seasons', { status: 'growing' });
   const plotIds = [];
-  seasons.data.forEach(s => { if (s.plotId && plotIds.indexOf(s.plotId) < 0) plotIds.push(s.plotId); });
+  seasons.forEach(s => { if (s.plotId && plotIds.indexOf(s.plotId) < 0) plotIds.push(s.plotId); });
 
   const now = Date.now();
   let updated = 0;
@@ -231,6 +269,8 @@ exports.main = async () => {
   for (const plotId of plotIds) {
     const plot = await db.collection('plots').doc(plotId).get().then(r => r.data).catch(() => null);
     if (!plot || !plot._openid || plot.lat === undefined || plot.lat === null || plot.lat === '' || plot.lng === undefined || plot.lng === null || plot.lng === '') { failed++; continue; }
+    const owners = await db.collection('users').where({ _openid: plot._openid, status: 'active' }).limit(2).get();
+    if (owners.data.length !== 1) continue;
     plotMap[plotId] = plot;
 
     const docId = plotId + '@' + yesterday;
@@ -238,6 +278,9 @@ exports.main = async () => {
       const map = await meteo.fetchRange(plot.lat, plot.lng, yesterday, yesterday);
       if (!map[yesterday]) { failed++; continue; }
       const written = await db.runTransaction(async txn => {
+        const fresh = await auth.read(txn, 'users', owners.data[0]._id);
+        if (!fresh || fresh.status !== 'active') return false;
+        await txn.collection('users').doc(fresh._id).update({ data: { authFence: (fresh.authFence || 0) + 1 } });
         let exist;
         try { exist = (await txn.collection('weather').doc(docId).get()).data; }
         catch (error) { if (error.errCode !== -502005 && error.code !== 'DOCUMENT_NOT_FOUND' && !/document.*(?:not exist|not found)/i.test(error.message || '')) throw error; }
@@ -249,6 +292,6 @@ exports.main = async () => {
       if (written) updated++;
     } catch (error) { failed++; }
   }
-  const push = await pushAll(seasons.data, plotMap, today, tomorrow).catch(e => ({ weather: 0, alert: 0, task: 0, errs: ['pushAll: ' + String(e).slice(0, 120)] }));
+  const push = await pushAll(seasons, plotMap, today, tomorrow).catch(e => ({ weather: 0, alert: 0, task: 0, errs: ['pushAll: ' + String(e).slice(0, 120)] }));
   return { ok: failed === 0 && !push.errs.length, plots: plotIds.length, updated, failed, push };
 };

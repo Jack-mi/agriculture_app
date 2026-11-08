@@ -15,6 +15,14 @@ function read(p) { return fs.readFileSync(p, 'utf8'); }
 
 const app = JSON.parse(read(path.join(ROOT, 'app.json')));
 const pages = app.pages || [];
+const modalSources = new Set(['app.js', 'utils/advisor-runtime.js', ...pages.map(page => page + '.js'), 'components/keypad/keypad.js', 'components/advisor-panel/advisor-panel.js']);
+modalSources.forEach(relative => {
+  const filename = path.join(ROOT, relative);
+  if (!fs.existsSync(filename)) return;
+  for (const match of read(filename).matchAll(/\b(confirmText|cancelText)\s*:\s*(['"])([^'"\r\n]*)\2/g)) {
+    if (Array.from(match[3]).length > 4) errors.push(`${relative} ${match[1]} 超过原生4字符限制：${match[3]}`);
+  }
+});
 
 // 1) 文件齐不齐
 pages.forEach(rel => {
@@ -76,8 +84,10 @@ pages.forEach(rel => {
   const jsPath = path.join(ROOT, rel + '.js');
   const wxmlPath = path.join(ROOT, rel + '.wxml');
   if (!fs.existsSync(jsPath) || !fs.existsSync(wxmlPath)) return;
-  const js = read(jsPath);
-  const wxml = read(wxmlPath);
+  let js = read(jsPath);
+  let wxml = read(wxmlPath);
+  if (js.includes('advisor-runtime.js')) js += '\n' + read(path.join(ROOT, 'utils/advisor-runtime.js'));
+  if (wxml.includes('advisor-template.wxml')) wxml += '\n' + read(path.join(ROOT, 'utils/advisor-template.wxml'));
   // 去掉注释和 require('...') 里的路径，避免把注释里的 store.js 当成方法调用
   const code = js
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -106,9 +116,11 @@ pages.forEach(rel => {
 });
 
 // 组件同理（只查方法）
-['components/keypad/keypad'].forEach(rel => {
-  const js = read(path.join(ROOT, rel + '.js'));
-  const wxml = read(path.join(ROOT, rel + '.wxml'));
+['components/keypad/keypad', 'components/advisor-panel/advisor-panel'].forEach(rel => {
+  let js = read(path.join(ROOT, rel + '.js'));
+  let wxml = read(path.join(ROOT, rel + '.wxml'));
+  if (js.includes('advisor-runtime.js')) js += '\n' + read(path.join(ROOT, 'utils/advisor-runtime.js'));
+  if (wxml.includes('advisor-template.wxml')) wxml += '\n' + read(path.join(ROOT, 'utils/advisor-template.wxml'));
   const handlers = new Set();
   const re = /\b(?:bind|catch)[:]?([a-zA-Z]+)\s*=\s*"([^"{}]+)"/g;
   let m;
@@ -119,7 +131,7 @@ pages.forEach(rel => {
   });
 });
 
-console.log(`检查 ${pages.length} 个页面 + keypad 组件`);
+console.log(`检查 ${pages.length} 个页面 + keypad / advisor-panel 组件及共用模板`);
 if (warns.length) console.log('警告：\n  ' + warns.join('\n  '));
 if (errors.length) {
   console.log(`\n✖ 发现 ${errors.length} 个问题：`);

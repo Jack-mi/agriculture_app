@@ -6,6 +6,7 @@
 // 注意：wx.requestSubscribeMessage 必须由用户点击触发（基础库 2.8.2+），
 // 所以这里只暴露 ask()，由横幅/设置项的 bindtap 调用，不做 onShow 自动弹。
 const sync = require('./sync.js');
+const auth = require('./auth.js');
 
 const TMPL = {
   weather: 'uBHxIQ4wSvJUk3OlAjrc-6i9S2nCzsyVmz5AobkEY4o', // 天气提醒
@@ -28,33 +29,60 @@ function needKinds(subs, buffer) {
 // 今天是否已经请用户订阅过（弹窗一天最多一次，不烦人；纯函数，可单测）
 function askedToday(lastAsk, today) { return !!lastAsk && lastAsk === today; }
 
-function markAsked(today) { try { wx.setStorageSync(ASK_KEY, today); } catch (e) {} }
-function lastAsk() { try { return wx.getStorageSync(ASK_KEY) || ''; } catch (e) { return ''; } }
+function markAsked(today) { wx.setStorageSync(ASK_KEY + '_' + auth.requireSession().openid, today); }
+function lastAsk() { try { return wx.getStorageSync(ASK_KEY + '_' + auth.requireSession().openid) || ''; } catch (e) { return ''; } }
 
 // 首页横幅是否该出现：有地在种 + 有类目低于水位 + 今天没弹过
 function shouldShowBanner(hasPlots, today) {
-  if (!hasPlots) return false;
+  if (!auth.isAuthenticated() || !hasPlots) return false;
   if (askedToday(lastAsk(), today)) return false;
   return needKinds(credits()).length > 0;
 }
 
-// 弹订阅面板（用户点击触发）。accepted 的类目逐条 +1 额度上报云端。
-// 返回 { accepted: [kind], rejected: [kind] }；面板调起失败也按全拒绝处理。
+// User gestures open the panel directly; all accepted templates share one receipt.
+let asking;
 function ask(kinds, today) {
-  const list = (kinds && kinds.length ? kinds : KINDS).filter(k => TMPL[k]);
-  markAsked(today || new Date().toISOString().slice(0, 10));
-  return new Promise(resolve => {
+  let snapshot;
+  try { snapshot = auth.requireSession(); } catch (error) { return Promise.reject(error); }
+  if (asking && asking.generation === snapshot.generation) return asking.promise;
+  const list = Array.from(new Set((kinds && kinds.length ? kinds : KINDS).filter(k => TMPL[k])));
+  const registrationId = 'sub_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2);
+  const promise = new Promise(resolve => {
     wx.requestSubscribeMessage({
       tmplIds: list.map(k => TMPL[k]),
-      success: res => {
+      success: async res => {
         const accepted = list.filter(k => res[TMPL[k]] === 'accept');
         const rejected = list.filter(k => res[TMPL[k]] !== 'accept');
-        accepted.forEach(k => sync.subInc(k, 1));
-        resolve({ accepted, rejected });
+        try {
+          auth.check(snapshot);
+          markAsked(today || new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10));
+          if (accepted.length) await sync.registerSubscriptions(accepted, registrationId);
+          auth.check(snapshot);
+          resolve({ accepted, rejected, status: accepted.length ? 'registered' : 'rejected', schedulerEnabled: false });
+        } catch (error) {
+          resolve({ accepted, rejected, status: error.code === 'account_changed' ? 'failed' : 'pending', reason: error.code || 'storage', schedulerEnabled: false });
+        }
       },
-      fail: error => { require('./diagnostics.js').report('subscription.request', error); resolve({ accepted: [], rejected: list }); }
+      fail: error => {
+        try { auth.check(snapshot); } catch (changed) { return resolve({ accepted: [], rejected: [], status: 'failed', reason: 'account_changed', schedulerEnabled: false }); }
+        require('./diagnostics.js').report('subscription.request', error);
+        const reason = error.errCode === 20004 ? 'switch_off' : 'subscription_failed';
+        resolve({ accepted: [], rejected: [], status: 'failed', reason, schedulerEnabled: false });
+      }
     });
   });
+  const operation = { generation: snapshot.generation, promise: null };
+  operation.promise = promise.finally(() => { if (asking === operation) asking = null; });
+  asking = operation;
+  return operation.promise;
 }
 
-module.exports = { TMPL, KINDS, BUFFER, needKinds, askedToday, shouldShowBanner, ask, credits };
+function feedback(result) {
+  if (result.status === 'registered') return '授权已登记，自动推送暂未开启';
+  if (result.status === 'pending') return '微信已授权，登记待重试';
+  if (result.reason === 'switch_off') return '微信提醒总开关关闭，请在小程序设置中开启';
+  if (result.status === 'failed') return '订阅调用失败，请重试';
+  return '本次未允许提醒，不影响其他功能';
+}
+
+module.exports = { TMPL, KINDS, BUFFER, needKinds, askedToday, shouldShowBanner, ask, credits, feedback };

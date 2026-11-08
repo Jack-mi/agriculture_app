@@ -1,3 +1,4 @@
+const { authenticate, clientFixture } = require('./account-test-db');
 // 收支闭环 / 欠款 / 库存 / 周期账 / 回收站 / 预算 / 资金账户 / 资产负债（node --test miniprogram/tests/*.test.js）
 const test = require('node:test');
 const assert = require('node:assert');
@@ -6,12 +7,13 @@ const mem = {};
 global.wx = { getStorageSync: k => mem[k], setStorageSync: (k, v) => { mem[k] = v; } };
 global.getApp = () => null;
 
+authenticate();
 const store = require('../utils/store.js');
 const stats = require('../utils/stats.js');
 const C = require('../utils/const.js');
 const U = require('../utils/util.js');
 
-function reset() { Object.keys(mem).forEach(k => delete mem[k]); store.replaceAll({}); }
+function reset() { Object.keys(mem).forEach(k => delete mem[k]); authenticate(); store.replaceAll({ _owner: wx.getStorageSync('guyuji_openid'),}); }
 function seed() {
   reset();
   store.plots.save({ id: 'pa', name: '村东大块', area: 52 });
@@ -179,11 +181,12 @@ test('周期账：按月/季/年/周到期，fire 后不再重复到期', () => 
   assert.strictEqual(store.recurring.dueOn(store.recurring.get(w.id), '2026-11-09'), false);
   // 待记列表：只有真正到期的才进来
   store.recurring.save({ name: '农资贷款', freq: 'month', day: 5, cat: 'asset', startAt: '2026-01-01' });
-  assert.strictEqual(stats.recurringDue('2026-11-02').length, 0, 'day=5 的没到 11-05');
+  assert.strictEqual(stats.recurringDue('2026-11-02').filter(item => item.dueDate === '2026-11-02').length, 0, 'day=5 的没到 11-05；历史漏期待补不被清掉');
   const due = stats.recurringDue('2026-11-05');
-  assert.strictEqual(due.length, 1);
-  assert.strictEqual(due[0].freqName, '每月');
-  assert.strictEqual(due[0].dirName, '支出');
+  assert.strictEqual(due.filter(item => item.dueDate === '2026-11-05').length, 1);
+  assert.ok(due.some(item => item.late && item.dueDate < '2026-11-05'));
+  assert.strictEqual(due.find(item => item.dueDate === '2026-11-05').freqName, '每月');
+  assert.strictEqual(due.find(item => item.dueDate === '2026-11-05').dirName, '支出');
 });
 
 // ---------- 回收站 ----------

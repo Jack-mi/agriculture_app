@@ -29,6 +29,8 @@
 // 删除采用墓碑机制：本地物理清除 + outbox 里的 remove 条目广播到云端。
 const U = require('./util.js');
 const C = require('./const.js');
+const auth = require('./auth.js');
+const businessDomain = require('./business-domain.js');
 const KEY = 'guyuji_db_v1';
 const OUTBOX_KEY = 'guyuji_outbox';
 
@@ -36,6 +38,7 @@ let cache = null;
 let persisted = null;
 let storageFailed = false;
 let cacheOwner = null;
+let domainCommit = false;
 
 function account() { return wx.getStorageSync('guyuji_openid') || ''; }
 function accountError() { const error = new Error('account_changed'); error.code = 'account_changed'; return error; }
@@ -43,7 +46,7 @@ function hasLocal(data) {
   if (!data) return false;
   if (['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory'].some(name => (data[name] || []).length)) return true;
   if (Object.keys(data.weather || {}).some(key => Object.keys(data.weather[key] || {}).length)) return true;
-  if ((data._outbox || []).length || (data._sync && ((data._sync.dead || []).length || (data._sync.conflicts || []).length))) return true;
+  if ((data._outbox || []).length || (data._commandJournal || []).some(entry => entry.status !== 'cloudApplied') || (data._sync && ((data._sync.dead || []).length || (data._sync.conflicts || []).length))) return true;
   const normalized = migrate(copy(Object.assign(empty(), data)), true);
   return tagFields(migrate(empty(), true).tags, normalized.tags).length > 0;
 }
@@ -85,6 +88,7 @@ function writeLedger(ledger) {
   }
 }
 function commit(data, owner) {
+  auth.requireSession();
   if (account() !== owner) throw accountError();
   const ledger = ledgerState();
   if (owner) ledger.accounts[owner] = copy(data);
@@ -98,23 +102,26 @@ function sources(ledger) {
   return result;
 }
 function localSources() {
-  return sources(ledgerState()).map(item => ({ key: item.key, version: item.key + ':' + (item.data.updatedAt || 0), plots: (item.data.plots || []).length, costs: (item.data.costs || []).length, logs: (item.data.logs || []).length, pending: (item.data._outbox || []).length + (item.data._sync && item.data._sync.dead || []).length }));
+  auth.requireSession();
+  const reviewed = db()._localReviewed || [];
+  return sources(ledgerState()).map(item => ({ key: item.key, version: item.key + ':' + (item.data.updatedAt || 0), updatedAt: item.data.updatedAt || 0, schemaVersion: item.data.ver || 1, kept: reviewed.includes(item.key + ':' + (item.data.updatedAt || 0)), plots: (item.data.plots || []).length, seasons: (item.data.seasons || []).length, costs: (item.data.costs || []).length, logs: (item.data.logs || []).length, pending: (item.data._outbox || []).length + (item.data._sync && item.data._sync.dead || []).length }));
 }
 function ownershipPending() {
   if (!account()) return false;
   const reviewed = db()._localReviewed || [];
   return localSources().some(item => !reviewed.includes(item.version));
 }
-function keepLocal(owner) {
+function keepLocal(owner, key) {
   if (!owner || account() !== owner) throw accountError();
   const next = copy(db());
-  next._localReviewed = localSources().map(item => item.version);
+  next._localReviewed = Array.from(new Set((next._localReviewed || []).concat(localSources().filter(item => !key || item.key === key).map(item => item.version))));
   commit(next, owner);
   cache = next;
   persisted = copy(next);
   clearStorageError();
 }
 function claimLocal(key, owner, expectedVersion) {
+  auth.requireSession();
   if (!owner || account() !== owner) throw accountError();
   const ledger = ledgerState();
   const source = sources(ledger).find(item => item.key === key);
@@ -145,6 +152,96 @@ function claimLocal(key, owner, expectedVersion) {
   persisted = copy(next);
   clearStorageError();
 }
+function readLocalSource(key) {
+  auth.requireSession();
+  const source = sources(ledgerState()).find(item => item.key === key);
+  if (!source) throw new Error('local_source_changed');
+  return copy(source.data);
+}
+function importContent(value, omitId = false) {
+  if (Array.isArray(value)) return value.map(importContent);
+  if (!value || typeof value !== 'object') return value;
+  const result = {};
+  Object.keys(value).sort().forEach(key => {
+    if (!(omitId && key === 'id') && !['_id', '_openid', '_owner', 'createdAt', 'updatedAt', 'syncRevision', 'audit', 'localPath', 'uploadFailed'].includes(key)) result[key] = importContent(value[key]);
+  });
+  return result;
+}
+function previewLocalSource(key, owner) {
+  auth.requireSession();
+  if (account() !== owner) throw accountError();
+  const source = sources(ledgerState()).find(item => item.key === key);
+  if (!source) throw new Error('local_source_changed');
+  const incoming = prepare(source.data, owner), current = db();
+  const rows = [], conflicts = [];
+  function add(col, id, local, old) {
+    // Old tombstones and deletion queues never become current-account deletions.
+    if (local && local.deletedAt) return;
+    if (old !== undefined && same(importContent(local), importContent(old))) return;
+    const row = { key: col + ':' + id, col, id, source: copy(local), current: copy(old) };
+    rows.push(row);
+    if (old !== undefined) { row.reason = 'same_id'; conflicts.push(row); }
+    else if (['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory'].includes(col)) {
+      const duplicate = current[col].find(record => !record.deletedAt && same(importContent(record, true), importContent(local, true)));
+      if (duplicate) { row.reason = 'duplicate'; row.duplicateId = duplicate.id; row.current = copy(duplicate); conflicts.push(row); }
+    }
+  }
+  ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory'].forEach(col => incoming[col].forEach(record => add(col, record.id, record, recordOf(current, col, record.id))));
+  Object.keys(incoming.weather).forEach(plot => Object.keys(incoming.weather[plot]).forEach(date => {
+    const id = weatherId(plot, date); add('weather', id, incoming.weather[plot][date], recordOf(current, 'weather', id));
+  }));
+  const defaults = prepare(empty(), owner).tags;
+  tagFields(defaults, incoming.tags).forEach(field => add('tags', field, incoming.tags[field], current.tags[field]));
+  return { key, owner, version: key + ':' + (source.data.updatedAt || 0), snapshot: JSON.stringify(current), sourceSnapshot: JSON.stringify(source.data), rows, conflicts };
+}
+function mergeLocalSource(preview, choices) {
+  auth.requireSession();
+  const fresh = previewLocalSource(preview.key, preview.owner);
+  if (fresh.snapshot !== preview.snapshot || fresh.sourceSnapshot !== preview.sourceSnapshot) throw new Error('local_source_changed');
+  if (fresh.conflicts.some(row => !['current', 'source'].includes((choices || {})[row.key]))) throw new Error('local_import_conflict');
+  const before = copy(db()), next = copy(before), ledger = ledgerState();
+  fresh.rows.forEach(row => {
+    if ((choices || {})[row.key] === 'current') return;
+    if (row.col === 'tags') next.tags[row.id] = copy(row.source);
+    else if (row.col === 'weather') {
+      const split = row.id.indexOf('@'), plot = row.id.slice(0, split);
+      (next.weather[plot] || (next.weather[plot] = {}))[row.id.slice(split + 1)] = copy(row.source);
+    } else {
+      next[row.col] = next[row.col].filter(item => item.id !== row.id).concat(copy(row.source));
+    }
+    enqueue(next, row.col, 'upsert', row.col === 'tags' ? 'tags' : row.id, before);
+  });
+  // Validate the chosen result, not just each source row in isolation.
+  const exists = (col, id) => !id || next[col].some(item => item.id === id && !item.deletedAt);
+  const changed = fresh.rows.filter(row => (choices || {})[row.key] !== 'current');
+  changed.forEach(row => {
+    const record = row.source;
+    if (row.col === 'tags') return;
+    if (row.col === 'weather' && !exists('plots', row.id.slice(0, row.id.indexOf('@')))) throw new Error('local_import_reference');
+    if (record.plotId && !exists('plots', record.plotId) || record.seasonId && !exists('seasons', record.seasonId) || record.logId && !exists('logs', record.logId) || (record.allocations || []).some(item => !exists('seasons', item.seasonId))) throw new Error('local_import_reference');
+    (record.attachments || []).forEach(item => {
+      if (item.fileID && !(row.reason !== 'duplicate' && row.current && row.current.attachments || []).some(existing => existing.fileID === item.fileID)) {
+        if (!item.localPath) throw new Error('local_attachment_unavailable');
+        const attachment = next.costs.find(cost => cost.id === row.id).attachments.find(value => value.fileID === item.fileID);
+        delete attachment.fileID;
+      }
+    });
+  });
+  // Enqueue only the validated, account-owned attachment representation.
+  changed.filter(row => row.col === 'costs').forEach(row => {
+    next._outbox = next._outbox.filter(item => item.col !== 'costs' || item.id !== row.id);
+    enqueue(next, row.col, 'upsert', row.id, before);
+  });
+  next.updatedAt = Math.max(Date.now(), before.updatedAt + 1);
+  ledger.archives = ledger.archives || [];
+  ledger.archives.push({ source: preview.key, owner: preview.owner, at: Date.now(), data: JSON.parse(fresh.sourceSnapshot), targetBefore: before, choices: copy(choices || {}) });
+  if (preview.key === 'legacy') ledger.legacyClaim = { owner: preview.owner, at: Date.now() };
+  else ledger.guest = null;
+  ledger.accounts[preview.owner] = next;
+  writeLedger(ledger);
+  cache = next; persisted = copy(next); cacheOwner = preview.owner;
+  clearStorageError();
+}
 function discardAccount(owner) {
   if (!owner || account() !== owner) throw accountError();
   const next = prepare(empty(), owner);
@@ -153,6 +250,18 @@ function discardAccount(owner) {
   cacheOwner = owner;
   persisted = copy(next);
   clearStorageError();
+}
+
+function archiveAccount(owner) {
+  if (auth.requireSession(true).openid !== owner) throw accountError();
+  const ledger = ledgerState();
+  if (ledger.accounts[owner]) {
+    ledger.archives = ledger.archives || [];
+    ledger.archives.push({ source: 'deleted-account', owner, at: Date.now(), data: copy(ledger.accounts[owner]) });
+    delete ledger.accounts[owner];
+    writeLedger(ledger);
+  }
+  cache = null; persisted = null; cacheOwner = null;
 }
 
 function copy(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
@@ -229,7 +338,8 @@ function notify(col, op, id) {
 function weatherId(plotId, date) { return plotId + '@' + date; }
 
 function db() {
-  const owner = account();
+  if (!['authenticated', 'closing', 'deleted'].includes(auth.state().status)) return prepare(empty(), '');
+  const owner = auth.requireView().openid;
   if (cache && cacheOwner === owner) return cache;
   const ledger = ledgerState();
   const data = owner ? ledger.accounts[owner] : ledger.guest;
@@ -277,6 +387,7 @@ function migrate(cache, preserveTrash) {
   });
   if (!Array.isArray(cache.tags.income)) cache.tags.income = C.INCOME_CATS.map(c => c.name);
   if (!Array.isArray(cache.tags.stock)) cache.tags.stock = [];
+  cache.tags.stock = cache.tags.stock.map(item => Object.assign({}, item, { id: item.id || 'stock_' + businessDomain.fingerprint({ name: item.name, unit: item.unit }) }));
   if (!Array.isArray(cache.tags.recurring)) cache.tags.recurring = [];
   if (cache.tags.stockInit === undefined) cache.tags.stockInit = false;
   if (cache.tags.logStock === undefined) cache.tags.logStock = true;
@@ -289,13 +400,14 @@ function migrate(cache, preserveTrash) {
 function purgeExpired(cache) {
   const cut = Date.now() - TRASH_DAYS * 86400000;
   const pending = (cache._outbox || []).concat((cache._sync && cache._sync.dead) || []);
-  ['costs', 'logs'].forEach(k => { cache[k] = cache[k].filter(x => !x.deletedAt || x.deletedAt > cut || pending.some(entry => entry.col === k && entry.id === x.id)); });
+  ['costs', 'logs'].forEach(k => { cache[k] = cache[k].filter(x => x.deletedWithSeason || !x.deletedAt || x.deletedAt > cut || pending.some(entry => entry.col === k && entry.id === x.id)); });
 }
 
 function save(opts) {
+  auth.requireSession();
   const d = db();
   const before = persisted || empty();
-  if (!(opts && opts.silent)) {
+  if (!(opts && opts.silent) && !domainCommit) {
     const fields = tagFields(before.tags, d.tags);
     if (fields.length) {
       d.tags.updatedAt = Math.max(Date.now(), ((before.tags || {}).updatedAt || 0) + 1);
@@ -340,6 +452,7 @@ function save(opts) {
 }
 
 function replaceAll(data) {
+  auth.requireSession();
   const owner = account();
   if (data && data._owner !== undefined && data._owner !== owner) throw accountError();
   if (owner && hasLocal(data) && data._owner !== owner) throw new Error('local_owner_required');
@@ -352,6 +465,7 @@ function replaceAll(data) {
 }
 
 function updateSync(change) {
+  auth.requireSession();
   const data = db();
   change(data, syncState(data));
   save({ silent: true });
@@ -405,8 +519,11 @@ function softRemove(list, id) {
   return it;
 }
 function restoreItem(list, id) {
+  if (list === 'seasons') return seasons.restore(id);
   const it = get(list, id);
   if (!it) return null;
+  if (it.deletedWithSeason) throw new Error('restore_season_first');
+  if (it.deletedAt && Date.now() - it.deletedAt >= TRASH_DAYS * 86400000) throw new Error('restore_expired');
   delete it.deletedAt;
   pushAudit(it, '恢复', '', '');
   it.updatedAt = Date.now();
@@ -417,13 +534,14 @@ function restoreItem(list, id) {
 // 回收站里所有软删记录（跨 costs / logs），倒序
 function trashRows() {
   const rows = [];
-  [['costs', '账目'], ['logs', '记事']].forEach(kv => {
-    db()[kv[0]].filter(x => x.deletedAt).forEach(x => {
+  [['costs', '账目'], ['logs', '记事'], ['seasons', '种植季']].forEach(kv => {
+    db()[kv[0]].filter(x => x.deletedAt && !x.deletedWithSeason).forEach(x => {
       const daysLeft = Math.max(0, TRASH_DAYS - Math.floor((Date.now() - x.deletedAt) / 86400000));
       let title = kv[1];
       if (kv[0] === 'costs') title = C.catOf(x.cat).name + ' · ' + (x.sub || '') + ' ¥' + U.money(allocTotal(x));
+      else if (kv[0] === 'seasons') title = (plots.get(x.plotId) || {}).name + ' · ' + C.cropOf(x.crop).name + ' · ' + x.sowDate;
       else title = '记事：' + ((x.ops || []).join('、') || x.text || '');
-      rows.push({ col: kv[0], kind: kv[1], id: x.id, title, at: x.deletedAt, daysLeft, dateText: U.cnDate(x.date) });
+      rows.push({ col: kv[0], kind: kv[1], id: x.id, title, at: x.deletedAt, daysLeft, dateText: U.cnDate(x.date || x.sowDate), linkedCount: kv[0] === 'seasons' ? db().logs.concat(db().tasks).filter(item => item.deletedWithSeason === x.id).length : 0 });
     });
   });
   return rows.sort((a, b) => b.at - a.at);
@@ -439,11 +557,12 @@ function pushAudit(obj, action, from, to) {
 }
 
 // 一笔账的分摊合计（= 整笔金额）
-function allocTotal(c) { return Math.round(allocOf(c).reduce((a, x) => a + x.amount, 0) * 100) / 100; }
+function allocTotal(c) { return c && c.allocationLedger ? businessDomain.totalCents(c) / 100 : Math.round(allocOf(c).reduce((a, x) => a + x.amount, 0) * 100) / 100; }
 
 // ---------- 成本分摊归一化 ----------
 // 旧记录 {seasonId, amount} 视为 [{seasonId, amount}]；amount 恒等于分摊合计
 function allocOf(c) {
+  if (c && Array.isArray(c.allocationLedger)) return businessDomain.activeAllocations(c);
   if (Array.isArray(c.allocations) && c.allocations.length) {
     return c.allocations.filter(a => a && a.seasonId && (+a.amount || 0) > 0)
       .map(a => ({ seasonId: a.seasonId, amount: +a.amount }));
@@ -520,26 +639,142 @@ const plots = {
 
 // ---------- 种植季 ----------
 const seasons = {
-  all() { return db().seasons.slice().sort((a, b) => (b.sowDate > a.sowDate ? 1 : -1)); },
+  all() { return db().seasons.filter(season => !season.deletedAt).sort((a, b) => (b.sowDate > a.sowDate ? 1 : -1)); },
   growing() { return seasons.all().filter(s => s.status === 'growing'); },
   byPlot(plotId) { return seasons.all().filter(s => s.plotId === plotId); },
   current(plotId) { return seasons.byPlot(plotId).find(s => s.status === 'growing'); },
-  get(id) { return get('seasons', id); },
-  save(s) { if (!s.status) s.status = 'growing'; return upsert('seasons', s, 'season'); },
+  get(id) { const season = get('seasons', id); return season && !season.deletedAt ? season : undefined; },
+  save(s) {
+    const previous = s.id && get('seasons', s.id);
+    const status = s.status || previous && previous.status || 'growing';
+    const plotId = s.plotId || previous && previous.plotId;
+    if (status === 'growing' && seasons.growing().some(season => season.plotId === plotId && season.id !== s.id)) throw new Error('growing_season_conflict');
+    return upsert('seasons', Object.assign({}, s, { status }), 'season');
+  },
   remove(id) {
     const d = db();
-    const cids = dropAllocations(d, [id]);
-    const lids = d.logs.filter(l => l.seasonId === id).map(l => l.id);
-    const tids = d.tasks.filter(t => t.seasonId === id).map(t => t.id);
-    d.seasons = d.seasons.filter(s => s.id !== id);
-    d.logs = d.logs.filter(l => l.seasonId !== id);
-    d.tasks = d.tasks.filter(t => t.seasonId !== id);
+    const season = get('seasons', id);
+    if (!season || season.deletedAt) return null;
+    if (d.costs.some(cost => cost.allocationLedger && cost.allocationLedger.some(item => item.seasonId === id) || !cost.deletedAt && isIncome(cost) && cost.cat === 'grain' && Array.isArray(cost.saleQtyAllocations) && allocOf(cost).some(item => item.seasonId === id))) return executeBusiness('season.remove', { seasonId: id });
+    const stamp = Date.now();
+    season.deletionInfo = { version: 1, shares: [] };
+    d.costs.filter(cost => !cost.deletedAt).forEach(cost => {
+      const allocations = allocOf(cost);
+      const own = allocations.filter(allocation => allocation.seasonId === id);
+      if (!own.length) return;
+      const total = allocTotal(cost);
+      const shareAmount = own.reduce((sum, allocation) => sum + allocation.amount, 0);
+      const paidShare = cost.debt && total ? Math.round((+cost.debt.paidAmount || 0) * shareAmount / total * 100) / 100 : 0;
+      season.deletionInfo.shares.push({ costId: cost.id, allocations: own, paidAmount: paidShare, saleQtyAllocations: (cost.saleQtyAllocations || []).filter(allocation => allocation.seasonId === id) });
+      const rest = allocations.filter(allocation => allocation.seasonId !== id);
+      cost.originalTotal = cost.originalTotal || allocTotal(cost);
+      if (rest.length) {
+        cost.allocations = rest;
+        cost.amount = rest.reduce((total, allocation) => total + Math.round(allocation.amount * 100), 0) / 100;
+        cost.seasonId = rest[0].seasonId;
+        if (cost.debt) cost.debt = Object.assign({}, cost.debt, { paidAmount: Math.max(0, Math.round(((+cost.debt.paidAmount || 0) - paidShare) * 100) / 100) });
+        if (cost.saleQtyAllocations) cost.saleQtyAllocations = cost.saleQtyAllocations.filter(allocation => allocation.seasonId !== id);
+      } else {
+        cost.deletedAt = stamp;
+        cost.deletedWithSeason = id;
+      }
+      cost.updatedAt = stamp;
+    });
+    ['logs', 'tasks'].forEach(collection => d[collection].filter(item => item.seasonId === id && !item.deletedAt).forEach(item => {
+      item.deletedAt = stamp; item.deletedWithSeason = id; item.updatedAt = stamp;
+    }));
+    season.deletedAt = stamp;
+    season.updatedAt = stamp;
     save();
-    tids.forEach(x => notify('tasks', 'remove', x));
-    cids.removed.forEach(x => notify('costs', 'remove', x));
-    cids.updated.forEach(x => notify('costs', 'upsert', x));
-    lids.forEach(x => notify('logs', 'remove', x));
-    notify('seasons', 'remove', id);
+    return season;
+  },
+  restore(id) {
+    const season = get('seasons', id);
+    if (!season || !season.deletedAt) return null;
+    if (season.deletionInfo && season.deletionInfo.version === 2) return executeBusiness('season.restore', { seasonId: id });
+    if (Date.now() - season.deletedAt >= TRASH_DAYS * 86400000) throw new Error('restore_expired');
+    if (!plots.get(season.plotId)) throw new Error('restore_plot_missing');
+    if (season.status === 'growing' && seasons.current(season.plotId)) throw new Error('growing_season_conflict');
+    const shares = season.deletionInfo && season.deletionInfo.shares || [];
+    shares.forEach(share => {
+      const cost = get('costs', share.costId);
+      const linkedSeason = cost && cost.deletedWithSeason && get('seasons', cost.deletedWithSeason);
+      if (!cost || cost.deletedAt && cost.deletedWithSeason !== id && !(linkedSeason && linkedSeason.deletedAt)) throw new Error('restore_cost_conflict');
+      if (!cost.deletedWithSeason && allocOf(cost).some(allocation => allocation.seasonId === id)) throw new Error('restore_allocation_conflict');
+    });
+    shares.forEach(share => {
+      const cost = get('costs', share.costId);
+      const isolated = !!cost.deletedWithSeason;
+      const allocations = isolated ? share.allocations : allocOf(cost).concat(share.allocations);
+      cost.allocations = allocations;
+      cost.amount = allocations.reduce((total, allocation) => total + Math.round(allocation.amount * 100), 0) / 100;
+      cost.seasonId = allocations[0].seasonId;
+      if (cost.debt) cost.debt = Object.assign({}, cost.debt, { paidAmount: isolated ? +share.paidAmount || 0 : Math.round(((+cost.debt.paidAmount || 0) + (+share.paidAmount || 0)) * 100) / 100 });
+      if (isolated && Array.isArray(cost.saleQtyAllocations)) cost.saleQtyAllocations = share.saleQtyAllocations || [];
+      else if ((share.saleQtyAllocations || []).length) cost.saleQtyAllocations = (cost.saleQtyAllocations || []).concat(share.saleQtyAllocations);
+      delete cost.deletedAt; delete cost.deletedWithSeason;
+      cost.updatedAt = Date.now();
+    });
+    ['logs', 'tasks'].forEach(collection => db()[collection].filter(item => item.deletedWithSeason === id).forEach(item => {
+      delete item.deletedAt; delete item.deletedWithSeason; item.updatedAt = Date.now();
+    }));
+    delete season.deletedAt; delete season.deletionInfo;
+    season.updatedAt = Date.now();
+    save();
+    return season;
+  },
+  purge(id) {
+    const season = get('seasons', id);
+    if (!season || !season.deletedAt) throw new Error('delete_season_first');
+    if (season.deletionInfo && season.deletionInfo.version === 2) return executeBusiness('season.purge', { seasonId: id });
+    db().costs = db().costs.filter(cost => {
+      if (cost.deletedWithSeason !== id) return true;
+      const owner = db().seasons.find(other => other.id !== id && other.deletedAt && ((other.deletionInfo || {}).shares || []).some(share => share.costId === cost.id));
+      if (!owner) return false;
+      cost.deletedWithSeason = owner.id;
+      cost.updatedAt = Date.now();
+      return true;
+    });
+    ['logs', 'tasks'].forEach(collection => { db()[collection] = db()[collection].filter(item => item.deletedWithSeason !== id); });
+    db().seasons = db().seasons.filter(item => item.id !== id);
+    save();
+  },
+  saveHarvest(id, change, income) {
+    const season = seasons.get(id);
+    if (!season) throw new Error('season_missing');
+    const patch = Object.assign({}, season, change, { status: 'done' });
+    if (!(+patch.yieldJin > 0)) throw new Error('invalid_yield');
+    let cost = null;
+    if (income) {
+      const linkedId = income.id || season.saleCostId || '';
+      const previous = linkedId ? costs.get(linkedId) : null;
+      if (linkedId && (!previous || previous.deletedAt || !isIncome(previous) || previous.cat !== 'grain' || !allocOf(previous).some(allocation => allocation.seasonId === id))) throw new Error('harvest_income_link_invalid');
+      if (previous && allocOf(previous).some(allocation => allocation.seasonId !== id)) throw new Error('harvest_income_shared_requires_review');
+      if (!linkedId && season.harvestDate && !income.confirmNew) throw new Error('harvest_income_needs_review');
+      const total = allocOf(income).reduce((sum, allocation) => sum + Math.round(allocation.amount * 100), 0) / 100;
+      if (!(total > 0) || !Number.isFinite(total)) throw new Error('invalid_harvest_income');
+      const paid = previous ? previous.debt ? (+previous.debt.paidAmount || 0) : allocTotal(previous) : 0;
+      if (total < paid - 0.005) throw new Error('paid_amount_exceeds_total');
+      cost = Object.assign({}, previous || {}, income, { id: linkedId || U.uid('cost'), dir: 'in', cat: 'grain', amount: total, seasonId: id, harvestSeasonId: id, updatedAt: Date.now() });
+      delete cost.confirmNew;
+      cost.createdAt = previous && previous.createdAt || Date.now();
+      if (previous && previous.debt) cost.debt = Object.assign({}, previous.debt, income.debt || {}, { paidAmount: paid, settled: paid >= total - 0.005 });
+      else if (previous && total > paid && income.debt) cost.debt = Object.assign({}, income.debt, { paidAmount: paid, settled: false });
+      pushAudit(cost, previous ? '更正收获收入' : '收获记收入', previous ? U.money(previous.amount) : '', U.money(total));
+      patch.saleCostId = cost.id;
+    }
+    const before = copy(db());
+    try {
+      const seasonIndex = db().seasons.findIndex(item => item.id === id);
+      patch.updatedAt = Date.now();
+      db().seasons[seasonIndex] = patch;
+      if (cost) {
+        const costIndex = db().costs.findIndex(item => item.id === cost.id);
+        if (costIndex < 0) db().costs.push(cost); else db().costs[costIndex] = cost;
+      }
+      save();
+    } catch (error) { cache = before; throw error; }
+    return { season: patch, cost };
   },
   // 品种快捷选项：本人历史用过的（按播种日倒序）在前，内置常见品种在后
   varieties(crop) {
@@ -575,7 +810,7 @@ const seasons = {
 function dirOf(c) { return c && c.dir === 'in' ? 'in' : 'out'; }
 function isIncome(c) { return dirOf(c) === 'in'; }
 // 未结清、且挂欠款的账
-function isDebtOpen(c) { return !!(c.debt && c.debt.settled !== true); }
+function isDebtOpen(c) { return c && c.settlement ? ['unpaid', 'partial'].includes(c.settlement.state) && businessDomain.remainingCents(c) > 0 : !!(c.debt && c.debt.settled !== true); }
 
 const costs = {
   dirOf,
@@ -592,7 +827,7 @@ const costs = {
   },
   income(filter) { return costs.all(c => isIncome(c) && (!filter || filter(c))); },
   expense(filter) { return costs.all(c => !isIncome(c) && (!filter || filter(c))); },
-  get(id) { return get('costs', id); },
+  get(id) { const cost = get('costs', id); return cost && !cost.deletedWithSeason ? cost : undefined; },
   allocOf,
   splitBy,
   // 按地块面积比例分摊到多个种植季
@@ -629,6 +864,7 @@ const costs = {
     const amount = allocTotal(c);
     const paid = patch && patch.amount !== undefined ? (+patch.amount || 0) : amount;
     const prev = c.debt && +c.debt.paidAmount ? +c.debt.paidAmount : 0;
+    if (!Number.isFinite(paid) || paid < 0 || paid > amount - prev + 0.005) throw new Error('invalid_settlement');
     const totalPaid = Math.round((prev + paid) * 100) / 100;
     c.debt = Object.assign({}, c.debt, {
       paidAmount: totalPaid,
@@ -662,17 +898,40 @@ const costs = {
     if (expected && (c.attachments[index].localPath !== expected.localPath || c.attachments[index].name !== expected.name || c.attachments[index].size !== expected.size)) return null;
     c.attachments[index] = Object.assign({}, c.attachments[index], { fileID });
     delete c.attachments[index].uploadFailed;
+    c.attachmentRevision = (c.attachmentRevision || 0) + 1;
     c.updatedAt = Date.now();
+    const commands = (db()._commandJournal || []).filter(entry => !['cloudApplied', 'rejected'].includes(entry.status) && entry.changes.some(change => change.collection === 'costs' && change.id === id));
+    if (commands.length) {
+      const bind = attachments => (attachments || []).forEach(attachment => { if (attachment.localPath === c.attachments[index].localPath && attachment.name === c.attachments[index].name && attachment.size === c.attachments[index].size) { attachment.fileID = fileID; delete attachment.uploadFailed; } });
+      commands.forEach(entry => {
+        const payload = entry.command.payload;
+        bind(payload.attachments);
+        if (payload.patch) bind(payload.patch.attachments);
+        if (payload.costPayload) bind(payload.costPayload.attachments);
+        if (payload.saleIntent) bind(payload.saleIntent.attachments);
+        entry.changes.filter(change => change.collection === 'costs' && change.id === id).forEach(change => { if (change.next) bind(change.next.attachments); });
+      });
+      save({ silent: true });
+      return c.attachments[index];
+    }
     save();
     notify('costs', 'upsert', id);
     return c.attachments[index];
   },
   save(c) {
     const exist = c.id ? get('costs', c.id) : null;
+    if (c.recurringId && c.recurringDate) {
+      const previousPeriod = db().costs.find(cost => !cost.deletedAt && cost.recurringId === c.recurringId && cost.recurringDate === c.recurringDate && cost.id !== c.id);
+      if (previousPeriod) return previousPeriod;
+      if (!c.id) c.id = 'recurring_' + c.recurringId + '_' + c.recurringDate;
+    }
     if (!c.dir) c.dir = exist && exist.dir ? exist.dir : 'out';
     const all = allocOf(c);
+    if (Array.isArray(c.allocations) && c.allocations.some(allocation => !allocation || !Number.isFinite(+allocation.amount) || allocation.amount < 0)) throw new Error('invalid_allocation');
+    if (new Set(all.map(allocation => allocation.seasonId)).size !== all.length) throw new Error('duplicate_allocation');
     c.allocations = all;
     c.amount = all.reduce((s, a) => s + a.amount, 0);
+    if (exist && exist.debt && (+exist.debt.paidAmount || 0) > c.amount + 0.005) throw new Error('paid_amount_exceeds_total');
     c.seasonId = all.length ? all[0].seasonId : (c.seasonId || '');
     // 可选字段：未提供时显式清掉（编辑时从"按亩计"改回"直接填"要去掉旧 calc）
     ['calc', 'expr', 'split'].forEach(k => { if (c[k] === undefined || c[k] === null || c[k] === '') c[k] = null; });
@@ -716,9 +975,9 @@ const trash = {
   count() { return trashRows().length; },
   restore(col, id) { return restoreItem(col, id); },
   // 彻底删除（单条 / 清空）
-  purge(col, id) { remove(col, id); },
+  purge(col, id) { if (col === 'seasons') return seasons.purge(id); remove(col, id); },
   empty() {
-    trashRows().forEach(r => remove(r.col, r.id));
+    trashRows().forEach(r => trash.purge(r.col, r.id));
     return true;
   }
 };
@@ -774,7 +1033,7 @@ const stock = {
     (log.materials || []).forEach(m => {
       const rate = parseFloat(m.rate);
       const it = m.name ? stock.find(m.name) : null;
-      if (!it || !(rate > 0)) return;
+      if (!it || !(rate > 0) || m.unit !== it.unit + '/亩') return;
       const qty = Math.round(rate * area * 100) / 100;
       stock.applyDelta(it.name, it.unit, -qty);
       applied.push({ name: it.name, qty });
@@ -796,6 +1055,8 @@ const accounts = {
   // 账目挂的账户 key（未指定返回 ''）
   keyOf(c) { return (c && c.account) || ''; },
   save(list) {
+    const keys = new Set((list || []).map(account => account.key));
+    if (accounts.items().some(account => !keys.has(account.key) && (db().costs.some(cost => cost.account === account.key) || recurring.items().some(item => item.account === account.key)))) throw new Error('account_in_use');
     db().tags.accounts = (list || []).filter(a => a && a.name).map((a, i) => ({
       key: a.key || ('acc' + Date.now() + i),
       name: String(a.name).trim(),
@@ -818,7 +1079,7 @@ function monthOf(r) {
 
 const recurring = {
   items() { const t = db().tags; if (!Array.isArray(t.recurring)) t.recurring = []; return t.recurring; },
-  get(id) { return recurring.items().find(x => x.id === id); },
+  get(id, date) { const rule = recurring.items().find(x => x.id === id); return date ? businessDomain.effectiveRecurring(rule, date) : rule; },
   save(r) {
     const list = recurring.items();
     const rec = Object.assign({ enabled: true, freq: 'month', dir: 'out' }, r);
@@ -832,19 +1093,13 @@ const recurring = {
   // 到期判定：起止区间内，按 freq 落到应记日；已 fire 过就跳过
   // month 语义：周 = 周几(0-6)；月 = 几号；季/年 = 落在哪个月（quarter 每 3 个月一次，从 month 起算）
   dueOn(r, date) {
+    r = businessDomain.effectiveRecurring(r, date);
     if (!r || r.enabled === false) return false;
     if (r.startAt && date < r.startAt) return false;
     if (r.endAt && date > r.endAt) return false;
-    if (r.lastFiredAt && r.lastFiredAt >= date) return false;
-    const day = +r.day || 1;
-    const d = U.parse(date);
-    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    if (r.freq === 'week') return d.getDay() === (day % 7);
-    if (r.freq === 'month') return d.getDate() === Math.min(day, lastDay);
-    const anchor = monthOf(r);
-    if (r.freq === 'quarter') return (((d.getMonth() + 1 - anchor) % 3) + 3) % 3 === 0 && d.getDate() === Math.min(day, lastDay);
-    if (r.freq === 'year') return d.getMonth() + 1 === anchor && d.getDate() === Math.min(day, lastDay);
-    return false;
+    if ((r.occurrences || []).some(item => !item.releasedAt && item.key === businessDomain.occurrenceKey(r, date))) return false;
+    if (!(r.occurrences || []).length && r.lastFiredAt && r.lastFiredAt >= date) return false;
+    return businessDomain.recurringDueDate(r, date);
   },
   // 下一次会落在哪天（从 from 起往后找，最多找 3 年）；找不到返回 ''
   nextOn(r, from) {
@@ -856,8 +1111,40 @@ const recurring = {
     }
     return '';
   },
-  dueList(date) { return recurring.items().filter(r => recurring.dueOn(r, date)); },
-  fire(id, date) { const r = recurring.get(id); if (!r) return null; return recurring.save(Object.assign({}, r, { lastFiredAt: date || U.today() })); }
+  dueList(date) { return recurring.items().filter(r => recurring.dueOn(r, date)).map(r => businessDomain.effectiveRecurring(r, date)); },
+  dueOccurrences(date) {
+    const end = date || U.today(), result = [];
+    recurring.items().filter(rule => !rule.deletedAt && rule.enabled !== false).forEach(rule => {
+      const start = rule.startAt || end;
+      const seen = new Set((rule.occurrences || []).filter(item => !item.releasedAt).map(item => item.key));
+      U.range(start, rule.endAt && rule.endAt < end ? rule.endAt : end).forEach(day => {
+        const key = businessDomain.occurrenceKey(rule, day);
+        if (seen.has(key) || !(rule.occurrences || []).length && rule.lastFiredAt && day <= rule.lastFiredAt || !businessDomain.recurringDueDate(rule, day)) return;
+        result.push(Object.assign({}, businessDomain.effectiveRecurring(rule, day), { occurrenceKey: key, dueDate: day, late: day < end }));
+        seen.add(key);
+      });
+    });
+    return result.sort((left, right) => left.dueDate.localeCompare(right.dueDate));
+  },
+  fire(id, date) {
+    const item = recurring.get(id);
+    const stamp = date || U.today();
+    if (!item || item.lastFiredAt >= stamp) return item || null;
+    if (item.frequency) {
+      const cost = db().costs.find(record => record.recurringId === id && record.recurringDate === stamp);
+      if (!cost) return null;
+      businessDomain.advanceRecurring(item, cost, stamp, 'legacy:' + cost.id);
+      save(); return item;
+    }
+    const patch = { lastFiredAt: stamp };
+    if (item.installment) {
+      const installment = Object.assign({}, item.installment, { index: item.installment.index + 1 });
+      const cents = Math.round(installment.total * 100);
+      const regular = Math.floor(cents / installment.periods);
+      Object.assign(patch, { installment, enabled: installment.index <= installment.periods, amount: (installment.index === installment.periods ? cents - regular * (installment.periods - 1) : regular) / 100 });
+    }
+    return recurring.save(Object.assign({}, item, patch));
+  }
 };
 
 // ---------- 品种 / 整地情况（用户可自选，挂在 tags 单文档里，不新增云端集合） ----------
@@ -865,20 +1152,22 @@ const recurring = {
 const varieties = {
   list(crop) {
     const t = db().tags;
-    if (!t.variety || typeof t.variety !== 'object') t.variety = {};
-    if (!Array.isArray(t.variety[crop])) t.variety[crop] = (C.VARIETIES[crop] || []).slice();
-    return t.variety[crop];
+    return t.variety && Array.isArray(t.variety[crop]) ? t.variety[crop] : (C.VARIETIES[crop] || []).slice();
   },
   add(crop, name) {
     name = String(name || '').trim().slice(0, 20);
     if (!name) return varieties.list(crop);
     const list = varieties.list(crop);
     if (list.indexOf(name) < 0) list.push(name);
+    const t = db().tags;
+    if (!t.variety || typeof t.variety !== 'object') t.variety = {};
+    t.variety[crop] = list;
     save(); notify('tags', 'upsert', 'tags');
     return list;
   },
   remove(crop, name) {
     const t = db().tags;
+    if (!t.variety || typeof t.variety !== 'object') t.variety = {};
     t.variety[crop] = varieties.list(crop).filter(x => x !== name);
     save(); notify('tags', 'upsert', 'tags');
     return t.variety[crop];
@@ -888,14 +1177,14 @@ const varieties = {
 const tillage = {
   list() {
     const t = db().tags;
-    if (!Array.isArray(t.tillage)) t.tillage = C.DEFAULT_TILLAGE.slice();
-    return t.tillage;
+    return Array.isArray(t.tillage) ? t.tillage : C.DEFAULT_TILLAGE.slice();
   },
   add(name) {
     name = String(name || '').trim().slice(0, 12);
     if (!name) return tillage.list();
     const list = tillage.list();
     if (list.indexOf(name) < 0) list.push(name);
+    db().tags.tillage = list;
     save(); notify('tags', 'upsert', 'tags');
     return list;
   },
@@ -917,8 +1206,14 @@ const weather = {
     const w = weather.ofPlot(plotId);
     const fromCloud = opts && opts.fromCloud;
     Object.keys(map).forEach(date => {
-      if (w[date] && w[date].src === 'manual') return;
-      if (fromCloud && db()._outbox.concat(db()._sync.dead).some(entry => entry.col === 'weather' && entry.id === weatherId(plotId, date))) return;
+      if (w[date] && w[date].src === 'manual') {
+        if (w[date].manualOverlay) {
+          w[date].apiValues = { t: map[date].t, p: map[date].p, wind: map[date].wind };
+          ['t', 'p', 'wind'].forEach(field => { if (!Object.prototype.hasOwnProperty.call(w[date].manualOverlay, field)) w[date][field] = map[date][field]; });
+        }
+        return;
+      }
+      if (fromCloud && (db()._outbox.concat(db()._sync.dead).some(entry => entry.col === 'weather' && entry.id === weatherId(plotId, date)) || business.pending().some(entry => entry.changes.some(change => change.collection === 'weather' && change.id === weatherId(plotId, date))))) return;
       w[date] = { t: map[date].t, p: map[date].p, wind: map[date].wind, src: fromCloud && map[date].src === 'manual' ? 'manual' : 'api', updatedAt: fromCloud && map[date].updatedAt || Date.now() };
       if (!fromCloud) notify('weather', 'upsert', weatherId(plotId, date));
     });
@@ -926,7 +1221,9 @@ const weather = {
   },
   setManual(plotId, date, t, p, wind) {
     const w = weather.ofPlot(plotId);
-    const rec = { t: +t, p: +p, src: 'manual', updatedAt: Date.now() };
+    const numeric = value => value !== undefined && value !== null && value !== '' && Number.isFinite(+value) ? +value : null;
+    const rec = { t: numeric(t), p: numeric(p), src: 'manual', updatedAt: Date.now() };
+    if (rec.p !== null && rec.p < 0) throw new Error('invalid_rainfall');
     if (wind !== undefined && wind !== '' && !isNaN(+wind)) rec.wind = +wind;
     w[date] = rec;
     save();
@@ -944,10 +1241,10 @@ const weather = {
 // 规则任务 id 固定为 seasonId#ruleKey（同一季同一规则只一条）；刷新时只在内容变化时写入并进 outbox
 const TASK_SYNC_FIELDS = ['title', 'dueStart', 'dueEnd', 'status', 'why', 'steps', 'ref', 'ops', 'matType', 'target', 'userDue', 'logId', 'doneAt', 'reason', 'level'];
 const tasks = {
-  all() { return db().tasks.slice(); },
+  all() { return db().tasks.filter(task => !task.deletedAt); },
   get(id) { return get('tasks', id); },
-  bySeason(sid) { return db().tasks.filter(t => t.seasonId === sid); },
-  open() { return db().tasks.filter(t => t.status === 'open'); },
+  bySeason(sid) { return db().tasks.filter(t => !t.deletedAt && t.seasonId === sid); },
+  open() { return db().tasks.filter(t => !t.deletedAt && t.status === 'open'); },
   save(t) { if (!t.status) t.status = 'open'; return upsert('tasks', t, 'task'); },
   // 批量合并（规则刷新用）：只写有变化的，统一保存一次
   putMany(list) {
@@ -1001,7 +1298,7 @@ const tags = {
     if (!to || list.indexOf(to) >= 0) return false;
     list[list.indexOf(from)] = to;
     db().costs.forEach(x => {
-      if (x.cat === cat && x.sub === from) { x.sub = to; x.updatedAt = Date.now(); notify('costs', 'upsert', x.id); }
+      if (x.cat === cat && x.sub === from) { x.sub = to; if (x.subtypeName !== undefined) x.subtypeName = to; x.updatedAt = Date.now(); notify('costs', 'upsert', x.id); }
     });
     db().tags.log.forEach(t => { if (t.costCat === cat && t.costSub === from) t.costSub = to; });
     save(); return true;
@@ -1021,7 +1318,7 @@ const tags = {
     if (!to || list.indexOf(to) >= 0) return false;
     const i = list.indexOf(from); if (i < 0) return false;
     list[i] = to;
-    db().costs.forEach(x => { if (x.dir === 'in' && x.sub === from) { x.sub = to; x.updatedAt = Date.now(); notify('costs', 'upsert', x.id); } });
+    db().costs.forEach(x => { if (x.dir === 'in' && x.sub === from) { x.sub = to; if (x.subtypeName !== undefined) x.subtypeName = to; x.updatedAt = Date.now(); notify('costs', 'upsert', x.id); } });
     save(); return true;
   },
   removeIncome(name) { db().tags.income = tags.income().filter(n => n !== name); save(); },
@@ -1057,8 +1354,11 @@ const tags = {
     const rec = {
       id: tp.id || U.uid('tpl'), name, dir: tp.dir === 'in' ? 'in' : 'out', cat: tp.cat || 'agri', sub: tp.sub || '',
       mode: tp.mode || 'fixed', unitPrice: +tp.unitPrice || 0, amount: +tp.amount || 0, people: +tp.people || 0,
-      split: tp.split || 'current', note: tp.note || ''
+      split: tp.split || 'current', note: tp.note || '',
+      subtypeName: tp.subtypeName === undefined ? tp.sub || '' : tp.subtypeName,
+      splitMode: tp.splitMode || tp.split || 'current'
     };
+    ['qty', 'mu', 'days', 'quantityBasis', 'account', 'debt', 'allocationLedger', 'allocations', 'calc'].forEach(field => { if (tp[field] !== undefined) rec[field] = copy(tp[field]); });
     const i = list.findIndex(x => x.id === rec.id);
     if (i >= 0) list[i] = rec; else list.push(rec);
     save(); return rec;
@@ -1075,8 +1375,135 @@ const tags = {
     if (i < 0 || j < 0 || j >= list.length) return;
     const tmp = list[i]; list[i] = list[j]; list[j] = tmp; save();
   },
-  resetDefault() { const keep = tags.templates(); db().tags = defaultTags(); db().tags.templates = keep; save(); },
+  resetDefault() {
+    const defaults = defaultTags();
+    Object.assign(db().tags, { cost: defaults.cost, income: defaults.income, log: defaults.log });
+    save();
+  },
   colorOf(name) { const t = tags.logTag(name); return t ? t.color : '#9A8F7A'; }
 };
 
-module.exports = { tasks, memory, tags, costs, stock, accounts, recurring, trash, logs, weather, plots, seasons, varieties, tillage, db, save, replaceAll, notify, outbox, updateSync, acknowledge, localSources, ownershipPending, keepLocal, claimLocal, discardAccount, storageError: () => storageFailed, weatherId, dirOf, isIncome, isDebtOpen, allocTotal, pushAudit, setAuditSrc, softRemove, TRASH_DAYS, KEY, OUTBOX_KEY };
+function executeBusiness(commandType, payload, options) {
+  const session = auth.requireSession();
+  const before = copy(db());
+  const command = typeof commandType === 'object' ? copy(commandType) : { contractVersion: 2, commandType, payload: copy(payload), commandId: options && options.commandId || U.uid('command'), actionId: options && options.actionId || '', requestId: options && options.requestId || '' };
+  if (!command.commandId) command.commandId = U.uid('command');
+  if (!command.occurredAtMs) command.occurredAtMs = Date.now();
+  const prior = (before._commandJournal || []).find(item => item.command.commandId === command.commandId);
+  if (prior) {
+    if ((prior.command.archived ? prior.command.payloadHash : businessDomain.fingerprint(prior.command.operations || prior.command.payload)) !== businessDomain.fingerprint(command.operations || command.payload) || prior.command.commandType !== command.commandType) throw Object.assign(new Error('id_conflict'), { code: 'id_conflict' });
+    return { ok: true, duplicate: true, receipt: prior.receipt, records: prior.receipt.affectedRecordIds };
+  }
+  const result = businessDomain.execute(before, command, { today: U.today(), now: Date.now() });
+  if (!command.expectedVersions) command.expectedVersions = result.requiredReferences;
+  command.payloadHash = businessDomain.fingerprint(command.operations || command.payload);
+  const retainedDependencies = new Set((before._commandJournal || []).filter(entry => !['cloudApplied', 'rejected'].includes(entry.status)).flatMap(entry => entry.dependencies || []));
+  const journal = (before._commandJournal || []).map(entry => entry.status === 'cloudApplied' && !retainedDependencies.has(entry.command.commandId) ? Object.assign({}, entry, { changes: [], legacyDependencies: [], command: { contractVersion: entry.command.contractVersion, commandId: entry.command.commandId, commandType: entry.command.commandType, actionId: entry.command.actionId, requestId: entry.command.requestId, payloadHash: entry.command.payloadHash, archived: true } }) : entry);
+  const requiredKeys = new Set(result.requiredReferences.map(reference => reference.collection + ':' + reference.id));
+  const dependencies = journal.filter(item => !['cloudApplied', 'rejected'].includes(item.status) && item.changes.some(change => requiredKeys.has(change.collection + ':' + change.id))).map(item => item.command.commandId);
+  const legacyDependencies = before._outbox.concat(before._sync.dead).filter(entry => !journal.some(previous => previous.status !== 'cloudApplied' && previous.changes.some(change => change.collection === entry.col && change.id === entry.id))).map(copy);
+  const entry = { command, changes: result.changes, dependencies, legacyDependencies, status: 'localSavedAwaitingSync', receipt: result.receipt, at: Date.now(), owner: session.openid };
+  journal.push(entry);
+  if (JSON.stringify(journal).length > 2000000) throw Object.assign(new Error('CAPACITY_LIMIT'), { code: 'CAPACITY_LIMIT' });
+  result.snapshot._commandJournalVersion = 2;
+  result.snapshot._commandJournal = journal;
+  result.snapshot._outbox = before._outbox || [];
+  result.snapshot._sync = before._sync;
+  auth.check(session);
+  cache = result.snapshot;
+  try { domainCommit = true; save(); } catch (error) { cache = before; throw error; } finally { domainCommit = false; }
+  return { ok: true, records: result.receipt.affectedRecordIds, receipt: result.receipt, changes: result.changes, command };
+}
+const business = {
+  recordState(collection, id) {
+    const entries = (db()._commandJournal || []).filter(entry => entry.changes.some(change => change.collection === collection && change.id === id));
+    if (entries.some(entry => entry.status === 'conflict')) return '本机已存 · 云端冲突待核对';
+    if (entries.some(entry => !['cloudApplied', 'rejected'].includes(entry.status))) return '本机已存 · 待上传';
+    if (outbox().some(entry => entry.col === collection && entry.id === id)) return '本机已存 · 待上传';
+    return entries.length && entries[entries.length - 1].status === 'cloudApplied' ? '本机已存 · 云端已同步' : '本机记录 · 云端状态待核对';
+  },
+  pending() { return (db()._commandJournal || []).filter(entry => entry.status !== 'cloudApplied' && entry.status !== 'rejected').map(copy); },
+  receipt(commandId) { const entry = (db()._commandJournal || []).find(item => item.command.commandId === commandId); return entry && copy(entry.receipt); },
+  entry(commandId) { const entry = (db()._commandJournal || []).find(item => item.command.commandId === commandId); return entry && copy(entry); },
+  acknowledge(commandId, receipt, verifiedRecords) {
+    updateSync(data => {
+      const entry = (data._commandJournal || []).find(item => item.command.commandId === commandId);
+      if (!entry) return;
+      const unknown = () => { throw Object.assign(new Error('RESULT_UNKNOWN'), { code: 'RESULT_UNKNOWN' }); };
+      if (!receipt || receipt.commandId !== commandId) unknown();
+      const expected = entry.receipt.targetVersions || [];
+      const received = receipt.targetVersions || [];
+      const key = target => target.collection + ':' + target.id;
+      if (expected.length !== received.length || new Set(received.map(key)).size !== received.length) unknown();
+      const translations = [];
+      for (const target of expected) {
+        const actual = received.find(value => key(value) === key(target));
+        if (!actual) unknown();
+        if (actual.version === target.version) continue;
+        const change = entry.changes.find(value => key(value) === key(target));
+        const verified = (verifiedRecords || []).find(value => key(value) === key(target));
+        const record = verified && verified.record;
+        if (!change || !change.next || !record || target.collection !== 'seasons' || !record.deletionInfo || !Array.isArray(record.deletionInfo.shares) || ![businessDomain.version(record), businessDomain.fingerprint(record)].includes(actual.version) || businessDomain.version(change.next) !== businessDomain.version(record)) unknown();
+        translations.push({ ...target, previous: businessDomain.fingerprint(change.next), version: businessDomain.version(record) });
+      }
+      for (const next of data._commandJournal || []) {
+        if (next.command.actionId || !(next.dependencies || []).includes(commandId) || ['cloudApplied', 'rejected'].includes(next.status)) continue;
+        for (const reference of next.command.expectedVersions || []) {
+          const translation = translations.find(value => key(value) === key(reference) && value.previous === reference.version);
+          if (translation) reference.version = translation.version;
+        }
+      }
+      entry.status = 'cloudApplied';
+      entry.receipt = Object.assign({}, entry.receipt, receipt, { localStatus: 'saved', syncStatus: 'synced' });
+      entry.error = '';
+    });
+  },
+  fail(commandId, error) { updateSync(data => { const entry = (data._commandJournal || []).find(item => item.command.commandId === commandId); if (entry) { entry.error = error.code || error.message || 'network'; entry.status = entry.error === 'VERSION_CONFLICT' || entry.error === 'SYNC_RACE' ? 'conflict' : 'failed'; } }); },
+  resolveConflict(commandId, choice) {
+    if (!['local', 'remote'].includes(choice)) throw new Error('Choose local or remote');
+    const before = copy(db()), root = (before._commandJournal || []).find(entry => entry.command.commandId === commandId && entry.status === 'conflict');
+    if (!root || !root.remoteChanges || !root.remoteChanges.length) throw new Error('请先拉取最新云记录再核对');
+    const chain = new Set([commandId]);
+    (before._commandJournal || []).forEach(entry => { if ((entry.dependencies || []).some(id => chain.has(id))) chain.add(entry.command.commandId); });
+    const originals = before._commandJournal.filter(entry => chain.has(entry.command.commandId));
+    const next = copy(before);
+    const replace = (collection, id, record) => {
+      if (collection === 'tags') next.tags = record ? copy(record) : businessDomain.normalizeTags({});
+      else if (collection === 'weather') { const split = id.indexOf('@'), plot = id.slice(0, split), date = id.slice(split + 1); next.weather[plot] = next.weather[plot] || {}; if (record) next.weather[plot][date] = copy(record); else delete next.weather[plot][date]; }
+      else { next[collection] = next[collection].filter(value => value.id !== id); if (record) next[collection].push(copy(record)); }
+    };
+    originals.slice().reverse().forEach(entry => entry.changes.forEach(change => replace(change.collection, change.id, change.previous)));
+    originals.forEach(entry => (entry.remoteChanges || []).forEach(change => replace(change.collection, change.id, change.record)));
+    next._commandJournal.forEach(entry => { if (chain.has(entry.command.commandId)) { entry.status = 'rejected'; entry.resolvedAt = Date.now(); entry.resolution = choice; } });
+    if (choice === 'local') {
+      const operation = originals.flatMap(entry => entry.command.operations || [{ commandType: entry.command.commandType, payload: entry.command.payload }]);
+      const command = { contractVersion: 2, commandId: U.uid('reviewed'), commandType: operation[0].commandType, payload: operation[0].payload, ...(operation.length > 1 ? { operations: operation } : {}), source: 'user_conflict_review', replaces: Array.from(chain) };
+      const result = businessDomain.execute(next, command, { today: U.today(), now: Date.now() });
+      command.expectedVersions = result.requiredReferences;
+      command.payloadHash = businessDomain.fingerprint(command.operations || command.payload);
+      Object.assign(next, result.snapshot);
+      next._commandJournal.push({ command, changes: result.changes, dependencies: [], legacyDependencies: [], status: 'localSavedAwaitingSync', receipt: result.receipt, owner: auth.requireSession().openid, at: Date.now() });
+    }
+    try { cache = next; domainCommit = true; save(); } catch (error) { cache = before; throw error; } finally { domainCommit = false; }
+    return true;
+  }
+};
+stock.movements = function (itemId) { return (db().tags.stockMoves || []).filter(item => !itemId || item.itemId === itemId).map(copy); };
+stock.move = function (payload, options) { const next = Object.assign({ id: U.uid('movement') }, payload); return executeBusiness('stock.move', next, options); };
+stock.updateMovement = function (payload, options) { return executeBusiness('stock.movement.update', payload, options); };
+stock.initialize = function (payload, options) { return executeBusiness('stock.initialize', payload, options); };
+stock.valuation = function (itemId) { const snapshot = copy(db()); return businessDomain.revalueStock(snapshot, itemId); };
+costs.settlementOf = businessDomain.settlementOf;
+costs.paidCents = businessDomain.paidCents;
+costs.remainingAllocations = businessDomain.remainingAllocations;
+costs.grainQuantity = businessDomain.grainQuantity;
+accounts.summary = function (cutoff) { return businessDomain.accountSummary(db(), cutoff); };
+
+// Guard before mutation, including methods that return live objects from db().
+[tasks, memory, tags, costs, stock, accounts, recurring, trash, logs, weather, plots, seasons, varieties, tillage].forEach(group => {
+  Object.keys(group).forEach(name => {
+    const original = group[name];
+    if (typeof original === 'function' && !['inited', 'settlementOf', 'movements'].includes(name) && /^(save|remove|add|rename|update|set|reset|move|put|init|apply|fire|complete|dismiss|reopen|purge|restore|empty|harvest|locate)/.test(name)) group[name] = function (...args) { auth.requireSession(); return original.apply(this, args); };
+  });
+});
+module.exports = { tasks, memory, tags, costs, stock, accounts, recurring, trash, logs, weather, plots, seasons, varieties, tillage, business, executeBusiness, businessDomain, db, save, replaceAll, notify, outbox, updateSync, acknowledge, localSources, ownershipPending, keepLocal, claimLocal, readLocalSource, previewLocalSource, mergeLocalSource, discardAccount, archiveAccount, storageError: () => storageFailed, weatherId, dirOf, isIncome, isDebtOpen, allocTotal, pushAudit, setAuditSrc, softRemove, TRASH_DAYS, KEY, OUTBOX_KEY };

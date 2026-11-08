@@ -1,24 +1,35 @@
 <view class="wrap">
+  <view class="sec-title">资料 · 头像昵称选填</view>
   <!-- 只留「这人是啥 / 记账设置 / 同步与关于」；看账相关的一切都在「账本」页 -->
   <view class="card">
     <view class="row" style="gap:24rpx">
       <!-- 头像昵称：微信现行「头像昵称填写」能力，点头像选图、点昵称直接改，即改即存 -->
       <view class="avatar" style="position:relative">
-        <image wx:if="{{profile.avatarUrl}}" class="avatar-img" src="{{profile.avatarUrl}}" mode="aspectFill" />
+        <image wx:if="{{avatarSrc}}" class="avatar-img" src="{{avatarSrc}}" mode="aspectFill" binderror="onAvatarError" data-src="{{avatarSrc}}" />
         <text wx:else>田</text>
-        <button class="share-hit" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar" hover-class="none"></button>
+        <button wx:if="{{canUse}}" class="share-hit" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar" hover-class="none"></button>
       </view>
       <view class="flex1">
-        <input class="nick" type="nickname" value="{{profile.nickName}}" placeholder="点这里用微信昵称" placeholder-class="nick-ph"
+        <input disabled="{{!canUse}}" class="nick" type="nickname" value="{{profile.nickName}}" placeholder="{{canUse ? '点这里用微信昵称' : '游客'}}" placeholder-class="nick-ph"
                bindblur="onNickBlur" bindconfirm="onNickBlur" confirm-type="done" />
         <!-- 账号跟随当前微信；本机退出只暂停此设备的登录与同步，不删除云端数据 -->
         <view class="muted" style="color:{{login.ok ? 'var(--green)' : 'var(--sub)'}}" bindtap="relogin">{{login.state}}</view>
         <view wx:if="{{login.ok}}" class="muted" style="font-size:24rpx">数据跟随当前微信，换机自动恢复</view>
+        <view wx:if="{{avatarState && canUse}}" class="muted" style="font-size:24rpx" bindtap="retryAvatar">{{avatarState}}</view>
       </view>
     </view>
   </view>
 
 
+  <view wx:if="{{!login.ok && accountLifecycle.status === 'active'}}" class="card">
+    <view class="it">先看看，想记录时再登录</view>
+    <view class="muted" style="margin:16rpx 0 24rpx">可浏览农事参谋、账本、地块和报表。发送 AI 对话、记账或保存地块等操作需要登录；游客浏览不会创建记录，也不会展示其他账号的数据。</view>
+    <button class="btn login-action" bindtap="relogin">微信登录 / 注册</button>
+    <button class="btn ghost login-action" style="margin-top:20rpx" bindtap="continueBrowsing">暂不登录，继续浏览</button>
+    <view class="muted" style="font-size:24rpx;margin-top:20rpx" bindtap="dataPrivacy">查看数据与隐私说明；无需提供手机号</view>
+  </view>
+
+  <view class="sec-title">记录与提醒</view>
   <view class="card list">
     <view class="item" bindtap="goLedgerSettings">
       <view class="it-ic"><image class="it-img" src="/assets/icons/kb_green.svg" /></view>
@@ -29,7 +40,7 @@
       <text class="muted">›</text>
     </view>
 
-    <view class="item" bindtap="askSubs">
+    <view wx:if="{{canUse}}" class="item" bindtap="askSubs">
       <view class="it-ic"><image class="it-img" src="/assets/icons/clock_green.svg" /></view>
       <view class="flex1">
         <view class="it">消息提醒</view>
@@ -39,24 +50,42 @@
     </view>
   </view>
 
+  <view class="sec-title">数据保存与参谋隐私</view>
   <view class="card list">
-    <view class="item" bindtap="syncNow">
+    <view wx:if="{{canUse}}" class="item" bindtap="syncNow">
       <view class="it-ic"><image class="it-img" src="/assets/icons/sync_green.svg" /></view>
       <view class="flex1">
-        <view class="it">数据同步</view>
+        <view class="it">数据保存状态</view>
         <view class="muted" style="font-size:26rpx">{{sync.state}}</view>
       </view>
-      <text class="muted" style="color:{{sync.ok ? 'var(--green)' : 'var(--sub)'}}">{{sync.ok ? '已同步 ›' : '处理数据 ›'}}</text>
+      <text class="muted" style="color:{{sync.ok ? 'var(--green)' : 'var(--sub)'}}">{{syncing ? '同步中…' : sync.ok ? '已同步 ›' : '处理数据 ›'}}</text>
     </view>
 
+    <view wx:if="{{canUse}}" class="item" bindtap="toggleDataStatus"><view class="flex1"><view class="it">{{statusExpanded ? '收起' : '展开'}}保存明细</view><view class="muted">本机、待传、附件、对话、失败与冲突分别核对</view></view><text class="muted">›</text></view>
+    <block wx:if="{{statusExpanded}}"><view wx:for="{{statusRows}}" wx:key="key" class="item"><view class="flex1"><view class="it">{{item.label}}</view><view class="muted">{{item.value}}</view></view></view></block>
+    <view wx:for="{{commandConflictRows}}" wx:key="id" class="item"><view class="flex1"><view class="it">{{item.type}} · {{item.error}}</view><view class="muted">操作 {{item.id}} · 原记录 {{item.targets}}</view><view class="muted">本机与云端版本保留，不能静默覆盖或重复执行</view></view></view>
+    <view class="item" bindtap="toggleCapabilities"><view class="flex1"><view class="it">参谋能做什么</view><view class="muted">查询、草稿、确认和来源边界</view></view><text class="muted">›</text></view>
+    <view wx:if="{{canUse}}" class="item" bindtap="goHistory"><view class="flex1"><view class="it">参谋会话历史</view><view class="muted">按原会话查询、删除，不删除业务账目</view></view><text class="muted">›</text></view>
+    <view wx:if="{{canUse}}" class="item" bindtap="viewMemory"><view class="flex1"><view class="it">参谋记忆</view><view class="muted">只看明确保存的记忆，独立删除</view></view><text class="muted">›</text></view>
+    <block wx:if="{{memoryOpen}}"><view wx:if="{{!memoryRows.length}}" class="item muted">尚无明确保存的参谋记忆</view><view wx:for="{{memoryRows}}" wx:key="id" class="item"><view class="flex1"><view>{{item.text}}</view><view class="muted">{{item.scope}}</view></view><view class="chip" bindtap="editMemory" data-id="{{item.id}}">修改</view><view class="chip" bindtap="forgetMemory" data-id="{{item.id}}">删除</view></view></block>
+    <view wx:if="{{canUse}}" class="item" bindtap="goTrash"><view class="flex1"><view class="it">回收站</view><view class="muted">账目、农事和种植季 · 30天内可恢复</view></view><text class="muted">›</text></view>
+    <view wx:if="{{capabilityExpanded}}" class="item"><view class="muted">参谋可以查当前范围的账目与农事、拟记账和待办草稿。你核对并确认后才保存；手动表单始终可用。未上传的数据会标明本机来源。照片仅辅助讨论，不能当作可靠病虫害诊断；农药资料为参考，需核对适用作物和现行登记。停止等待不代表云端任务取消。</view></view>
     <view wx:if="{{localSources.length}}" class="item" bindtap="reviewLocalData">
       <view class="it-ic"><image class="it-img" src="/assets/icons/info_green.svg" /></view>
       <view class="flex1"><view class="it">本机待认领数据</view><view class="muted" style="font-size:26rpx">原副本保留，确认归属前不会上传</view></view>
       <text class="muted">查看 ›</text>
     </view>
+    <view wx:for="{{localSources}}" wx:key="key" class="item" bindtap="reviewLocalData" data-key="{{item.key}}">
+      <view class="flex1">
+        <view class="it">{{item.key === 'legacy' ? '历史数据' : '旧游客数据'}} · {{item.kept ? '保留本机' : '待核对'}}</view>
+        <view class="muted">版本 {{item.schemaVersion}} · {{item.plots}} 地块 / {{item.seasons}} 种植季 / {{item.costs}} 账目 / {{item.logs}} 农事</view>
+        <view class="muted">来源 {{item.version}} · 原待传 {{item.pending}} 项（不会直接上传）</view>
+      </view>
+      <text class="muted">预览 ›</text>
+    </view>
 
     <!-- 分享行：整行跟上下两行同一套布局，按钮只做一层透明点击层（不然 `›` 会被 button 的默认居中挤到中间） -->
-    <view class="item share-row">
+    <view wx:if="{{canUse}}" class="item share-row">
       <view class="it-ic"><image class="it-img" src="/assets/icons/users_green.svg" /></view>
       <view class="flex1">
         <view class="it">推荐给种地的朋友</view>
@@ -81,6 +110,7 @@
       <text class="muted">›</text>
     </view>
 
+    <view class="sec-title" style="padding:20rpx 28rpx">账号管理</view>
     <view wx:if="{{accountLifecycle.status === 'closing'}}" class="item" bindtap="cancelDeletion">
       <view class="it-ic"><image class="it-img" src="/assets/icons/info_green.svg" /></view>
       <view class="flex1"><view class="it">撤销账号注销</view><view class="muted" style="font-size:26rpx">15 天处理期内可恢复账号</view></view>
@@ -93,13 +123,13 @@
       <text class="muted">›</text>
     </view>
 
-    <view wx:if="{{accountLifecycle.status !== 'deleted' && login.ok}}" class="item" bindtap="requestDeletion">
+    <view wx:if="{{canUse}}" class="item" bindtap="requestDeletion">
       <view class="it-ic"><image class="it-img" src="/assets/icons/info_green.svg" /></view>
       <view class="flex1"><view class="it">注销账号</view><view class="muted" style="font-size:26rpx">申请后进入 15 天可撤销处理期</view></view>
       <text class="muted">›</text>
     </view>
 
-    <view class="item logout-row" bindtap="logout">
+    <view wx:if="{{login.ok || accountLifecycle.status === 'deleted'}}" class="item logout-row" bindtap="logout">
       <view class="it-ic"><image class="it-img" src="/assets/icons/users_sub.svg" /></view>
       <view class="flex1">
         <view class="it">退出登录</view>
@@ -107,5 +137,18 @@
       </view>
       <text class="muted">›</text>
     </view>
+  </view>
+  <view wx:if="{{canUse && localPreview}}" class="card">
+    <view class="it">本机来源只读预览 · {{localPreview.source.key}}</view>
+    <view class="muted">预览不会修改或上传；删除标记仅展示，不执行旧删除。</view>
+    <view wx:for="{{localPreview.rows}}" wx:key="key" class="item">
+      <view class="flex1">
+        <view class="it">{{item.label}} · {{item.title}}{{item.deleted ? '（旧删除标记）' : ''}}</view>
+        <view class="muted">编号 {{item.id}} · {{item.detail}}</view>
+        <view wx:if="{{item.attachment}}" class="muted">{{item.attachment}}</view>
+      </view>
+    </view>
+    <button bindtap="reviewSelectedSource">保留或核对合并</button>
+    <button bindtap="closeSource">关闭预览</button>
   </view>
 </view>

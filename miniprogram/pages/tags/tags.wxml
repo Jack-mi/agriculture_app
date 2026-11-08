@@ -48,7 +48,7 @@
       <view class="row between">
         <view class="flex1">
           <view style="font-size:31rpx;font-weight:700">农资用量联动库存</view>
-          <view class="muted" style="font-size:24rpx">开后，记事里填了农资用量就自动从库存里扣；库存里没有同名品名就跳过。</view>
+          <view class="muted" style="font-size:26rpx">允许使用库存；每次农事仍要明确选择扣减，同名同单位才可扣，不自动换算。</view>
         </view>
         <view class="chip {{logStock ? 'on' : ''}}" bindtap="toggleLogStock">{{logStock ? '开' : '关'}}</view>
       </view>
@@ -94,7 +94,7 @@
     <view class="sh-close" bindtap="closeTpl">✕</view>
     <view class="sheet-title">{{tpl.id ? '编辑常用账' : '新建常用账'}}</view>
     <scroll-view scroll-y style="max-height:880rpx">
-      <view class="field"><view class="label">名称</view><input class="input" value="{{tpl.name}}" bindinput="onTplName" placeholder="如：无人机飞防" placeholder-class="ph" maxlength="10" /></view>
+      <view class="field"><view class="label">名称</view><input class="input" value="{{tpl.name}}" bindinput="onTplName" placeholder="如：无人机飞防" placeholder-class="ph" maxlength="60" /></view>
       <view class="field"><view class="label">收还是支</view>
         <view class="chips">
           <view class="chip {{tpl.dir !== 'in' ? 'on' : ''}}" bindtap="pickTplDir" data-k="out">支出</view>
@@ -117,8 +117,9 @@
       <view class="field" wx:if="{{tpl.mode === 'perMu' || tpl.mode === 'perJin' || tpl.mode === 'perMuPrice'}}"><view class="label">单价</view><view class="input-unit"><input class="input num" type="digit" value="{{tpl.unitPrice}}" bindinput="onTplNum" data-k="unitPrice" /><text class="unit">{{tpl.priceLabel}}</text></view></view>
       <view class="row" wx:if="{{tpl.mode === 'perDay'}}">
         <view class="field flex1" style="margin-right:20rpx"><view class="label">日工价</view><view class="input-unit"><input class="input num" type="digit" value="{{tpl.unitPrice}}" bindinput="onTplNum" data-k="unitPrice" /><text class="unit">元</text></view></view>
-        <view class="field flex1"><view class="label">常用人数</view><view class="input-unit"><input class="input num" type="digit" value="{{tpl.people}}" bindinput="onTplNum" data-k="people" /><text class="unit">人</text></view></view>
+        <view class="field flex1"><view class="label">实际合计量</view><view class="input-unit"><input class="input num" type="digit" value="{{tpl.people}}" bindinput="onTplNum" data-k="people" /><text class="unit">人·天</text></view></view>
       </view>
+      <view wx:if="{{tpl.mode === 'perJin'}}" class="field"><view class="label">常用数量（斤，可不填）</view><input class="input" type="digit" value="{{tpl.qty}}" bindinput="onTplNum" data-k="qty" /></view>
       <view class="field"><view class="label">分摊</view>
         <view class="chips"><view wx:for="{{tplSplits}}" wx:key="key" class="chip {{tpl.split === item.key ? 'on' : ''}}" bindtap="pickTplSplit" data-k="{{item.key}}">{{item.name}}</view></view>
         <view class="muted" style="font-size:24rpx;margin-top:10rpx">「按亩均摊 / 平均分」会自动选中全部在种的季</view>
@@ -143,7 +144,7 @@
     <view class="sheet-title">{{edit.isNew ? '新增记事类型' : '编辑记事类型'}}</view>
     <view class="field">
       <view class="label">名称</view>
-      <input class="input" value="{{edit.name}}" bindinput="onEName" placeholder="如：镇压、中耕" placeholder-class="ph" maxlength="8" />
+      <input class="input" value="{{edit.name}}" bindinput="onEName" placeholder="如：镇压、中耕" placeholder-class="ph" maxlength="60" />
     </view>
     <view class="field">
       <view class="label">颜色</view>

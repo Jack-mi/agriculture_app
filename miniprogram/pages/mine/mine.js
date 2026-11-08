@@ -7,6 +7,7 @@ const submsg = require('../../utils/submsg.js');
 const dataStatus = require('../../utils/data-status.js');
 const chatlog = require('../../utils/chatlog.js');
 const activity = require('../../utils/activity.js');
+const auth = require('../../utils/auth.js');
 
 // 上次同步距今多久（给人看的粗粒度，够用就行）
 function ago(ts) {
@@ -18,9 +19,10 @@ function ago(ts) {
 }
 
 Page({
-  data: { sync: { state: '', ok: false }, profile: { nickName: '', avatarUrl: '' }, login: { state: '', ok: false }, accountLifecycle: { status: 'active' }, subState: '' },
+  data: { sync: { state: '', ok: false }, profile: { nickName: '', avatarUrl: '' }, avatarSrc: '', avatarState: '', login: { state: '', ok: false }, accountLifecycle: { status: 'active' }, subState: '', localPreview: null, syncing: false, statusExpanded: false, statusRows: [], capabilityExpanded: false },
 
   onShow() {
+    if (!this._unsubscribeAuth) this._unsubscribeAuth = auth.subscribe(() => this.onShow());
     const gd = (getApp() || {}).globalData || {};
     const details = sync.status();
     const syncedAt = details.syncedAt || 0;
@@ -28,47 +30,132 @@ Page({
     // 说人话：数据本来就在云上，这里报的是「同步状态」，不是一个要打开的开关
     const conversation = typeof chatlog.status === 'function' ? chatlog.status() : {};
     const events = activity.status();
-    const display = dataStatus.describe({ ...details, pending: details.pending === undefined ? store.outbox().length : details.pending, enabled: !!gd.cloudEnv, loggedIn: !!wx.getStorageSync('guyuji_openid'), online, storageError: !!wx.getStorageSync('guyuji_storage_err'), chatPending: conversation.pending, chatError: conversation.error, activityPending: events.pending, activityError: events.error });
-    const ok = display.ok;
-    const state = display.state + (ok && syncedAt ? ' · ' + ago(syncedAt) : '');
-    const openid = wx.getStorageSync('guyuji_openid');
-    const accountLifecycle = sync.accountState();
+    const session = auth.state();
+    if (!auth.isAuthenticated()) this.setData({ localPreview: null, memoryRows: [], memoryOpen: false, commandConflictRows: [] });
+    const storageError = details.storageError || !!wx.getStorageSync('guyuji_storage_err');
+    const subscriptions = sync.subscriptionStatus();
+    const display = dataStatus.describe({ ...details, enabled: details.enabled, loggedIn: auth.isAuthenticated(), online: session.online, storageError, chatPending: conversation.pending, chatError: conversation.error, activityPending: events.pending, activityError: events.error, subscriptionPending: subscriptions.pending });
+    const statusRows = [
+      { key: 'local', label: '本机保存', value: storageError ? '保存失败；不要清缓存' : '本机数据保留，云端状态另行核对' },
+      { key: 'pending', label: '业务记录待上传', value: (details.pending || 0) + ' 项' },
+      { key: 'attachments', label: '附件', value: (details.attachments || 0) + ' 项待传 · ' + (details.attachmentFailed || 0) + ' 项失败' },
+      { key: 'chat', label: '对话历史', value: (conversation.pending || 0) + ' 项待传' + (conversation.error ? ' · 上传失败，可重试' : '') },
+      { key: 'activity', label: '使用记录', value: (events.pending || 0) + ' 项待传' + (events.error ? ' · 上传失败，可重试' : '') },
+      { key: 'subscriptions', label: '提醒授权', value: (subscriptions.pending || 0) + ' 项待登记；自动推送未开启' },
+      { key: 'failure', label: '失败 / 冲突', value: (details.failed || 0) + ' 项失败队列 · ' + (details.dead || 0) + ' 项需处理 · ' + (details.conflicts || 0) + ' 项数据冲突 · ' + (details.commandConflicts || 0) + ' 项命令冲突' + (details.pullError ? ' · 云端数据未拉全' : '') },
+      { key: 'last', label: '上次云端同步', value: syncedAt ? ago(syncedAt) : '尚无完整同步回执' }
+    ];
+    const ok = display.ok && !details.commandConflicts;
+    const state = details.commandConflicts ? details.commandConflicts + ' 项操作冲突，原记录与回执保留' : display.state + (ok && syncedAt ? ' · ' + ago(syncedAt) : '');
+    if (session.status === 'logged_out') this._loggingIn = false;
+    const accountLifecycle = ['closing', 'deleted'].includes(session.status) ? sync.accountState() : { status: 'active' };
     const login = !gd.cloudEnv ? { state: '未连接云端', ok: false }
-      : sync.manuallyLoggedOut() ? { state: '本机已退出，点我重新连接', ok: false }
+      : session.status === 'checking' ? { state: '正在验证微信会话', ok: false }
+      : sync.manuallyLoggedOut() ? { state: '游客浏览 · 点此登录', ok: false }
       : accountLifecycle.status === 'deleted' ? { state: '账号已注销', ok: false }
       : accountLifecycle.status === 'closing' ? { state: '注销处理中，可撤销', ok: true }
-      : openid ? { state: '微信已登录', ok: true }
-      : { state: '未登录，点我重新登录', ok: false };
+      : auth.isAuthenticated() ? { state: online ? '微信已登录' : '有效会话，可离线记账', ok: true }
+      : { state: '游客浏览 · 点此登录', ok: false };
     const sb = submsg.credits();
-    const subState = '剩 ' + (sb.weather || 0) + ' 条天气 · ' + (sb.alert || 0) + ' 条预警 · ' + (sb.task || 0) + ' 条任务提醒';
+    const subState = '剩 ' + (sb.weather || 0) + ' 条天气 · ' + (sb.alert || 0) + ' 条预警 · ' + (sb.task || 0) + ' 条任务提醒；自动推送暂未开启' + (sync.subscriptionStatus().pending ? '；授权待登记' : '');
     this.setData({
-      sync: { state, ok }, login, accountLifecycle, profile: sync.profile(), subState, localSources: store.localSources()
+      sync: { state, ok }, login, accountLifecycle, profile: sync.profile(), subState, statusRows: auth.isAuthenticated() ? statusRows : [], canUse: auth.isAuthenticated(), localSources: auth.isAuthenticated() ? store.localSources() : []
     });
-    // 首次进「我的」且还没设过头像昵称：一次性引导（各点一下就用微信的）
-    const p = this.data.profile;
-    if (!p.nickName && !p.avatarUrl && !wx.getStorageSync('guyuji_profile_guide')) {
-      wx.setStorageSync('guyuji_profile_guide', 1);
-      wx.showModal({
-        title: '设置头像昵称',
-        content: '点上面的头像选微信头像，点昵称用微信昵称，各点一下就好。',
-        showCancel: false,
-        confirmText: '知道了'
-      });
+    const avatarGeneration = this._avatarGeneration = (this._avatarGeneration || 0) + 1;
+    const avatar = this.data.profile.avatarUrl;
+    this.setData({ avatarSrc: avatar && !avatar.startsWith('cloud://') ? avatar : '', avatarState: avatar && avatar.startsWith('cloud://') ? '头像加载中' : '' });
+    if (avatar && avatar.startsWith('cloud://') && auth.isAuthenticated()) this.loadAvatar(avatar, avatarGeneration);
+    if (!login.ok && auth.consumeLoginRequest()) this.relogin();
+  },
+
+  onUnload() { this._avatarGeneration++; if (this._unsubscribeAuth) this._unsubscribeAuth(); },
+
+  async loadAvatar(fileID, generation) {
+    const snapshot = auth.requireSession();
+    try {
+      const urls = await sync.fileURLs([fileID]);
+      auth.check(snapshot);
+      if (generation !== this._avatarGeneration) return;
+      if (!urls[fileID]) throw auth.error('storage');
+      this.setData({ avatarSrc: urls[fileID], avatarState: '' });
+    } catch (error) {
+      try { auth.check(snapshot); } catch (ignored) { return; }
+      if (generation === this._avatarGeneration) this.setData({ avatarSrc: '', avatarState: '头像加载失败，点此重试' });
     }
+  },
+  onAvatarError(e) { if (e.currentTarget.dataset.src === this.data.avatarSrc) this.setData({ avatarSrc: '', avatarState: '头像加载失败，点此重试' }); },
+  retryAvatar() { this.onShow(); },
+  toggleDataStatus() { this.setData({ statusExpanded: !this.data.statusExpanded }); },
+  toggleCapabilities() { this.setData({ capabilityExpanded: !this.data.capabilityExpanded }); },
+  goProfile() { wx.navigateTo({ url: '/pages/profile-setup/profile-setup' }); },
+  goTrash() { wx.navigateTo({ url: '/pages/trash/trash' }); },
+  goHistory() { wx.navigateTo({ url: '/pages/chat/chat?history=1' }); },
+  viewMemory() { this.setData({ memoryOpen: !this.data.memoryOpen, memoryRows: store.memory.all().map(item => ({ id: item.id, text: item.userText || item.text || item.title || item.reason || '已保存的参谋记忆', scope: item.scope || item.plotId || '当前账号' })) }); },
+  forgetMemory(e) {
+    const id = e.currentTarget.dataset.id;
+    wx.showModal({ title: '删除这条参谋记忆', content: '不会删除账目、农事或会话。', confirmText: '删除', success: result => {
+      if (!result.confirm) return;
+      try {
+        const outcome = store.executeBusiness('memory.forget', { memoryId: id });
+        if (!outcome.ok) return U.toast('未删除，请重试');
+        this.setData({ memoryRows: this.data.memoryRows.filter(item => item.id !== id) });
+      } catch (error) { U.toast('未删除，原记忆保留'); }
+    } });
+  },
+  editMemory(e) {
+    const id = e.currentTarget.dataset.id;
+    const original = store.memory.get(id);
+    if (!original) return;
+    wx.showModal({ title: '修改明确记忆', editable: true, content: original.userText || original.text || '', confirmText: '保存', success: result => {
+      if (!result.confirm || !(result.content || '').trim()) return;
+      try {
+        const outcome = store.executeBusiness('memory.update', { memoryId: id, userText: result.content.trim(), sourceMessageId: original.sourceMessageId || 'manual:' + id });
+        if (!outcome.ok) return U.toast('记忆未保存，原值保留');
+        this.setData({ memoryRows: this.data.memoryRows.map(item => item.id === id ? Object.assign({}, item, { text: result.content.trim() }) : item) });
+      } catch (error) { U.toast('记忆未保存，原值保留'); }
+    } });
   },
 
   relogin() {
-    if (this.data.login.ok) return;
-    U.toast('正在登录…');
-    sync.login({ reconnect: true }).then((openid) => {
-      if (openid) { U.toast('已登录', 'success'); sync.pull().then(() => sync.flush()).catch(() => U.toast('同步未完成，数据已保留')); }
-      else U.toast('登录失败，检查网络后重试');
-      this.onShow();
-    }).catch(() => { U.toast('登录未完成，请重试'); this.onShow(); });
+    if (this.data.login.ok || this._loggingIn) return;
+    this._loggingIn = true;
+    wx.showModal({
+      title: '微信登录',
+      content: '登录后自动加载当前微信账号已保存的头像和昵称，并恢复你的账本。首次设置需点选微信头像、点击使用微信昵称，不能静默读取；资料仅用于展示账号，可随时修改。',
+      confirmText: '同意登录',
+      cancelText: '暂不登录',
+      success: result => {
+        if (!result.confirm) { this._loggingIn = false; auth.cancelLogin(); return; }
+        U.toast('正在登录…');
+        sync.login({ reconnect: true }).then((openid) => {
+          if (openid && auth.isAuthenticated()) {
+            U.toast('已登录', 'success');
+            const app = getApp();
+            if (!app._maybeProfileSetup()) auth.restoreRoute();
+            sync.syncAll().catch(() => U.toast('同步未完成，数据已保留'));
+          }
+          else if (openid) U.toast('已连接，请先处理账号状态');
+          else U.toast('登录失败，检查网络后重试');
+          this.onShow();
+        }).catch(() => { U.toast('登录未完成，请重试'); this.onShow(); })
+          .finally(() => { this._loggingIn = false; });
+      },
+      fail: error => {
+        this._loggingIn = false;
+        auth.cancelLogin();
+        if (error && /cancel/i.test(error.errMsg || '')) return;
+        U.toast('登录确认未打开，请重试');
+      }
+    });
   },
 
-  // 退出登录：微信不允许真的登出 openid，这里清掉本机头像昵称和登录态缓存，
-  // 回到「未登录」展示态；账本数据仍在云端 users 账号下，下次启动自动重新登录。
+  continueBrowsing() {
+    if (this._loggingIn) return;
+    auth.cancelLogin();
+    wx.switchTab({ url: '/pages/index/index' });
+  },
+
+  // Logout revokes this device session without deleting its queued data.
   logout() {
     wx.showModal({
       title: '退出登录',
@@ -84,71 +171,114 @@ Page({
   },
 
   onChooseAvatar(e) {
+    if (this._profileSaving) return;
     const avatarUrl = e.detail.avatarUrl;
-    const owner = wx.getStorageSync('guyuji_openid') || '';
-    sync.updateProfile({ avatarUrl }).then(() => { if (wx.getStorageSync('guyuji_openid') === owner) { this.onShow(); U.toast('头像已保存', 'success'); } })
-      .catch(() => { if (wx.getStorageSync('guyuji_openid') === owner) U.toast('头像保存未完成，请重试'); });
+    return this.saveProfile({ avatarUrl }, '头像');
   },
 
   onNickBlur(e) {
     const nickName = (e.detail.value || '').trim();
+    if (this._profileSaving) { this.setData({ profile: sync.profile() }); return; }
     if (nickName === this.data.profile.nickName) return;
-    const owner = wx.getStorageSync('guyuji_openid') || '';
-    sync.updateProfile({ nickName }).then(() => { if (wx.getStorageSync('guyuji_openid') === owner) { this.onShow(); U.toast('昵称已保存', 'success'); } })
-      .catch(() => { if (wx.getStorageSync('guyuji_openid') === owner) U.toast('昵称保存未完成，请重试'); });
+    return this.saveProfile({ nickname: nickName }, '昵称');
+  },
+  async saveProfile(patch, label) {
+    const snapshot = auth.requireSession();
+    this._profileSaving = true;
+    try {
+      const result = await sync.updateProfile(patch);
+      auth.check(snapshot);
+      this.onShow();
+      U.toast(result.cloudStatus === 'unchanged' ? label + '未变更' : label + '已存云端和本机', 'success');
+    } catch (error) {
+      try { auth.check(snapshot); } catch (changed) { return; }
+      this.setData({ profile: sync.profile() });
+      if (error.code === 'PROFILE_VERSION_CONFLICT') U.toast('资料已变化，原值保留，请刷新后核对');
+      else if (error.cloudStatus === 'saved') U.toast('云端已保存，本机回读失败，请重试加载');
+      else U.toast(label + '保存未完成，旧值保留，请重试');
+    } finally { this._profileSaving = false; }
   },
 
   syncNow() {
-    const gd = (getApp() || {}).globalData || {};
-    if (!gd.cloudEnv) return wx.showModal({ title: '没连云端', content: '数据现在只存在这台手机上。', showCancel: false });
-    if (gd.online === false) return U.toast('当前没网，联网后会自动同步');
-    if (sync.status().ownershipPending) return this.reviewLocalData();
+    if (this.data.syncing) return;
+    const snapshot = auth.requireSession();
+    if (!sync.status().enabled) return wx.showModal({ title: '没连云端', content: '数据现在只存在这台手机上。', showCancel: false });
+    if (!auth.state().online) return U.toast('当前没网，联网后会自动同步');
     U.toast('正在同步…');
+    if (sync.status().commandConflicts) return this.reviewCommandConflicts();
     if (sync.status().conflicts && typeof sync.conflicts === 'function') return this.resolveSyncConflict();
+    this.setData({ syncing: true });
     sync.retryDead();
-    sync.login().then(openid => {
-      if (!openid) throw new Error('login_failed');
-      if (sync.status().ownershipPending) throw new Error('local_owner_required');
-      return sync.pull();
-    }).then(() => sync.flush()).then(() => Promise.all([typeof chatlog.flush === 'function' ? chatlog.flush() : Promise.resolve(), activity.flush()]))
+    sync.syncAll()
       .then(() => {
+        auth.check(snapshot);
         this.onShow();
         if (this.data.sync.ok) U.toast('同步完成', 'success');
         else U.toast('还有数据未同步，请查看状态');
       })
-      .catch(error => { if (error.message === 'local_owner_required') this.reviewLocalData(); else U.toast('同步失败，联网后会自动重试'); });
+      .catch(error => { if (['account_changed', 'noauth'].includes(error.code)) return; U.toast('同步失败，数据已保留，请查看状态'); })
+      .finally(() => { this.setData({ syncing: false }); });
+  },
+  reviewCommandConflicts() {
+    const pending = store.business.pending().filter(entry => entry.status === 'conflict');
+    this.setData({ commandConflictRows: pending.map(entry => ({ id: entry.command.commandId, type: entry.command.commandType, error: entry.error || '版本冲突', targets: (entry.receipt && entry.receipt.affectedRecordIds || []).join('、') })), statusExpanded: true });
+    U.toast('冲突原件保留；先核对记录，不自动重放');
+    return sync.pull().then(() => this.resolveSyncConflict()).catch(() => U.toast('最新云记录未拉全，原版本保留，请重试'));
   },
 
-  reviewLocalData() {
+  reviewLocalData(e) {
     const owner = wx.getStorageSync('guyuji_openid') || '';
     if (!owner) return U.toast('请先登录，再确认数据归属');
-    const source = store.localSources()[0];
-    if (!source) return this.onShow();
+    const sources = store.localSources();
+    if (!sources.length) return this.onShow();
+    const key = e && e.currentTarget && e.currentTarget.dataset.key;
+    if (key) return this.openSource(sources.find(source => source.key === key));
+    if (sources.length > 1) return wx.showActionSheet({ itemList: sources.map(source => source.key + '：' + source.plots + ' 个地块、' + source.costs + ' 笔账'), success: result => this.openSource(sources[result.tapIndex]) });
+    this.openSource(sources[0]);
+  },
+
+  openSource(source) {
+    if (!source) return;
+    const original = store.readLocalSource(source.key);
+    const labels = { plots: '地块', seasons: '种植季', costs: '账目', logs: '农事', tasks: '任务', memory: '参谋记忆' };
+    const rows = [];
+    Object.keys(labels).forEach(col => (original[col] || []).forEach(record => rows.push({
+      key: col + ':' + record.id, label: labels[col], id: record.id,
+      title: record.name || record.title || record.note || record.text || record.crop || record.id,
+      detail: (record.date || record.sowDate || '') + (record.amount !== undefined ? ' · ¥' + U.money(record.amount) : '') + (record.plotId ? ' · 地块 ' + record.plotId : '') + (record.seasonId ? ' · 种植季 ' + record.seasonId : ''),
+      attachment: (record.attachments || []).map(item => item.localPath ? '本机附件待验证' : item.fileID ? '旧云附件需确认归属' : '附件缺失').join('、'),
+      deleted: !!record.deletedAt
+    })));
+    this.setData({ localPreview: { source, rows } });
+  },
+  closeSource() { this.setData({ localPreview: null }); },
+  reviewSelectedSource() { if (this.data.localPreview) this.reviewSource(this.data.localPreview.source); },
+
+  reviewSource(source) {
+    const owner = auth.requireSession().openid;
     wx.showModal({
       title: '如何处理本机旧数据',
-      content: '发现 ' + source.plots + ' 个地块、' + source.costs + ' 笔账、' + source.logs + ' 条农事记录。默认创建独立空间，不上传；只有明确核对属于当前微信后才并入。',
-      confirmText: '并入当前微信',
+      content: '发现 ' + source.plots + ' 个地块、' + source.costs + ' 笔账、' + source.logs + ' 条农事记录。默认仅保留在本机、不上传；确认属于当前微信后可安全合并，同名编号冲突逐项核对。',
+      confirmText: '核对归属',
       confirmColor: '#c04848',
-      cancelText: '创建独立空间',
+      cancelText: '本机保留',
       success: response => {
         if (!response.confirm && !response.cancel) return;
         if (response.cancel) {
-          try { store.keepLocal(owner); this.onShow(); U.toast('旧数据已单独保留'); }
+          try { store.keepLocal(owner, source.key); this.closeSource(); this.onShow(); U.toast('旧数据已在本机保留'); }
           catch (error) { U.toast('处理未完成，原数据未动'); }
           return;
         }
         wx.showModal({
           title: '确认并入当前微信？',
-          content: '这些旧数据将上传到当前微信账号。若数据不属于你，请返回并选择独立空间。',
+          content: '核对后选中的旧数据将并入当前微信账号。若数据不属于你，请返回并保留本机副本。',
           confirmText: '确认并入',
           confirmColor: '#c04848',
           cancelText: '再想想',
           success: second => {
             if (!second.confirm) return;
         try {
-          store.claimLocal(source.key, owner, source.version);
-          this.onShow();
-          U.toast('归属已确认，原副本保留');
+          this.mergeSource(source.key, owner);
         } catch (error) {
           if (error.message === 'local_import_conflict') wx.showModal({ title: '两份数据都已保留', content: '当前账号已有本机数据，不能直接覆盖。请先分开存并分别核对；旧数据不会删除，也不会自动上传。', showCancel: false });
           else U.toast('确认未完成，原数据未动，请重试');
@@ -157,6 +287,36 @@ Page({
         });
       }
     });
+  },
+
+  async mergeSource(key, owner) {
+    const snapshot = auth.requireSession();
+    try {
+      const result = await sync.syncAll();
+      auth.check(snapshot);
+      if (!result.ok) return U.toast('请先完成当前账号同步，再核对合并');
+      const preview = store.previewLocalSource(key, owner), choices = {};
+      for (const conflict of preview.conflicts) {
+        const choice = await new Promise(resolve => wx.showActionSheet({
+          alertText: (conflict.reason === 'duplicate' ? '疑似重复' : '版本差异') + ' ' + conflict.col + ' / ' + conflict.id + '\n当前：' + JSON.stringify(conflict.current).slice(0, 160) + '\n旧数据：' + JSON.stringify(conflict.source).slice(0, 160),
+          itemList: conflict.reason === 'duplicate' ? ['保留当前，不重复新增', '确认新增旧记录'] : ['保留当前账号版本', '使用旧数据版本'], success: value => resolve(value.tapIndex === 0 ? 'current' : 'source'), fail: () => resolve(null)
+        }));
+        auth.check(snapshot);
+        if (!choice) return U.toast('已取消，原数据未动');
+        choices[conflict.key] = choice;
+      }
+      const confirmed = await new Promise(resolve => wx.showModal({ title: '确认安全合并', content: preview.rows.length + ' 项差异，' + preview.conflicts.length + ' 项冲突已核对。合并后等待上传，旧副本和合并前账号副本保留。', success: value => resolve(value.confirm), fail: () => resolve(false) }));
+      auth.check(snapshot);
+      if (!confirmed) return;
+      store.mergeLocalSource(preview, choices);
+      this.closeSource(); this.onShow();
+      const synced = await sync.syncAll(); auth.check(snapshot);
+      this.onShow(); U.toast(synced.ok ? '已并入并同步，原副本保留' : '已存当前账号，仍有数据待同步');
+    } catch (error) {
+      if (['account_changed', 'noauth'].includes(error.code)) return;
+      const messages = { local_source_changed: '数据已变化，请重新核对', local_import_reference: '记录关联不完整，请核对地块、种植季和农事', local_attachment_unavailable: '旧云附件没有本机原件，暂不能安全并入' };
+      U.toast(messages[error.message] || '处理未完成，请查看账号及同步状态；原副本保留');
+    }
   },
 
   requestDeletion() {
@@ -184,14 +344,12 @@ Page({
     wx.showModal({
       title: '重新使用空白账号？',
       content: '将清空本机旧账号副本，再创建空白账号。此操作不会恢复已删除的云端数据。',
-      confirmText: '清空并重新开始',
+      confirmText: '重新开始',
       confirmColor: '#c04848',
       success: response => {
         if (!response.confirm) return;
         sync.reactivate().then(() => {
           try {
-            store.discardAccount(owner);
-            ['guyuji_chat_v2_' + owner, 'guyuji_activity_pending_v2_' + owner, 'guyuji_activity_status_v2_' + owner, 'guyuji_profile', 'guyuji_subs'].forEach(key => wx.removeStorageSync(key));
             this.onShow();
             U.toast('已创建空白账号', 'success');
           } catch (error) {
@@ -218,7 +376,8 @@ Page({
       itemList: ['保留本机版本', '使用云端版本'],
       success: response => {
         if (response.tapIndex !== 0 && response.tapIndex !== 1) return;
-        sync.resolveConflict(item.key, response.tapIndex === 0 ? 'local' : 'remote');
+        try { sync.resolveConflict(item.key, response.tapIndex === 0 ? 'local' : 'remote'); }
+        catch (error) { return U.toast(error.message || '核对未完成，原版本保留'); }
         this.onShow();
         this.syncNow();
       }
@@ -230,11 +389,12 @@ Page({
 
   // 消息提醒：一次性订阅，点一次补一类一条额度（天气/灾害预警/任务）
   askSubs() {
+    const snapshot = auth.requireSession();
     submsg.ask(null, U.today()).then(r => {
-      if (r.accepted.length) U.toast('已开启，到点会推微信通知');
-      else U.toast('没开也没关系，首页随时能再开');
+      auth.check(snapshot);
+      U.toast(submsg.feedback(r));
       this.onShow();
-    });
+    }).catch(error => { if (error.code !== 'account_changed') U.toast('请先登录后开启提醒'); });
   },
 
   about() {

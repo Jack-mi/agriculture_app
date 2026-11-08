@@ -1,11 +1,12 @@
 <view class="wrap">
 
   <view class="card hero">
-    <view class="muted">净资产</view>
-    <view class="big {{bs.netNeg ? 'neg' : ''}}">{{bs.netNeg ? '−' : ''}}¥{{bs.netText}}</view>
+    <view class="muted">按已记数据估算 · 账内净资产</view>
+    <view class="big {{bs.netNeg ? 'neg' : ''}}">{{bs.coverageKnown ? (bs.netNeg ? '−' : '') + '¥' + bs.netText : '完整合计待核对'}}</view>
+    <view class="muted">截止 {{bs.cutoff}} · {{bs.coverageKnown ? '已有起点与成本记录覆盖' : '账户起点或库存成本有缺口，组成仅作已知参考'}}</view>
     <view class="row between" style="margin-top:20rpx">
-      <text class="muted">总资产 ¥{{bs.assetsText}}</text>
-      <text class="muted">总负债 ¥{{bs.liabilitiesText}}</text>
+      <text class="muted">已知资产参考 ¥{{bs.assetsText}}</text>
+      <text class="muted">已知待付 ¥{{bs.liabilitiesText}}</text>
     </view>
   </view>
 
@@ -33,6 +34,6 @@
     </view>
   </view>
 
-  <view class="muted tip">库存按最近入库/出库均价折算；应收应付取欠款台账未结部分。</view>
+  <view class="muted tip">账户只含已记实际收付；库存按记录成本估值，不是市价。未记起点、固定资产或库存价格是覆盖缺口，不代表全部财富。</view>
 
 </view>

@@ -7,6 +7,7 @@ const growth = require('./growth.js');
 const { RULES } = require('./rules.js');
 const kb = require('./kb.js');
 const C = require('./const.js');
+const auth = require('./auth.js');
 
 const FC_KEY = 'guyuji_fc_';
 const LEVEL = { now: 0, week: 1, later: 2, soft: 3 };
@@ -17,17 +18,19 @@ function forecastOf(plotId) {
   return c && c.days ? c.days : [];
 }
 function fetchForecast(plot, force) {
+  const snapshot = auth.requireSession();
   if (!plot || plot.lat === '' || plot.lat === undefined || plot.lat === null) return Promise.resolve([]);
   const c = wx.getStorageSync(FC_KEY + plot.id);
   if (!force && c && c.date === U.today() && c.days && c.days.length) return Promise.resolve(c.days);
   if (!wx.cloud || !wx.cloud.callFunction) return Promise.resolve(c ? c.days || [] : []);
   return wx.cloud.callFunction({ name: 'weatherForecast', data: { lat: plot.lat, lng: plot.lng } })
     .then(r => {
+      auth.check(snapshot);
       const days = (r.result && r.result.days) || [];
       if (days.length) wx.setStorageSync(FC_KEY + plot.id, { date: U.today(), days });
       return days;
     })
-    .catch(() => (c ? c.days || [] : []));
+    .catch(() => { auth.check(snapshot); return c ? c.days || [] : []; });
 }
 
 // ---------- 天气预警（只做天气类） ----------
@@ -118,8 +121,9 @@ function refreshSeason(season, fc) {
 }
 
 function refreshAll(force) {
+  const snapshot = auth.requireSession();
   const seasons = store.seasons.growing();
-  return Promise.all(seasons.map(s => fetchForecast(store.plots.get(s.plotId), force).then(fc => refreshSeason(s, fc)).catch(() => refreshSeason(s))))
+  return Promise.all(seasons.map(s => fetchForecast(store.plots.get(s.plotId), force).then(fc => { auth.check(snapshot); return refreshSeason(s, fc); }).catch(() => { auth.check(snapshot); return refreshSeason(s); })))
     .then(r => r.reduce((a, b) => a + (b || 0), 0));
 }
 
@@ -228,7 +232,8 @@ function onSeasonChanged(seasonId) {
 
 // 保存日志后：若由任务进入，完成该任务；并重算该季（巡田等规则会自动消失）
 function onLogSaved(log, taskId) {
-  if (taskId) store.tasks.complete(taskId, log.id, log.date);
+  const task = taskId && store.tasks.get(taskId);
+  if (task && task.seasonId === log.seasonId && !task.deletedAt) store.tasks.complete(taskId, log.id, log.date);
   onSeasonChanged(log.seasonId);
 }
 

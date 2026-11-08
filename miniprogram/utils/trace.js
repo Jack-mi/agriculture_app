@@ -15,7 +15,7 @@ const TOOL_TEXT = {
   query_plots: '看了地块和种植季', query_seasons: '看了地块和种植季',
   query_weather: '看了天气', weather_forecast: '看了天气',
   kb_search: '查了农技资料', pesticide_check: '核对了打药安全',
-  memory_search: '翻了记住的事', memory_save: '记下了一条', memory_forget: '忘掉了一条'
+  memory_search: '翻了记住的事', memory_save: '拟好一条待确认的记忆', memory_forget: '拟好待确认的删除'
 };
 
 // → [{ text, n, expert, folded? }]，连续相同合并；draft_* 汇总成一条；超过 7 步折叠中间

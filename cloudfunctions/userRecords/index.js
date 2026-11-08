@@ -3,7 +3,8 @@ const { createService } = require('./service');
 const errorInfo = require('./error-info');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
-const service = createService(cloud.database());
+const storage = require('@cloudbase/node-sdk').init({ env: cloud.DYNAMIC_CURRENT_ENV });
+const service = createService(cloud.database(), undefined, storage);
 
 exports.main = async (event) => {
   const openid = (cloud.getWXContext() || {}).OPENID;

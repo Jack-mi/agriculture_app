@@ -170,6 +170,11 @@ Page({
   addTpl() { this.openTpl({ dir: 'out', name: '', cat: 'mach', sub: store.tags.cost('mach')[0] || '', mode: 'perMu', unitPrice: '', amount: '', people: '', split: 'current', note: '' }); },
   editTpl(e) { const t = store.tags.template(e.currentTarget.dataset.id); if (t) this.openTpl(Object.assign({}, t, { unitPrice: t.unitPrice ? String(t.unitPrice) : '', amount: t.amount ? String(t.amount) : '', people: t.people ? String(t.people) : '' })); },
   openTpl(t) {
+    t.mode = t.mode || t.calc && t.calc.mode || 'fixed';
+    t.cat = t.category || t.cat;
+    t.sub = t.subtypeName || t.sub;
+    t.split = t.splitMode || t.split;
+    if (t.calc) { t.unitPrice = t.calc.unitPriceDecimal || t.unitPrice || ''; t.qty = t.calc.quantityDecimal || t.qty || ''; t.people = t.calc.peopleDecimal || (t.calc.mode === 'perDay' ? t.calc.quantityDecimal : '') || t.people || ''; }
     if (!t.dir) t.dir = 'out';
     t.subs = t.dir === 'in' ? store.tags.income() : store.tags.cost(t.cat);
     t.modeList = t.dir === 'in' ? C.INCOME_CALC_MODES : C.CALC_MODES;
@@ -210,7 +215,8 @@ Page({
   saveTpl() {
     const t = this.data.tpl;
     if (t.mode === 'fixed' ? !(parseFloat(t.amount) > 0) : !(parseFloat(t.unitPrice) > 0)) return U.toast(t.mode === 'fixed' ? '请填写金额' : '请填写单价');
-    const rec = store.tags.saveTemplate(t);
+    const values = Object.assign({}, t); delete values.modeList; delete values.subs; delete values.priceLabel;
+    const rec = store.tags.saveTemplate(values);
     if (!rec) return U.toast('请填写名称');
     this.setData({ tpl: null }); this.render(); U.toast('已保存');
   },

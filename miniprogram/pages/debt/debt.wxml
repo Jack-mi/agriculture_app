@@ -1,4 +1,6 @@
 <view class="wrap">
+  <view class="muted">{{scopeName}}</view>
+  <view wx:if="{{scoped}}" class="muted">列表金额按当前范围分摊；销账操作针对整笔原账。</view>
   <view class="tabs">
     <view wx:for="{{tabs}}" wx:key="k" class="tab {{tab === item.k ? 'on' : ''}}" bindtap="setTab" data-k="{{item.k}}">{{item.n}}</view>
   </view>
@@ -19,7 +21,7 @@
       <view class="fic debt">欠</view>
       <view class="flex1" style="min-width:0">
         <view class="f-t">{{item.party}}<text wx:if="{{item.overdue}}" class="tag warn">逾期</text></view>
-        <view class="muted" style="font-size:25rpx">{{item.kindText}} · 约定 {{item.dueText}}{{item.paidText ? ' · 已结 ¥' + item.paidText : ''}}</view>
+        <view class="muted" style="font-size:25rpx">{{item.kindText}} · 约定 {{item.dueText}}{{item.paidText ? ' · 原账已结 ¥' + item.paidText : ''}}</view>
       </view>
       <view style="text-align:right">
         <view class="num f-a">¥{{item.remainText}}</view>
@@ -57,6 +59,8 @@
       <view class="tag {{detail.settled ? 'done' : 'debt'}}">{{detail.settled ? '已结清' : '未结清'}}</view>
     </view>
     <view class="card flat" style="margin:0">
+      <view class="muted">原账{{detail.settled ? '总额' : '剩余款'}}（销账上限）</view>
+      <view wx:if="{{scoped}}" class="muted">当前范围剩余 ¥{{detail.scopeRemainText}}</view>
       <view class="num" style="font-size:48rpx;font-weight:800;color:var(--debt)">¥{{detail.settled ? detail.amountText : detail.remainText}}</view>
       <view class="muted" style="margin-top:6rpx">
         <text wx:if="{{detail.paidText}}">已结 ¥{{detail.paidText}} · </text>约定 {{detail.dueText}}<text wx:if="{{detail.overdue}}"> · 已逾期</text>
@@ -82,7 +86,11 @@
       <view class="row" style="margin-top:8rpx">
         <view class="btn ghost small" style="flex:1" bindtap="urge">复制催款文案</view>
       </view>
-      <view class="btn wheat" bindtap="doSettle">确认销账</view>
+      <view class="sheet-lb">钱在哪儿（选填）</view><view class="chips"><view class="chip {{!settle.account ? 'on' : ''}}" bindtap="pickAccount" data-k="">暂不记录账户</view><view wx:for="{{acctList}}" wx:key="key" class="chip {{settle.account === item.key ? 'on' : ''}}" bindtap="pickAccount" data-k="{{item.key}}">{{item.name}}</view></view>
+      <picker mode="time" value="{{settle.time}}" bindchange="onSettleTime"><view class="picker">{{settle.time || '实际收付时刻（选填）'}}</view></picker>
+      <view wx:if="{{paymentOpening && paymentOpening.date === settle.date}}" class="card"><view class="muted">账户起点 {{paymentOpening.at}}；同日收付需核对。</view><view class="chips"><view class="chip {{settle.openingChoice === 'included' ? 'on' : ''}}" bindtap="chooseOpening" data-k="included">起点余额已包含</view><view class="chip {{settle.openingChoice === 'after' ? 'on' : ''}}" bindtap="chooseOpening" data-k="after">起点之后发生</view></view></view>
+      <view class="muted">本次结款针对原账剩余款，不新增收入或费用。</view>
+      <view class="btn wheat" bindtap="doSettle">{{tab === 'in' ? '确认这次收到' : '确认这次付出'}}</view>
     </block>
     <view wx:else class="muted" style="text-align:center">这笔已经结清了</view>
   </view>

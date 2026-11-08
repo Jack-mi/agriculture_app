@@ -16,18 +16,28 @@ function probe(options) {
   let created = false;
   try {
     fs.copyFileSync(path.join(ROOT, 'cloudfunctions/userRecords/service.js'), path.join(directory, 'service.js'));
+    fs.copyFileSync(path.join(ROOT, 'cloudfunctions/userRecords/auth.js'), path.join(directory, 'auth.js'));
+    fs.copyFileSync(path.join(ROOT, 'cloudfunctions/userRecords/business.js'), path.join(directory, 'business.js'));
     fs.copyFileSync(path.join(ROOT, 'cloudfunctions/userRecords/error-info.js'), path.join(directory, 'error-info.js'));
     fs.copyFileSync(path.join(ROOT, 'cloudfunctions/advisorAgent/records.js'), path.join(directory, 'records.js'));
     fs.copyFileSync(path.join(ROOT, 'cloudfunctions/userRecords/package.json'), path.join(directory, 'package.json'));
     fs.writeFileSync(path.join(directory, 'index.js'), `const cloud = require('wx-server-sdk');
 const {createService}=require('./service');
 const {createRecords}=require('./records');
+const auth=require('./auth');
 cloud.init({env:cloud.DYNAMIC_CURRENT_ENV});
 exports.main=async event=>{
 if(event.secret!==${JSON.stringify(secret)})return {ok:false,reason:'noauth'};
-const db=cloud.database(),service=createService(db),records=createRecords(db);
+const db=cloud.database(),storage=require('@cloudbase/node-sdk').init({env:cloud.DYNAMIC_CURRENT_ENV}),rawService=createService(db,undefined,storage),records=createRecords(db),sessions={};
+const service={dispatch:(owner,event)=>rawService.dispatch(owner,Object.assign({},event,sessions[owner]))};
 const first=${JSON.stringify(owners[0])},second=${JSON.stringify(owners[1])},at=Date.now();
 try{
+for(const owner of [first,second]){
+const user={_id:owner,_openid:owner,status:'active',version:1,accountEpoch:1};
+await db.collection('users').doc(owner).set({data:{_openid:owner,status:'active',version:1,accountEpoch:1}});
+const issued=await db.runTransaction(txn=>auth.issue(txn,user,'isolated-probe'));
+sessions[owner]={expectedOpenid:owner,sessionToken:issued.sessionToken};
+}
 if(${options.logsOnly === true}){
 const event={id:'log_fixture',name:'runtime_error',at,source:'test',status:'failed',version:'1',appVersion:'0.11.1',envVersion:'trial',diagnostic:{stage:'voice.recognize',code:'unknown',nativeCode:'-30003'}};
 const firstPut=await service.dispatch(first,{action:'putEvents',events:[event]});
@@ -59,12 +69,31 @@ const begin=await records.begin(first,{message:'test request',reqId:'probeReq',t
 const final=await records.finish(first,'probeReq',{ok:true,reply:'test reply',actions:[],toolTrace:['农事决策:query_plots']},'test-model',[]);
 const repeat=await records.begin(first,{message:'test request',reqId:'probeReq',threadKey:'probe',source:'test'});
 const foreign=await service.dispatch(second,{action:'getRequest',reqId:'probeReq'});
-const checks={pagination:page.items.length===30&&next.items.length===30&&page.nextCursor!==next.nextCursor,isolation:other.items.length===0&&foreign.request===null,eventReceipt:events.acceptedIds.includes('event1'),durableRequest:begin.started&&final.ok&&!repeat.started};
+const businessId='probe_'+require('crypto').createHash('sha256').update(first).digest('hex');
+const business={id:businessId,note:'isolated probe',aiActions:{'req:a0':true},attachments:[]};
+await service.dispatch(first,{action:'writeBusiness',collection:'costs',id:businessId,previous:null,next:business});
+const stored=await service.dispatch(first,{action:'readBusiness',collection:'costs',id:businessId});
+let forgedDenied=false,foreignDenied=false;
+try{await rawService.dispatch(first,{action:'readBusiness',collection:'costs',id:businessId})}catch(error){forgedDenied=error.code==='noauth'}
+try{await service.dispatch(second,{action:'readBusiness',collection:'costs',id:businessId})}catch(error){foreignDenied=error.code==='forbidden'}
+const registration={action:'registerSubscriptions',registrationId:'probe_all_kinds',kinds:['weather','alert','task']};
+const registered=await service.dispatch(first,registration),registeredAgain=await service.dispatch(first,registration);
+let registrationConflict=false;
+try{await service.dispatch(first,Object.assign({},registration,{kinds:['weather']}))}catch(error){registrationConflict=error.code==='id_conflict'}
+const otherUser=(await db.collection('users').doc(second).get()).data;
+const ticket=await service.dispatch(first,{action:'prepareFile',kind:'attachments',costId:businessId,size:8});
+let uncommittedDenied=false;
+try{await service.dispatch(first,{action:'getFileURLs',fileIDs:[ticket.fileID]})}catch(error){uncommittedDenied=error.code==='forbidden'}
+await db.collection('config').doc('session_'+auth.digest(sessions[first].sessionToken)).update({data:{revokedAt:Date.now()}});
+let revokedDenied=false;
+try{await service.dispatch(first,{action:'readBusiness',collection:'costs',id:businessId})}catch(error){revokedDenied=error.code==='session_revoked'}
+const checks={pagination:page.items.length===30&&next.items.length===30&&page.nextCursor!==next.nextCursor,isolation:other.items.length===0&&foreign.request===null,eventReceipt:events.acceptedIds.includes('event1'),durableRequest:begin.started&&final.ok&&!repeat.started,businessWithColonKey:stored.record.aiActions['req:a0']===true,missingSessionDenied:forgedDenied,foreignBusinessDenied:foreignDenied,subscriptionIdempotence:['weather','alert','task'].every(kind=>registered.user.subs[kind]===1&&registeredAgain.user.subs[kind]===1)&&registered.version===registeredAgain.version,subscriptionOwnerIsolation:!otherUser.subs,subscriptionConflictDenied:registrationConflict,uploadTicket:ticket.ok&&ticket.url.startsWith('https://')&&typeof ticket.formData['x-cos-meta-fileid']==='string'&&!!ticket.formData['x-cos-meta-fileid'],uncommittedFileDenied:uncommittedDenied,revokedSessionDenied:revokedDenied};
 return {ok:Object.values(checks).every(Boolean),checks};
 }catch(error){return {ok:false,stage:'probe',code:error.code||error.errCode||'',message:String(error.message).slice(0,400)}}
-finally{for(const collection of ['advisorThreads','advisorMessages','advisorRequests','advisorActions','userEvents'])for(const owner of [first,second]){await db.collection(collection).where({_openid:owner}).remove();const count=await db.collection(collection).where({_openid:owner}).count();if(count.total!==0)throw new Error('probe_cleanup_failed');}}
+finally{for(const collection of ['advisorThreads','advisorMessages','advisorRequests','advisorActions','userEvents','costs','config','users'])for(const owner of [first,second]){await db.collection(collection).where({_openid:owner}).remove();const count=await db.collection(collection).where({_openid:owner}).count();if(count.total!==0)throw new Error('probe_cleanup_failed');}}
 };`);
-    execFileSync('zip', ['-q', '-r', filename, 'index.js', 'records.js', 'service.js', 'error-info.js', 'package.json'], { cwd: directory });
+    execFileSync(process.execPath, ['--check', path.join(directory, 'index.js')]);
+    execFileSync('zip', ['-q', '-r', filename, 'index.js', 'records.js', 'service.js', 'auth.js', 'business.js', 'error-info.js', 'package.json'], { cwd: directory });
     const original = admin.cloud('scf', 'GetFunction', { FunctionName: 'login', Namespace: admin.env, ShowCode: 'FALSE' }, '2018-04-16');
     admin.cloud('tcb', 'CreateFunction', { FunctionName: name, EnvId: admin.env, Stamp: 'MINI_QCBASE', Code: { ZipFile: fs.readFileSync(filename).toString('base64') }, CodeSource: 'ZipFile', Handler: 'index.main', InstallDependency: 'TRUE', Runtime: original.Runtime, Role: original.Role, Timeout: 60, MemorySize: 256 });
     created = true;
@@ -76,7 +105,9 @@ finally{for(const collection of ['advisorThreads','advisorMessages','advisorRequ
     }
     if (!active) throw new Error('测试函数尚未可用');
     const result = admin.cloud('scf', 'Invoke', { FunctionName: name, Namespace: admin.env, InvocationType: 'RequestResponse', ClientContext: JSON.stringify({ secret }) }, '2018-04-16').Result;
-    const receipt = { at: new Date().toISOString(), ...JSON.parse(result.RetMsg), cleanup: true, productionUserWrites: 0 };
+    const response = JSON.parse(result.RetMsg);
+    if (typeof response.ok !== 'boolean') throw new Error('探针运行异常，未取得验证回执');
+    const receipt = { at: new Date().toISOString(), ...response, cleanup: true, productionUserWrites: 0 };
     fs.writeFileSync(path.join(os.homedir(), '.local/share/agriculture', options.logsOnly ? 'log-probe-status.json' : 'records-probe-status.json'), JSON.stringify(receipt, null, 2), { mode: 0o600 });
     return receipt;
   } finally {

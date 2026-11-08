@@ -18,9 +18,9 @@
   </view>
 
   <view wx:if="{{prods.length || blocked.length}}" class="card sec">
-    <view class="label">推荐用药 · 已校验登记</view>
+    <view class="label">用药参考 · 本地资料</view>
     <view wx:for="{{prods}}" wx:key="name" class="prod">
-      <view class="row between"><text class="pn">{{item.name}} · {{item.form}}</text><text class="okb">已登记</text></view>
+      <view class="row between"><text class="pn">{{item.name}} · {{item.form}}</text><text class="okb">需核对现行登记</text></view>
       <view class="muted" style="font-size:24rpx;margin-top:6rpx">{{item.reg}} · 防治：{{item.target}}</view>
       <view style="margin-top:8rpx;font-size:28rpx">每亩 <text class="num b">{{item.rateText}}</text> · 一季最多 {{item.times}} 次</view>
     </view>
@@ -28,7 +28,7 @@
       <view class="row between"><text class="pn del">{{item.name}}</text><text class="nob">不推荐</text></view>
       <view style="margin-top:6rpx;font-size:26rpx;color:#7D2E12">{{item.reason}}</view>
     </view>
-    <view class="muted" style="font-size:22rpx;margin-top:8rpx">登记证号为示意，上线接入官方登记数据</view>
+    <view class="muted" style="font-size:22rpx;margin-top:8rpx">依据本地农药资料，未实时核验官方登记；证号为示意。以现行登记、产品标签、适用作物及当地农技指导为准。</view>
   </view>
 
   <view wx:if="{{t.doc}}" class="ref" bindtap="openDoc" hover-class="btn-hover">
@@ -38,15 +38,21 @@
   </view>
 
   <view wx:if="{{t.reason}}" class="muted" style="margin-top:20rpx">去掉原因：{{t.reason}}</view>
+  <view wx:if="{{t.status === 'open'}}" class="card">
+    <view class="row between"><picker mode="date" bindchange="changeDue"><view class="btn ghost small">改日期</view></picker><view class="btn ghost small" bindtap="dismiss">这条不做</view></view>
+    <view class="btn ghost" style="margin-top:20rpx" bindtap="goLog">记实际作业（药品由你填写）</view>
+  </view>
+  <view wx:if="{{t.status === 'done'}}" class="muted">{{t.logId ? '已关联实际农事记录' : '已完成待办 · 未关联农事记录'}}</view>
 </view>
 
 <view wx:if="{{t}}" class="fixed-bar">
   <block wx:if="{{t.status === 'open'}}">
     <view class="btn ghost talk" hover-class="btn-hover" bindtap="talk"><image src="/assets/icons/mic_green.svg" class="mic" />跟参谋说</view>
-    <view class="btn" hover-class="btn-hover" bindtap="goLog">去记一笔</view>
+    <view class="btn" hover-class="btn-hover" bindtap="complete">确认已完成</view>
   </block>
   <block wx:else>
     <view class="btn ghost" hover-class="btn-hover" bindtap="reopen">放回待办</view>
     <view class="btn ghost talk" hover-class="btn-hover" bindtap="talk"><image src="/assets/icons/mic_green.svg" class="mic" />跟参谋说</view>
   </block>
 </view>
+<advisor-panel wx:if="{{advisorOpen}}" context="{{advisorContext}}" bindclose="closeAdvisor" />

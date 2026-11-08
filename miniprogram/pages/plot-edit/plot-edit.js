@@ -1,8 +1,9 @@
 const store = require('../../utils/store.js');
 const U = require('../../utils/util.js');
+const domain = require('../../utils/business-domain.js');
 
 Page({
-  data: { id: '', name: '', area: '', lat: '', lng: '', address: '', isEdit: false },
+  data: { id: '', name: '', area: '', lat: '', lng: '', address: '', isEdit: false, startSeason: false },
 
   onLoad(q) {
     if (q.id) {
@@ -16,15 +17,13 @@ Page({
 
   onName(e) { this.setData({ name: e.detail.value }); },
   onArea(e) { this.setData({ area: e.detail.value }); },
+  toggleStartSeason() { this.setData({ startSeason: !this.data.startSeason }); },
 
   // 地图选点（需真机/开发者工具授权位置）
   pickLoc() {
     const opts = {
-      success: r => this.setData({
-        lat: Math.round(r.latitude * 1000) / 1000, lng: Math.round(r.longitude * 1000) / 1000,
-        address: r.name || r.address || '已定位'
-      }),
-      fail: () => this.useCurrent()
+      success: r => { this._selectionReceiptId = U.uid('selection'); this.setData({ lat: r.latitude, lng: r.longitude, address: r.name || r.address || '已定位' }); },
+      fail: () => U.toast('未选定位置，可重选地图或主动使用当前位置')
     };
     if (this.data.lat !== '' && this.data.lat !== undefined) { opts.latitude = this.data.lat; opts.longitude = this.data.lng; }
     wx.chooseLocation(opts);
@@ -32,11 +31,7 @@ Page({
 
   // 站在地头，只使用精确位置；失败时引导用户授权或改在地图选点。
   useCurrent() {
-    const done = r => this.setData({
-      lat: Math.round(r.latitude * 1000) / 1000,
-      lng: Math.round(r.longitude * 1000) / 1000,
-      address: '当前位置'
-    });
+    const done = r => { this._selectionReceiptId = U.uid('selection'); this.setData({ lat: r.latitude, lng: r.longitude, address: '当前位置' }); };
     if (!wx.getLocation) return U.toast('当前微信版本不支持定位，请在地图上选位置');
     wx.getLocation({ type: 'gcj02', success: done, fail: () => U.toast('没拿到精确位置，请在设置里允许定位') });
   },
@@ -44,21 +39,38 @@ Page({
   save() {
     const d = this.data;
     if (!d.name.trim()) return U.toast('请填写地块名称');
-    const area = parseFloat(d.area);
-    if (!(area > 0)) return U.toast('请填写亩数');
-    store.plots.save({ id: d.id || undefined, name: d.name.trim(), area, lat: d.lat, lng: d.lng, address: d.address });
+    const area = Number(d.area);
+    if (!Number.isFinite(area) || !(area > 0)) return U.toast('请填写有效亩数');
+    let id = d.id || U.uid('plot');
+    try {
+      if (store.executeBusiness) {
+        const values = { name: d.name.trim(), areaDecimal: String(d.area), address: d.address };
+        const result = store.executeBusiness(d.isEdit ? 'plot.update' : 'plot.create', d.isEdit ? { id, patch: values } : Object.assign({ id }, values));
+        if (!result.ok) return U.toast('地块未保存，输入保留');
+        this.setData({ id, isEdit: true });
+        if (this._selectionReceiptId) {
+          const located = store.executeBusiness('plot.locate', { plotId: id, selectedPosition: { lat: d.lat, lng: d.lng, address: d.address }, selectionReceiptId: this._selectionReceiptId });
+          if (!located.ok) return U.toast('地块已存，位置未保存，可重选');
+        }
+      } else store.plots.save({ id, name: d.name.trim(), area, lat: d.lat, lng: d.lng, address: d.address });
+    } catch (error) { return U.toast('保存未完成，输入保留，请核对地块'); }
     U.toast('已保存', 'success');
-    setTimeout(() => wx.navigateBack(), 500);
+    setTimeout(() => d.startSeason ? wx.redirectTo({ url: '/pages/season-new/season-new?plotId=' + encodeURIComponent(id) }) : wx.navigateBack(), 500);
   },
 
   del() {
+    let impact, command;
+    try {
+      impact = domain.plotRemovalImpact(store.db(), this.data.id);
+      command = { contractVersion: 2, commandId: U.uid('command'), commandType: 'plot.remove', expectedVersions: impact.references, payload: { plotId: this.data.id, impactReceiptId: U.uid('impact'), affectedRecordIds: impact.affectedRecordIds } };
+    } catch (error) { return U.toast('地块已变化，请返回核对'); }
     wx.showModal({
-      title: '删除地块', content: '该地块下所有种植季、账目、记事都会一起删除，且不能恢复。',
+      title: '删除地块', content: '永久删除「' + this.data.name + '」及 ' + impact.counts.seasons + ' 个种植季、' + impact.counts.logs + ' 条农事、' + impact.counts.tasks + ' 条任务、' + impact.counts.weather + ' 天天气，不能恢复。' + impact.counts.costs + ' 笔真实交易保留，原地块份额转为未归属，其他地块不受影响。请先在账本核对。',
       confirmText: '删除', confirmColor: '#B3372B',
       success: r => {
         if (!r.confirm) return;
-        store.plots.remove(this.data.id);
-        wx.navigateBack();
+        try { const result = store.executeBusiness(command); if (result.ok) wx.navigateBack(); else U.toast('未删除，原地块和记录保留'); }
+        catch (error) { U.toast(['IMPACT_CHANGED', 'VERSION_CONFLICT'].includes(error.code) ? '影响记录已变化，请重新核对后删除' : '未删除，原地块和记录保留'); }
       }
     });
   }

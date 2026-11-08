@@ -6,7 +6,7 @@ const C = require('../../utils/const.js');
 const U = require('../../utils/util.js');
 
 Page({
-  data: { seasons: [], seasonNames: [], seasonIdx: 0, seasonId: '', seasonName: '', b: {}, prog: null, cats: [] },
+  data: { seasons: [], seasonNames: [], seasonIdx: 0, seasonId: '', seasonName: '', b: {}, prog: null, cats: [], budgetMode: 'none', categoriesOpen: false },
 
   onLoad(opt) { if (opt && opt.seasonId) this.data.seasonId = opt.seasonId; },
   onShow() { this.render(); },
@@ -27,15 +27,19 @@ Page({
       seasons: all, seasonNames: names, seasonIdx: idx, seasonId: s.id, seasonName: names[idx],
       b: { totalText: bud.total ? String(bud.total) : '', perMuText: bud.perMu ? String(bud.perMu) : '', cats: bud.cats || {} },
       prog: Object.assign(prog, { barW: Math.min(100, prog.pct), totalText2: U.money(prog.total) }),
+      budgetMode: bud.mode || (bud.total ? 'total' : bud.perMu ? 'perMu' : 'none'),
+      categorySummary: Object.keys(bud.cats || {}).map(key => C.catOf(key).name + ' ¥' + U.money(bud.cats[key])).join(' · '),
       cats: (prog.cats || []).map(c => Object.assign(c, { barW: c.target ? Math.min(100, c.pct) : 0 }))
     });
   },
 
   pickSeason(e) { this.setData({ seasonId: this.data.seasons[+e.detail.value].id }); this.render(); },
+  pickBudgetMode(e) { this.setData({ budgetMode: e.currentTarget.dataset.k }); },
+  toggleCategories() { this.setData({ categoriesOpen: !this.data.categoriesOpen }); },
 
   onIn(e) {
     const k = e.currentTarget.dataset.k;
-    this.data.b[k + 'Text'] = e.detail.value;
+    this.setData({ ['b.' + k + 'Text']: e.detail.value, budgetMode: k === 'total' ? 'total' : 'perMu' });
   },
   onCat(e) {
     const k = e.currentTarget.dataset.k;
@@ -47,11 +51,18 @@ Page({
 
   save() {
     const b = this.data.b;
-    store.seasons.setBudget(this.data.seasonId, {
-      total: parseFloat(b.totalText) || 0,
-      perMu: parseFloat(b.perMuText) || 0,
-      cats: b.cats || {}
-    });
+    if (!store.seasons.get(this.data.seasonId)) return U.toast('还没有种植季');
+    if ([b.totalText, b.perMuText].concat(Object.values(b.cats || {})).some(value => !Number.isFinite(Number(value)) || Number(value) < 0)) return U.toast('预算必须是有效的非负金额');
+    try {
+      if (store.executeBusiness) {
+        const domain = require('../../utils/business-domain.js');
+        const payload = { seasonId: this.data.seasonId, mode: this.data.budgetMode, categories: b.cats || {} };
+        if (payload.mode === 'total') payload.totalCents = domain.moneyCents(b.totalText);
+        if (payload.mode === 'perMu') payload.perMuPriceDecimal = String(b.perMuText);
+        const outcome = store.executeBusiness('budget.set', payload);
+        if (!outcome.ok) return U.toast('保存失败，请核对预算');
+      } else store.seasons.setBudget(this.data.seasonId, { mode: this.data.budgetMode, total: this.data.budgetMode === 'total' ? parseFloat(b.totalText) || 0 : 0, perMu: this.data.budgetMode === 'perMu' ? parseFloat(b.perMuText) || 0 : 0, cats: b.cats || {} });
+    } catch (error) { return U.toast('保存失败，请核对预算'); }
     U.toast('预算已保存');
     this.render();
   },

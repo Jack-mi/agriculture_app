@@ -28,8 +28,8 @@ function actual(season) {
   days.forEach(d => {
     const v = w[d];
     let t = v ? v.t : null;
-    if (t === null) { missing++; t = last; }
-    if (t !== null) { g += dayGdd(season.crop, t); last = t; }
+    if (t === null || t === undefined || t === '' || !Number.isFinite(+t)) { missing++; t = null; }
+    if (t !== null && t !== undefined && t !== '' && Number.isFinite(+t)) { g += dayGdd(season.crop, +t); last = +t; }
     series.push({ date: d, gdd: Math.round(g) });
   });
   return { gdd: g, series, missing, days: days.length, end };
@@ -81,7 +81,7 @@ function projectDate(season, gNow, target, forecast, act) {
   // 预报之外：近 7 日实况均温外推（最多 240 天）
   const w = store.weather.ofPlot(season.plotId);
   const recent = [];
-  for (let i = 0; i < 7; i++) { const v = w[U.addDays(U.today(), -i)]; if (v) recent.push(v.t); }
+  for (let i = 0; i < 7; i++) { const v = w[U.addDays(U.today(), -i)]; if (v && v.t !== null && v.t !== undefined && v.t !== '' && Number.isFinite(+v.t)) recent.push(+v.t); }
   const avg = recent.length ? recent.reduce((a, b) => a + b, 0) / recent.length : null;
   if (avg === null) return null;
   const per = dayGdd(season.crop, avg);

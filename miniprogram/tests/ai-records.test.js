@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createDatabase } = require('./ai-records-db');
-const { createService, messageRecord } = require('../../cloudfunctions/userRecords/service');
+const { createAuthenticatedService: createService } = require('./ai-records-db');
+const { messageRecord } = require('../../cloudfunctions/userRecords/service');
 const { createRecords } = require('../../cloudfunctions/advisorAgent/records');
 
 function event(index) { return { id: 'e' + index, name: 'cost_saved', at: Date.now() - index, entityType: 'costs', entityId: 'c' + index, reqId: '', status: 'saved_local', source: 'test', version: '1' }; }
@@ -11,6 +12,15 @@ async function completed(db) {
   await records.finish('one', 'r1', { ok: true, reply: '拟好了', actions: [{ type: 'plot.create', name: '南地', area: 12 }] }, 'actual');
   return createService(db);
 }
+test('AI删地建议仍可拒绝，不能由普通确认命令直接执行删除', async () => {
+  const db = createDatabase(), records = createRecords(db), service = createService(db);
+  await db.collection('plots').doc('remove-plot').set({ data: { _openid: 'one', id: 'remove-plot', name: '测试地', area: 2 } });
+  await records.begin('one', { reqId: 'remove-request', ctxKey: 'g', message: '删除这块地' });
+  await records.finish('one', 'remove-request', { ok: true, reply: '请到专用页核对', actions: [{ type: 'plot.remove', plotId: 'remove-plot' }] }, 'actual');
+  const rejected = await service.dispatch('one', { action: 'rejectAction', actionId: 'remove-request:0', reqId: 'remove-request', cardId: 'remove-request:0', threadKey: 'g' });
+  assert.equal(rejected.action.status, 'rejected');
+  assert.equal(db.dump('plots').length, 1);
+});
 test('event contract accepts events/list and acceptedIds, allowlist rejects sensitive metadata atomically', async () => {
   const db = createDatabase();
   const service = createService(db);
@@ -29,7 +39,7 @@ test('event contract accepts events/list and acceptedIds, allowlist rejects sens
   await service.dispatch('one', { action: 'putEvents', events: [same] });
   assert.equal(db.dump('userEvents').filter(record => record.name).length, 0);
   assert.equal((await service.dispatch('one', { action: 'listEvents' })).items.length, 0);
-  assert.deepEqual(await service.dispatch('one', { action: 'putEvents', events: [], expectedOpenid: 'other' }), { ok: false, reason: 'account_changed' });
+  await assert.rejects(service.dispatch('one', { action: 'putEvents', events: [], expectedOpenid: 'other' }), { code: 'account_changed' });
 });
 test('65 message and event pagination has no overlap, preserves same-time IDs', async () => {
   const db = createDatabase();
@@ -95,13 +105,13 @@ test('reconciliation requires owner target marker, never treats missing target a
   await db.collection('plots').doc('target').set({ data: { _openid: 'one', id: 'ai_r1:0:0', aiActionId: 'r1:0' } });
   assert.equal((await service.dispatch('one', { action: 'reconcileAction', actionId: 'r1:0' })).action.status, 'completed');
 });
-test('legacy card must exist in uploaded history, done card cannot execute again', async () => {
+test('unverified legacy cards remain readable but cannot create executable cloud authorization', async () => {
   const db = createDatabase();
   const service = createService(db);
   const params = { action: 'claimAction', actionId: 'legacy:old', reqId: '', cardId: 'old', threadKey: 's1' };
   await assert.rejects(service.dispatch('one', params), { code: 'unknown_action' });
   await service.dispatch('one', { action: 'putMessages', threadKey: 's1', messages: [{ id: 'm1', role: 'ai', text: 'old', at: 1000, cards: [{ id: 'old', type: 'plot.create', state: 'done', payload: { name: '南地', area: 2 } }] }] });
-  const result = await service.dispatch('one', params);
-  assert.equal(result.claimed, false);
-  assert.equal(result.action.status, 'completed');
+  await assert.rejects(service.dispatch('one', params), { code: 'LEGACY_REVIEW_REQUIRED' });
+  const messages = await service.dispatch('one', { action: 'getMessages', threadKey: 's1' });
+  assert.equal(messages.items[0].cards[0].state, 'done');
 });

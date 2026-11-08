@@ -104,7 +104,7 @@ const MOISTURE = ['干旱', '偏干', '适宜', '偏湿', '积水'];
 
 // 农资使用明细：类型与单位
 const MATERIAL_TYPES = ['种子', '农药', '化肥', '其他'];
-const MATERIAL_UNITS = ['斤/亩', '公斤/亩', '株/亩', 'ml/亩', 'g/亩'];
+const MATERIAL_UNITS = ['斤/亩', '公斤/亩', '株/亩', 'ml/亩', 'g/亩', '袋', '斤', '公斤', 'ml', 'g', '瓶', '件', '吨'];
 
 // 细分类型 → 图标（assets/icons/{icon}_{color}.svg；color = 大类 key / w(白) / sub(灰)）
 // 用户自定义的类型未命中时用大类默认图标

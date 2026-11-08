@@ -11,8 +11,11 @@ const weather = require('./weather.js');
 const { parseTrace } = require('./trace.js');
 const chatlog = require('./chatlog.js');
 const activity = require('./activity.js');
+const auth = require('./auth.js');
+const domain = require('./business-domain.js');
 
-const ACTIONS = ['plot.create', 'plot.update', 'plot.remove', 'plot.locate', 'season.create', 'season.harvest', 'season.remove', 'season.variety', 'season.update', 'task.create', 'task.update', 'task.dismiss', 'task.complete', 'log.create', 'log.update', 'log.remove', 'cost.create', 'cost.remove', 'debt.settle', 'recurring.create', 'stock.adjust', 'tag.cost', 'tag.income', 'tag.log', 'weather.set', 'stage.calibrate', 'memory.add', 'memory.remove'];
+const ACTIONS = ['plot.create', 'plot.update', 'plot.remove', 'plot.locate', 'season.create', 'season.harvest', 'season.remove', 'season.variety', 'season.update', 'task.create', 'task.update', 'task.dismiss', 'task.complete', 'log.create', 'log.update', 'log.remove', 'cost.create', 'cost.update', 'cost.remove', 'debt.settle', 'recurring.create', 'stock.adjust', 'tag.cost', 'tag.income', 'tag.log', 'weather.set', 'stage.calibrate', 'memory.add', 'memory.remove'];
+ACTIONS.push(...Object.keys(domain.AI_COMMAND_SCHEMAS));
 
 // ---------- 上下文 ----------
 // ctx: { taskId?, seasonId? } → 解析出 task / season / plot
@@ -21,7 +24,7 @@ function resolveCtx(ctx) {
   const task = ctx.taskId ? store.tasks.get(ctx.taskId) : null;
   const seasonId = (task && task.seasonId) || ctx.seasonId || '';
   const season = seasonId ? store.seasons.get(seasonId) : null;
-  const plot = season ? store.plots.get(season.plotId) : null;
+  const plot = season ? store.plots.get(season.plotId) : ctx.plotId ? store.plots.get(ctx.plotId) : null;
   return { task, season, plot };
 }
 function plotName(season) { const p = store.plots.get(season.plotId) || {}; return p.name || ''; }
@@ -81,7 +84,7 @@ function cardLog(seasons, draft, taskId) {
   const warn = (draft.materials || []).map(m => m.type === '农药' ? pesticide.check(seasons[0].crop, m.name, m.rate, m.unit) : null).filter(c => c && c.level === 'warn').map(c => c.msg)[0] || '';
   if (taskId) { const t = store.tasks.get(taskId); if (t) rows.push('保存后「' + t.title + '」完成'); }
   return { id: cid(), type: 'log.create', tag: '记事', tagCls: 'blu', title: advisor.md(date) + ' · ' + ((draft.ops || []).join(' · ') || '记事'), rows, warn, ok: '记上',
-    payload: { seasonIds: seasons.map(s => s.id), date, ops: draft.ops || [], text: draft.text || '', machine: draft.machine || '', materials: draft.materials || [], areaMu: draft.areaMu || '', taskId: taskId || '' } };
+    payload: { seasonIds: seasons.map(s => s.id), date, phase: draft.phase || 'inSeason', ops: draft.ops || [], text: draft.text || '', machine: draft.machine || '', materials: draft.materials || [], stockChoice: draft.stockChoice || 'recordOnly', areaMu: draft.areaMu || '', taskId: taskId || '' } };
 }
 function cardCost(seasons, money, draft) {
   const date = draft.date || U.today();
@@ -104,6 +107,7 @@ function cardCost(seasons, money, draft) {
     calc = { mode: 'perJin', unitPrice: money.unitPrice, qty: money.qty };
     formula = '¥' + U.money(money.unitPrice) + '/斤 × ' + money.qty + '斤 = ¥' + U.money(total);
   }
+  if (calc) total = domain.calculatedCents(calc) / 100;
   const allocs = ids.length > 1 ? store.costs.allocByArea(total, ids) : [{ seasonId: ids[0], amount: total }];
   const rows = [(dir === 'in' ? '＋' : '') + (formula || '¥' + U.money(total))];
   if (allocs.length > 1) rows.push('按亩均摊：' + allocs.map(a => plotName(store.seasons.get(a.seasonId)).slice(0, 4) + ' ¥' + U.money(a.amount)).join(' · '));
@@ -119,9 +123,12 @@ function cardCost(seasons, money, draft) {
     debt = { party: draft.debt.party, dueDate: draft.debt.dueDate || '', settled: false, paidAmount: 0 };
     rows.push('挂' + (dir === 'in' ? '赊' : '欠') + '：' + debt.party + (debt.dueDate ? ' · 约定 ' + advisor.md(debt.dueDate) : ''));
   }
+  const settlement = draft.settlement || (debt ? { state: 'unpaid', party: debt.party, dueDate: debt.dueDate || '' } : { state: 'unknown' });
+  if (settlement.state === 'partial' && (!Number.isSafeInteger(settlement.paidCents) || settlement.paidCents <= 0 || settlement.paidCents >= Math.round(total * 100))) throw auth.error('VALIDATION');
+  rows.push(settlement.state === 'unknown' ? '结款情况没确定，确认后仍标待核对' : settlement.state === 'paid' ? '已给 / 已到账：按你确认的实际金额记录' : settlement.state === 'partial' ? '只记已给 / 已到部分，剩余仍待结' : '还没给 / 还没到账');
   return { id: cid(), type: 'cost.create', tag: dir === 'in' ? '记收入' : '记账', tagCls: dir === 'in' ? 'blu' : 'org',
     title: C.catOf(draft.cat).name + (sub && sub !== C.catOf(draft.cat).name ? ' · ' + sub : ''), rows, ok: '记上',
-    payload: { date, dir, cat: draft.cat, sub, allocations: allocs, calc, split: allocs.length > 1 ? 'area' : '', note: draft.note || '', account, debt } };
+    payload: { date, dir, cat: draft.cat, sub, allocations: allocs, calc, split: allocs.length > 1 ? 'area' : '', note: draft.note || '', account, debt, settlement } };
 }
 function cardDebtSettle(cost, amount, date) {
   const total = store.allocTotal(cost);
@@ -202,7 +209,7 @@ function cardPlotUpdate(plot, name, area) {
 }
 function cardPlotRemove(plot) {
   return { id: cid(), type: 'plot.remove', tag: '删地块', tagCls: 'red', title: plot.name,
-    rows: ['这块地下的种植季、账、记事会一起删掉，不能恢复'], ok: '确认删除', warn: '删了找不回来',
+    rows: ['到地块专用页面核对种植季、农事、任务和天气的删除范围。真实交易保留，原地块份额转为未归属。'], ok: '核对删除', warn: '地块、种植季和天气永久删除，不能恢复',
     payload: { plotId: plot.id } };
 }
 function cardSeasonCreate(plot, crop, sowDate, variety, seedRate) {
@@ -220,7 +227,7 @@ function cardHarvest(season, date, yieldJin, note) {
 function cardSeasonRemove(season) {
   const plot = store.plots.get(season.plotId) || {};
   return { id: cid(), type: 'season.remove', tag: '删季', tagCls: 'red', title: (plot.name || '') + ' · ' + C.cropOf(season.crop).name,
-    rows: ['这一季的账、记事、任务会一起删掉，不能恢复'], ok: '确认删除', warn: '删了找不回来',
+    rows: ['移入回收站，30天内可恢复该季及关联农事、任务', '共用账仅移除本季份额，其他季不动'], ok: '移入回收站', warn: '库存不会自动回库；永久删除另行确认',
     payload: { seasonId: season.id } };
 }
 function cardVariety(season, variety) {
@@ -233,12 +240,12 @@ function cardLogRemove(log) {
   const s = store.seasons.get(log.seasonId);
   const plot = s ? (store.plots.get(s.plotId) || {}) : {};
   return { id: cid(), type: 'log.remove', tag: '删记事', tagCls: 'red', title: advisor.md(log.date) + ' · ' + ((log.ops || []).join('·') || '记事'),
-    rows: [(plot.name || '记事') + (log.text ? ' 「' + String(log.text).slice(0, 24) + '」' : '')], ok: '确认删除', warn: '删了找不回来',
+    rows: [(plot.name || '记事') + (log.text ? ' 「' + String(log.text).slice(0, 24) + '」' : '')], ok: '移入回收站', warn: '30天内可恢复；删除不代表实物回库',
     payload: { logId: log.id } };
 }
 function cardCostRemove(cost) {
   return { id: cid(), type: 'cost.remove', tag: '删账', tagCls: 'red', title: C.catOf(cost.cat).name + ' · ' + (cost.sub || ''),
-    rows: [advisor.md(cost.date) + ' · ¥' + U.money(cost.amount)], ok: '确认删除', warn: '删了找不回来',
+    rows: [advisor.md(cost.date) + ' · ¥' + U.money(store.allocTotal(cost))], ok: '移入回收站', warn: '30天内可恢复；不代表退款或重新收付',
     payload: { costId: cost.id } };
 }
 function cardLocate(plot) {
@@ -254,10 +261,11 @@ function cardLogTag(name) {
     rows: ['加到记事类型里'], ok: '加上', payload: { name } };
 }
 function cardWeather(plot, date, t, p, wind) {
-  const rows = [advisor.md(date) + ' · ' + t + '℃ · 降雨 ' + p + 'mm'];
-  if (wind !== '' && wind !== undefined && !isNaN(+wind)) rows.push('风速 ' + wind + ' m/s');
+  const rows = [advisor.md(date)];
+  const payload = { plotId: plot.id, date };
+  [['t', t, '气温', '℃'], ['p', p, '降雨', 'mm'], ['wind', wind, '风速', 'm/s']].forEach(([field, value, label, unit]) => { if (value !== '' && value !== undefined) { payload[field] = value; rows.push(label + (value === null ? '缺测' : value + unit)); } });
   return { id: cid(), type: 'weather.set', tag: '改天气', tagCls: 'blu', title: plot.name,
-    rows, ok: '按这个改', payload: { plotId: plot.id, date, t: +t, p: +p, wind: wind === '' || wind === undefined ? '' : +wind } };
+    rows, ok: '按这个改', payload };
 }
 function cardTaskDone(task) {
   return { id: cid(), type: 'task.complete', tag: '完成', tagCls: 'blu', title: task.title,
@@ -271,7 +279,12 @@ function fromLLM(json, ctx) {
   (json.actions || []).forEach(a => {
     if (!a || ACTIONS.indexOf(a.type) < 0) return;
     try {
-      if (a.type === 'plot.create') {
+      if (domain.AI_COMMAND_SCHEMAS[a.type]) {
+        if (!domain.schemaMatches(a.payload, { type: 'object', properties: domain.AI_COMMAND_SCHEMAS[a.type], required: domain.AI_COMMAND_REQUIRED[a.type], additionalProperties: false })) return;
+        const labels = { 'budget.set': '设置本季预算', 'accounts.update': '修改资金账户', 'recurring.update': '修改周期规则', 'recurring.toggle': '启停周期规则', 'recurring.remove': '删除周期规则', 'task.reopen': '重新打开待办', 'stock.initialize': '核对库存期初', 'stock.move': '记录出入库', 'stock.item.update': '修改农资', 'stock.movement.update': '更正原库存流水', 'weather.reset': '恢复自动天气', 'memory.update': '修改明确记忆' };
+        const fields = { seasonId: '种植季', ruleId: '原规则', taskId: '原任务', itemId: '原农资', eventId: '原流水', plotId: '地块', date: '日期', mode: '预算方式', totalCents: '总预算（分）', perMuPriceDecimal: '每亩预算', categories: '分类预算', listPatch: '账户更改', patch: '核对修改内容', openingQtyDecimal: '期初数量', openingOn: '期初日期', unitCostDecimal: '单价', quantityOnly: '只记录数量', direction: '出入库', quantityDecimal: '数量', baseUnit: '单位', occurredOn: '发生日期', recordOnly: '只记录', resetFields: '恢复字段', userText: '你确认的记忆', sourceMessageId: '来源消息', enabled: '是否启用', reason: '原因' };
+        out.cards.push({ id: cid(), type: a.type, tag: '核对操作', tagCls: 'org', title: labels[a.type], rows: Object.entries(a.payload).map(([field, value]) => (fields[field] || field) + '：' + (typeof value === 'object' ? JSON.stringify(value) : String(value))), ok: '确认保存', payload: a.payload });
+      } else if (a.type === 'plot.create') {
         const name = String(a.name || '').trim().slice(0, 20);
         if (!name || !(+a.area > 0)) return;
         out.cards.push(cardPlotCreate(name, +a.area, String(a.address || '').slice(0, 40)));
@@ -306,6 +319,12 @@ function fromLLM(json, ctx) {
       } else if (a.type === 'cost.remove') {
         const cost = store.costs.get(a.costId); if (!cost) return;
         out.cards.push(cardCostRemove(cost));
+      } else if (a.type === 'cost.update') {
+        const cost = store.costs.get(a.costId || a.id);
+        if (!cost || cost.deletedAt || !a.patch || !Object.keys(a.patch).length) return;
+        const patch = JSON.parse(JSON.stringify(a.patch));
+        const merged = domain.normalizeCost(Object.assign({}, cost, patch), store.db(), cost, U.today());
+        out.cards.push({ id: cid(), type: 'cost.update', tag: '改原账', tagCls: 'org', title: '核对后修改这笔原账', rows: ['原账 ¥' + U.money(domain.totalCents(cost) / 100), '修改后 ¥' + U.money(domain.totalCents(merged) / 100), '不新增第二笔；原编号 ' + cost.id], ok: '确认修改', payload: { costId: cost.id, patch } });
       } else if (a.type === 'plot.locate') {
         const plot = store.plots.get(a.plotId); if (!plot) return;
         out.cards.push(cardLocate(plot));
@@ -319,7 +338,7 @@ function fromLLM(json, ctx) {
         out.cards.push(cardLogTag(name));
       } else if (a.type === 'weather.set') {
         const plot = store.plots.get(a.plotId); if (!plot || !valid(a.date)) return;
-        if (a.t === undefined || a.t === '' || a.p === undefined || a.p === '' || isNaN(+a.t) || isNaN(+a.p)) return;
+        if (!['t', 'p', 'wind'].some(field => a[field] !== undefined) || ['t', 'p', 'wind'].some(field => a[field] !== null && a[field] !== undefined && (typeof a[field] !== 'number' || !Number.isFinite(a[field])))) return;
         out.cards.push(cardWeather(plot, a.date, a.t, a.p, a.wind));
       } else if (a.type === 'task.complete') {
         const task = store.tasks.get(a.taskId) || rc.task; if (!task || task.status === 'done') return;
@@ -348,7 +367,14 @@ function fromLLM(json, ctx) {
         const ids = (l.seasonIds || []).length ? l.seasonIds : (rc.season ? [rc.season.id] : []);
         const seasons = ids.map(id => store.seasons.get(id)).filter(Boolean);
         if (!seasons.length || !valid(l.date)) return;
-        out.cards.push(cardLog(seasons, l, l.taskId || ''));
+        const card = cardLog(seasons, l, l.taskId || '');
+        if (a.cost) {
+          const cost = cardCost(seasons, a.cost.money, a.cost);
+          card.tag = '农事和费用';
+          card.title += ' · ' + cost.title;
+          card.rows = card.rows.concat(cost.rows, '一次确认保存农事和关联费用');
+        }
+        out.cards.push(card);
       } else if (a.type === 'cost.create' && a.cost) {
         const cst = a.cost;
         const ids = (cst.seasonIds || []).length ? cst.seasonIds : (rc.season ? [rc.season.id] : []);
@@ -393,6 +419,9 @@ function fromLLM(json, ctx) {
         built.id = a.actionId;
         built.actionId = a.actionId;
         built.reqId = a.reqId || json.reqId || '';
+        built.payload = domain.actionCard(a, store.db(), U.today()).payload;
+        built.draftVersion = 1;
+        if (!['plot.locate', 'plot.remove'].includes(built.type)) built.metadata = domain.draftMetadata(built, store.db(), U.today());
       }
     } catch (e) { /* 丢弃不合法动作 */ }
   });
@@ -417,18 +446,25 @@ function modelChoice() {
 
 // ---------- 问与答（唯一入口：advisorAgent 云函数，纯模型，无规则兜底） ----------
 function lightContext(ctx) {
+  ctx = ctx || {};
   const rc = resolveCtx(ctx);
   return {
     today: U.today(),
+    sourcePage: ctx.sourcePage || '',
+    plotId: ctx.plotId || rc.plot && rc.plot.id || '',
+    currentSeasonId: ctx.seasonId || rc.season && rc.season.id || '',
+    ledgerRange: ctx.ledgerRange || null,
+    rangeSnapshot: ctx.rangeSnapshot || null,
+    returnState: ctx.returnState || null,
     task: rc.task ? { id: rc.task.id, title: rc.task.title, due: rc.task.dueStart } : null,
     plots: store.plots.all().map(p => ({ plotId: p.id, name: p.name, area: p.area, growingSeasonId: (store.seasons.current(p.id) || {}).id || '' })),
-    seasons: store.seasons.growing().map(s => ({ seasonId: s.id, plotId: s.plotId, plot: plotName(s), crop: C.cropOf(s.crop).name, variety: s.variety || '', stage: growth.current(s).stage.name })),
+    seasons: store.seasons.all().map(s => ({ id: s.id, seasonId: s.id, plotId: s.plotId, status: s.status, sowDate: s.sowDate, harvestDate: s.harvestDate || '', plot: plotName(s), crop: C.cropOf(s.crop).name, variety: s.variety || '', stage: growth.current(s).stage.name })),
     memory: store.memory.all().map(m => ({ id: m.id, text: m.text }))
   };
 }
 function responseResult(res, ctx) {
   if (!res) return { reply: '连接中断，已保留问题，可查询回答。', cards: [], status: 'running' };
-  if (!res.ok) return { reply: res.reason === 'nokey' ? '参谋的 Key 还没配好，请先完成设置。' : res.status === 'running' || res.reason === 'running' ? '参谋仍在处理，可稍后查询结果。' : '这次没完成，问题已保留。', cards: [], reqId: res.reqId, status: res.status || 'failed', reason: res.reason };
+  if (!res.ok) return { reply: res.reason === 'nokey' ? '参谋的 Key 还没配好，请先完成设置。' : res.status === 'running' || res.reason === 'running' ? '参谋仍在处理，可稍后查询结果。' : '这次没完成，问题已保留，可查询结果或换个说法。', cards: [], reqId: res.reqId, status: res.status || 'failed', reason: res.reason, interaction: { kind: 'error' } };
   const out = fromLLM({ reply: res.reply, actions: res.actions || [], reqId: res.reqId }, ctx);
   out.reply = String(res.reply || out.reply || '嗯，我在。想问啥直接说。');
   out.trace = parseTrace(res.toolTrace);
@@ -436,6 +472,11 @@ function responseResult(res, ctx) {
   out.reqId = res.reqId;
   out.status = res.status || 'succeeded';
   out.model = res.model || '';
+  out.references = res.references || [];
+  out.interaction = res.interaction || { kind: (res.actions || []).length ? 'draft' : 'answer' };
+  out.evidenceRefs = res.evidenceRefs || [];
+  out.recoveredFrom = res.recoveredFrom || '';
+  out.evidenceGuarded = res.evidenceGuarded === true;
   return out;
 }
 const retryingRequests = {};
@@ -452,13 +493,13 @@ function sendRequest(input, ctx) {
     return { reply: '网络连接中断，问题已保留，请先查询结果。', reqId: input.reqId, status: 'running', cards: [], chips: [] };
   });
 }
-function askAgent(text, ctx, imageBase64, history, reqId, source) {
+function askAgent(text, ctx, imageBase64, history, reqId, source, pendingInteraction) {
   let recordSource = source || (imageBase64 ? 'ai' : 'manual');
   try {
     const device = wx.getDeviceInfo ? wx.getDeviceInfo() : wx.getSystemInfoSync ? wx.getSystemInfoSync() : {};
     if (device.platform === 'devtools') recordSource = 'test';
   } catch (ignored) {}
-  const input = JSON.parse(JSON.stringify({ message: text, image: imageBase64 || undefined, context: lightContext(ctx), history: history || [], reqId: reqId || '', ctxKey: chatlog.threadKey(ctx), source: recordSource, expectedOpenid: wx.getStorageSync('guyuji_openid') || '' }));
+  const input = JSON.parse(JSON.stringify({ message: text, image: imageBase64 || undefined, context: lightContext(ctx), history: history || [], pendingInteraction: pendingInteraction || undefined, reqId: reqId || '', ctxKey: chatlog.threadKey(ctx), source: recordSource, expectedOpenid: wx.getStorageSync('guyuji_openid') || '' }));
   try { if (reqId) chatlog.trackRequest(ctx, reqId, recordSource, input); }
   catch (error) { return Promise.resolve({ reply: '本机保存失败，请勿退出或清缓存。', reqId, status: 'failed', reason: error.code || error.message, cards: [] }); }
   return sendRequest(input, ctx);
@@ -481,7 +522,7 @@ function retryRequest(reqId, ctx) {
   })().finally(() => { delete retryingRequests[key]; });
   return retryingRequests[key];
 }
-function ask(text, ctx, pending, history, reqId, source) { return askAgent(text, ctx, null, history, reqId, source); }
+function ask(text, ctx, pending, history, reqId, source) { return askAgent(text, ctx, null, history, reqId, source, pending); }
 function askImage(text, imageBase64, ctx, reqId) { return askAgent(text || '', ctx, imageBase64, null, reqId); }
 
 // ---------- 执行（唯一的写入口） ----------
@@ -499,9 +540,7 @@ function executeRaw(card) {
       return { ok: true };
     }
     case 'plot.remove': {
-      if (!store.plots.get(p.plotId)) return { ok: false };
-      store.plots.remove(p.plotId);
-      return { ok: true };
+      return { ok: false, reason: 'PLOT_REMOVAL_DEDICATED_SERVICE' };
     }
     case 'plot.locate': return { ok: false };
     case 'tag.cost': {
@@ -634,6 +673,8 @@ function executeRaw(card) {
         const l = store.logs.save({ id: p.recordIds && p.recordIds[sid], seasonId: sid, date: p.date, ops: p.ops, text: p.text, machine: p.machine,
           areaMu: ids.length > 1 ? (plot.area || '') : (p.areaMu || ''), materials: (p.materials || []).map(m => ({ type: m.type, name: m.name, rate: m.rate || '', unit: m.unit || '' })),
           growth: '', pest: '', moisture: '' });
+        const applied = store.stock.applyLog(l, l.stockApplied || null);
+        store.logs.save({ id: l.id, stockApplied: applied });
         if (!first) first = l;
         advisor.onLogSaved(l, sid === (store.tasks.get(p.taskId) || {}).seasonId ? p.taskId : '');
       });
@@ -646,6 +687,7 @@ function executeRaw(card) {
         allocations: p.allocations, calc: p.calc || undefined, split: p.split || undefined, note: p.note || '',
         dir: p.dir === 'in' ? 'in' : undefined, // 缺省=out，老数据零迁移
         account: p.account || undefined,
+        saleQtyAllocations: p.cat === 'grain' && p.calc && p.calc.mode === 'perJin' && p.allocations.length === 1 ? [{ seasonId: p.allocations[0].seasonId, qty: p.calc.qty }] : undefined,
         debt: p.debt || undefined
       });
       return { ok: true, costId: c.id };
@@ -725,18 +767,134 @@ function markTargets(card, targets) {
   targets.forEach(target => { const collection = collections[target.entityType]; if (!collection || data[collection].some(item => item.id === target.entityId)) store.notify(collection || 'tags', 'upsert', collection ? target.entityId : 'tags'); });
 }
 const confirmations = new Map();
-function executeConfirmed(card, operation) {
+const actionGenerations = new Map();
+function actionGenerationKey(card) { return auth.requireSession().openid + ':' + chatlog.actionKey(card); }
+async function cancelConfirmed(card) {
+  const session = auth.requireSession(), key = actionGenerationKey(card);
+  actionGenerations.set(key, (actionGenerations.get(key) || 0) + 1);
+  const receipt = chatlog.actionReceipt(card);
+  if (!receipt || !receipt.claimToken || !receipt.command) return chatlog.rejectAction(card);
+  const result = await chatlog.call('cancelBusinessAction', { actionId: chatlog.actionKey(card), claimToken: receipt.claimToken });
+  auth.check(session);
+  if (result.status === 'cancelled') chatlog.prepareLocal(card, { status: 'cancelled' });
+  return result;
+}
+function executeConfirmed(card, operation, editedPayload) {
+  if (card.type === 'plot.remove') return Promise.resolve({ ok: false, reason: 'PLOT_REMOVAL_DEDICATED_SERVICE' });
   const key = wx.getStorageSync('guyuji_openid') + ':' + chatlog.actionKey(card);
   if (confirmations.has(key)) return confirmations.get(key);
-  const result = executeConfirmedInner(card, operation).finally(() => { confirmations.delete(key); });
+  const modern = ACTIONS.includes(card.type) && !operation;
+  const result = (modern ? executeBusinessCard(card, editedPayload) : executeConfirmedInner(card, operation, editedPayload)).finally(() => { confirmations.delete(key); });
   confirmations.set(key, result);
   return result;
 }
-async function executeConfirmedInner(card, operation) {
+function cardOperations(card) { return domain.actionOperations(card, store.db(), U.today()); }
+function confirmationError(error) {
+  const code = error && (error.code || error.message) || '';
+  const messages = {
+    DRAFT_VERSION_CONFLICT: '草稿已变化，请刷新原对话核对新版后确认',
+    VERSION_CONFLICT: '原记录已变化，请核对新版本；本次未覆盖',
+    PAYLOAD_CHANGED: '确认内容与草稿不一致，请返回修改草稿后再确认',
+    SCOPE_VIOLATION: '操作不在当前地块或种植季范围，请先核对范围',
+    LEGACY_REVIEW_REQUIRED: '旧卡只有历史展示依据，请重新拟好并核对，未写入业务',
+    ATTACHMENT_PENDING: '附件还未上传，请等附件完成后再确认',
+    GROWING_SEASON_CONFLICT: '这块地已有在种季，请先核对，未开第二季',
+    PAID_EXCEEDS_TOTAL: '新金额低于已结款，请先核对实际收付款',
+    INSUFFICIENT_STOCK: '用量超过库存，请核对数量或选择只记录',
+    STOCK_UNIT_MISMATCH: '农资名称或单位不一致，请核对，不自动换算',
+    ACTION_CANCELLED: '这个操作已取消，未继续执行',
+    CANCEL_NOT_ALLOWED: '记录已开始保存，不能取消，请查询原结果'
+  };
+  return { message: messages[code] || '确认未完成，输入保留，请查询原结果', retryable: Object.prototype.hasOwnProperty.call(messages, code) && !['ACTION_CANCELLED', 'CANCEL_NOT_ALLOWED'].includes(code) };
+}
+async function executeBusinessCard(card, editedPayload) {
+  const session = auth.requireSession();
+  const actionId = chatlog.actionKey(card), commandId = 'ai_' + actionId + ':command';
+  const generationKey = actionGenerationKey(card), localGeneration = actionGenerations.get(generationKey) || 0;
+  const checkGeneration = () => { auth.check(session); if ((actionGenerations.get(generationKey) || 0) !== localGeneration) throw auth.error('ACTION_CANCELLED'); };
+  let local = chatlog.actionReceipt(card);
+  if (!local) {
+    chatlog.prepareLocal(card, { status: 'new', claimToken: 'claim_' + Date.now().toString(36) + '_' + Array.from({ length: 5 }, () => Math.random().toString(36).slice(2, 12)).join('') });
+    local = chatlog.actionReceipt(card);
+  }
+  const claim = await chatlog.claimAction(card);
+  auth.check(session);
+  if (card.type === 'plot.locate' && editedPayload && claim.action && !claim.action.confirmedCommand) {
+    const revised = { ...card, payload: { ...card.payload, ...editedPayload } };
+    const binding = await chatlog.call('reviseBusinessDraft', { actionId, reqId: card.reqId, card: revised, expectedDraftVersion: claim.action.draftVersion || 1 });
+    auth.check(session);
+    Object.assign(claim.action, binding);
+    card = { ...revised, draftVersion: binding.draftVersion };
+  }
+  if (claim.action && ['cancelled', 'rejected'].includes(claim.action.status)) return { ok: false, cancelled: true };
+  let command = claim.action && claim.action.confirmedCommand || local.command;
+  const saved = store.business.entry(commandId);
+  const references = command ? (command.operations || [{ commandType: command.commandType, payload: command.payload }]).map(operation => ({ entityType: operation.commandType === 'debt.settle' ? 'cost' : operation.commandType === 'harvest.upsert' || operation.commandType === 'stage.calibrate' ? 'season' : operation.commandType.startsWith('memory.') ? 'memory' : operation.commandType.split('.')[0], entityId: operation.payload.id || operation.payload.costId || operation.payload.logId || operation.payload.taskId || operation.payload.seasonId || operation.payload.plotId || operation.payload.memoryId || operation.payload.ruleId || 'tags' })) : [];
+  if (claim.action && ['completed', 'cloudApplied'].includes(claim.action.status)) {
+    if (saved && claim.action.businessReceipt) store.business.acknowledge(commandId, claim.action.businessReceipt);
+    if (!saved) { await require('./sync.js').pull(); auth.check(session); }
+    chatlog.prepareLocal(card, { status: 'cloudApplied', command, commandId, targets: references.length ? references : claim.action.expectedTargets || claim.action.targets || [] });
+    return { ok: true, duplicate: true, targets: chatlog.actionReceipt(card).targets };
+  }
+  if (command && !saved && !local.command && claim.action && ['localSaving', 'localSavedAwaitingSync'].includes(claim.action.status)) {
+    const result = await chatlog.call('applyBusinessCommand', { command });
+    auth.check(session);
+    await require('./sync.js').pull();
+    auth.check(session);
+    chatlog.prepareLocal(card, { status: 'cloudApplied', commandId, targets: references });
+    return { ok: true, recovered: true, status: 'cloudApplied', targets: references, receipt: result.receipt };
+  }
+  if (!command) {
+    if (!claim.claimed && !claim.claimToken) return { ok: false, uncertain: true };
+    const operations = cardOperations(editedPayload ? { ...card, payload: Object.assign({}, card.payload, editedPayload) } : card);
+    const payload = operations[0].payload;
+    if (card.actionId && card.draftVersion && claim.action && card.draftVersion !== claim.action.draftVersion) throw auth.error('DRAFT_VERSION_CONFLICT');
+    command = { contractVersion: 2, commandId, actionId, requestId: card.reqId || '', draftVersion: claim.action && claim.action.draftVersion || 1, scopeDigest: claim.action && claim.action.scopeDigest, occurredAtMs: Date.now(), commandType: operations[0].commandType, payload, ...(operations.length > 1 ? { operations } : {}) };
+    command.payloadHash = domain.fingerprint(command.operations || payload);
+    const result = domain.execute(store.db(), command, { today: U.today() });
+    command.expectedVersions = result.requiredReferences;
+  }
+  const claimToken = claim.claimToken || local.claimToken;
+  const targets = references.length ? references : command.commandType.startsWith('log.') ? (command.operations || [{ payload: command.payload }]).map(operation => ({ entityType: 'log', entityId: operation.payload.id || operation.payload.logId })) : [{ entityType: command.commandType === 'debt.settle' ? 'cost' : command.commandType.split('.')[0], entityId: command.payload.id || command.payload.costId || command.payload.seasonId || command.payload.taskId || command.payload.plotId || command.payload.memoryId || 'tags' }];
+  chatlog.prepareLocal(card, { command, commandId, targets, claimToken, status: 'cloudClaimed' });
+  let generation = claim.action && claim.action.executionGeneration || 1;
+  if (!claim.action || !['localSaving', 'localSavedAwaitingSync'].includes(claim.action.status)) {
+    const prepared = await chatlog.call('prepareBusinessAction', { actionId, claimToken, command });
+    generation = prepared.generation;
+    await chatlog.call('beginBusinessAction', { actionId, claimToken, executionGeneration: generation });
+    checkGeneration();
+  }
+  let result;
+  try {
+    checkGeneration();
+    result = activity.withSource('ai', () => store.executeBusiness(command));
+    auth.check(session);
+    chatlog.prepareLocal(card, { status: 'localSavedAwaitingSync', commandId, targets });
+  } catch (error) {
+    chatlog.prepareLocal(card, { status: 'localSaving', error: error.code || error.message });
+    throw error;
+  }
+  try { await chatlog.call('markBusinessLocalSaved', { actionId, claimToken, executionGeneration: generation }); }
+  catch (error) { auth.check(session); }
+  try { await require('./sync.js').flush(); } catch (error) { auth.check(session); }
+  auth.check(session);
+  const entry = store.business.entry(command.commandId);
+  const status = entry && entry.status === 'cloudApplied' ? 'cloudApplied' : 'localSavedAwaitingSync';
+  chatlog.prepareLocal(card, { status, commandId, targets });
+  return Object.assign({}, result, { ...(targets[0].entityType === 'cost' ? { costId: targets[0].entityId } : targets[0].entityType === 'log' ? { logId: targets[0].entityId } : {}), targets, status });
+}
+async function executeConfirmedInner(card, operation, editedPayload) {
   const account = wx.getStorageSync('guyuji_openid');
   let receipt = chatlog.actionReceipt(card);
+  if (editedPayload && receipt && receipt.status === 'new') {
+    const initial = prepareCard(card);
+    initial.card.payload = Object.assign({}, initial.card.payload, editedPayload, { recordId: initial.card.payload.recordId, recordIds: initial.card.payload.recordIds });
+    chatlog.prepareLocal(card, { preparedCard: initial.card, targets: initial.targets, before: initial.before });
+    receipt = chatlog.actionReceipt(card);
+  }
   if (!receipt) {
     const initial = prepareCard(card);
+    if (editedPayload) initial.card.payload = Object.assign({}, initial.card.payload, editedPayload, { recordId: initial.card.payload.recordId, recordIds: initial.card.payload.recordIds });
     const token = 'claim_' + Date.now().toString(36) + '_' + Array.from({ length: 5 }, () => Math.random().toString(36).slice(2, 12)).join('');
     chatlog.prepareLocal(card, { claimToken: token, preparedCard: initial.card, targets: initial.targets, before: initial.before, status: 'new' });
     receipt = chatlog.actionReceipt(card);
@@ -764,7 +922,7 @@ async function executeConfirmedInner(card, operation) {
   chatlog.prepareLocal(card, { status: 'executing' });
   let result;
   try {
-    result = operation ? activity.withSource('ai', () => operation(plan.card)) : execute(plan.card);
+    result = operation ? await activity.withSource('ai', () => operation(plan.card)) : execute(plan.card);
     if (result && result.ok) markTargets(card, plan.targets);
   } catch (error) {
     await chatlog.finishAction(card, claimToken, 'uncertain', plan.targets);
@@ -799,4 +957,4 @@ function chipsFor(ctx) {
   return ['提醒我…', '今天干了啥活', '你记住了啥'];
 }
 
-module.exports = { ask, askImage, retryRequest, execute, executeConfirmed, responseResult, businessSnapshot, prepareCard, fillCard, chipsFor, resolveCtx, fromLLM, ACTIONS, AI_MODELS, AI_MODEL_KEY, modelChoice };
+module.exports = { confirmationError, ask, askImage, retryRequest, execute, executeConfirmed, cancelConfirmed, responseResult, businessSnapshot, prepareCard, cardOperations, fillCard, chipsFor, resolveCtx, fromLLM, ACTIONS, AI_MODELS, AI_MODEL_KEY, modelChoice };

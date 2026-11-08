@@ -37,7 +37,7 @@ function getJSON(url) {
   });
 }
 
-function round1(n) { return Math.round((+n || 0) * 10) / 10; }
+function round1(n) { return n !== null && n !== undefined && n !== '' && Number.isFinite(+n) ? Math.round(+n * 10) / 10 : null; }
 
 function pad(n) { return n < 10 ? '0' + n : '' + n; }
 function fmtDate(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
@@ -61,9 +61,8 @@ async function fetchRange(lat, lng, start, end) {
   const out = {};
   (daily.time || []).forEach((d, i) => {
     if (d < start || d > end) return;
-    const temp = daily.temperature_2m_mean[i];
-    if (temp === null || temp === undefined) return;
-    out[d] = { t: round1(temp), p: round1(daily.precipitation_sum[i] || 0) };
+    const temp = (daily.temperature_2m_mean || [])[i];
+    out[d] = { t: round1(temp), p: round1((daily.precipitation_sum || [])[i]) };
     const w = (daily.wind_speed_10m_max || [])[i];
     if (w !== null && w !== undefined) out[d].wind = round1(w);
   });
@@ -84,7 +83,7 @@ async function fetchForecast(lat, lng, days) {
     t: round1(d.temperature_2m_mean[i]),
     tmin: round1(d.temperature_2m_min[i]),
     tmax: round1(d.temperature_2m_max[i]),
-    p: round1((d.precipitation_sum || [])[i] || 0),
+    p: round1((d.precipitation_sum || [])[i]),
     wind: round1((d.wind_speed_10m_max || [])[i]),
     wx: wxText((d.weathercode || [])[i])
   }));

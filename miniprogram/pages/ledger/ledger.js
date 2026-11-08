@@ -4,6 +4,9 @@ const store = require('../../utils/store.js');
 const stats = require('../../utils/stats.js');
 const C = require('../../utils/const.js');
 const U = require('../../utils/util.js');
+const auth = require('../../utils/auth.js');
+const ledgerRange = require('../../utils/ledger-range.js');
+const pref = require('../../utils/pref.js');
 
 const VIEWS = [{ k: 'list', n: '列表' }, { k: 'cal', n: '月历' }, { k: 'week', n: '周历' }];
 const TIMES = [{ k: 'month', n: '本月' }, { k: 'year', n: '今年' }, { k: 'all', n: '全部时间' }, { k: 'custom', n: '自定义' }];
@@ -22,19 +25,58 @@ Page({
     costCats: C.COST_CATS, incomeCats: C.INCOME_CATS, subList: [], plots: [], scopeName: '全部地块',
     days: [], total: {}, chips: [], itemCount: 0,
     cal: null, calYm: '', wk: null, wkStart: '',
-    due: [], offline: false, unsynced: 0, hub: {}, sheet: ''
+    due: [], offline: false, unsynced: 0, hub: {}, sheet: '', scrollTop: 0,
+    advisorOpen: false, advisorContext: null
   },
 
-  onLoad(q) { if (q && q.seasonId) this.data.seasonId = q.seasonId; },
+  onLoad(q) {
+    if (q && q.seasonId) this.data.seasonId = q.seasonId;
+    else {
+      const saved = auth.isAuthenticated() ? wx.getStorageSync(pref.accountKey('tianzuji_ledger_view')) : null;
+      if (saved && saved.f) this.setData({ f: Object.assign({}, EMPTY, saved.f), q: saved.q || '', view: saved.view || 'list', calYm: saved.calYm || '', wkStart: saved.wkStart || '', timeKey: saved.timeKey || 'all' });
+      else this.setData({ f: Object.assign({}, EMPTY, { currentGrowing: true }) });
+    }
+  },
+  onHide() {
+    this.rememberPosition();
+    if (!this.data.seasonId && auth.isAuthenticated()) wx.setStorageSync(pref.accountKey('tianzuji_ledger_view'), { f: this.data.f, q: this.data.q, view: this.data.view, calYm: this.data.calYm, wkStart: this.data.wkStart, timeKey: this.data.timeKey });
+  },
   onShow() { this.render(); },
   onPullDownRefresh() { this.render(); wx.stopPullDownRefresh(); },
 
   // ---------- 取数 ----------
   predicate() {
-    const f = Object.assign({}, this.data.f, { seasonId: this.data.seasonId || '' });
-    const q = this.data.q;
-    return c => stats.matchesFilter(c, f, q);
+    const range = this.range();
+    return cost => ledgerRange.matches(cost, range);
   },
+
+  range() {
+    const filter = Object.assign({}, this.data.f);
+    if (this.data.seasonId) filter.seasonId = this.data.seasonId;
+    return ledgerRange.normalize(filter, this.data.q);
+  },
+
+  onScroll(e) { this._scrollTop = e.detail.scrollTop; },
+  rememberPosition(position) {
+    if (position === undefined) { this.setData({ scrollTop: this._scrollTop || 0 }); return; }
+    const request = this._positionRequest = (this._positionRequest || 0) + 1;
+    if (!this.createSelectorQuery) { this.setData({ scrollTop: position }); return; }
+    this.createSelectorQuery().select('.ledger-scroll').boundingClientRect().select('.ledger-scroll > .wrap').boundingClientRect().exec(rectangles => {
+      if (request !== this._positionRequest || !rectangles[0] || !rectangles[1]) return;
+      const scrollTop = Math.min(position, Math.max(0, rectangles[1].height - rectangles[0].height));
+      this._scrollTop = scrollTop;
+      this.setData({ scrollTop });
+    });
+  },
+  askLedger() {
+    const range = this.range();
+    this.rememberPosition();
+    this.setData({ advisorOpen: true, advisorContext: {
+      sourcePage: 'ledger', ledgerRange: range, rangeSnapshot: ledgerRange.snapshot(range),
+      returnState: { view: this.data.view, calYm: this.data.calYm, wkStart: this.data.wkStart, scrollTop: this._scrollTop || 0 }
+    } });
+  },
+  closeAdvisor() { this.setData({ advisorOpen: false }); },
 
   // 行渲染
   row(c) {
@@ -58,7 +100,9 @@ Page({
       subline: bits.join(' · '),
       note: c.note || '',
       icon: C.iconOf(c.sub, c.cat, 'w'),
-      amountText: U.money(store.allocTotal(c)),
+      amountText: U.money(ledgerRange.amountFor(c, this.range())),
+      originalText: U.money(store.allocTotal(c)),
+      scoped: ledgerRange.amountFor(c, this.range()) !== store.allocTotal(c),
       calc: stats.calcText(c), note: c.note || '',
       plot: plots.join('、'), shared: allocs.length > 1,
       linked: !!(c.logId && store.logs.get(c.logId)),
@@ -69,12 +113,14 @@ Page({
   },
 
   render() {
-    const list = store.costs.all(this.predicate());
+    const position = this._scrollTop || 0;
+    const range = this.range();
+    const list = ledgerRange.rows(range);
     const today = U.today();
     // 合计
     let income = 0, expense = 0;
-    list.forEach(c => { if (store.isIncome(c)) income += store.allocTotal(c); else expense += store.allocTotal(c); });
-    income = Math.round(income * 100) / 100; expense = Math.round(expense * 100) / 100;
+    list.forEach(c => { if (store.isIncome(c)) income += Math.round(ledgerRange.amountFor(c, range) * 100); else expense += Math.round(ledgerRange.amountFor(c, range) * 100); });
+    income /= 100; expense /= 100;
     const total = {
       count: list.length, income, expense, net: Math.round((income - expense) * 100) / 100,
       incomeText: U.money(income), expenseText: U.money(expense), netText: U.money(Math.abs(income - expense))
@@ -83,7 +129,7 @@ Page({
     const map = {};
     list.forEach(c => {
       const g = map[c.date] || (map[c.date] = { date: c.date, items: [], income: 0, expense: 0 });
-      if (store.isIncome(c)) g.income += store.allocTotal(c); else g.expense += store.allocTotal(c);
+      if (store.isIncome(c)) g.income += ledgerRange.amountFor(c, range); else g.expense += ledgerRange.amountFor(c, range);
       g.items.push(this.row(c));
     });
     const days = Object.keys(map).sort().reverse().map(d => {
@@ -108,10 +154,10 @@ Page({
     const ds = stats.debtSummary(), ss = stats.stockSummary();
     const ov = stats.overview(stats.scopeFilter('year', { today }), {});
     const hub = {
-      report: { n: '报表', s: '今年净收 ' + (ov.net >= 0 ? '¥' : '−¥') + U.money(Math.abs(ov.net)) },
+      report: { n: '报表', s: '收入、花费与差额' },
       debt: ds.hasAny ? { n: '欠款', s: (ds.receivable.count ? '待收 ' + ds.receivable.totalText : '') + (ds.payable.count ? (ds.receivable.count ? ' · ' : '') + '待付 ' + ds.payable.totalText : ''), warn: ds.receivable.overdueCount + ds.payable.overdueCount > 0 }
         : { n: '欠款', s: '没有欠款' },
-      stock: ss.lowCount ? { n: '库存', s: ss.items[0].name + '只剩 ' + ss.items[0].onHandText + ss.items[0].unit, warn: true }
+      stock: ss.lowCount ? { n: '库存', s: ss.items.find(item => item.low).name + '低于预警', warn: true }
         : { n: '库存', s: ss.count ? '在库 ' + ss.count + ' 种' : '还没入库' },
       budget: (bp => (bp && bp.hasBudget)
         ? { n: '预算', s: '本季已用 ' + bp.pct + '%', warn: bp.over }
@@ -142,18 +188,19 @@ Page({
     const subs = [];
     store.costs.all().forEach(c => { if (c.sub && subs.indexOf(c.sub) < 0) subs.push(c.sub); });
     const plots = store.plots.all().map(p => ({ id: p.id, name: p.name }));
-    const scopeName = f.plotId ? ((store.plots.get(f.plotId) || {}).name || '地块') : '全部地块';
+    const scopeName = ledgerRange.title(range);
     this.setData({
       days, total, hub, due, chips, subList: subs, plots, scopeName, acctList: store.accounts.items(),
       cal, calYm, wk, wkStart,
       offline: gd.online === false, unsynced: store.outbox().length,
-      itemCount: list.length, rec
-    });
+      itemCount: list.length, rec, guest: !auth.isAuthenticated(), unsettled: ledgerRange.summary(range), noGrowing: !!range.filter.currentGrowing && !store.seasons.growing().length
+    }, () => this.rememberPosition(position));
   },
 
   calOpt() {
-    const list = store.costs.all(this.predicate());
-    const entries = list.map(c => ({ date: c.date, amount: store.allocTotal(c), dir: store.dirOf(c) }));
+    const range = this.range();
+    const list = ledgerRange.rows(range);
+    const entries = list.map(c => ({ date: c.date, amount: ledgerRange.amountFor(c, range), dir: store.dirOf(c) }));
     const logged = [];
     store.db().logs.forEach(l => { if (!l.deletedAt && logged.indexOf(l.date) < 0) logged.push(l.date); });
     let min = U.today();
@@ -164,12 +211,12 @@ Page({
 
   // ---------- 搜索 / 导航 ----------
   onQ(e) { this.setData({ q: e.detail.value }); this.render(); },
-  setView(e) { this.setData({ view: e.currentTarget.dataset.v }); },
-  openCost(e) { wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + e.currentTarget.dataset.id }); },
+  setView(e) { const position = this._scrollTop || 0; this.setData({ view: e.currentTarget.dataset.v }, () => this.rememberPosition(position)); },
+  openCost(e) { this.rememberPosition(); wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + e.currentTarget.dataset.id + '&range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
   editCost(e) { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + e.currentTarget.dataset.id }); },
   addCost() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit' }); },
-  goReport() { wx.navigateTo({ url: '/pages/report/report' }); },
-  goDebt() { wx.navigateTo({ url: '/pages/debt/debt' }); },
+  goReport() { const seasonId = this.range().filter.seasonId; wx.navigateTo({ url: '/pages/report/report' + (seasonId ? '?seasonId=' + encodeURIComponent(seasonId) : '') }); },
+  goDebt() { wx.navigateTo({ url: '/pages/debt/debt?range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
   goStock() { wx.navigateTo({ url: '/pages/stock/stock' }); },
   goBudget() { wx.navigateTo({ url: '/pages/budget/budget' }); },
   goFunds() { wx.navigateTo({ url: '/pages/funds/funds' }); },
@@ -180,17 +227,28 @@ Page({
   goKeypanel() { wx.navigateTo({ url: '/pages/keypanel/keypanel' }); },
   goTrash() { wx.navigateTo({ url: '/pages/trash/trash' }); },
   // 连续补账 = 记一笔的「补账模式」：同一套录入能力，日期跟着进度条走
-  goCatchup() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?batch=1' }); },
+  goCatchup() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?batch=1' + (this.data.seasonId ? '&seasonId=' + encodeURIComponent(this.data.seasonId) : '') }); },
   goDue() { wx.navigateTo({ url: '/pages/recurring/recurring?due=1' }); },
-  goAll() { this.setData({ q: '', f: Object.assign({}, EMPTY), timeKey: 'all' }); this.render(); },
+  goAll() { this.data.seasonId = ''; this.setData({ q: '', f: Object.assign({}, EMPTY), timeKey: 'all' }); this.render(); },
 
   pickScope() {
-    const names = ['全部地块'].concat(this.data.plots.map(p => p.name));
-    const ids = [''].concat(this.data.plots.map(p => p.id));
-    wx.showActionSheet({
-      itemList: names,
-      success: r => { const f = Object.assign({}, this.data.f, { plotId: ids[r.tapIndex] }); this.setData({ f }); this.render(); }
+    const seasons = store.seasons.all();
+    const options = [{ name: '全部历史', filter: {} }, { name: '当前在种季', filter: { currentGrowing: true } }]
+      .concat(this.data.plots.map(plot => ({ name: plot.name + ' · 全部季', filter: { plotId: plot.id } })))
+      .concat(seasons.map(season => ({ name: ((store.plots.get(season.plotId) || {}).name || '地块') + ' · ' + stats.seasonYearLabel(season) + (season.status === 'done' ? ' · 往季' : ''), filter: { seasonId: season.id } })));
+    const pick = offset => wx.showActionSheet({
+      itemList: options.slice(offset, offset + 5).map(option => option.name).concat(offset + 5 < options.length ? ['更多范围'] : []),
+      success: result => {
+        if (result.tapIndex === 5) return pick(offset + 5);
+        const selected = options[offset + result.tapIndex];
+        if (!selected) return;
+        const f = Object.assign({}, this.data.f, { plotId: '', seasonId: '', currentGrowing: false }, selected.filter);
+        delete f.seasonIds;
+        this.data.seasonId = '';
+        this.setData({ f }); this.render();
+      }
     });
+    pick(0);
   },
 
   // ---------- 日历翻页 ----------
@@ -202,16 +260,21 @@ Page({
     const i = e.currentTarget.dataset.i;
     const cell = (this.data.view === 'week' ? this.data.wk : this.data.cal).cells[i];
     if (!cell) return;
-    const rows = store.costs.all(c => c.date === cell.date).map(c => this.row(c));
+    const rows = ledgerRange.rows(this.range()).filter(cost => cost.date === cell.date).map(cost => this.row(cost));
     this.setData({ day: cell, dayRows: rows });
   },
   closeDay() { this.setData({ day: null, dayRows: [] }); },
   addAt(e) { this.setData({ day: null }); wx.navigateTo({ url: '/pages/cost-edit/cost-edit?date=' + e.currentTarget.dataset.date }); },
-  editFromDay(e) { this.setData({ day: null }); this.openCost(e); },
+  editFromDay(e) { this.openCost(e); },
 
   // ---------- 筛选弹层 ----------
-  openFilter() { this.setData({ sheet: 'filter' }); },
-  closeSheet() { this.setData({ sheet: '' }); },
+  openFilter() { this.rememberPosition(); this._filterBefore = JSON.parse(JSON.stringify(this.data.f)); this._timeBefore = this.data.timeKey; this.setData({ sheet: 'filter' }); },
+  closeSheet() {
+    const patch = { sheet: '' };
+    if (this._filterBefore) Object.assign(patch, { f: this._filterBefore, timeKey: this._timeBefore });
+    this._filterBefore = null;
+    this.setData(patch);
+  },
   noop() {},
   fPickDir(e) { const dir = e.currentTarget.dataset.k; const f = Object.assign({}, this.data.f, { dir }); this.setData({ f }); },
   fToggleCat(e) {
@@ -251,7 +314,13 @@ Page({
   },
   fClear() { this.setData({ f: Object.assign({}, EMPTY), timeKey: 'all' }); },
   pickAcct(e) { this.setData({ f: Object.assign({}, this.data.f, { account: e.currentTarget.dataset.k }) }); },
-  fApply() { this.setData({ sheet: '' }); this.render(); },
+  fApply() {
+    const filter = this.data.f;
+    if (filter.from && filter.to && filter.from > filter.to) return U.toast('开始日期不能晚于结束日期');
+    if (filter.amtMin !== '' && filter.amtMax !== '' && Number(filter.amtMin) > Number(filter.amtMax)) return U.toast('最低金额不能大于最高金额');
+    this._filterBefore = null;
+    this.setData({ sheet: '' }); this.render();
+  },
   dropChip(e) {
     const k = e.currentTarget.dataset.k, f = Object.assign({}, this.data.f);
     if (k === 'dir') f.dir = 'all';

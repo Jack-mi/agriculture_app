@@ -2,5 +2,5 @@
   "name": "userRecords",
   "version": "1.0.0",
   "main": "index.js",
-  "dependencies": { "wx-server-sdk": "~2.6.3" }
+  "dependencies": { "wx-server-sdk": "~2.6.3", "@cloudbase/node-sdk": "2.9.1" }
 }

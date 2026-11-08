@@ -8,6 +8,7 @@ Page({
   onShow() { this.setData({ trash: store.trash.count() }); },
 
   goTags() { wx.navigateTo({ url: '/pages/tags/tags' }); },
+  goTemplates() { wx.navigateTo({ url: '/pages/tags/tags?tab=tpl' }); },
   goKeypanel() { wx.navigateTo({ url: '/pages/keypanel/keypanel' }); },
   goTrash() { wx.navigateTo({ url: '/pages/trash/trash' }); }
 });

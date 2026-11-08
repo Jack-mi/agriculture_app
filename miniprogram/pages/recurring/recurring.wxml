@@ -1,33 +1,45 @@
 <view class="wrap">
   <view wx:if="{{due.length}}" class="card" style="background:#FBF3DE;border-color:#E7CF9A">
     <view style="font-weight:800;color:#7A5210">{{due.length}} 个到期待记</view>
-    <view wx:for="{{due}}" wx:key="id" class="drow">
-      <view class="flex1">
-        <view class="f-t">{{item.name}}</view>
-        <view class="muted" style="font-size:25rpx">{{item.freqName}} · {{item.dirName}} · {{item.amountText}}</view>
+    <view wx:for="{{due}}" wx:key="occurrenceKey" class="drow">
+      <view class="due-content">
+        <view class="due-name">{{item.name}}</view>
+        <view class="muted" style="font-size:25rpx">{{item.dueDate}} · {{item.late ? '漏期待补' : '本期待记'}} · {{item.dirName}} · {{item.amountText}}</view>
       </view>
-      <view class="chip on" catchtap="record" data-id="{{item.id}}">去记 ›</view>
+      <view class="chip on due-action" catchtap="record" data-id="{{item.id}}" data-date="{{item.dueDate}}">去记 ›</view>
     </view>
     <view class="muted" style="font-size:24rpx;margin-top:12rpx">点「去记」会把金额和分类填好，确认一下才落账——不会偷偷改你的账。</view>
   </view>
 
   <view class="sec-title">全部周期账</view>
-  <view class="card" style="padding:0 28rpx">
-    <view wx:if="{{empty}}" class="empty">
+  <view wx:if="{{empty}}" class="card">
+    <view class="empty">
       <view style="font-size:36rpx;font-weight:700;color:var(--ink);margin-bottom:12rpx">还没有周期账</view>
       <view class="muted">土地流转年付、农资贷款按月还、每周固定开支，都可以存成周期账</view>
     </view>
-    <view wx:for="{{list}}" wx:key="id" class="flow" bindtap="openEdit" data-id="{{item.id}}" hover-class="btn-hover">
+  </view>
+  <view wx:for="{{list}}" wx:key="id" class="card recurring-card" bindtap="openEdit" data-id="{{item.id}}" hover-class="btn-hover">
+    <view class="recurring-heading">
       <view class="fic2" style="background:{{item.dir === 'in' ? 'var(--green-l)' : '#F8E1D6'}};color:{{item.dir === 'in' ? 'var(--green-d)' : 'var(--heat)'}}">{{item.dirName}}</view>
-      <view class="flex1" style="min-width:0">
-        <view class="f-t">{{item.name}}<text wx:if="{{item.enabled === false}}" class="tag done">已停</text></view>
-        <view class="muted" style="font-size:25rpx">{{item.freqName}} · {{item.dayText}} · {{item.catName}}{{item.sub ? ' · ' + item.sub : ''}}</view>
-        <view class="muted" style="font-size:23rpx">{{item.dueText}}</view>
+      <view class="recurring-identity">
+        <view class="recurring-name">{{item.name}}</view>
+        <view wx:if="{{item.statusText}}" class="recurring-status">{{item.statusText}}</view>
       </view>
-      <view style="text-align:right">
-        <view class="num f-a">¥{{item.amountText}}</view>
-        <view class="link" style="font-size:24rpx" catchtap="recordNow" data-id="{{item.id}}">记一笔 ›</view>
+      <view class="recurring-amount">
+        <view class="muted">{{item.amountLabel}}</view>
+        <view class="num">¥{{item.amountText}}</view>
       </view>
+    </view>
+    <view class="recurring-meta">
+      <view>{{item.dayText}} · {{item.catName}}{{item.sub ? ' · ' + item.sub : ''}}</view>
+      <view>{{item.dueText}}</view>
+      <view wx:if="{{item.installmentText}}">{{item.installmentText}}</view>
+    </view>
+    <view class="recurring-actions">
+      <view wx:if="{{!item.completed && item.enabled !== false}}" class="chip on" catchtap="recordNow" data-id="{{item.id}}">记一笔</view>
+      <view wx:if="{{!item.completed && item.enabled !== false}}" class="chip" catchtap="choosePeriod" data-id="{{item.id}}">选择漏期</view>
+      <view class="chip" catchtap="reviewDeletedPeriod" data-id="{{item.id}}">核对已删除期次</view>
+      <view class="chip" catchtap="openEdit" data-id="{{item.id}}">编辑</view>
     </view>
   </view>
 
@@ -70,7 +82,7 @@
       <view wx:if="{{edit.dir !== 'in'}}" class="chip {{edit.mode === 'perMu' ? 'on' : ''}}" bindtap="pickMode" data-k="perMu">按亩</view>
     </view>
     <view class="row" style="margin-top:16rpx">
-      <view class="col">
+      <view wx:if="{{edit.mode === 'fixed'}}" class="col">
         <view class="sheet-lb">每期金额</view>
         <input class="input num" type="digit" value="{{edit.amount}}" bindinput="onField" data-k="amount" placeholder="0" placeholder-class="ph" />
       </view>
@@ -122,8 +134,9 @@
       <picker mode="date" value="{{edit.endAt}}" bindchange="onDate" data-k="endAt" style="flex:1"><view class="picker">{{edit.endAt || '不设终点'}}</view></picker>
     </view>
 
-    <view class="sheet-lb" style="margin-top:24rpx">分期（选填，填了就按总额分 N 期）</view>
-    <view class="row">
+    <view class="sheet-lb" style="margin-top:24rpx" bindtap="toggleAdvanced">分期（选填） · {{advancedOpen ? '收起' : '展开'}}</view>
+    <view wx:if="{{edit.installTotal || edit.installPeriods}}" class="muted">已有分期总额 {{edit.installTotal}} 元 · {{edit.installPeriods}} 期</view>
+    <view wx:if="{{advancedOpen}}" class="row">
       <view class="col">
         <input class="input num" type="digit" value="{{edit.installTotal}}" bindinput="onField" data-k="installTotal" placeholder="总额" placeholder-class="ph" />
       </view>

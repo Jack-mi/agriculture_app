@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#2e5b34">
-  <meta name="description" content="田祖记，面向种粮农户与家庭农场的 AI 种植经营助手。连接地块、农事、账目、天气与收获，从记录走向种植全生命周期管理。">
-  <title>田祖记 · 让每一季耕耘，有记录、有章法</title>
+  <meta name="description" content="田祖记，你的 AI 参谋。结合地块与记录，查天气、问农技，记农活、理账目，逐步走向 AI 全周期种植辅助。">
+  <title>田祖记 · 你的 AI 参谋</title>
   <style>
-    /* Hallmark · macrostructure: Field-led product narrative · tone: grounded and warm · anchor hue: field green
+    /* Hallmark · macrostructure: AI-advisor-led product narrative · tone: grounded and warm · anchor hue: field green
      * HTML Anything: saas-landing adaptation, nexu-io/html-anything, Apache-2.0.
      * Single-file contract: all design tokens, artwork and scripts remain inline.
      * Pre-emit critique: Philosophy 5, Hierarchy 4, Execution 4, Specificity 5, Restraint 4, Variety 4.
@@ -41,6 +41,8 @@
     @media(max-width:1000px){nav{gap:17px}.ai-grid{gap:30px}.hero h1{font-size:53px}.life-tab{font-size:12px}.life-panel{gap:26px;padding:30px}.capability-grid{gap:0 23px}}
     @media(max-width:800px){.header-inner{min-height:70px}nav a:not(.nav-cta){display:none}.hero{padding-top:45px}.hero-grid{grid-template-columns:minmax(0,1fr);gap:0}.hero h1{font-size:clamp(42px,7.3vw,62px)}.hero-copy{padding-bottom:16px}.hero-lede{font-size:16px;max-width:570px}.hero .badge{margin-bottom:21px}.hero-art{width:min(520px,100%);margin:0 auto}.hero-baseline{margin-top:25px;align-items:start}.promise-grid{gap:22px}.promise h3{font-size:24px}.ai-grid{grid-template-columns:minmax(0,1fr);gap:36px}.ai-copy h2{max-width:none}.ai-points{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:19px}.ai-point{display:block}.ai-point>span{display:block;margin-bottom:10px}.demo{max-width:600px;width:100%;margin:auto}.capability-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 25px}.life-nav{grid-template-columns:repeat(4,minmax(0,1fr))}.life-panel{grid-template-columns:minmax(0,1fr);gap:22px}.life-panel>div:first-child{padding-right:0;padding-bottom:20px;border-right:0;border-bottom:1px solid var(--color-line)}.life-state{grid-template-columns:repeat(2,minmax(0,1fr));gap:25px}.roadmap-grid{gap:24px}.roadmap-item h3{font-size:22px}.faq-grid{grid-template-columns:minmax(0,1fr);gap:27px}.closing-inner{display:block}.closing .button{margin-top:28px}.future-note{display:block}.future-note p{margin-top:8px}.field-caption{margin-top:-22px}}
     @media(max-width:520px){.brand-name{font-size:22px}.brand-symbol{width:30px;height:30px}.brand-sub{font-size:9px}.nav-cta{padding:6px 13px;font-size:12px}.header-inner{gap:12px}.hero-lede{font-size:15px}.hero-actions{gap:10px;margin-top:25px}.button{padding:12px 18px;font-size:13px;gap:10px}.hero-note{font-size:11px;max-width:310px}.hero-art{margin-top:5px}.field-caption{font-size:9px}.hero-baseline{display:block;padding:19px 0}.crop-list{margin-top:10px;font-size:12px}.promise-section{padding:24px 0 54px}.promise-grid{grid-template-columns:minmax(0,1fr);gap:24px}.promise{display:grid;grid-template-columns:32px minmax(0,1fr);gap:0 15px;padding-top:20px;border-top-width:1px}.promise-count{grid-row:1/3;padding-top:7px}.promise h3{font-size:24px;margin-bottom:7px}.promise p{font-size:13px}.section-intro{margin-bottom:29px}.section-intro p{font-size:15px}.ai-points{display:block;margin-top:25px}.ai-point{display:flex;padding:15px 0}.ai-point>span{margin:0;padding-top:5px}.demo{padding:20px}.demo-label{font-size:12px}.demo-label span:last-child{font-size:10px}.demo-panel{min-height:370px}.demo-tab{font-size:12px}.draft{padding:13px}.draft-head{font-size:12px}.user-message{margin-left:14px;font-size:13px}.demo .assistant-text{font-size:13px}.trust-line{margin-top:26px;gap:9px 19px}.capability-grid{gap:0 20px}.capability{padding:23px 0}.capability h3{font-size:17px}.capability p{font-size:13px}.cap-icon{width:28px;height:28px;margin-bottom:13px}.life-top{align-items:start;gap:15px}.cycle-seal{display:none}.life-nav{gap:7px}.life-tab{padding:11px 4px;font-size:11px}.life-tab .number{font-size:19px;margin-bottom:5px}.life-panel{padding:23px}.life-panel h3{font-size:27px}.life-state{grid-template-columns:minmax(0,1fr);gap:18px}.life-foot{display:block}.life-foot span{display:block;margin-top:7px}.roadmap-grid{grid-template-columns:minmax(0,1fr);gap:30px}.roadmap-item{padding-top:20px}.roadmap-item .badge{margin-bottom:14px}.roadmap-item h3{font-size:25px}.roadmap-item ul{margin-top:12px}.future-note{padding:20px}.footer-main{align-items:start}.footer-main p{text-align:right;max-width:160px}.closing p{font-size:14px}summary{font-size:14px}.draft dl{gap:7px 9px}}
+    /* On mobile, the advisor head image leads the opening instead of falling below all copy. */
+    @media(max-width:800px){.hero{padding-top:22px}.hero-art{order:-1;width:min(420px,100%);margin:0 auto!important}.field-caption{display:none}.hero-copy{padding-top:20px}.hero .badge{margin-bottom:10px}.hero-lede{margin-top:15px}.hero-actions{margin-top:20px}}
     @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{animation:none!important;transition:none!important}}
     @media print{.site-header{position:static}.demo-tab,.life-tab{border:1px solid var(--color-line)}.demo-panel[hidden],.life-panel[hidden]{display:block!important;margin-top:20px}.section{padding:35px 0}.hero-copy,.hero-art{animation:none}.hero-actions,.closing .button{display:none}}
   </style>
@@ -60,8 +62,8 @@
   </svg>
   <header class="site-header">
     <div class="wrap header-inner">
-      <a class="brand" href="#main" aria-label="田祖记首页"><svg class="brand-symbol" aria-hidden="true"><use href="#wheat"/></svg><div><div class="brand-name">田祖记</div><div class="brand-sub">每一季，认真耕耘</div></div></a>
-      <nav aria-label="主导航"><a href="#ai">AI 参谋</a><a href="#capabilities">产品能力</a><a href="#lifecycle">全生命周期</a><a class="nav-cta" href="#vision">未来展望 ↗</a></nav>
+      <a class="brand" href="#main" aria-label="田祖记首页"><svg class="brand-symbol" aria-hidden="true"><use href="#wheat"/></svg><div><div class="brand-name">田祖记</div><div class="brand-sub">你的 AI 参谋</div></div></a>
+      <nav aria-label="主导航"><a href="#ai">AI 参谋</a><a href="#capabilities">AI 能做什么</a><a href="#lifecycle">AI 全周期辅助</a><a class="nav-cta" href="#vision">未来展望 ↗</a></nav>
     </div>
   </header>
   <main id="main">
@@ -69,41 +71,68 @@
       <div class="wrap">
         <div class="hero-grid">
           <div class="hero-copy">
-            <span class="badge">面向种粮农户与家庭农场</span>
-            <h1>懂这块地的<br><span>AI 种植经营助手</span></h1>
-            <p class="hero-lede">把每一块地、每一季作物的农活、账目、天气和收获串起来。忙的时候随手记，拿不准的时候，跟参谋聊一聊。</p>
-            <div class="hero-actions"><a class="button" href="#ai">看 AI 如何帮忙 <span aria-hidden="true">↗</span></a><a class="button secondary" href="#lifecycle">探索一季种植 <span aria-hidden="true">↓</span></a></div>
+            <span class="badge">问农技 · 查经营 · 记农活</span>
+            <h1>你的 <span>AI 参谋</span></h1>
+            <p class="hero-lede">结合你的地块与记录，查天气、问农技，<br>记农活、理账目。重要操作由你确认。</p>
+            <div class="hero-actions"><a class="button" href="#ai">看 AI 如何帮忙 <span aria-hidden="true">↗</span></a><a class="button secondary" href="#lifecycle">看 AI 全周期辅助 <span aria-hidden="true">↓</span></a></div>
             <p class="hero-note">微信小程序 · 当前支持小麦与玉米 · 重要操作由你确认</p>
           </div>
           <figure class="hero-art" style="margin-inline:0">
-            <svg viewBox="0 0 540 510" role="img" aria-label="原创田野插画：阳光下的分块农田，串联播种、生长与收获">
-              <defs><pattern id="furrows" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(26)"><path d="M0 0v16" stroke="var(--color-surface)" stroke-width="1.2" opacity=".34"/></pattern><clipPath id="fieldClip"><path d="m42 280 217-142 241 115-215 192Z"/></clipPath></defs>
-              <circle cx="358" cy="112" r="55" fill="var(--color-gold)" opacity=".8"/>
-              <g fill="none" stroke="var(--color-sage)" stroke-width="1" opacity=".55"><ellipse cx="274" cy="291" rx="230" ry="171" transform="rotate(-16 274 291)"/><ellipse cx="274" cy="291" rx="245" ry="186" transform="rotate(-16 274 291)" stroke-dasharray="3 7"/></g>
+            <svg viewBox="0 0 540 510" role="img" aria-label="AI 参谋头图：农户在田间向手机参谋提问，参谋查询天气与农技依据；为概念插画，非真实界面">
+              <defs>
+                <pattern id="furrows" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(26)"><path d="M0 0v16" stroke="var(--color-surface)" stroke-width="1.2" opacity=".34"/></pattern>
+                <clipPath id="fieldClip"><path d="m42 280 217-142 241 115-215 192Z"/></clipPath>
+              </defs>
+              <rect x="1" y="1" width="538" height="508" rx="32" fill="var(--color-tint)"/>
+              <circle cx="400" cy="80" r="47" fill="var(--color-gold)"/>
+              <g fill="none" stroke="var(--color-sage)" stroke-width="1" opacity=".4"><path d="M-10 195Q190 70 320 185T560 165M-10 211Q190 86 320 201T560 181M-10 227Q190 102 320 217T560 197"/></g>
               <path d="m42 280 243 165 215-192v23L285 469 42 303Z" fill="var(--color-farm-dark)"/>
               <g clip-path="url(#fieldClip)"><path d="m42 280 217-142 241 115-215 192Z" fill="var(--color-farm-light)"/><path d="m42 280 88-58 222 163-67 60Z" fill="var(--color-farm-mid)"/><path d="m130 222 60-38 230 141-68 60Z" fill="var(--color-gold)"/><path d="m190 184 69-46 241 115-80 72Z" fill="var(--color-farm-dark)"/><path d="m89 254 217-142 242 147-215 191Z" fill="url(#furrows)"/><path d="m81 308 228-140M129 338l235-141M130 222l222 163M190 184l230 141" fill="none" stroke="var(--color-surface)" stroke-width="5"/><path d="m227 161 236 122M241 152l234 120" fill="none" stroke="var(--color-sage)" stroke-width="2"/></g>
               <g fill="none" stroke="var(--color-accent)" stroke-linecap="round" stroke-width="2"><path d="M97 269v-54m0 30-13-12m13 2 12-12M116 282v-45m0 24-9-8m9-2 9-9M74 281v-34m0 15-10-9m10 3 7-7"/><path d="M347 258v-48m0 21-11-10m11 0 11-11M370 271v-41m0 20-10-9m10 0 9-9"/></g>
               <g fill="var(--color-wheat)"><ellipse cx="199" cy="278" rx="3" ry="8" transform="rotate(-32 199 278)"/><ellipse cx="207" cy="278" rx="3" ry="8" transform="rotate(32 207 278)"/><ellipse cx="203" cy="267" rx="3" ry="7"/><ellipse cx="224" cy="294" rx="3" ry="8" transform="rotate(-32 224 294)"/><ellipse cx="232" cy="294" rx="3" ry="8" transform="rotate(32 232 294)"/><ellipse cx="228" cy="283" rx="3" ry="7"/></g><g stroke="var(--color-wheat)" stroke-width="1.7"><path d="M203 278v26M228 294v26"/></g>
-              <g font-family="var(--font-body)" font-size="13" fill="var(--color-accent)"><path d="M104 178v-29h87M400 349h76v-30M154 373H65v26" fill="none" stroke="var(--color-sage)" stroke-width="1"/><circle cx="104" cy="178" r="4" fill="var(--color-accent)"/><circle cx="400" cy="349" r="4" fill="var(--color-accent)"/><circle cx="154" cy="373" r="4" fill="var(--color-accent)"/><text x="104" y="136">一块地，一本档案</text><text x="403" y="308">农事有参谋</text><text x="45" y="422">一季耕耘，有据可查</text></g>
-              <path d="M219 86q13-15 26 0m19-15q12-13 24 0" fill="none" stroke="var(--color-accent)" stroke-width="1.5" stroke-linecap="round"/>
+              <g stroke="var(--color-farm-dark)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m147 336-14 61m33-61 15 58" fill="none"/>
+                <path d="M122 392h14m40 2h14"/>
+                <path d="M137 267q-17 14-14 48l10 27h42l4-55q-9-24-24-24Z" fill="var(--color-surface)"/>
+                <path d="m130 281-8 34 26 11m23-42 15 23 17-14" fill="none"/>
+                <rect x="194" y="271" width="16" height="27" rx="3" fill="var(--color-farm-dark)" stroke="none"/>
+                <circle cx="151" cy="248" r="18" fill="var(--color-gold)"/>
+                <path d="M124 239q28-34 56 1Z" fill="var(--color-wheat)"/>
+                <path d="M118 241h69" stroke="var(--color-wheat)" stroke-width="6"/>
+              </g>
+              <g font-family="var(--font-body)">
+                <path d="M55 44h206q14 0 14 14v36q0 14-14 14h-91l-19 17v-17H55q-14 0-14-14V58q0-14 14-14Z" fill="var(--color-surface)"/>
+                <text x="65" y="84" font-size="21" font-weight="600" fill="var(--color-accent)">明天能打药吗？</text>
+                <rect x="303" y="144" width="178" height="304" rx="27" fill="var(--color-farm-dark)" opacity=".15"/>
+                <rect x="294" y="134" width="178" height="304" rx="27" fill="var(--color-deep)"/>
+                <rect x="302" y="144" width="162" height="282" rx="20" fill="var(--color-surface)"/>
+                <rect x="359" y="151" width="47" height="5" rx="2.5" fill="var(--color-sage)"/>
+                <circle cx="328" cy="182" r="11" fill="var(--color-accent)"/>
+                <path d="M324 182h8m-4-4v8" stroke="var(--color-gold)" stroke-width="2"/>
+                <text x="346" y="189" font-size="21" font-weight="700" fill="var(--color-accent)">AI 参谋</text>
+                <path d="M316 207h133" stroke="var(--color-line)"/>
+                <rect x="315" y="220" width="136" height="72" rx="12" fill="var(--color-tint)"/>
+                <text x="326" y="247" font-size="15" font-weight="600" fill="var(--color-accent)">先查天气</text>
+                <text x="326" y="273" font-size="15" fill="var(--color-accent)">再核对农技依据</text>
+                <g fill="none" stroke="var(--color-wheat)" stroke-width="2" stroke-linecap="round"><circle cx="328" cy="316" r="7"/><path d="M328 302v3m0 22v3m-14-14h3m22 0h3m-24-10 2 2m16 16 2 2m-20 0 2-2m16-16 2-2"/></g>
+                <text x="348" y="322" font-size="14" fill="var(--color-muted)">天气 · 作物 · 地块</text>
+                <rect x="315" y="349" width="136" height="43" rx="11" fill="var(--color-accent)"/>
+                <text x="383" y="376" text-anchor="middle" font-size="16" font-weight="600" fill="var(--color-white)">重要操作，你确认</text>
+                <rect x="364" y="412" width="40" height="4" rx="2" fill="var(--color-line)"/>
+                <text x="39" y="477" font-size="15" fill="var(--color-accent)" letter-spacing="2">田祖记 · AI 参谋</text>
+                <text x="501" y="477" text-anchor="end" font-size="11" fill="var(--color-muted)">概念插画 / 非真实界面</text>
+              </g>
             </svg>
-            <figcaption class="field-caption"><span>播下的是种子，留下的是一季的经验。</span><span>田 / 季 / 记</span></figcaption>
+            <figcaption class="field-caption"><span>AI 帮你判断怎么种，也帮你把事办好。</span><span>AI / 参谋</span></figcaption>
           </figure>
         </div>
-        <div class="hero-baseline"><p>从农田电子账本起步，走向种植全生命周期管理。</p><div class="crop-list"><span>冬小麦 · 秋播夏收</span><span>夏玉米 · 夏播秋收</span></div></div>
-      </div>
-    </section>
-    <section class="promise-section" aria-label="三类核心价值">
-      <div class="wrap promise-grid">
-        <article class="promise"><div class="promise-count">01</div><h3>农活，记得清。</h3><p>哪天浇了地，用了什么农资，花了多少作业费。零散的小事，留在这块地的记录里。</p></article>
-        <article class="promise"><div class="promise-count">02</div><h3>经营，看得明。</h3><p>从种子化肥到卖粮结款，按地块、按种植季看投入与收支，让一季账目有头有尾。</p></article>
-        <article class="promise"><div class="promise-count">03</div><h3>下一步，有参谋。</h3><p>结合已有记录、天气与作物阶段，问个建议，查笔旧账，把想做的事安排成待办。</p></article>
+        <div class="hero-baseline"><p>结合你的地块、作物与记录，让 AI 帮忙有据可查。</p><div class="crop-list"><span>冬小麦 · 秋播夏收</span><span>夏玉米 · 夏播秋收</span></div></div>
       </div>
     </section>
     <section id="ai" class="section ai-section">
       <div class="wrap">
         <div class="ai-grid">
-          <div class="ai-copy"><div class="eyebrow">农事参谋 · AI</div><h2>一句农户的话，<br>接上这块地的事。</h2><p>问的可以是“这季花了多少”，也可以是“明天要不要打药”。参谋结合你的地块、账目和农事记录，把问题落到具体的种植经营场景里。</p>
+          <div class="ai-copy"><div class="eyebrow">农事参谋 · AI</div><h2>你说需求，<br>AI 查依据、拟操作。</h2><p>问的可以是“这季花了多少”，也可以是“明天要不要打药”。参谋结合你的地块、账目和农事记录，把问题落到具体的种植经营场景里。</p>
             <div class="ai-points"><div class="ai-point"><span>①</span><div><h3>查记录，不用翻来翻去</h3><p>上次什么时间浇地？这季还有多少待收款？让问题连接自己的记录。</p></div></div><div class="ai-point"><span>②</span><div><h3>先拟好，你点头才记上</h3><p>记一笔账、补一次农活、改个待办。对象、日期和金额先核对。</p></div></div><div class="ai-point"><span>③</span><div><h3>建议之后，还有下一步</h3><p>把认可的建议接成任务，干完再留记录，让种植管理继续往前走。</p></div></div></div>
           </div>
           <div class="demo" aria-label="AI 参谋示意演示">
@@ -120,51 +149,58 @@
         <div class="trust-line"><span>文字与语音入口</span><span>查询自己的记录</span><span>改动前由你确认</span><span>拿不准，说明白</span></div>
       </div>
     </section>
+    <section class="promise-section" aria-label="三类 AI 帮忙">
+      <div class="wrap promise-grid">
+        <article class="promise"><div class="promise-count">01</div><h3>AI 帮你研判农事。</h3><p>查地块预报与技术资料，围绕打药、浇水和收获讨论作业条件；现场情况仍由你核实。</p></article>
+        <article class="promise"><div class="promise-count">02</div><h3>AI 帮你理清账目。</h3><p>问这季花了多少、谁还欠款，AI 查已有账目。说清费用，它帮你拟好，核对后保存。</p></article>
+        <article class="promise"><div class="promise-count">03</div><h3>AI 帮你记活安排。</h3><p>把今天干的农活告诉参谋，拟好记录由你确认；明确要求提醒时，再拟待办和日期。</p></article>
+      </div>
+    </section>
     <section id="capabilities" class="section capabilities">
-      <div class="wrap"><div class="section-intro"><span class="badge">当前产品基础</span><h2 style="margin-top:18px">参谋背后，是一季完整的记录。</h2><p>从播种到收获，把田间发生的事和经营账目连在一起。让每一次查询，都有自己的资料可参考。</p></div>
+      <div class="wrap"><div class="section-intro"><span class="badge">AI 现在能帮你做什么</span><h2 style="margin-top:18px">围绕你自己的地，<br>让 AI 帮忙有据可查。</h2><p>从查询到拟操作，参谋连接地块、账目、农事与天气。记录缺项时先说明，重要改动先核对。</p></div>
         <div class="capability-grid">
-          <article class="capability"><svg class="cap-icon" aria-hidden="true"><use href="#land"/></svg><h3>地块与种植季</h3><p>面积、位置、作物、品种和播种信息，按季归档。跨年的小麦，也能沿一季看完整。</p></article>
-          <article class="capability"><svg class="cap-icon" aria-hidden="true"><use href="#book"/></svg><h3>田间农事记录</h3><p>浇地、上肥、打药、机械作业、长势和墒情随手记，农资用量与费用可关联。</p></article>
-          <article class="capability"><svg class="cap-icon" aria-hidden="true"><use href="#money"/></svg><h3>投入与经营账本</h3><p>支出、收入、预算、欠款和库存一起管理。共用费用按季分摊，收支去向更明白。</p></article>
-          <article class="capability"><svg class="cap-icon" aria-hidden="true"><use href="#weather"/></svg><h3>天气与阶段参考</h3><p>看地块天气、积温与降雨记录，参考生育期进度。推算有偏差，可按实际观察校准。</p></article>
-          <article class="capability"><svg class="cap-icon" aria-hidden="true"><use href="#task"/></svg><h3>农事待办与提示</h3><p>把天气、阶段和记录相关的事情整理成待办。可以改期、完成或忽略，按需订阅提醒。</p></article>
-          <article class="capability"><svg class="cap-icon" aria-hidden="true"><use href="#harvest"/></svg><h3>收获与季末算账</h3><p>记产量、亩产和卖粮情况，查看单位成本与收支。留下一季档案，下一季还能回看。</p></article>
+          <article class="capability"><svg class="cap-icon" aria-hidden="true"><use href="#land"/></svg><h3>AI 协助开季与管地</h3><p>查地块与种植季，拟建地、开季和信息修改。确认后保存，地块位置由你选择。</p></article>
+          <article class="capability"><svg class="cap-icon" aria-hidden="true"><use href="#book"/></svg><h3>AI 记录与查询农活</h3><p>说清浇地、上肥、打药等作业，拟好记录和用量。再问上次哪天干的，AI 查回已有记录。</p></article>
+          <article class="capability"><svg class="cap-icon" aria-hidden="true"><use href="#money"/></svg><h3>AI 记账与查经营</h3><p>拟记费用、查收支和预算，核对待收款与库存。统计依据用户记录，金额与对象由你确认。</p></article>
+          <article class="capability"><svg class="cap-icon" aria-hidden="true"><use href="#weather"/></svg><h3>AI 参考天气与农技</h3><p>查未来 10 天预报与已有技术资料，讨论作业时机；实际长势有变，可协助校准生育期。</p></article>
+          <article class="capability"><svg class="cap-icon" aria-hidden="true"><use href="#task"/></svg><h3>AI 安排与调整待办</h3><p>明确告诉参谋提醒哪天做什么，AI 拟好任务；计划变化时，可请它改期、取消或记为完成。</p></article>
+          <article class="capability"><svg class="cap-icon" aria-hidden="true"><use href="#harvest"/></svg><h3>AI 协助收获与结款</h3><p>协助登记收获、查本季收支和欠款，拟结款操作。季末 AI 总结与跨季分析仍属规划。</p></article>
         </div><p class="cap-note">生育期参数仍在标定，天气与阶段仅供参考；经营概览依据已有记录计算，不等同完整会计利润。订阅提醒依赖用户授权、额度与服务状态。</p>
       </div>
     </section>
     <section id="lifecycle" class="section life-section">
-      <div class="wrap"><div class="life-top"><div class="section-intro"><div class="eyebrow">种植全生命周期 · 产品蓝图</div><h2>从播下一粒种子，<br>到准备下一季。</h2><p>沿着一块地、一季作物持续深化，把今天能记、能查、能安排的事，逐步连成完整的种植管理闭环。</p></div><div class="cycle-seal" aria-hidden="true">一季的记录<br>下一季的参考<small>耕耘 · 积累 · 再出发</small></div></div>
+      <div class="wrap"><div class="life-top"><div class="section-intro"><div class="eyebrow">AI 全周期参谋 · 产品蓝图</div><h2>从 AI 帮你开季，<br>到辅助下一季计划。</h2><p>每个阶段都围绕 AI 怎样帮忙。已有能力用于查询和协助办理，深度计划与复盘逐步建设。</p></div><div class="cycle-seal" aria-hidden="true">AI 全周期<br>农户做决定<small>查询 · 确认 · 反馈</small></div></div>
         <div class="life-nav" role="tablist" aria-label="选择种植阶段" hidden>
           <button id="life-tab-0" class="life-tab" role="tab" aria-controls="life-0" aria-selected="true" data-life="0"><span class="number">01</span>播前筹划</button><button id="life-tab-1" class="life-tab" role="tab" aria-controls="life-1" aria-selected="false" data-life="1" tabindex="-1"><span class="number">02</span>整地播种</button><button id="life-tab-2" class="life-tab" role="tab" aria-controls="life-2" aria-selected="false" data-life="2" tabindex="-1"><span class="number">03</span>苗期建管</button><button id="life-tab-3" class="life-tab" role="tab" aria-controls="life-3" aria-selected="false" data-life="3" tabindex="-1"><span class="number">04</span>田间管理</button><button id="life-tab-4" class="life-tab" role="tab" aria-controls="life-4" aria-selected="false" data-life="4" tabindex="-1"><span class="number">05</span>收前准备</button><button id="life-tab-5" class="life-tab" role="tab" aria-controls="life-5" aria-selected="false" data-life="5" tabindex="-1"><span class="number">06</span>收获结算</button><button id="life-tab-6" class="life-tab" role="tab" aria-controls="life-6" aria-selected="false" data-life="6" tabindex="-1"><span class="number">07</span>跨季复盘</button>
         </div>
-        <div id="life-0" class="life-panel" role="tabpanel" aria-labelledby="life-tab-0"><div><h3>播前筹划</h3><p>今年种什么，备多少农资，预算怎么安排？让一季种植从有准备开始。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>管理地块、品种信息、历史种植季、预算和农资库存。</p></div><div><span class="badge plan">后续规划</span><p>结合历史投入与区域条件，辅助种植计划、轮作参考和备资清单。</p></div></div></div>
-        <div id="life-1" class="life-panel" role="tabpanel" aria-labelledby="life-tab-1"><div><h3>整地播种</h3><p>把一季的起点记扎实，后面的记录才有自己的坐标。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>开季记播种日期、播种量和整地，留下机械作业与费用分摊记录。</p></div><div><span class="badge plan">后续规划</span><p>把播前计划连到播种清单，辅助检查作业安排与关键记录缺项。</p></div></div></div>
-        <div id="life-2" class="life-panel" role="tabpanel" aria-labelledby="life-tab-2"><div><h3>苗期建管</h3><p>出苗怎么样，长到哪一步？把实际观察带回管理记录。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>记录长势、病虫害观察与墒情，查看阶段参考，按田间实际校准。</p></div><div><span class="badge plan">后续规划</span><p>完善农情观察模板，探索照片辅助描述和异常分级；识别效果需专项验证。</p></div></div></div>
-        <div id="life-3" class="life-panel" role="tabpanel" aria-labelledby="life-tab-3"><div><h3>田间管理</h3><p>水肥、植保和农机作业，让计划、执行和记录接得上。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>记农资用量和田间操作，参考天气提示，创建、调整或完成农事任务。</p></div><div><span class="badge plan">后续规划</span><p>把阶段计划与作业反馈串联，形成“建议—执行—记录”的持续管理闭环。</p></div></div></div>
-        <div id="life-4" class="life-panel" role="tabpanel" aria-labelledby="life-tab-4"><div><h3>收前准备</h3><p>作物快成熟了，天气和作业衔接都需要留意。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>查看阶段与天气参考，管理收前待办和相关风险提示。</p></div><div><span class="badge plan">后续规划</span><p>结合实际成熟度与天气，辅助收获窗口、机械和作业衔接安排。</p></div></div></div>
-        <div id="life-5" class="life-panel" role="tabpanel" aria-labelledby="life-tab-5"><div><h3>收获结算</h3><p>粮收进来了，这季的投入、产量和钱，也一起算一算。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>记录产量、亩产、单位成本、卖粮收入和待收款，查看本季收支。</p></div><div><span class="badge plan">后续规划</span><p>完善分批收获与销售结款衔接，生成清晰的季末 AI 总结。</p></div></div></div>
-        <div id="life-6" class="life-panel" role="tabpanel" aria-labelledby="life-tab-6"><div><h3>跨季复盘</h3><p>把过去一季留在记录里，让下一季多一份参考。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>回看历史种植季、账目、天气和农事，查找这一季发生过的事。</p></div><div><span class="badge plan">后续规划</span><p>对比不同地块、年份的投入与结果，解释差异，辅助下一季预算与管理改进。</p></div></div></div>
+        <div id="life-0" class="life-panel" role="tabpanel" aria-labelledby="life-tab-0"><div><h3>播前筹划</h3><p>问问参谋，往季投入多少、农资还剩多少，为播前准备核对资料。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>AI 可查地块、往季记录、预算与库存。</p></div><div><span class="badge plan">后续规划</span><p>让 AI 结合历史投入与区域条件，辅助种植计划、轮作参考和备资清单。</p></div></div></div>
+        <div id="life-1" class="life-panel" role="tabpanel" aria-labelledby="life-tab-1"><div><h3>整地播种</h3><p>把播种日期、品种和用量告诉 AI，拟好开季和作业记录。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>AI 协助开季、填写播种信息，拟好农活与费用，用户确认后保存。</p></div><div><span class="badge plan">后续规划</span><p>AI 将播前计划整理为播种清单，辅助检查作业安排与记录缺项。</p></div></div></div>
+        <div id="life-2" class="life-panel" role="tabpanel" aria-labelledby="life-tab-2"><div><h3>苗期建管</h3><p>把实际长势告诉参谋，AI 帮你整理观察，校准阶段参考。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>AI 拟农情记录，按你的现场描述协助校准生育期。</p></div><div><span class="badge plan">后续规划</span><p>探索 AI 照片辅助描述与异常分级；效果与误判风险需专项验证。</p></div></div></div>
+        <div id="life-3" class="life-panel" role="tabpanel" aria-labelledby="life-tab-3"><div><h3>田间管理</h3><p>用 AI 讨论作业条件，明确安排任务，干完再补充结果。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>AI 查天气与农技资料，拟农活记录，按用户要求安排和调整待办。</p></div><div><span class="badge plan">后续规划</span><p>让 AI 结合阶段计划与作业反馈，持续辅助后续管理。</p></div></div></div>
+        <div id="life-4" class="life-panel" role="tabpanel" aria-labelledby="life-tab-4"><div><h3>收前准备</h3><p>问参谋近期天气怎样、收前需要核对哪些条件。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>AI 查预报、参考生育期，讨论收前安排，按要求拟待办。</p></div><div><span class="badge plan">后续规划</span><p>让 AI 结合实际成熟度与天气，辅助收获窗口与机械衔接。</p></div></div></div>
+        <div id="life-5" class="life-panel" role="tabpanel" aria-labelledby="life-tab-5"><div><h3>收获结算</h3><p>告诉 AI 收了多少粮，查本季收支，核对哪些款还没收。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>AI 协助登记收获，查询已有收支和待收款，拟结款操作。</p></div><div><span class="badge plan">后续规划</span><p>AI 结合产量、成本和销售记录，形成有依据的季末总结。</p></div></div></div>
+        <div id="life-6" class="life-panel" role="tabpanel" aria-labelledby="life-tab-6"><div><h3>跨季复盘</h3><p>让 AI 辅助比较过去的投入与结果，为下一季提出可核实的建议。</p></div><div class="life-state"><div><span class="badge">当前基础</span><p>AI 可查询已有历史季、账目、天气与农事记录。</p></div><div><span class="badge plan">后续规划</span><p>AI 比较不同地块与年份，标明缺项和依据，辅助下一季计划；不把相关性当成因果。</p></div></div></div>
         <div class="life-foot"><strong>计划 → 执行 → 记录 → 判断 → 复盘 → 下一季</strong><span>规划不等于已上线，推进以验证结果为准。</span></div>
       </div>
     </section>
     <section id="vision" class="section">
-      <div class="wrap"><div class="section-intro"><h2>把一季的事连起来，<br>再把经验带到下一季。</h2><p>先把日常记录和参谋用顺，再向更长的种植周期延伸。每一步都以真实记录和农户可核对的结果为基础。</p></div>
-        <div class="roadmap-grid"><article class="roadmap-item"><span class="badge">当下 · 已有基础</span><h3>记录与参谋</h3><p>围绕小麦、玉米，连接地块、农事、账本与收获，让参谋协助查询和拟操作。</p><ul><li>把发生过的事记下来</li><li>把这一季的账算清楚</li><li>关键改动由农户确认</li></ul></article><article class="roadmap-item"><span class="badge plan">下一步 · 产品规划</span><h3>一季管理闭环</h3><p>从播前安排到季末总结，深化阶段计划、农情观察与执行反馈。</p><ul><li>播前计划与作业清单</li><li>更结构化的田间观察</li><li>有依据的季末 AI 总结</li></ul></article><article class="roadmap-item"><span class="badge plan">再下一步 · 长期方向</span><h3>跨季经验积累</h3><p>以真实历史记录为参考，帮助下一季准备得更充分，再逐步拓展作物和服务。</p><ul><li>不同地块与年份的对比</li><li>下一季预算与管理参考</li><li>更多作物及协同探索</li></ul></article></div>
+      <div class="wrap"><div class="section-intro"><h2>AI 从帮你办一件事，<br>走向辅助管理一整季。</h2><p>先验证查询与确认，再深化阶段计划和季末总结，最后用真实历史资料辅助跨季比较。</p></div>
+        <div class="roadmap-grid"><article class="roadmap-item"><span class="badge">当下 · 已有基础</span><h3>AI 查询与办理</h3><p>AI 围绕小麦、玉米查询资料，辅助农技判断，拟记账、记活与待办。</p><ul><li>AI 查资料，说明依据</li><li>AI 拟操作，缺项先问</li><li>重要改动由农户确认</li></ul></article><article class="roadmap-item"><span class="badge plan">下一步 · 产品规划</span><h3>AI 阶段计划与总结</h3><p>让 AI 辅助播前计划与阶段管理，结合执行反馈生成季末总结。</p><ul><li>播前计划与作业清单</li><li>更结构化的田间观察</li><li>有依据的季末 AI 总结</li></ul></article><article class="roadmap-item"><span class="badge plan">再下一步 · 长期方向</span><h3>AI 跨季分析与参考</h3><p>AI 比较真实历史记录，辅助下一季预算与管理，再逐步扩展作物和服务。</p><ul><li>不同地块与年份的对比</li><li>下一季预算与管理参考</li><li>更多作物及协同探索</li></ul></article></div>
         <p class="roadmap-note">未来能力不承诺具体上线日期；不以记录差异证明增产效果，不保证收益。</p><aside class="future-note"><strong>关于照片问询</strong><p>产品已有照片输入链路，模型适配与真实设备效果仍需验证。更成熟的农情图像辅助属于探索方向，当前不宣传为确定性病虫害识别或诊断服务。</p></aside>
       </div>
     </section>
     <section class="section faq-section" aria-labelledby="faq-title">
-      <div class="wrap faq-grid"><div class="faq-intro"><h2 id="faq-title">先把边界，<br>说清楚。</h2><p>好用的参谋，需要有依据，也需要知道什么时候让农户自己判断。</p></div><div class="faq-list">
-        <details open><summary>它是记账工具，还是农业 AI 产品？</summary><p>两者相连。田祖记从农田电子账本起步，当前围绕种植季连接记录、经营和 AI 参谋，长期走向种植全生命周期管理。现有记录是参谋查询与辅助管理的重要依据。</p></details>
+      <div class="wrap faq-grid"><div class="faq-intro"><h2 id="faq-title">AI 帮忙，<br>你做决定。</h2><p>好用的参谋，需要有依据，也需要知道什么时候让农户自己判断。</p></div><div class="faq-list">
+        <details open><summary>AI 会参考我自己的种植记录吗？</summary><p>会。参谋可以查询你的地块、种植季、农事与账目，围绕具体对象回答。资料缺少时先说明；本机待上传内容需同步后才能供云端查询。</p></details>
         <details><summary>AI 会替我直接改账或者安排作业吗？</summary><p>涉及数据新增、修改或删除，先拟好，由你确认。参谋可以协助查询、记录和安排待办，不会自动操控农机，也不替代现场作业决定。</p></details>
         <details><summary>能直接按 AI 建议打药、施肥吗？</summary><p>建议只作参考。需要结合实际长势、天气、产品标签和当地农技指导。生育期参数仍在标定，资料整理不等同实时完整登记库或官方背书。</p></details>
         <details><summary>田间网络不好，还能用吗？</summary><p>业务记录本机优先保存，联网后同步，保存与同步状态需要留意。AI 问答、语音与最新天气依赖网络和服务，不能把“离线记录”理解为“完整离线 AI”。</p></details>
         <details><summary>现在支持哪些作物？以后会扩展吗？</summary><p>当前开放小麦和玉米，支持跨年种植季。花生等更多作物、跨季分析、协同与设备接入属于后续验证和拓展方向，尚不作为当前成熟能力宣传。</p></details>
       </div></div>
     </section>
-    <section class="closing"><div class="wrap closing-inner"><div><h2>让每一季耕耘，<br>有记录、有章法。</h2><p>今天，把这块地的事记清楚。未来，让一季的记录，成为下一季更充分的参考。</p></div><a class="button" href="#lifecycle">看看完整的种植蓝图 <span aria-hidden="true">↑</span></a></div></section>
+    <section class="closing"><div class="wrap closing-inner"><div><h2>从眼前的问题，<br>开始用 AI 参谋。</h2><p>问一问明天的农活，查一查这一季的账。AI 帮你整理依据和操作，重要决定留给你。</p></div><a class="button" href="#ai">看看 AI 如何帮忙 <span aria-hidden="true">↑</span></a></div></section>
   </main>
-  <footer><div class="wrap"><div class="footer-main"><a class="brand" href="#main"><svg class="brand-symbol" aria-hidden="true"><use href="#wheat"/></svg><span class="brand-name">田祖记</span></a><p>AI 种植经营助手 · 微信小程序<br>产品介绍与展望 / 2026.11</p></div><p class="footer-note">本页为产品介绍，AI 示例为预设展示。当前能力依据现有产品实现整理，实际可用范围以正式版本与服务状态为准；“后续规划”与“长期方向”尚非已上线能力。访问入口以最新正式发布信息为准。本页面不采集信息、不请求 AI、不承诺种植效果。</p></div></footer>
+  <footer><div class="wrap"><div class="footer-main"><a class="brand" href="#main"><svg class="brand-symbol" aria-hidden="true"><use href="#wheat"/></svg><span class="brand-name">田祖记</span></a><p>AI 参谋 · 微信小程序<br>产品介绍与展望 / 2026.11</p></div><p class="footer-note">本页为产品介绍，AI 示例为预设展示。当前能力依据现有产品实现整理，实际可用范围以正式版本与服务状态为准；“后续规划”与“长期方向”尚非已上线能力。访问入口以最新正式发布信息为准。本页面不采集信息、不请求 AI、不承诺种植效果。</p></div></footer>
   <script>
     // Keep all examples readable without JavaScript; enhance only the two local tab groups.
     function setupTabs(buttonSelector, panelSelector, key) {

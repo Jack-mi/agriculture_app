@@ -2,10 +2,11 @@
   <view class="tabs">
     <view wx:for="{{scopes}}" wx:key="k" class="tab {{scope === item.k ? 'on' : ''}}" bindtap="setScope" data-k="{{item.k}}">{{item.n}}</view>
   </view>
-  <view class="muted" style="margin:8rpx 8rpx 20rpx">{{scopeName}} · {{periodText}}</view>
+  <view class="card"><view class="kv" bindtap="goDebt" data-dir="in"><text>还没收到</text><text>¥{{debt.receivableText}} ›</text></view><view class="kv" bindtap="goDebt" data-dir="out"><text>还没付</text><text>¥{{debt.payableText}} ›</text></view></view>
+  <view class="muted" style="margin:8rpx 8rpx 20rpx">{{scopeName}}</view>
 
   <view class="card flat">
-    <view class="muted">净收益（收入 − 支出）</view>
+    <view class="muted">账面收支差额（收入 − 支出）</view>
     <view class="num" style="font-size:72rpx;font-weight:800;color:{{ov.net >= 0 ? 'var(--green)' : 'var(--heat)'}}">{{ov.netText2}}</view>
     <view class="row between" style="margin-top:8rpx">
       <text class="muted">收入 ¥{{ov.incomeText}}</text>
@@ -19,9 +20,10 @@
 
   <view class="k3">
     <view class="k3c"><view class="muted" style="font-size:24rpx">投入 / 亩</view><view class="num v">¥{{ov.perMuCost}}</view></view>
-    <view class="k3c"><view class="muted" style="font-size:24rpx">每斤成本</view><view class="num v">{{ov.costPerJin}}</view></view>
-    <view class="k3c"><view class="muted" style="font-size:24rpx">产量</view><view class="num v">{{ov.yieldJin}}</view></view>
+    <view class="k3c"><view class="muted" style="font-size:24rpx">每斤成本</view><view class="num v">{{ov.costPerJin === null ? '待补产量' : ov.costPerJin}}</view></view>
+    <view class="k3c"><view class="muted" style="font-size:24rpx">已知产量</view><view class="num v">{{ov.yieldJin}}斤</view></view>
   </view>
+  <view wx:if="{{ov.yieldMissing}}" class="muted">{{ov.yieldMissing}} 个种植季产量未完整记录；已知产量不等于总产量。</view>
 
   <view class="card" wx:if="{{budget}}">
     <view class="row between">
@@ -39,9 +41,10 @@
     <view class="btn ghost small" style="margin-top:20rpx" bindtap="goBudget">设预算 / 看进度</view>
   </view>
 
-  <view class="card">
+  <view class="finance-toggle" bindtap="toggleFinance">资金与资产详情 · {{financeOpen ? '收起' : '展开'}}</view>
+  <view wx:if="{{financeOpen}}" class="card">
     <view class="row between">
-      <text class="sec-title" style="margin:0">资金与资产</text>
+      <text class="sec-title" style="margin:0">资金与资产（全局余额）</text>
       <text class="muted" bindtap="goBalance">资产负债 ›</text>
     </view>
     <view class="row between" style="margin-top:12rpx">
@@ -65,14 +68,14 @@
   <view class="sec-title">按作物 / 按季</view>
   <view class="card" style="padding:0 28rpx">
     <view wx:if="{{!rows.length}}" class="empty">这段时间还没有账</view>
-    <view wx:for="{{rows}}" wx:key="id" class="flow" bindtap="goSeason" hover-class="btn-hover">
+    <view wx:for="{{rows}}" wx:key="id" class="flow" bindtap="goSeason" data-id="{{item.id}}" hover-class="btn-hover">
       <view class="fp">{{item.crop}}</view>
       <view class="flex1" style="min-width:0">
         <view class="f-t">{{item.yearLabel}} {{item.crop}} · {{item.plotName}}</view>
         <view class="muted" style="font-size:25rpx">{{item.area}} 亩 · 收 {{item.incomeText}} · 支 {{item.expenseText}}</view>
       </view>
       <view style="text-align:right">
-        <view class="num f-a {{item.net >= 0 ? 'in' : 'out'}}">{{item.net >= 0 ? '＋' : '−'}}{{item.netText}}</view>
+        <view class="num f-a {{item.net >= 0 ? 'in' : 'out'}}">{{item.netText}}</view>
         <view class="muted" style="font-size:23rpx">{{item.sold ? item.perMuText : '未收粮'}}</view>
       </view>
     </view>
@@ -82,12 +85,10 @@
   <view class="card">
     <view wx:if="{{!st.total}}" class="empty">这段时间没有支出</view>
     <block wx:else>
-      <view class="stack">
-        <view wx:for="{{st.cats}}" wx:key="key" wx:if="{{item.total > 0}}" style="width:{{item.pct}}%;background:{{item.color}}"></view>
-      </view>
       <view class="lg2">
-        <view wx:for="{{st.cats}}" wx:key="key" wx:if="{{item.total > 0}}" class="lg2i">
+        <view wx:for="{{st.cats}}" wx:key="key" wx:if="{{item.total > 0}}" class="lg2i category-bar" bindtap="openCategory" data-k="{{item.key}}">
           <text class="dot" style="background:{{item.color}}"></text>{{item.name}} {{item.pct}}% · ¥{{item.totalText}}
+          <view class="pbar"><view style="height:100%;width:{{item.pct}}%;background:{{item.color}}"></view></view>
         </view>
       </view>
     </block>
@@ -109,12 +110,13 @@
 
   <view class="sec-title">成本进度</view>
   <view class="card flat">
-    <view class="kv"><text class="muted">本季已投入</text><text class="num">¥{{ov.expenseText}}</text></view>
+    <view class="kv"><text class="muted">当前范围投入</text><text class="num">¥{{ov.expenseText}}</text></view>
     <view class="kv"><text class="muted">到目前累计 / 亩</text><text class="num">¥{{ov.perMuCost}}/亩</text></view>
-    <view class="kv" bindtap="goDebt"><text class="muted">待付（应付未结）</text><text class="num" style="color:var(--debt)">¥{{debt.payableText}}</text></view>
-    <view class="kv" bindtap="goDebt"><text class="muted">待收（应收未结）</text><text class="num" style="color:var(--debt)">¥{{debt.receivableText}}</text></view>
+    <view class="kv" bindtap="goDebt" data-dir="out"><text class="muted">待付（应付未结）</text><text class="num" style="color:var(--debt)">¥{{debt.payableText}}</text></view>
+    <view class="kv" bindtap="goDebt" data-dir="in"><text class="muted">待收（应收未结）</text><text class="num" style="color:var(--debt)">¥{{debt.receivableText}}</text></view>
   </view>
   <view class="muted" style="font-size:24rpx;margin:8rpx">
-    口径：净收益 = 收入 − 成本（均按分摊后金额）。赊账不计现金，未结款挂应收/应付，结清后才进「已收/已付」。固定资产一次计入当季，不摊折旧。
+    口径：账面收支差额 = 收入 − 支出（均按范围分摊）。它不是现金余额，也不是最终经营利润。账户余额只计实际收付，部分结款只计已结金额；未结部分列应收/应付。固定资产支出按原账计入，未计算折旧等利润调整。
   </view>
 </view>
+<view wx:if="{{categoryRows}}" class="mask" bindtap="closeCategory"><view class="sheet" catchtap="closeCategory"><view class="sheet-title">{{categoryName}} · 当前范围</view><view wx:for="{{categoryRows}}" wx:key="id" class="kv" catchtap="openRecord" data-id="{{item.id}}"><text>{{item.date}} {{item.title}}</text><text>¥{{item.amount}} ›</text></view><view class="btn ghost" bindtap="closeCategory">返回报表</view></view></view>

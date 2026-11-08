@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
+const { createRequire } = require('node:module');
 const { createDatabase } = require('./ai-records-db');
 
 function load(filename, requireMock, extra = {}, suffix = '') {
@@ -12,13 +13,32 @@ function load(filename, requireMock, extra = {}, suffix = '') {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../cloudfunctions', filename), 'utf8') + suffix, context);
   return module.exports;
 }
+
+test('generated cloud probes compile before any deployment for both modes', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../../scripts/cloud-records-probe.js'), 'utf8');
+  const template = source.match(/fs\.writeFileSync\(path\.join\(directory, 'index.js'\), (`[\s\S]*?`)\);/);
+  assert.ok(template);
+  for (const logsOnly of [false, true]) {
+    const generated = vm.runInNewContext(template[1], { secret: 'fixture', owners: ['one', 'two'], options: { logsOnly } });
+    assert.doesNotThrow(() => new vm.Script(generated));
+  }
+  assert.ok(source.indexOf("['--check', path.join(directory, 'index.js')]") < source.indexOf("'CreateFunction'"));
+  assert.match(source, /typeof response\.ok !== 'boolean'/);
+});
+
 function weatherFixture(map) {
   const db = createDatabase();
+  const auth = require('../../cloudfunctions/weatherBackfill/auth');
+  const sessionToken = 'a'.repeat(64);
+  const ready = (async () => {
+    await db.collection('users').doc('u1').set({ data: { _openid: 'one', status: 'active' } });
+    await db.collection('config').doc('session_' + auth.digest(sessionToken)).set({ data: { _openid: 'one', userId: 'u1', expiresAt: Date.now() + 86400000 } });
+  })();
   const transaction = db.runTransaction.bind(db);
   db.runTransaction = callback => transaction(txn => callback({ collection: name => ({ doc: id => txn.collection(name).doc(id) }) }));
   const cloud = { init() {}, getWXContext: () => ({ OPENID: 'one' }), database: () => db };
-  const weather = load('weatherBackfill/index.js', name => name === 'wx-server-sdk' ? cloud : { fetchRange: async () => map });
-  return { db, main: weather.main, event: { plotId: 'p1', start: '2026-10-29', end: '2026-10-30', expectedOpenid: 'one' } };
+  const weather = load('weatherBackfill/index.js', name => name === 'wx-server-sdk' ? cloud : name === './auth' ? auth : { fetchRange: async () => map });
+  return { db, main: async event => { await ready; return weather.main(event); }, event: { plotId: 'p1', start: '2026-10-29', end: '2026-10-30', expectedOpenid: 'one', sessionToken } };
 }
 
 test('weather transactions use doc only, preserve manual values and report actual writes', async () => {
@@ -32,6 +52,29 @@ test('weather transactions use doc only, preserve manual values and report actua
   assert.equal(result.map['2026-10-29'].src, 'manual');
   assert.equal(fixture.db.dump('weather').length, 2);
   assert.equal((await fixture.main(fixture.event)).added, 0);
+});
+
+test('multiple weather dates serialize transactions that share account and session fences', async () => {
+  const fixture = weatherFixture({ '2026-10-30': { t: 21, p: 2 }, '2026-10-29': { t: 20, p: 1 } });
+  await fixture.db.collection('plots').doc('p1').set({ data: { _openid: 'one', lat: 30, lng: 120 } });
+  const transaction = fixture.db.runTransaction;
+  let active = 0, maximum = 0;
+  fixture.db.runTransaction = async callback => {
+    active++;
+    maximum = Math.max(maximum, active);
+    if (active > 1) { active--;throw Object.assign(new Error('shared user fence conflict'), { code: 'DATABASE_TRANSACTION_CONFLICT' }); }
+    try {
+      await new Promise(resolve => setTimeout(resolve, 5));
+      return await transaction(callback);
+    } finally { active--; }
+  };
+  const result = await fixture.main(fixture.event);
+  assert.equal(result.ok, true);
+  assert.equal(result.added, 2);
+  assert.equal(maximum, 1);
+  assert.deepEqual(Object.keys(result.map), ['2026-10-29', '2026-10-30']);
+  assert.equal((await fixture.main(fixture.event)).added, 0);
+  assert.equal(fixture.db.dump('weather').length, 2);
 });
 
 test('weather rejects invalid dates and foreign accounts; partial writes are never false success', async () => {
@@ -53,21 +96,52 @@ test('weather rejects invalid dates and foreign accounts; partial writes are nev
 
 test('scheduled weather preserves manual records and never counts failed writes', async () => {
   const db = createDatabase();
+  await db.collection('users').doc('u1').set({ data: { _openid: 'one', status: 'active' } });
   await db.collection('seasons').doc('s1').set({ data: { status: 'growing', plotId: 'p1' } });
   await db.collection('plots').doc('p1').set({ data: { _openid: 'one', lat: 30, lng: 120 } });
   await db.collection('weather').doc('p1@2026-10-30').set({ data: { _openid: 'one', src: 'manual', t: 99, p: 5 } });
-  const cloud = { init() {}, database: () => db };
+  const cloud = { init() {}, database: () => db, getWXContext: () => ({}) };
   const meteo = { today: () => '2026-10-31', addDays: (day, n) => n === -1 ? '2026-10-30' : '2026-11-01', fetchRange: async () => ({ '2026-10-30': { t: 20, p: 1 } }) };
-  const daily = load('weatherDaily/index.js', name => name === 'wx-server-sdk' ? cloud : name === './meteo.js' ? meteo : require(name));
-  const manual = await daily.main();
+  const dailyRequire = createRequire(path.join(__dirname, '../../cloudfunctions/weatherDaily/index.js'));
+  const daily = load('weatherDaily/index.js', name => name === 'wx-server-sdk' ? cloud : name === './meteo.js' ? meteo : dailyRequire(name));
+  const timer = { Type: 'Timer', TriggerName: 'daily0830', Time: new Date().toISOString() };
+  assert.equal((await daily.main()).reason, 'noauth');
+  const manual = await daily.main(timer);
   assert.equal(manual.ok, true);
   assert.equal(manual.updated, 0);
   assert.equal(db.dump('weather')[0].t, 99);
   db.runTransaction = async () => { throw new Error('write failed'); };
-  const failed = await daily.main();
+  const failed = await daily.main(timer);
   assert.equal(failed.ok, false);
   assert.equal(failed.updated, 0);
   assert.equal(failed.failed, 1);
+});
+
+test('subscription delivery defaults off and pages all active users and tasks', async () => {
+  const db = createDatabase();
+  const sent = [];
+  const cloud = { init() {}, database: () => db, getWXContext: () => ({}) };
+  const dailyRequire = createRequire(path.join(__dirname, '../../cloudfunctions/weatherDaily/index.js'));
+  const daily = load('weatherDaily/index.js', name => name === 'wx-server-sdk' ? cloud : dailyRequire(name), { sent },
+    '\nsendPush = async (cfg, owner, kind, data) => { sent.push({ owner, kind, data, state: MINIPROGRAM_STATE }); return { ok: true }; }; exports.pushAll = pushAll;');
+  await db.collection('config').doc('wx_msgs').set({ data: { appid: 'fixture', secret: 'fixture' } });
+  for (let i = 0; i < 205; i++) {
+    const owner = 'user_' + String(i).padStart(3, '0');
+    await db.collection('users').doc(owner).set({ data: { _openid: owner, status: 'active', subs: { task: 1 } } });
+    await db.collection('tasks').doc(owner).set({ data: { _openid: owner, id: owner, status: 'open', title: 'ordinary', dueStart: '2026-11-02' } });
+  }
+  for (let i = 0; i < 101; i++) {
+    await db.collection('tasks').doc('extra_' + String(i).padStart(3, '0')).set({ data: { _openid: 'user_204', id: 'extra_' + i, status: 'open', title: i === 100 ? 'earliest' : 'later', dueStart: i === 100 ? '2026-11-01' : '2026-11-03' } });
+  }
+  assert.equal((await daily.pushAll([], {}, '2026-11-02', '2026-11-03')).enabled, false);
+  assert.equal(sent.length, 0);
+  await db.collection('config').doc('wx_msgs').update({ data: { enabled: true } });
+  const result = await daily.pushAll([], {}, '2026-11-02', '2026-11-03');
+  assert.equal(result.task, 205);
+  assert.equal(sent.length, 205);
+  assert.equal(sent.every(item => item.state === 'formal'), true);
+  assert.equal(sent.find(item => item.owner === 'user_204').data.thing31.value, 'earliest');
+  assert.equal((await daily.pushAll([], {}, '2026-11-02', '2026-11-03')).task, 0);
 });
 
 test('AI HTTP requests share a wall-clock deadline even with streaming response activity', async () => {
@@ -90,7 +164,7 @@ test('AI HTTP requests share a wall-clock deadline even with streaming response 
     if (name === 'wx-server-sdk') return cloud;
     if (name === 'https') return https;
     if (name === './records') return { createRecords: () => ({}) };
-    return require(path.join(__dirname, '../../cloudfunctions/advisorAgent', name));
+    return createRequire(path.join(__dirname, '../../cloudfunctions/advisorAgent/index.js'))(name);
   }, {
     Date: { now: () => clock },
     setTimeout(callback, delay) { timer = { callback, delay }; return timer; },
@@ -178,6 +252,9 @@ test('boot weather failures retry, incomplete maps stay retryable and success is
   assert.equal(storage.guyuji_wx_bootdate, undefined);
   assert.equal((await weather.bootFill())[0].ok, false);
   assert.equal(storage.guyuji_wx_bootdate, undefined);
+  response = { ok: true, map: { '2026-10-29': { t: 20, p: 1, src: 'api' }, '2026-10-30': { t: 21, p: null, src: 'api' } } };
+  assert.equal((await weather.bootFill())[0].ok, false);
+  assert.equal(storage.guyuji_wx_bootdate, undefined);
   response = { ok: true, map: { '2026-10-29': { t: 20, p: 1, src: 'api' }, '2026-10-30': { t: 21, p: 2, src: 'api' } } };
   assert.equal((await weather.bootFill())[0].ok, true);
   assert.equal(storage.guyuji_wx_bootdate, 'one:2026-10-30');
@@ -185,5 +262,5 @@ test('boot weather failures retry, incomplete maps stay retryable and success is
   storage.guyuji_openid = 'two';
   await weather.bootFill();
   assert.equal(storage.guyuji_wx_bootdate, 'two:2026-10-30');
-  assert.equal(calls, 4);
+  assert.equal(calls, 5);
 });

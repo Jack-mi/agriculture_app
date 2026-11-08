@@ -38,8 +38,10 @@ fi
 
 out="$(wechatide -c "$CLIENT" "$@" --token "$TOKEN")"
 printf '%s\n' "$out"
+ok="$(printf '%s' "$out" | jget 'd.get("ok",False) and (not isinstance(d.get("result"),dict) or d["result"].get("success",True))')" || exit 1
+[ "$ok" = "True" ] || exit 1
 
-task="$(printf '%s' "$out" | jget 'd.get("result",{}).get("taskId","")')"
+task="$(printf '%s' "$out" | jget 'd["result"].get("taskId","") if isinstance(d.get("result"),dict) else ""')" || exit 1
 [ -z "$task" ] && { echo "[wxrun] 同步完成"; exit 0; }
 
 # 只有 IDE 明确要求人工确认的任务才去点弹窗（别的工具不碰）
@@ -47,6 +49,10 @@ taskType="$(printf '%s' "$out" | jget 'd.get("result",{}).get("taskType","")')"
 case "$taskType" in confirmation_*) NEED_CONFIRM=1 ;; *) NEED_CONFIRM=0 ;; esac
 
 echo "[wxrun] 异步任务 ${task}，等执行结果…"
+if [ "${WECHATIDE_AUTO_CONFIRM:-0}" != 1 ]; then
+  echo "[wxrun] 保留任务 ${task}，请在开发者工具确认后查询同一任务；不自动点击或轮询。"
+  exit 0
+fi
 for _ in $(seq 1 60); do
   if [ "$NEED_CONFIRM" = 1 ]; then
     ck="$("$BIN" 3 2>&1)"

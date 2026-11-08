@@ -1,3 +1,4 @@
+const { authenticate, clientFixture } = require('./account-test-db');
 // 农事参谋：生育期 / 规则任务 / 预警 / 本地语义解析 / 对话动作
 const test = require('node:test');
 const assert = require('node:assert');
@@ -6,6 +7,7 @@ const mem = {};
 global.wx = { getStorageSync: k => mem[k], setStorageSync: (k, v) => { mem[k] = v; } };
 global.getApp = () => null;
 
+authenticate();
 const U = require('../utils/util.js');
 const store = require('../utils/store.js');
 const growth = require('../utils/growth.js');
@@ -15,7 +17,7 @@ const pesticide = require('../utils/pesticide.js');
 
 const T = U.today();
 const D = n => U.addDays(T, n);
-function reset() { Object.keys(mem).forEach(k => delete mem[k]); store.replaceAll({}); }
+function reset() { Object.keys(mem).forEach(k => delete mem[k]); authenticate(); store.replaceAll({ _owner: wx.getStorageSync('guyuji_openid'),}); }
 function fillWeather(plotId, from, to, t, p) {
   const map = {}; U.range(from, to).forEach(d => { map[d] = { t, p: p || 0 }; });
   store.weather.putApi(plotId, map, { fromCloud: true });
@@ -28,6 +30,38 @@ function seedWheat(daysAgo, t) {
   return store.seasons.get('sw');
 }
 function setFc(plotId, days) { mem['guyuji_fc_' + plotId] = { date: T, days }; }
+
+test('late forecast success and fallback never generate tasks in another account or generation', async () => {
+  for (const owner of ['other', 'test-user']) for (const failed of [false, true]) {
+    seedWheat(9, 15);
+    let resolve, reject;
+    wx.cloud = { callFunction: () => new Promise((yes, no) => { resolve = yes; reject = no; }) };
+    const refreshing = advisor.refreshAll(true);
+    require('../utils/auth').invalidateFixture('checking'); authenticate(owner);
+    store.replaceAll({ _owner: owner });
+    if (failed) reject(new Error('offline')); else resolve({ result: { days: [{ date: D(1), t: 15, p: 0 }] } });
+    await assert.rejects(refreshing, { code: 'account_changed' });
+    assert.equal(store.tasks.all().length, 0);
+    assert.equal(mem.guyuji_fc_pb, undefined);
+  }
+  delete wx.cloud;
+});
+
+test('business input history is isolated by account and account epoch', () => {
+  reset();
+  const pref = require('../utils/pref');
+  pref.pushRecent('private-category', 'private-sub');
+  const first = pref.accountKey('guyuji_debt_parties');
+  mem[first] = ['private-party'];
+  authenticate('other');
+  assert.deepEqual(pref.recents(), []);
+  assert.equal(mem[pref.accountKey('guyuji_debt_parties')], undefined);
+  authenticate();
+  assert.equal(pref.recents()[0].cat, 'private-category');
+  mem['guyuji_account_epoch_test-user'] = 2;
+  assert.deepEqual(pref.recents(), []);
+  assert.equal(mem[pref.accountKey('guyuji_debt_parties')], undefined);
+});
 
 // ---------- 生育期 ----------
 test('有效积温：小麦基温 0、玉米基温 10 且 30℃ 封顶', () => {

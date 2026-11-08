@@ -1,87 +1,95 @@
-// 登录：openid 静默建档
-// wx.login 后客户端调用本函数，getWXContext 拿到的 OPENID 即账号唯一标识，
-// users 集合 upsert（更新 lastLoginAt）。全程无感、零注册。
-// 可选传入 { nickName, avatarUrl } 更新资料（头像客户端先传云存储，这里只存 fileID）。
-// 可选传入 { subInc: { weather|task|alert: 1..5 } }：订阅消息额度累加（一次性订阅，
-// 用户点一次允许 = 1 次推送额度；weatherDaily 发送成功时扣减）。
-// users._openid 有唯一索引：并发首登时 add 撞索引即重查更新，不会重复建档。
 const cloud = require('wx-server-sdk');
-
+const auth = require('./auth');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
-const _ = db.command;
+const GRACE = 15 * 86400000;
 
-const SUB_KINDS = ['weather', 'task', 'alert'];
-const DELETION_GRACE_MS = 15 * 86400000;
-function subIncOf(event) {
-  const out = {};
-  const raw = event && event.subInc;
-  if (!raw || typeof raw !== 'object') return out;
-  SUB_KINDS.forEach(k => {
-    const n = Math.floor(+raw[k]);
-    if (n > 0) out[k] = Math.min(n, 5); // 单次最多补 5 条，防客户端异常刷额度
-  });
-  return out;
+async function profileResponse(txn, user, deviceId, token, changed) {
+  const result = await auth.issue(txn, user, deviceId, token);
+  return Object.assign(result, { profileVersion: result.version, localStatus: 'not_written', cloudStatus: changed ? 'saved' : 'unchanged' });
 }
 
-exports.main = async (event) => {
-  const { OPENID } = cloud.getWXContext();
-  if (!OPENID) return { ok: false, reason: 'noauth' };
-  const now = Date.now();
-  const col = db.collection('users');
-  const action = event && event.action;
-  if (['requestDeletion', 'cancelDeletion', 'reactivate'].includes(action)) {
-    const current = await col.where({ _openid: OPENID }).limit(1).get();
-    const user = current.data[0];
-    if (!user) return { ok: false, reason: 'not_found' };
-    if (action === 'requestDeletion') {
-      const scheduled = now + DELETION_GRACE_MS;
-      await col.doc(user._id).update({ data: { status: 'closing', deletionRequestedAt: now, deletionScheduledAt: scheduled, deletedAt: 0 } });
-      return { ok: true, openid: OPENID, status: 'closing', deletionRequestedAt: now, deletionScheduledAt: scheduled };
-    }
-    if (action === 'cancelDeletion') {
-      if (user.status !== 'closing') return { ok: false, reason: 'not_closing' };
-      await col.doc(user._id).update({ data: { status: 'active', deletionRequestedAt: 0, deletionScheduledAt: 0, deletedAt: 0 } });
-      return { ok: true, openid: OPENID, status: 'active', deletionScheduledAt: 0 };
-    }
-    if (user.status !== 'deleted') return { ok: false, reason: 'not_deleted' };
-    await col.doc(user._id).update({ data: { status: 'active', nickName: '', avatarUrl: '', subs: { weather: 0, task: 0, alert: 0 }, createdAt: now, lastLoginAt: now, deletionRequestedAt: 0, deletionScheduledAt: 0, deletedAt: 0 } });
-    return { ok: true, openid: OPENID, status: 'active', deletionScheduledAt: 0 };
-  }
-  const profile = {};
-  if (event && typeof event.nickName === 'string' && event.nickName.trim()) profile.nickName = event.nickName.trim().slice(0, 32);
-  if (event && typeof event.avatarUrl === 'string' && event.avatarUrl) profile.avatarUrl = event.avatarUrl;
-  const inc = subIncOf(event);
-  const incPatch = {};
-  Object.keys(inc).forEach(k => { incPatch['subs.' + k] = _.inc(inc[k]); });
+async function verifiedAvatar(txn, openid, fileID) {
+  if (typeof fileID !== 'string' || !fileID.startsWith('cloud://') || fileID.length > 1000) auth.fail('badargs');
+  const file = await auth.read(txn, 'config', 'file_' + auth.digest(fileID));
+  const prefix = 'private/' + auth.digest(openid) + '/avatars/';
+  if (!file || file._openid !== openid || file.fileID !== fileID || file.kind !== 'avatars' || file.verified !== true || file.deletedAt || file.revokedAt || typeof file.cloudPath !== 'string' || !file.cloudPath.startsWith(prefix) || !fileID.endsWith('/' + file.cloudPath)) auth.fail('forbidden');
+  return fileID;
+}
 
-  const q = await col.where({ _openid: OPENID }).get();
-  if (q.data.length) {
-    // Preserve unexpected duplicates for a backed-up administrative merge.
-    if (q.data.length > 1) return { ok: false, reason: 'storage' };
-    const existing = q.data[0];
-    if (existing.status === 'deleted') return { openid: OPENID, isNew: false, deleted: true, status: 'deleted', user: existing };
-    const upd = Object.assign({ lastLoginAt: now }, profile, incPatch);
-    await col.doc(q.data[0]._id).update({ data: upd });
-    // 有额度变动时重读一次，把最新 subs 带回客户端（本地据此决定何时再请用户订阅）
-    const fresh = Object.keys(inc).length
-      ? await col.doc(q.data[0]._id).get().then(r => r.data).catch(() => q.data[0])
-      : q.data[0];
-    return { openid: OPENID, isNew: false, status: existing.status || 'active', deletionScheduledAt: existing.deletionScheduledAt || 0, user: Object.assign({}, fresh, profile) };
-  }
-  const subs = { weather: 0, task: 0, alert: 0 };
-  Object.keys(inc).forEach(k => { subs[k] = inc[k]; });
-  const user = Object.assign({ _openid: OPENID, nickName: '', avatarUrl: '', createdAt: now, lastLoginAt: now, subs, status: 'active', deletionRequestedAt: 0, deletionScheduledAt: 0, deletedAt: 0 }, profile);
+exports.main = async (event = {}) => {
+  const openid = (cloud.getWXContext() || {}).OPENID;
+  if (!openid) return { ok: false, reason: 'noauth' };
   try {
-    const r = await col.add({ data: user });
-    return { openid: OPENID, isNew: true, status: 'active', deletionScheduledAt: 0, user: Object.assign({ _id: r._id }, user) };
-  } catch (e) {
-    // 并发首登：另一请求已先建档（撞 _openid 唯一索引），重查后走更新路径
-    const q2 = await col.where({ _openid: OPENID }).limit(1).get();
-    if (!q2.data.length) throw e;
-    if (q2.data[0].status === 'deleted') return { openid: OPENID, isNew: false, deleted: true, status: 'deleted', user: q2.data[0] };
-    await col.doc(q2.data[0]._id).update({ data: Object.assign({ lastLoginAt: now }, profile, incPatch) });
-    const fresh = await col.doc(q2.data[0]._id).get();
-    return { openid: OPENID, isNew: false, status: fresh.data.status || 'active', deletionScheduledAt: fresh.data.deletionScheduledAt || 0, user: fresh.data };
-  }
+    if (event.expectedOpenid && event.expectedOpenid !== openid) auth.fail('account_changed');
+    if (event.action === 'revoke') {
+      if (event.expectedOpenid !== openid || !/^[a-f0-9]{64}$/.test(event.sessionToken || '')) auth.fail('noauth');
+      return await db.runTransaction(async txn => {
+        const id = 'session_' + auth.digest(event.sessionToken);
+        const session = await auth.read(txn, 'config', id);
+        if (session && session._openid !== openid) auth.fail('noauth');
+        if (session) await txn.collection('config').doc(id).update({ data: { revokedAt: Date.now() } });
+        return { ok: true };
+      });
+    }
+    if (event.action || event.nickName !== undefined || event.avatarUrl !== undefined || event.nickname !== undefined || event.verifiedAvatarRef !== undefined || event.profileVersion !== undefined || event.subInc) {
+      return await db.runTransaction(async txn => {
+        const canonicalProfile = event.action === 'profile.update';
+        const { user, session } = await auth.touch(txn, openid, event, !!event.action && !canonicalProfile);
+        const patch = { version: (user.version || 1) + 1 };
+        if (event.action === 'requestDeletion') {
+          if (user.status && user.status !== 'active') auth.fail('account_closing');
+          Object.assign(patch, { status: 'closing', deletionRequestedAt: Date.now(), deletionScheduledAt: Date.now() + GRACE });
+        } else if (event.action === 'cancelDeletion') {
+          if (user.status !== 'closing' || user.cleanupStartedAt) auth.fail('not_closing');
+          Object.assign(patch, { status: 'active', deletionRequestedAt: 0, deletionScheduledAt: 0 });
+        } else if (event.action === 'reactivate') {
+          if (user.status !== 'deleted') auth.fail('not_deleted');
+          Object.assign(patch, { status: 'active', accountEpoch: (user.accountEpoch || 1) + 1, nickName: '', avatarUrl: '', subs: { weather: 0, task: 0, alert: 0 }, notified: {}, deletedAt: 0, cleanupStartedAt: 0 });
+        } else if (canonicalProfile) {
+          if (Object.keys(event).some(field => !['action', 'nickname', 'verifiedAvatarRef', 'profileVersion', 'sessionToken', 'expectedOpenid', 'deviceId'].includes(field))) auth.fail('badargs');
+          if (event.nickname === undefined && event.verifiedAvatarRef === undefined) auth.fail('badargs');
+          if (!Number.isSafeInteger(event.profileVersion) || event.profileVersion < 1) auth.fail('badargs');
+          if (event.profileVersion !== (user.version || 1)) auth.fail('PROFILE_VERSION_CONFLICT');
+          if (event.nickname !== undefined) {
+            if (typeof event.nickname !== 'string' || event.nickname.length > 32) auth.fail('badargs');
+            patch.nickName = event.nickname.trim();
+          }
+          if (event.verifiedAvatarRef !== undefined) patch.avatarUrl = await verifiedAvatar(txn, openid, event.verifiedAvatarRef);
+        } else if (event.action) auth.fail('bad_action');
+        else {
+          if (event.nickname !== undefined || event.verifiedAvatarRef !== undefined || event.profileVersion !== undefined) auth.fail('bad_action');
+          if (event.subInc) auth.fail('bad_action');
+          if (event.nickName !== undefined) { if (typeof event.nickName !== 'string' || event.nickName.length > 32) auth.fail('badargs'); patch.nickName = event.nickName.trim(); }
+          if (event.avatarUrl !== undefined) {
+            if (typeof event.avatarUrl !== 'string') auth.fail('badargs');
+            if (event.avatarUrl && event.avatarUrl !== user.avatarUrl) await verifiedAvatar(txn, openid, event.avatarUrl);
+            patch.avatarUrl = event.avatarUrl;
+          }
+        }
+        if (canonicalProfile && (patch.nickName === undefined || patch.nickName === (user.nickName || '')) && (patch.avatarUrl === undefined || patch.avatarUrl === (user.avatarUrl || ''))) return profileResponse(txn, user, session.deviceId, event.sessionToken, false);
+        await txn.collection('users').doc(user._id).update({ data: patch });
+        return profileResponse(txn, Object.assign({}, user, patch), session.deviceId, event.sessionToken, true);
+      });
+    }
+    const records = await db.collection('users').where({ _openid: openid }).limit(2).get();
+    if (records.data.length > 1) auth.fail('storage');
+    let user = records.data[0];
+    let isNew = false;
+    if (!user) {
+      user = { _openid: openid, nickName: '', avatarUrl: '', subs: { weather: 0, task: 0, alert: 0 }, status: 'active', version: 1, createdAt: Date.now() };
+      try { user._id = (await db.collection('users').add({ data: user }))._id; isNew = true; }
+      catch (e) { const retry = await db.collection('users').where({ _openid: openid }).limit(2).get(); if (retry.data.length !== 1) throw e; user = retry.data[0]; }
+    }
+    return await db.runTransaction(async txn => {
+      const fresh = await auth.read(txn, 'users', user._id);
+      if (event.sessionToken) {
+        const existing = await auth.verify(txn, openid, event, true);
+        if (existing.session.deviceId !== event.deviceId || existing.user._id !== fresh._id) auth.fail('account_changed');
+      }
+      const patch = { status: fresh.status || 'active', lastLoginAt: Date.now(), version: (fresh.version || 0) + 1 };
+      await txn.collection('users').doc(user._id).update({ data: patch });
+      return Object.assign(await profileResponse(txn, Object.assign({}, fresh, patch), event.deviceId, event.sessionToken, false), { isNew });
+    });
+  } catch (error) { return { ok: false, reason: error.code || 'storage' }; }
 };

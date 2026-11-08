@@ -8,9 +8,11 @@
   </view>
 
   <view wx:if="{{w}}" class="wx-strip">
-    当天天气：均温 <text class="num b heat">{{w.t}}℃</text> · 降雨 <text class="num b rain">{{w.p}}mm</text>
-    <text class="muted" style="font-size:24rpx">（自动获取）</text>
+    当天天气：<text class="num b heat">{{w.t === null || w.t === undefined ? '气温缺测' : w.t + '℃'}}</text> · <text class="num b rain">{{w.p === null || w.p === undefined ? '雨量缺测' : w.p + 'mm'}}</text>
+    <text class="muted" style="font-size:26rpx">（{{w.src === 'manual' ? '手工修正' : '历史实况'}}）</text>
   </view>
+  <view class="chips"><view class="chip {{phase === 'inSeason' ? 'on' : ''}}" bindtap="pickPhase" data-k="inSeason">季内作业</view><view class="chip {{phase === 'preSowing' ? 'on' : ''}}" bindtap="pickPhase" data-k="preSowing">播前准备</view><view class="chip {{phase === 'postHarvest' ? 'on' : ''}}" bindtap="pickPhase" data-k="postHarvest">收后整理</view></view>
+  <view wx:if="{{hiddenSummary}}" class="card"><view class="label">已有内容保留</view><text selectable="true">{{hiddenSummary}}</text></view>
 
   <!-- 第一步：选活 -->
   <view class="card">
@@ -47,9 +49,11 @@
           <view class="picker num">{{item.unit}} ▾</view>
         </picker>
       </view>
+      <view class="muted" style="font-size:24rpx">{{item.quantityBasis === 'perMu' || !item.quantityBasis && item.unitIndex < 5 ? '每亩用量 × 完成面积' : '本次总用量，不再乘面积'}}</view>
       <view wx:if="{{matWarn[index]}}" class="mat-chk {{matWarn[index].level}}">{{matWarn[index].level === 'ok' ? '✓ ' : '! '}}{{matWarn[index].msg}}</view>
     </view>
     <view class="chip add" style="margin-top:8rpx" bindtap="addMat">＋ 再加一种</view>
+    <view class="label" style="margin-top:24rpx">库存怎么记</view><view class="chips"><view class="chip {{stockChoice === 'recordOnly' ? 'on' : ''}}" bindtap="pickStockChoice" data-k="recordOnly">只记录不扣减</view><view class="chip {{stockChoice === 'deduct' ? 'on' : ''}}" bindtap="pickStockChoice" data-k="deduct">明确扣库存</view><view class="chip {{stockChoice === 'none' ? 'on' : ''}}" bindtap="pickStockChoice" data-k="none">不记库存动作</view></view><view class="muted">已有扣量保留；删记录或切换只记录不代表实物回库。</view>
   </view>
 
   <view wx:if="{{show.machine || show.area}}" class="card sec">
@@ -88,7 +92,7 @@
   <!-- 具体情况：始终在最后，作为补充 -->
   <view class="card">
     <view class="label">具体情况 <text class="muted" style="font-weight:400">· 选填，想到啥写啥</text></view>
-    <textarea class="textarea" placeholder="如：雇老张家无人机飞防，打了一遍吡虫啉" placeholder-class="ph" value="{{text}}" bindinput="onText" maxlength="500" />
+    <textarea class="textarea" placeholder="如：今天巡田，叶色正常；按实际情况填写" placeholder-class="ph" value="{{text}}" bindinput="onText" maxlength="2000" />
   </view>
 
   <view wx:if="{{isEdit && linkedCost}}" class="muted" style="text-align:center;margin-bottom:20rpx">这条记事已关联 ¥{{linkedCost}} 花费</view>
@@ -96,6 +100,6 @@
 </view>
 
 <view class="fixed-bar">
-  <view class="btn wheat" hover-class="btn-hover" bindtap="saveWithCost">保存并记花费</view>
-  <view class="btn" hover-class="btn-hover" bindtap="save">保存</view>
+  <view wx:if="{{!editingAdvisorDraft}}" class="btn wheat" hover-class="btn-hover" bindtap="saveWithCost">保存并记花费</view>
+  <view class="btn" hover-class="btn-hover" bindtap="save">{{editingAdvisorDraft ? '保存修改，返回确认' : '保存'}}</view>
 </view>

@@ -106,13 +106,21 @@ Page({
   save() {
     const d = this.data;
     if (!d.plotId) return U.toast('请选择地块');
-    if (d.busyPlots[d.plotId]) {
+    if (!store.plots.get(d.plotId)) return U.toast('原地块不存在，请重新选择');
+    if (!d.sowDate || d.sowDate > U.today()) return U.toast('播种日期不能晚于今天');
+    if (d.seedRate && (!Number.isFinite(+d.seedRate) || +d.seedRate <= 0)) return U.toast('播种量须为正数');
+    if (store.seasons.current(d.plotId)) {
       return wx.showModal({ title: '这块地还有一季没收', content: '请先在那一季里登记收获，再开新一季。', showCancel: false });
     }
-    const s = store.seasons.save({
-      plotId: d.plotId, crop: d.crop, variety: d.variety.trim().slice(0, 20), sowDate: d.sowDate,
-      seedRate: d.seedRate ? parseFloat(d.seedRate) : '', tillage: d.tillage.trim(), status: 'growing'
-    });
+    let s;
+    try {
+      if (store.executeBusiness) {
+        const id = U.uid('season');
+        const outcome = store.executeBusiness('season.start', { id, plotId: d.plotId, crop: d.crop, variety: d.variety.trim(), sowDate: d.sowDate, ...(d.seedRate ? { seedRateDecimal: d.seedRate } : {}), tillage: d.tillage.trim() });
+        if (!outcome.ok) return U.toast('开季未完成，输入保留');
+        s = store.seasons.get(id);
+      } else s = store.seasons.save({ plotId: d.plotId, crop: d.crop, variety: d.variety.trim(), sowDate: d.sowDate, seedRate: d.seedRate ? parseFloat(d.seedRate) : '', tillage: d.tillage.trim(), status: 'growing' });
+    } catch (error) { return U.toast('开季未完成，请核对同地在种季'); }
     weather.fillSeason(s).catch(() => null);
     U.toast('开季成功', 'success');
     setTimeout(() => wx.redirectTo({ url: '/pages/season/season?id=' + s.id }), 500);

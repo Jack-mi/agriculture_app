@@ -1,6 +1,10 @@
 <view class="wrap">
+  <view class="muted">{{saveState}}</view>
   <view class="card">
-    <view class="row" style="gap:20rpx">
+    <view wx:if="{{soldQtySummary}}" class="kv"><text class="muted">实际售出</text><text>{{soldQtySummary}}</text></view>
+    <view class="kv" bindtap="goDebt"><text class="muted">结款摘要</text><text>{{settlementSummary}} ›</text></view>
+    <view wx:for="{{payments}}" wx:key="id" class="kv"><text>{{item.date}} · {{item.account}} {{item.time}}</text><text>¥{{item.amount}}</text></view>
+    <view class="row cost-heading" style="gap:20rpx">
       <view class="fic {{c.inc ? 'in' : 'out'}}"><image class="fic-img" src="{{c.icon}}" mode="aspectFit" /></view>
       <view class="flex1" style="min-width:0">
         <view class="hd-t">{{c.catName}}{{c.sub ? ' · ' + c.sub : ''}}</view>
@@ -8,6 +12,8 @@
       </view>
       <text class="num hd-a" style="color:{{c.inc ? 'var(--green)' : 'var(--heat)'}}">{{c.inc ? '＋' : '−'}}¥{{c.amount}}</text>
     </view>
+    <view wx:if="{{c.scopeAmount}}" class="muted cost-scope">当前范围份额 ¥{{c.scopeAmount}} · 原账总额见上方</view>
+    <view wx:if="{{c.originalTotal}}" class="muted cost-scope">删季前记录总额 ¥{{c.originalTotal}}，被删季份额保留在回收站</view>
   </view>
 
   <view class="card">
@@ -37,10 +43,16 @@
       <text class="muted">附件（{{atts.length}}）</text>
       <view class="thumbs">
         <view wx:for="{{atts}}" wx:key="name" class="thumb" bindtap="openAtt" data-i="{{index}}">
-          <image wx:if="{{item.src}}" src="{{item.src}}" mode="aspectFill" class="thumb-img" />
+          <image wx:if="{{item.src}}" src="{{item.src}}" mode="aspectFill" class="thumb-img" binderror="onAttachmentError" data-i="{{index}}" data-src="{{item.src}}" />
           <view wx:else class="thumb-ph">图</view>
           <view wx:if="{{item.pending}}" class="thumb-badge">待传</view>
+          <view wx:elif="{{item.loading}}" class="thumb-badge">加载中</view>
+          <view wx:elif="{{item.error}}" class="thumb-badge">未加载</view>
         </view>
+      </view>
+      <view wx:if="{{fileReadError}}" class="row between" style="margin-top:12rpx">
+        <text class="muted" style="font-size:24rpx">部分附件加载失败，原文件未删除</text>
+        <text class="link" bindtap="retryFileRead">重试加载</text>
       </view>
       <view wx:if="{{pending}}" class="row between" style="margin-top:12rpx">
         <text class="muted" style="font-size:24rpx">有 {{pending}} 张还没传上去，联网后自动传</text>
@@ -60,7 +72,7 @@
   <view class="sheet" catchtap="noop">
     <view class="sh-close" bindtap="closeNote">✕</view>
     <view class="sheet-title">备注</view>
-    <textarea class="textarea" value="{{noteDraft}}" bindinput="onNoteDraft" maxlength="200"
+    <textarea class="textarea" value="{{noteDraft}}" bindinput="onNoteDraft" maxlength="2000"
       placeholder="想到啥写啥，如：复合肥 20 袋" placeholder-class="ph" />
     <view class="row" style="margin-top:24rpx">
       <view class="btn ghost" style="flex:1;margin-right:16rpx" bindtap="closeNote">取消</view>

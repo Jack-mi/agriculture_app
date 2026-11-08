@@ -3,6 +3,7 @@ const C = require('../../utils/const.js');
 const U = require('../../utils/util.js');
 const advisor = require('../../utils/advisor.js');
 const pesticide = require('../../utils/pesticide.js');
+const advisorEntry = require('../../utils/advisor-entry.js');
 
 Page({
   data: {
@@ -13,10 +14,20 @@ Page({
     moisture: '', moistQuick: C.MOISTURE, isEdit: false,
     w: null, seasonLabel: '', linkedCost: 0, plotId: '',
     show: {}, src: {}, ph: {}, hasOps: false,
-    taskId: '', fromTask: '', matWarn: {}, crop: ''
+    taskId: '', fromTask: '', matWarn: {}, crop: '', stockChoice: 'recordOnly', hiddenSummary: '', phase: 'inSeason'
   },
 
   onLoad(q) {
+    let draft;
+    if (q.draftToken) {
+      draft = advisorEntry.takeDraft(decodeURIComponent(q.draftToken), 'log');
+      if (!draft) { U.toast('草稿已过期，回原对话重新核对'); wx.navigateBack(); return; }
+      this._advisorDraft = draft;
+      this.setData({ editingAdvisorDraft: true });
+      const payload = draft.payload;
+      q = Object.assign({}, q, { id: payload.logId || '', seasonId: payload.seasonId || payload.seasonIds && payload.seasonIds[0] || draft.context.seasonId || '', taskId: payload.taskId || '' });
+      if (payload.seasonIds && payload.seasonIds.length > 1) U.toast('多季草稿，保存时分别写入所选各季');
+    }
     let s;
     if (q.id) {
       const l = store.logs.get(q.id);
@@ -29,6 +40,7 @@ Page({
         areaMu: l.areaMu ? String(l.areaMu) : '',
         materials: store.logs.materialsOf(l).map(m => this.matRow(m)),
         moisture: l.moisture || '', isEdit: true,
+        phase: l.phase || 'inSeason', stockChoice: l.stockChoice || 'recordOnly',
         linkedCost: store.db().costs.filter(c => c.logId === l.id).reduce((a, c) => a + store.costs.amountFor(c, l.seasonId), 0)
       });
       // 旧记录：没有被所选类型覆盖、但已有内容的项，编辑时仍显示，避免看不到历史数据
@@ -50,15 +62,15 @@ Page({
       this.setData(pre);
     }
     // 日期限制在当前种植季起止范围内（已收获季节可补记到收获日）
-    if (s) {
-      const end = store.seasons.endDate(s);
-      let date = this.data.date;
-      if (date < s.sowDate) date = s.sowDate;
-      if (date > end) date = end;
-      this.setData({ dateStart: s.sowDate, dateEnd: end, date });
-    }
+    if (s) this.setData({ dateStart: '', dateEnd: U.today() });
     const plot = s && store.plots.get(s.plotId);
     this.setData({ today: U.today(), seasonLabel: plot ? plot.name + ' · ' + C.cropOf(s.crop).name : '', plotId: s ? s.plotId : '', crop: s ? s.crop : '' });
+    if (draft) {
+      const payload = draft.payload;
+      const ops = {}; (payload.ops || []).forEach(operation => { ops[operation] = true; });
+      const values = payload.patch || payload;
+      this.setData({ ops: values.ops === undefined && payload.ops === undefined ? this.data.ops : Object.fromEntries((values.ops || payload.ops || []).map(operation => [operation, true])), text: values.text === undefined ? this.data.text : values.text, date: values.date || this.data.date, machine: values.machine === undefined ? this.data.machine : values.machine, areaMu: values.areaMuDecimal === undefined ? values.areaMu || this.data.areaMu : values.areaMuDecimal, growth: values.growth === undefined ? this.data.growth : values.growth, pest: values.pest === undefined ? this.data.pest : values.pest, moisture: values.moisture === undefined ? this.data.moisture : values.moisture, phase: values.phase || this.data.phase, stockChoice: values.stockChoice || this.data.stockChoice, materials: (values.materials === undefined ? this.data.materials : values.materials).map(material => this.matRow(material)) });
+    }
     this.checkMats();
     this.showWx();
     this.syncFields();
@@ -67,11 +79,13 @@ Page({
   matRow(m) {
     m = m || {};
     const ti = C.MATERIAL_TYPES.indexOf(m.type);
-    const ui = C.MATERIAL_UNITS.indexOf(m.unit);
+    const unit = m.unit || (m.baseUnit ? m.baseUnit + (m.quantityBasis === 'perMu' ? '/亩' : '') : '斤/亩');
+    const ui = C.MATERIAL_UNITS.indexOf(unit);
     return {
       type: ti >= 0 ? m.type : '化肥', typeIndex: ti >= 0 ? ti : 2,
-      name: m.name || '', rate: m.rate !== undefined && m.rate !== '' ? String(m.rate) : '',
-      unit: ui >= 0 ? m.unit : '斤/亩', unitIndex: ui >= 0 ? ui : 0
+      name: m.name || '', rate: m.quantityDecimal !== undefined && m.quantityDecimal !== null ? String(m.quantityDecimal) : m.rate !== undefined && m.rate !== '' ? String(m.rate) : '',
+      unit, unitIndex: ui >= 0 ? ui : 0,
+      itemId: m.itemId || '', quantityBasis: m.quantityBasis || '', areaMuDecimal: m.areaMuDecimal || ''
     };
   },
 
@@ -88,13 +102,16 @@ Page({
     });
     const keep = this._legacy || {};
     Object.keys(keep).forEach(f => { if (keep[f] && !show[f]) { show[f] = true; src[f] = src[f] || []; } });
+    const existing = { machine: d.machine, area: d.areaMu, growth: d.growth, pest: d.pest, moisture: d.moisture };
+    const hiddenSummary = Object.keys(existing).filter(field => existing[field] && !show[field]).map(field => ({ machine: '机械', area: '面积', growth: '长势', pest: '病虫害', moisture: '墒情' }[field] + '：' + existing[field]));
+    if (!show.mat && d.materials.length) hiddenSummary.push('已有材料：' + d.materials.map(material => material.name + ' ' + material.rate + material.unit).join('、'));
     const ph = {};
     Object.keys(C.LOG_FIELD_PH).forEach(f => {
       const m = C.LOG_FIELD_PH[f]; const hit = (src[f] || []).find(o => m[o]);
       ph[f] = hit ? m[hit] : m._;
     });
     const srcText = {}; Object.keys(src).forEach(f => { srcText[f] = src[f].join(' · '); });
-    this.setData({ show, src: srcText, ph, hasOps: sel.length > 0 });
+    this.setData({ show, src: srcText, ph, hasOps: sel.length > 0, hiddenSummary: hiddenSummary.join(' · ') });
   },
 
   // 记事类型 = 用户自定义；旧记录里已删除的类型临时补回
@@ -142,6 +159,8 @@ Page({
   },
   manageTags() { wx.navigateTo({ url: '/pages/tags/tags?tab=log' }); },
   onText(e) { this.setData({ text: e.detail.value }); },
+  pickStockChoice(e) { this.setData({ stockChoice: e.currentTarget.dataset.k }); },
+  pickPhase(e) { this.setData({ phase: e.currentTarget.dataset.k }); },
   onDate(e) { this.setData({ date: e.detail.value }); this.showWx(); },
   onGrowth(e) { this.setData({ growth: e.detail.value }); },
   onPest(e) { this.setData({ pest: e.detail.value }); },
@@ -160,11 +179,13 @@ Page({
   onMatType(e) {
     const i = e.currentTarget.dataset.i, ti = +e.detail.value;
     const unit = C.MATERIAL_UNIT_DEFAULT[C.MATERIAL_TYPES[ti]] || this.data.materials[i].unit;
-    this.setData({ ['materials[' + i + '].typeIndex']: ti, ['materials[' + i + '].type']: C.MATERIAL_TYPES[ti], ['materials[' + i + '].unit']: unit, ['materials[' + i + '].unitIndex']: Math.max(0, C.MATERIAL_UNITS.indexOf(unit)) });
+    this.setData({ ['materials[' + i + '].typeIndex']: ti, ['materials[' + i + '].type']: C.MATERIAL_TYPES[ti], ['materials[' + i + '].unit']: unit, ['materials[' + i + '].unitIndex']: Math.max(0, C.MATERIAL_UNITS.indexOf(unit)), ['materials[' + i + '].quantityBasis']: unit.includes('/亩') ? 'perMu' : 'total' });
   },
   onMatUnit(e) {
     const i = e.currentTarget.dataset.i, ui = +e.detail.value;
-    this.setData({ ['materials[' + i + '].unitIndex']: ui, ['materials[' + i + '].unit']: C.MATERIAL_UNITS[ui] });
+    const unit = C.MATERIAL_UNITS[ui];
+    if (!unit) return;
+    this.setData({ ['materials[' + i + '].unitIndex']: ui, ['materials[' + i + '].unit']: unit, ['materials[' + i + '].quantityBasis']: unit.includes('/亩') ? 'perMu' : 'total' });
     this.checkMats();
   },
   onMatName(e) { this.setData({ ['materials[' + e.currentTarget.dataset.i + '].name']: e.detail.value }); this.checkMats(); },
@@ -182,20 +203,26 @@ Page({
 
   collect() {
     const d = this.data;
+    if (!store.seasons.get(d.seasonId)) { U.toast('原种植季已删除，恢复后再修改'); return null; }
+    const season = store.seasons.get(d.seasonId);
+    if (!d.date || d.date > U.today()) { U.toast('农事日期不能晚于今天'); return null; }
+    if (d.date < season.sowDate && d.phase !== 'preSowing' || season.harvestDate && d.date > season.harvestDate && d.phase !== 'postHarvest') { U.toast('季外作业请明确播前准备或收后整理'); return null; }
     const ops = d.opsAll.map(t => t.name).filter(o => d.ops[o]);
     const sh = d.show || {};
-    const materials = (sh.mat ? d.materials : [])
-      .map(m => ({ type: m.type, name: (m.name || '').trim(), rate: m.rate !== '' ? parseFloat(m.rate) : '', unit: m.unit }))
+    const materials = d.materials
+      .map(m => ({ type: m.type, name: (m.name || '').trim(), rate: m.rate !== '' ? parseFloat(m.rate) : '', unit: m.unit, quantityBasis: m.quantityBasis || (m.unit.includes('/亩') ? 'perMu' : 'total'), areaMuDecimal: m.areaMuDecimal || '' }))
       .filter(m => m.name || m.rate !== '');
     // 只保存当前显示的填写项（取消某项活后，它对应的内容不再落库）
-    const v = (f, x) => (sh[f] ? x : '');
+    const v = (f, x) => x;
     const growth = v('growth', d.growth.trim()), pest = v('pest', d.pest.trim()), machine = v('machine', d.machine.trim());
     const areaMu = v('area', d.areaMu), moisture = v('moisture', d.moisture.trim());
+    if (areaMu && (!Number.isFinite(+areaMu) || +areaMu <= 0)) { U.toast('作业面积须为正数'); return null; }
+    if (materials.some(material => material.rate !== '' && (!Number.isFinite(material.rate) || material.rate < 0))) { U.toast('农资用量不能为负或无效'); return null; }
     const empty = !ops.length && !d.text.trim() && !moisture && !growth && !pest && !machine && !areaMu && !materials.length;
-    if (empty) { U.toast('选一项活，或写几句'); return null; }
+    if (empty || !ops.length) { U.toast('请选一项实际作业类型，可自定义'); return null; }
     const fert = materials.find(m => m.type === '化肥');
     return {
-      id: d.id || undefined, seasonId: d.seasonId, date: d.date, ops, text: d.text.trim(),
+      id: d.id || undefined, seasonId: d.seasonId, date: d.date, phase: d.phase, ops, text: d.text.trim(), stockChoice: d.stockChoice,
       growth, pest, machine,
       areaMu: areaMu ? parseFloat(areaMu) : '',
       materials,
@@ -205,12 +232,29 @@ Page({
     };
   },
 
-  save() {
-    const saved = this.persist();
+  async save() {
+    if (this._advisorDraft && this._advisorDraft.card) {
+      const record = this.collect();
+      if (!record) return;
+      try {
+        const payload = Object.assign({}, record, { seasonIds: this._advisorDraft.payload.seasonIds || [record.seasonId], ...(this._advisorDraft.payload.cost ? { cost: this._advisorDraft.payload.cost } : {}), ...(this.data.taskId ? { taskId: this.data.taskId } : {}) });
+        const updated = await advisorEntry.updateDraft(this._advisorDraft, this.data.isEdit ? { logId: record.id, patch: payload } : payload);
+        if (this.getOpenerEventChannel) this.getOpenerEventChannel().emit('advisorDraftUpdated', updated);
+        U.toast('草稿已修改，返回参谋核对确认');
+        wx.navigateBack();
+      } catch (error) { U.toast('草稿未更新，输入保留，请核对日期和用量'); }
+      return;
+    }
+    const saved = await this.persistDraft();
     if (!saved) return;
-    advisor.onLogSaved(saved, this.data.isEdit ? '' : this.data.taskId);
+    if (!store.executeBusiness) advisor.onLogSaved(saved, this.data.isEdit ? '' : this.data.taskId);
     U.toast(this.data.taskId && !this.data.isEdit ? '记好了，任务完成' : '记好了', 'success');
     setTimeout(() => wx.navigateBack(), 450);
+  },
+  async persistDraft() {
+    if (!this._advisorDraft || !this._advisorDraft.card) return this.persist();
+    await this.save();
+    return null;
   },
 
   // 农资用量 → 库存扣减（可在「类型管理 → 记事类型」关掉）
@@ -223,6 +267,16 @@ Page({
   persist() {
     const l = this.collect();
     if (!l) return null;
+    if (store.executeBusiness) {
+      try {
+        const payload = { seasonId: l.seasonId, date: l.date, phase: l.phase, ops: l.ops, text: l.text, machine: l.machine, areaMuDecimal: l.areaMu ? String(l.areaMu) : null, growth: l.growth, pest: l.pest, moisture: l.moisture, stockChoice: l.stockChoice, materials: l.materials.map(material => ({ type: material.type, name: material.name, quantityBasis: material.quantityBasis, quantityDecimal: material.rate === '' ? null : String(material.rate), baseUnit: material.unit.replace('/亩', ''), ...(material.quantityBasis === 'perMu' && (material.areaMuDecimal || l.areaMu) ? { areaMuDecimal: String(material.areaMuDecimal || l.areaMu) } : {}) })), ...(this.data.taskId ? { taskId: this.data.taskId } : {}) };
+        const outcome = store.executeBusiness(l.id ? 'log.update' : 'log.create', l.id ? { logId: l.id, patch: payload } : Object.assign({ id: U.uid('log') }, payload));
+        if (!outcome.ok) { U.toast(outcome.message || '保存失败，原记录保留'); return null; }
+        const reference = (outcome.changes || []).find(change => change.collection === 'logs');
+        return reference ? store.logs.get(reference.id) : (outcome.records || []).map(id => store.logs.get(id)).find(Boolean) || null;
+      } catch (error) { U.toast('保存失败，请核对材料、单位与库存'); return null; }
+    }
+    if (this.data.stockChoice !== 'deduct') return store.logs.save(Object.assign({}, l, { stockApplied: l.id ? (store.logs.get(l.id) || {}).stockApplied : [] }));
     const prev = l.id ? (store.logs.get(l.id) || {}).stockApplied : null;
     const applied = this.applyStock(l, prev);
     l.stockApplied = applied;
@@ -230,11 +284,12 @@ Page({
   },
 
   // 保存并关联一笔花费：按第一个设置了"默认记账类别"的记事类型带入
-  saveWithCost() {
-    const saved = this.persist();
+  async saveWithCost() {
+    if (this._advisorDraft) return this.save();
+    const saved = await this.persistDraft();
     if (!saved) return;
     const l = saved;
-    advisor.onLogSaved(saved, this.data.isEdit ? '' : this.data.taskId);
+    if (!store.executeBusiness) advisor.onLogSaved(saved, this.data.isEdit ? '' : this.data.taskId);
     const tag = l.ops.map(o => store.tags.logTag(o)).find(t => t && t.costCat);
     const cat = tag ? tag.costCat : 'agri';
     const sub = (tag && tag.costSub) || store.tags.cost(cat)[0] || '';
@@ -248,8 +303,8 @@ Page({
 
   del() {
     wx.showModal({
-      title: '删除这条记事', content: '关联的账目会保留。', confirmText: '删除', confirmColor: '#B3372B',
-      success: r => { if (r.confirm) { store.logs.remove(this.data.id); wx.navigateBack(); } }
+      title: '删除这条记事', content: '关联账目和原扣库保留，不表示实物回库。', confirmText: '删除', confirmColor: '#B3372B',
+      success: r => { if (r.confirm) { try { if (store.executeBusiness) store.executeBusiness('log.remove', { logId: this.data.id }); else store.logs.remove(this.data.id); wx.navigateBack(); } catch (error) { U.toast('删除未完成，原记录保留'); } } }
     });
   }
 });

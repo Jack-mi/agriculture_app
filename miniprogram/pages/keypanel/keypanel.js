@@ -21,22 +21,23 @@ const PRESET_MAP = {
 Page({
   data: { p: {}, presets: PRESETS, fnKeys: FN_KEYS, sample: '' },
 
-  onShow() { this.setData({ p: pref.all(), sample: '15,120' }); },
+  onShow() { this.setData({ p: pref.all(), sample: pref.all().thousands ? '15,120' : '15120' }); },
 
   pickPreset(e) {
     const k = e.currentTarget.dataset.k;
     const p = pref.set(Object.assign({ preset: k }, PRESET_MAP[k] || {}));
-    this.setData({ p });
+    this.setData({ p, sample: p.thousands ? '15,120' : '15120' });
     U.toast('已套用「' + (PRESETS.find(x => x.k === k) || {}).n + '」');
   },
   pickFn(e) { this.setData({ p: pref.set({ fnKey: e.currentTarget.dataset.k, preset: 'custom' }) }); },
   toggle(e) {
     const k = e.currentTarget.dataset.k;
     this.setData({ p: pref.set({ [k]: !this.data.p[k], preset: 'custom' }) });
+    this.setData({ sample: this.data.p.thousands ? '15,120' : '15120' });
   },
   reset() {
     const p = pref.reset();
-    this.setData({ p });
+    this.setData({ p, sample: p.thousands ? '15,120' : '15120' });
     U.toast('已恢复默认');
   }
 });

@@ -1,3 +1,4 @@
+const auth = require('./auth.js');
 const store = require('./store.js');
 const constants = require('./const.js');
 const diagnostics = require('./diagnostics.js');
@@ -21,23 +22,24 @@ const CLIENT_PAGE_SIZE = 20;
 function account() { return wx.getStorageSync(OPENID_KEY) || ''; }
 function accountState() { return wx.getStorageSync(ACCOUNT_STATE_KEY) || { status: 'active' }; }
 function manuallyLoggedOut() { return !!wx.getStorageSync(LOGOUT_KEY); }
-function syncBlocked() { return manuallyLoggedOut() || accountState().status === 'deleted'; }
+function syncBlocked() { return !auth.isAuthenticated(); }
 function checkIdentity(expected) {
   if (!expected || account() !== expected) { const error = new Error('account_changed'); error.code = 'account_changed'; throw error; }
 }
 function checkAccount(expected) {
+  if (typeof expected === 'object') { auth.check(expected); expected = expected.openid; }
   checkIdentity(expected);
-  if (store.db()._owner !== expected || store.ownershipPending()) throw new Error('local_owner_required');
+  auth.requireSession();
+  if (store.db()._owner !== expected) throw new Error('local_owner_required');
 }
 
-function db() { return wx.cloud.database(); }
 function copy(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
 function clean(value) {
   if (Array.isArray(value)) return value.filter(item => item !== undefined).map(clean);
   if (value && typeof value === 'object') {
     const result = {};
     Object.keys(value).sort().forEach(key => {
-      if (value[key] !== undefined && key !== '_id' && key !== '_openid' && key !== '_owner' && key !== '_localReviewed' && key !== '_sync' && key !== '_outbox' && key !== 'uploadFailed') result[key] = clean(value[key]);
+      if (value[key] !== undefined && key !== '_id' && key !== '_openid' && key !== '_owner' && key !== '_localReviewed' && key !== '_sync' && key !== '_outbox' && key !== 'localPath' && key !== 'uploadFailed') result[key] = clean(value[key]);
     });
     return result;
   }
@@ -51,88 +53,158 @@ function notFound(error) {
 function init(env) {
   enabled = false;
   if (!env || !wx.cloud) return;
-  try { wx.cloud.init({ env, traceUser: true }); enabled = true; } catch (error) { enabled = false; diagnostics.report('app.init', error); }
+  try { wx.cloud.init({ env, traceUser: true }); enabled = true; auth.installCloud(); } catch (error) { enabled = false; diagnostics.report('app.init', error); }
 }
-async function login(options) {
-  if (!enabled || (manuallyLoggedOut() && !(options && options.reconnect))) return null;
-  if (options && options.reconnect) wx.removeStorageSync(LOGOUT_KEY);
-  const owner = account();
-  let response;
-  try { response = await wx.cloud.callFunction({ name: 'login' }); } catch (error) { diagnostics.report('auth.login', error, { owner }); return null; }
-  const result = response.result || {};
-  if (manuallyLoggedOut() && !(options && options.reconnect)) throw new Error('account_changed');
-  const current = account();
-  if ((owner && current !== owner) || (!owner && current && current !== result.openid) || (owner && result.openid && result.openid !== owner)) throw new Error('account_changed');
-  wx.setStorageSync(ACCOUNT_STATE_KEY, { status: result.status || (result.deleted ? 'deleted' : 'active') });
-  if (result.openid) wx.setStorageSync(OPENID_KEY, result.openid);
-  if (result.isNew) wx.setStorageSync('guyuji_account_created_notice', 1);
-  if (result.deleted || result.status === 'deleted') return null;
-  if (result.user) wx.setStorageSync(PROFILE_KEY, { nickName: result.user.nickName || '', avatarUrl: result.user.avatarUrl || '' });
-  if (result.user && result.user.subs) wx.setStorageSync(SUBS_KEY, result.user.subs);
-  return result.openid || null;
-}
-function logout() {
-  wx.setStorageSync(LOGOUT_KEY, 1);
-  [OPENID_KEY, PROFILE_KEY, SUBS_KEY].forEach(key => wx.removeStorageSync(key));
-  wx.setStorageSync(ACCOUNT_STATE_KEY, { status: 'logged_out' });
-}
+function login(options) { return auth.login(options); }
+function logout() { auth.logout(); }
 async function accountAction(action) {
-  const owner = account();
-  if (!enabled || !owner) throw new Error('noauth');
-  const response = await wx.cloud.callFunction({ name: 'login', data: { action } });
-  checkIdentity(owner);
+  auth.requireSession(true);
+  const response = await auth.call({ name: 'login', data: { action } }, true);
   const result = response.result || {};
-  if (!result.ok) throw new Error(result.reason || 'account_action_failed');
-  wx.setStorageSync(ACCOUNT_STATE_KEY, { status: result.status || 'active', deletionScheduledAt: result.deletionScheduledAt || 0 });
+  if (!result.ok) throw auth.error(result.reason || 'account_action_failed');
+  auth.lifecycle(result);
   return result;
 }
 function requestDeletion() {
   const current = status();
-  if (current.pending || current.dead || current.conflicts || current.pullError || current.attachments) return Promise.reject(new Error('sync_required'));
+  const chat = require('./chatlog.js').status();
+  const activity = require('./activity.js').status();
+  if (current.dirty || chat.pending || chat.error || activity.pending || activity.error || subscriptionStatus().pending) return Promise.reject(auth.error('sync_required'));
   return accountAction('requestDeletion');
 }
 function cancelDeletion() { return accountAction('cancelDeletion'); }
 function reactivate() { return accountAction('reactivate'); }
-function subs() { return wx.getStorageSync(SUBS_KEY) || {}; }
-async function subInc(kind, amount) {
-  const owner = account();
-  if (enabled && !owner) throw new Error('noauth');
-  const current = copy(subs());
-  current[kind] = (current[kind] || 0) + (amount || 1);
-  wx.setStorageSync(SUBS_KEY, current);
-  if (!enabled) return current;
-  let response;
-  try { response = await wx.cloud.callFunction({ name: 'login', data: { subInc: { [kind]: amount || 1 } } }); } catch (error) { return current; }
-  checkIdentity(owner);
-  if (response.result && response.result.openid && response.result.openid !== owner) throw new Error('account_changed');
-  const user = (response.result || {}).user;
-  if (user && user.subs) wx.setStorageSync(SUBS_KEY, user.subs);
-  return subs();
+function subs() { return auth.isAuthenticated() ? auth.userCache().subs || {} : {}; }
+function profile() { return auth.isAuthenticated() ? auth.userCache().profile || { nickName: '', avatarUrl: '' } : { nickName: '', avatarUrl: '' }; }
+function subscriptionStatus() {
+  if (!auth.isAuthenticated()) return { pending: 0 };
+  return { pending: (wx.getStorageSync('guyuji_sub_pending_' + account()) || []).length };
 }
-function profile() { return wx.getStorageSync(PROFILE_KEY) || { nickName: '', avatarUrl: '' }; }
-async function updateProfileRaw(patch) {
-  const owner = account();
-  if (enabled && !owner) throw new Error('noauth');
+function registerSubscriptions(kinds, registrationId) {
+  const snapshot = auth.requireSession();
+  const key = 'guyuji_sub_pending_' + snapshot.openid;
+  const item = { registrationId, kinds };
+  const queue = wx.getStorageSync(key) || [];
+  if (!queue.some(value => value.registrationId === registrationId)) wx.setStorageSync(key, queue.concat(item));
+  return flushSubscriptions();
+}
+let subscriptionTask;
+let subscriptionGeneration;
+function flushSubscriptions() {
+  const snapshot = auth.requireSession();
+  if (subscriptionTask) return subscriptionGeneration === snapshot.generation ? subscriptionTask : Promise.reject(auth.error('account_changed'));
+  subscriptionGeneration = snapshot.generation;
+  const key = 'guyuji_sub_pending_' + snapshot.openid;
+  subscriptionTask = (async () => {
+    while ((wx.getStorageSync(key) || []).length) {
+      const item = wx.getStorageSync(key)[0];
+      const result = (await auth.call({ name: 'userRecords', data: Object.assign({ action: 'registerSubscriptions' }, item) })).result;
+      auth.check(snapshot);
+      if (!result || !result.ok) throw auth.error(result && result.reason || 'storage');
+      auth.cacheUser(result);
+      wx.setStorageSync(key, (wx.getStorageSync(key) || []).filter(value => value.registrationId !== item.registrationId));
+    }
+    return subscriptionStatus();
+  })().finally(() => { subscriptionTask = null; });
+  return subscriptionTask;
+}
+async function updateProfile(patch) {
+  const snapshot = auth.requireSession();
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch) || Object.keys(patch).some(field => !['nickname', 'nickName', 'verifiedAvatarRef', 'avatarUrl', 'profileVersion'].includes(field))) throw auth.error('badargs');
+  if (patch.nickname !== undefined && patch.nickName !== undefined && patch.nickname !== patch.nickName || patch.verifiedAvatarRef !== undefined && patch.avatarUrl !== undefined && patch.verifiedAvatarRef !== patch.avatarUrl) throw auth.error('badargs');
+  const nickname = patch.nickname === undefined ? patch.nickName : patch.nickname;
+  if (nickname !== undefined && (typeof nickname !== 'string' || nickname.length > 32)) throw auth.error('badargs');
   const current = profile();
-  const next = { nickName: patch.nickName !== undefined ? String(patch.nickName).trim().slice(0, 32) : current.nickName, avatarUrl: patch.avatarUrl !== undefined ? patch.avatarUrl : current.avatarUrl };
-  if (enabled && /^(wxfile:\/\/|http:\/\/tmp)/.test(next.avatarUrl)) {
-    const uploaded = await wx.cloud.uploadFile({ cloudPath: 'avatars/' + owner + '-' + Date.now() + '.png', filePath: next.avatarUrl });
-    checkIdentity(owner);
-    if (!uploaded || !uploaded.fileID) throw new Error('Missing avatar fileID');
-    next.avatarUrl = uploaded.fileID;
+  const next = { action: 'profile.update', profileVersion: patch.profileVersion === undefined ? auth.userCache().version : patch.profileVersion };
+  if (!Number.isSafeInteger(next.profileVersion) || next.profileVersion < 1) throw auth.error('profile_version_required');
+  if (nickname !== undefined) next.nickname = nickname.trim();
+  if (patch.verifiedAvatarRef !== undefined) {
+    if (typeof patch.verifiedAvatarRef !== 'string' || !patch.verifiedAvatarRef.startsWith('cloud://')) throw auth.error('badargs');
+    next.verifiedAvatarRef = patch.verifiedAvatarRef;
+  } else if (patch.avatarUrl !== undefined) {
+    if (typeof patch.avatarUrl !== 'string') throw auth.error('badargs');
+    if (patch.avatarUrl && patch.avatarUrl !== current.avatarUrl) next.verifiedAvatarRef = patch.avatarUrl;
+    else if (!patch.avatarUrl && current.avatarUrl) throw auth.error('badargs');
   }
-  wx.setStorageSync(PROFILE_KEY, next);
-  if (enabled) {
-    checkIdentity(owner);
-    const response = await wx.cloud.callFunction({ name: 'login', data: next });
-    checkIdentity(owner);
-    if (response.result && response.result.openid && response.result.openid !== owner) throw new Error('account_changed');
+  if (next.nickname === undefined && next.verifiedAvatarRef === undefined) {
+    if (patch.avatarUrl && patch.avatarUrl === current.avatarUrl) return Object.assign({}, current, { profileVersion: auth.userCache().version, localStatus: 'unchanged', cloudStatus: 'unchanged' });
+    throw auth.error('badargs');
   }
-  return next;
+  if (next.verifiedAvatarRef && !next.verifiedAvatarRef.startsWith('cloud://')) {
+    const uploaded = await module.exports.uploadFile(next.verifiedAvatarRef, 'avatars');
+    if (!uploaded || !uploaded.fileID) throw auth.error('Missing avatar fileID');
+    next.verifiedAvatarRef = uploaded.fileID;
+  }
+  auth.check(snapshot);
+  const result = (await auth.call({ name: 'login', data: next })).result;
+  auth.check(snapshot);
+  if (!result || !result.ok) throw auth.error(result && result.reason || 'storage');
+  if (result.openid !== snapshot.openid || !result.user || typeof result.user.nickName !== 'string' || typeof result.user.avatarUrl !== 'string' || result.profileVersion !== result.version || !Number.isSafeInteger(result.profileVersion) || result.profileVersion < next.profileVersion || result.cloudStatus === 'saved' && result.profileVersion === next.profileVersion || !['saved', 'unchanged'].includes(result.cloudStatus) || result.localStatus !== 'not_written') throw auth.error('profile_response_invalid');
+  try { auth.cacheUser(result); }
+  catch (error) { throw Object.assign(auth.error('profile_cache_failed'), { localStatus: 'failed', cloudStatus: 'saved', profileVersion: result.profileVersion }); }
+  const cached = auth.userCache();
+  if (cached.version < result.profileVersion) throw Object.assign(auth.error('profile_cache_failed'), { localStatus: 'failed', cloudStatus: 'saved', profileVersion: result.profileVersion });
+  return Object.assign({}, profile(), { profileVersion: cached.version, localStatus: 'saved', cloudStatus: result.cloudStatus === 'unchanged' ? 'unchanged' : 'saved' });
 }
-function updateProfile(patch) {
-  const owner = account();
-  return updateProfileRaw(patch).catch(error => { diagnostics.report('profile.save', error, { owner }); throw error; });
+async function uploadFile(filePath, kind, costId) {
+  const snapshot = auth.requireSession();
+  const info = await new Promise((resolve, reject) => wx.getFileSystemManager().getFileInfo({ filePath, success: resolve, fail: reject }));
+  auth.check(snapshot);
+  const ticket = (await auth.call({ name: 'userRecords', data: { action: 'prepareFile', kind, costId, size: info.size } })).result;
+  if (!ticket || !ticket.ok) throw auth.error(ticket && ticket.reason || 'storage');
+  auth.check(snapshot);
+  await new Promise((resolve, reject) => wx.uploadFile({ url: ticket.url, filePath, name: 'file', formData: ticket.formData, success: response => response.statusCode >= 200 && response.statusCode < 300 ? resolve() : reject(auth.error('upstream')), fail: reject }));
+  auth.check(snapshot);
+  const result = (await auth.call({ name: 'userRecords', data: { action: 'commitFile', fileID: ticket.fileID } })).result;
+  if (!result || !result.ok) throw auth.error(result && result.reason || 'storage');
+  return result;
+}
+async function fileURLs(fileIDs) {
+  const snapshot = auth.requireSession();
+  if (!Array.isArray(fileIDs) || !fileIDs.length || fileIDs.length > 20 || fileIDs.some(fileID => typeof fileID !== 'string' || !fileID.startsWith('cloud://'))) throw auth.error('badargs');
+  const result = (await auth.call({ name: 'userRecords', data: { action: 'getFileURLs', fileIDs } })).result;
+  auth.check(snapshot);
+  if (!result || !result.ok || !Array.isArray(result.fileList)) throw auth.error(result && result.reason || 'storage');
+  const urls = {};
+  result.fileList.forEach(item => { if (fileIDs.includes(item.fileID) && /^https:\/\//.test(item.tempFileURL || '')) urls[item.fileID] = item.tempFileURL; });
+  return urls;
+}
+let syncingAll;
+let syncingAllGeneration;
+function syncAll() {
+  const generation = auth.state().generation;
+  if (syncingAll) return syncingAllGeneration === generation ? syncingAll : Promise.reject(auth.error('account_changed'));
+  syncingAllGeneration = generation;
+  syncingAll = (async () => {
+    if (!auth.isAuthenticated()) await login();
+    const snapshot = auth.requireSession();
+    syncingAllGeneration = snapshot.generation;
+    if (!auth.state().online) throw auth.error('offline');
+    await pull(); auth.check(snapshot);
+    await flush(); auth.check(snapshot);
+    const chatlog = require('./chatlog.js'), activity = require('./activity.js');
+    const chatBefore = chatlog.status().pending;
+    for (let i = 0; i <= chatBefore && chatlog.status().pending; i++) {
+      const before = chatlog.status().pending;
+      await chatlog.flush(); auth.check(snapshot);
+      if (chatlog.status().pending >= before) break;
+    }
+    const eventBefore = activity.status().pending;
+    for (let i = 0; i <= eventBefore && activity.status().pending; i++) {
+      const before = activity.status().pending;
+      await activity.flush(); auth.check(snapshot);
+      if (activity.status().pending >= before) break;
+    }
+    try { await flushSubscriptions(); } catch (error) { if (!auth.isAuthenticated()) throw error; }
+    auth.check(snapshot);
+    const chat = chatlog.status();
+    const events = activity.status();
+    const result = Object.assign(status(), { chat, events, subscriptions: subscriptionStatus() });
+    result.ok = !result.dirty && !chat.pending && !chat.error && !events.pending && !events.error && !result.subscriptions.pending;
+    if (result.ok) store.updateSync((data, sync) => { sync.syncedAt = Date.now(); });
+    return result;
+  })().finally(() => { syncingAll = null; });
+  return syncingAll;
 }
 function state() { return store.db()._sync; }
 function conflict(data, entry, remote, reason, remoteDocId) {
@@ -147,6 +219,8 @@ function conflictError(entry, remote, reason, remoteDocId) {
   return error;
 }
 function reportConflicts(owner) {
+  checkAccount(owner);
+  owner = typeof owner === 'object' ? owner.openid : owner;
   const reported = [];
   state().conflicts.filter(item => !item.resolvedAt && !item.reportedAt).forEach(item => {
     const eventId = diagnostics.report('sync.conflict', { code: 'SYNC_CONFLICT' }, { owner, entityType: ['memory', 'weather', 'tags'].includes(item.col) ? item.col : item.col.slice(0, -1), entityId: item.id });
@@ -157,13 +231,14 @@ function reportConflicts(owner) {
     sync.conflicts.filter(item => reported.includes(item.key)).forEach(item => { item.reportedAt = Date.now(); });
   });
 }
+async function recordsCall(data) {
+  const result = (await auth.call({ name: 'userRecords', data })).result;
+  if (!result || !result.ok) throw auth.error(result && result.reason || 'storage');
+  return result;
+}
 async function readRemote(name, id, owner) {
   checkAccount(owner);
-  // doc.get conflates missing records with permission errors in the client SDK.
-  const response = await db().collection(name).where({ _id: id, _openid: owner }).limit(1).get();
-  checkAccount(owner);
-  if (!response || !Array.isArray(response.data)) throw new Error('Invalid document response');
-  return response.data[0] || null;
+  return (await recordsCall({ action: 'readBusiness', collection: name, id })).record;
 }
 function remoteRecord(record, name) {
   if (!record) return null;
@@ -192,43 +267,10 @@ function tagsSnapshot(remote) {
     accounts: copy(constants.DEFAULT_ACCOUNTS), accountsVer: constants.ACCOUNTS_VER
   }, copy(remote || {}));
 }
-function expectation(record) {
-  const command = db().command;
-  const where = { _id: record._id };
-  ['updatedAt', 'syncRevision'].forEach(key => { where[key] = record[key] === undefined ? command.exists(false) : record[key]; });
-  if (record._openid) where._openid = record._openid;
-  return where;
-}
 async function writeRemote(name, id, previous, next, owner) {
   checkAccount(owner);
-  const collection = db().collection(name);
-  if (!previous) {
-    if (!next) {
-      try { await collection.doc(id).remove(); } catch (error) { if (!notFound(error)) throw error; }
-      checkAccount(owner);
-      return;
-    }
-    await collection.add({ data: Object.assign({ _id: id }, next) });
-    checkAccount(owner);
-    return;
-  }
-  const query = collection.where(expectation(previous));
-  let result;
-  if (!next) result = await query.remove();
-  else {
-    const patch = {};
-    const command = db().command;
-    Object.keys(next).forEach(key => { patch[key] = next[key] && typeof next[key] === 'object' ? command.set(next[key]) : next[key]; });
-    Object.keys(clean(previous)).forEach(key => { if (!(key in next)) patch[key] = command.remove(); });
-    result = await query.update({ data: patch });
-  }
-  const count = result && result.stats && result.stats[next ? 'updated' : 'removed'];
+  await recordsCall({ action: 'writeBusiness', collection: name, id, previous, next });
   checkAccount(owner);
-  if (count !== 1) {
-    const error = new Error('Cloud record changed during sync');
-    error.code = 'SYNC_RACE';
-    throw error;
-  }
 }
 async function pushTags(entry, owner) {
   const records = await pullCol('tags', 0, owner);
@@ -261,7 +303,7 @@ async function pushTags(entry, owner) {
       throw error;
     }
   } else {
-    const result = await db().collection('tags').add({ data: clean(next) });
+    const result = await recordsCall({ action: 'writeBusiness', collection: 'tags', id: 'tags_' + owner.openid, previous: null, next: clean(next) });
     checkAccount(owner);
     writtenId = result._id;
     if (!writtenId) throw new Error('Missing tags document ID');
@@ -269,7 +311,7 @@ async function pushTags(entry, owner) {
   store.updateSync((data, sync) => {
     sync.tagsDocId = writtenId;
     const latest = data._outbox.find(item => item.col === 'tags' && item.id === entry.id);
-    if (latest && latest.version === entry.version) {
+    if (latest && latest.version === entry.version && !pendingCommands(data, 'tags', 'tags').length) {
       data.tags = tagsSnapshot(next);
     }
   });
@@ -334,42 +376,81 @@ function attachmentStatus() {
   return { attachments, attachmentFailed };
 }
 function status() {
+  if (!auth.isAuthenticated()) return { enabled, loggedIn: false, dirty: true, pending: 0, dead: 0, conflicts: 0, syncedAt: 0, busy: false };
   const pending = store.outbox();
   const current = state();
   const files = attachmentStatus();
-  const conflicts = current.conflicts.filter(item => !item.resolvedAt).length;
+  const commandQueue = store.business.pending();
+  const commandConflicts = commandQueue.filter(entry => entry.status === 'conflict').length;
+  const conflicts = current.conflicts.filter(item => !item.resolvedAt).length + commandConflicts;
   const pullError = Object.values(current.pullErrors).filter(Boolean).join('; ');
-  const failed = pending.filter(entry => entry.fails).length + current.dead.length;
+  const failed = pending.filter(entry => entry.fails).length + current.dead.length + commandQueue.filter(entry => entry.status === 'failed').length;
   const ownershipPending = store.ownershipPending();
-  return Object.assign({ enabled, pending: pending.length, failed, dead: current.dead.length, conflicts, pullError, pullErrors: copy(current.pullErrors), ownershipPending, dirty: !!(ownershipPending || pending.length || current.dead.length || conflicts || files.attachments || pullError || store.storageError()), syncedAt: current.syncedAt || 0, lastPullAt: Math.max(0, ...Object.values(current.pullAt)), collectionPullAt: copy(current.pullAt), storageError: store.storageError(), busy: !!flushing, pulling: !!pulling }, files);
+  return Object.assign({ enabled, loggedIn: true, pending: pending.length + commandQueue.length, failed, dead: current.dead.length, conflicts, commandConflicts, pullError, pullErrors: copy(current.pullErrors), ownershipPending, dirty: !!(commandQueue.length || pending.length || current.dead.length || conflicts || files.attachments || pullError || store.storageError()), syncedAt: current.syncedAt || 0, lastPullAt: Math.max(0, ...Object.values(current.pullAt)), collectionPullAt: copy(current.pullAt), storageError: store.storageError(), busy: !!flushing, pulling: !!pulling }, files);
 }
 function flush() {
   if (!enabled || syncBlocked()) return Promise.resolve(status());
-  const owner = account();
-  if (!owner) return Promise.resolve(status());
-  if (store.ownershipPending()) return Promise.resolve(status());
-  if (flushing) return flushingOwner === owner ? flushing : Promise.reject(new Error('account_changed'));
-  flushingOwner = owner;
+  const owner = auth.requireSession();
+
+  if (flushing) return flushingOwner === owner.generation ? flushing : Promise.reject(new Error('account_changed'));
+  flushingOwner = owner.generation;
   flushing = (async () => {
     let pushed = 0;
     let errors = 0;
     const uploaded = await require('./attach.js').flushAll();
     checkAccount(owner);
-    const queue = store.outbox().sort((left, right) => left.at - right.at);
+    const journal = store.business.pending();
+    const frozen = journal.flatMap(entry => entry.legacyDependencies || []).filter(entry => !(store.db()._sync.appliedLegacyVersions || []).includes(entry.version));
+    const current = store.outbox().filter(entry => !pendingCommands(store.db(), entry.col, entry.id).length);
+    const queue = Array.from(new Map(frozen.concat(current).map(entry => [entry.version, entry])).values()).sort((left, right) => left.at - right.at);
     for (const entry of queue) {
       checkAccount(owner);
-      if (!store.outbox().some(item => item.version === entry.version)) continue;
+      if (!store.outbox().some(item => item.version === entry.version) && !frozen.some(item => item.version === entry.version)) continue;
       if (state().conflicts.some(item => !item.resolvedAt && item.col === entry.col && item.id === entry.id && item.version === entry.version)) continue;
       try {
         const written = await pushOne(entry, owner);
         checkAccount(owner);
         store.acknowledge(entry, written);
+        store.updateSync((data, state) => { state.appliedLegacyVersions = Array.from(new Set((state.appliedLegacyVersions || []).concat(entry.version))); });
         pushed++;
       } catch (error) {
         checkAccount(owner);
         errors++;
         if (store.storageError()) throw error;
         markFail(entry, error);
+      }
+    }
+    const completedCommands = new Set((store.db()._commandJournal || []).filter(entry => entry.status === 'cloudApplied').map(entry => entry.command.commandId));
+    for (const pending of store.business.pending()) {
+      const entry = store.business.entry(pending.command.commandId);
+      checkAccount(owner);
+      if (entry.status === 'conflict') continue;
+      if ((entry.dependencies || []).some(id => !completedCommands.has(id))) continue;
+      if ((entry.legacyDependencies || []).some(item => !(state().appliedLegacyVersions || []).includes(item.version))) continue;
+      if (entry.changes.some(change => (change.next && change.next.attachments || []).some(attachment => !attachment.fileID))) continue;
+      try {
+        const result = await recordsCall({ action: 'applyBusinessCommand', command: entry.command });
+        checkAccount(owner);
+        if (!result.ok || result.status !== 'cloudApplied') throw Object.assign(new Error(result.reason || 'RESULT_UNKNOWN'), { code: result.reason || 'RESULT_UNKNOWN' });
+        try { store.business.acknowledge(entry.command.commandId, result.receipt); }
+        catch (error) {
+          if (error.code !== 'RESULT_UNKNOWN' || entry.command.actionId) throw error;
+          const verifiedRecords = [];
+          for (const target of result.receipt && result.receipt.targetVersions || []) {
+            const expected = entry.receipt.targetVersions.find(value => value.collection === target.collection && value.id === target.id);
+            if (!expected || expected.version === target.version || target.collection !== 'seasons') continue;
+            const remote = await readRemote(target.collection, target.id, owner);
+            checkAccount(owner);
+            verifiedRecords.push({ ...target, record: remoteRecord(remote, target.collection) });
+          }
+          store.business.acknowledge(entry.command.commandId, result.receipt, verifiedRecords);
+        }
+        completedCommands.add(entry.command.commandId);
+        pushed++;
+      } catch (error) {
+        checkAccount(owner);
+        store.business.fail(entry.command.commandId, error);
+        errors++;
       }
     }
     reportConflicts(owner);
@@ -381,44 +462,51 @@ function flush() {
 }
 async function pullCol(name, since, owner) {
   checkAccount(owner);
-  const collection = db().collection(name);
-  const where = since ? { updatedAt: db().command.gt(since) } : {};
-  const before = await collection.where(where).count();
-  checkAccount(owner);
-  if (!before || !Number.isInteger(before.total)) throw new Error('Missing collection count: ' + name);
   const records = [];
   const ids = new Set();
-  let offset = 0;
-  while (true) {
+  let cursor = '', total;
+  do {
+    const result = await recordsCall({ action: 'listBusiness', collection: name, since, cursor });
     checkAccount(owner);
-    const response = await collection.where(where).orderBy('_id', 'asc').skip(offset).limit(CLIENT_PAGE_SIZE).get();
-    checkAccount(owner);
-    if (!response || !Array.isArray(response.data)) throw new Error('Invalid collection response: ' + name);
-    for (const record of response.data) {
-      if (!record._id || ids.has(record._id)) throw new Error('Incomplete or repeated page: ' + name);
-      ids.add(record._id);
-      records.push(record);
+    if (total !== undefined && total !== result.total) throw new Error('Collection changed during pagination');
+    total = result.total;
+    for (const item of result.items) {
+      if (!item._id || ids.has(item._id)) throw new Error('Incomplete or repeated page');
+      ids.add(item._id); records.push(item);
     }
-    offset += response.data.length;
-    if (response.data.length < CLIENT_PAGE_SIZE) break;
-    if (offset > before.total) throw new Error('Collection changed during pagination: ' + name);
-  }
-  const after = await collection.where(where).count();
-  checkAccount(owner);
-  if (before.total !== after.total || records.length !== after.total) throw new Error('Incomplete collection snapshot: ' + name);
+    if (result.nextCursor && (!result.items.length || result.nextCursor === cursor)) throw new Error('Pagination made no progress');
+    cursor = result.nextCursor;
+  } while (cursor);
+  if (records.length !== total) throw new Error('Incomplete collection snapshot');
   return records;
+}
+function pendingCommands(data, collection, id) {
+  return (data._commandJournal || []).filter(entry => !['cloudApplied', 'rejected'].includes(entry.status) && entry.changes.some(change => change.collection === collection && change.id === id));
+}
+function protectCommand(data, collection, id, incoming) {
+  const commands = pendingCommands(data, collection, id);
+  if (!commands.length) return false;
+  const hash = store.businessDomain.version(incoming);
+  const known = commands.some(entry => entry.changes.some(change => change.collection === collection && change.id === id && [store.businessDomain.version(change.previous), store.businessDomain.version(change.next)].includes(hash)));
+  if (!known) {
+    const entry = commands[0];
+    entry.status = 'conflict'; entry.error = 'VERSION_CONFLICT';
+    entry.remoteChanges = (entry.remoteChanges || []).filter(change => change.collection !== collection || change.id !== id).concat({ collection, id, record: copy(incoming) });
+  }
+  return true;
 }
 function mergeCol(data, name, records) {
   records.forEach(record => {
     const incoming = remoteRecord(record, name);
     const index = data[name].findIndex(item => item.id === incoming.id);
     const local = data[name][index];
+    if (protectCommand(data, name, incoming.id, incoming)) return;
     const pending = data._outbox.concat(data._sync.dead).find(entry => entry.col === name && entry.id === incoming.id);
     if (pending) {
       if (!equalRecord(incoming, pending.base) && !equalRecord(incoming, pending.data)) conflict(data, pending, incoming, 'Pulled remote change while local change is pending');
       return;
     }
-    if (incoming.deletedAt && incoming.deletedAt <= Date.now() - store.TRASH_DAYS * 86400000) {
+    if (incoming.deletedAt && !incoming.deletedWithSeason && name !== 'seasons' && incoming.deletedAt <= Date.now() - store.TRASH_DAYS * 86400000) {
       if (index >= 0 && (!local.updatedAt || local.updatedAt <= incoming.updatedAt)) data[name].splice(index, 1);
       return;
     }
@@ -433,7 +521,8 @@ function mergeWeather(data, records) {
     const plotId = record._id.slice(0, split), date = record._id.slice(split + 1);
     const map = data.weather[plotId] || (data.weather[plotId] = {});
     const local = map[date];
-    const incoming = clean({ t: record.t, p: record.p, wind: record.wind, src: record.src || 'api', updatedAt: record.updatedAt || 0 });
+    const incoming = clean({ t: record.t, p: record.p, wind: record.wind, src: record.src || 'api', updatedAt: record.updatedAt || 0, apiValues: record.apiValues, manualOverlay: record.manualOverlay });
+    if (protectCommand(data, 'weather', record._id, incoming)) return;
     const pending = data._outbox.concat(data._sync.dead).find(entry => entry.col === 'weather' && entry.id === record._id);
     if (pending) {
       if (!equalRecord(incoming, pending.base) && !equalRecord(incoming, pending.data)) conflict(data, pending, incoming, 'Pending weather change');
@@ -450,6 +539,7 @@ function mergeTags(data, records) {
   if (!latest && !remoteDocId) return;
   const remote = latest ? clean(latest) : null;
   if (latest) data._sync.tagsDocId = remoteDocId;
+  if (protectCommand(data, 'tags', 'tags', store.businessDomain.normalizeTags(remote))) return;
   const pending = data._outbox.concat(data._sync.dead).find(entry => entry.col === 'tags');
   const next = tagsSnapshot(remote);
   if (pending) {
@@ -470,9 +560,8 @@ function mergeTags(data, records) {
 }
 async function reconcile(owner) {
   if (!enabled) return false;
-  owner = owner || account();
-  if (!owner) return false;
-  if (store.ownershipPending()) return false;
+  owner = typeof owner === 'object' ? owner : auth.requireSession();
+
   checkAccount(owner);
   const today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
   if (HARD_DEL_COLS.every(name => state().reconcileAt[name] === today)) return false;
@@ -484,7 +573,7 @@ async function reconcile(owner) {
     }
   } catch (error) {
     checkAccount(owner);
-    diagnostics.report('sync.reconcile', error, { owner });
+    diagnostics.report('sync.reconcile', error, { owner: owner.openid });
     store.updateSync((data, sync) => { sync.pullErrors.reconcile = message(error); });
     return false;
   }
@@ -494,7 +583,7 @@ async function reconcile(owner) {
       const ids = new Set(snapshots[name].map(record => record._id));
       const pending = data._outbox.concat(sync.dead);
       mergeCol(data, name, snapshots[name]);
-      data[name] = data[name].filter(item => ids.has(item.id) || pending.some(entry => entry.col === name && entry.id === item.id));
+      data[name] = data[name].filter(item => ids.has(item.id) || pending.some(entry => entry.col === name && entry.id === item.id) || pendingCommands(data, name, item.id).length);
       sync.reconcileAt[name] = today;
     });
     delete sync.pullErrors.reconcile;
@@ -503,11 +592,10 @@ async function reconcile(owner) {
 }
 function pull() {
   if (!enabled || syncBlocked()) return Promise.resolve(status());
-  const owner = account();
-  if (!owner) return Promise.resolve(status());
-  if (store.ownershipPending()) return Promise.resolve(status());
-  if (pulling) return pullingOwner === owner ? pulling : Promise.reject(new Error('account_changed'));
-  pullingOwner = owner;
+  const owner = auth.requireSession();
+
+  if (pulling) return pullingOwner === owner.generation ? pulling : Promise.reject(new Error('account_changed'));
+  pullingOwner = owner.generation;
   pulling = (async () => {
     for (const name of COLS) {
       checkAccount(owner);
@@ -516,7 +604,7 @@ function pull() {
       try { records = await pullCol(name, since, owner); }
       catch (error) {
         checkAccount(owner);
-        diagnostics.report('sync.pull', error, { owner, entityType: ['memory', 'weather', 'tags'].includes(name) ? name : name.slice(0, -1) });
+        diagnostics.report('sync.pull', error, { owner: owner.openid, entityType: ['memory', 'weather', 'tags'].includes(name) ? name : name.slice(0, -1) });
         store.updateSync((data, sync) => { sync.pullErrors[name] = message(error); });
         continue;
       }
@@ -537,8 +625,14 @@ function pull() {
   })().finally(() => { pulling = null; pullingOwner = ''; });
   return pulling;
 }
-function conflicts() { return copy(state().conflicts); }
+function conflicts() {
+  return copy(state().conflicts).concat(store.business.pending().filter(entry => entry.status === 'conflict').map(entry => {
+    const change = entry.remoteChanges && entry.remoteChanges[0], first = entry.changes[0];
+    return { key: 'command:' + entry.command.commandId, commandId: entry.command.commandId, col: change && change.collection || first.collection, id: change && change.id || first.id, local: copy(first.next), remote: change && change.record, reason: '整组命令与云端版本冲突，核对后保留原链证据' };
+  }));
+}
 function resolveConflict(key, choice) {
+  if (key.startsWith('command:')) return store.business.resolveConflict(key.slice(8), choice);
   if (choice !== 'local' && choice !== 'remote') throw new Error('Choose local or remote');
   store.updateSync((data, sync) => {
     const item = sync.conflicts.find(record => record.key === key && !record.resolvedAt);
@@ -569,4 +663,4 @@ function resolveConflict(key, choice) {
   });
 }
 
-module.exports = { init, login, logout, requestDeletion, cancelDeletion, reactivate, accountState, manuallyLoggedOut, flush, pull, status, retryDead, reconcile, profile, updateProfile, subs, subInc, conflicts, resolveConflict };
+module.exports = { init, login, logout, requestDeletion, cancelDeletion, reactivate, accountState, manuallyLoggedOut, flush, pull, status, retryDead, reconcile, profile, updateProfile, subs, registerSubscriptions, flushSubscriptions, subscriptionStatus, uploadFile, fileURLs, syncAll, authState: auth.state, requireSession: auth.requireSession, conflicts, resolveConflict };

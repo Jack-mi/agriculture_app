@@ -5,21 +5,58 @@ const PREFIX = 'guyuji_chat_v2_';
 const flushing = {};
 const localErrors = {};
 const diagnostics = require('./diagnostics.js');
+const auth = require('./auth.js');
 
-function owner() { return wx.getStorageSync(OPENID_KEY) || ''; }
+function owner() { try { return auth.requireSession().openid; } catch (e) { return ''; } }
 function storageKey(account) { return PREFIX + account; }
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
 function threadKey(ctx) {
   ctx = ctx || {};
+  if (!ctx.threadKey && (ctx.ledgerRange || ctx.plotId && !ctx.seasonId && !ctx.taskId)) {
+    const scope = ctx.ledgerRange ? { plotId: ctx.plotId || '', seasonId: ctx.seasonId || '', taskId: ctx.taskId || '', ledgerRange: ctx.ledgerRange } : { plotId: ctx.plotId };
+    return 'v3_' + encodeScope(scope);
+  }
   const raw = ctx.threadKey || (ctx.taskId ? 't_' + ctx.taskId : ctx.seasonId ? 's_' + ctx.seasonId : 'g');
   return String(raw).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
 }
+function encodeScope(value) {
+  function stable(input) {
+    if (Array.isArray(input)) return input.map(stable);
+    if (!input || typeof input !== 'object') return input;
+    const result = {};
+    Object.keys(input).sort().forEach(key => { result[key] = stable(input[key]); });
+    return result;
+  }
+  const input = JSON.stringify(stable(value));
+  let first = 2166136261;
+  let second = 5381;
+  for (let index = 0; index < input.length; index += 1) {
+    first = Math.imul(first ^ input.charCodeAt(index), 16777619);
+    second = Math.imul(second, 33) ^ input.charCodeAt(index);
+  }
+  return (first >>> 0).toString(36) + '_' + (second >>> 0).toString(36);
+}
+function saveDraft(ctx, text) {
+  const account = owner();
+  const value = migrate(account);
+  if (!value.drafts) value.drafts = {};
+  value.drafts[threadKey(ctx)] = String(text || '').slice(0, 2000);
+  write(account, value);
+}
+function loadDraft(ctx) {
+  const account = owner();
+  if (!account) return '';
+  const value = migrate(account);
+  return value.drafts && value.drafts[threadKey(ctx)] || '';
+}
 function state(account) {
+  if (auth.requireSession().openid !== account) throw auth.error('account_changed');
   if (!account) { const error = new Error('请先登录后保存对话'); error.code = 'noauth'; throw error; }
   const saved = wx.getStorageSync(storageKey(account));
   return saved ? clone(saved) : { threads: {}, outbox: [], actions: {}, migrated: false, error: '', version: '1' };
 }
 function write(account, value) {
+  if (auth.requireSession().openid !== account) throw auth.error('account_changed');
   try { wx.setStorageSync(storageKey(account), clone(value)); delete localErrors[account]; }
   catch (error) { localErrors[account] = 'local_storage'; error.code = 'local_storage'; diagnostics.report('chat.storage', error, { owner: account }); throw error; }
 }
@@ -28,10 +65,14 @@ function slimMessage(message, cards, timestamp) {
   if (message.kind === 'image' || message.img) { result.kind = 'image'; if (!result.text) result.text = '查看图片'; }
   if (message.model) result.model = message.model;
   if (message.toolNames) result.toolNames = message.toolNames;
+  if (message.references) result.references = message.references;
+  if (message.interaction) result.interaction = clone(message.interaction);
+  if (message.evidenceRefs) result.evidenceRefs = clone(message.evidenceRefs);
+  if (message.feedback) result.feedback = message.feedback;
   if (message.cards) result.cards = message.cards.map(view => {
     const full = cards && cards[view.id] || view;
     if (!full.type) return null;
-    return { id: full.id, type: full.type, tag: full.tag || '', tagCls: full.tagCls || '', title: full.title || '', rows: full.rows || [], warn: full.warn || '', ok: full.ok === undefined ? '' : full.ok, state: view.state || full.state || 'open', payload: full.payload || {}, reqId: full.reqId || '', actionId: full.actionId || '' };
+    return { id: full.id, type: full.type, tag: full.tag || '', tagCls: full.tagCls || '', title: full.title || '', rows: full.rows || [], warn: full.warn || '', ok: full.ok === undefined ? '' : full.ok, state: view.state || full.state || 'open', payload: full.payload || {}, reqId: full.reqId || '', actionId: full.actionId || '', draftVersion: full.draftVersion || 1, draftHash: full.draftHash || '', ...(full.scopeDigest ? { scopeDigest: full.scopeDigest } : {}), ...(full.metadata ? { metadata: clone(full.metadata) } : {}) };
   }).filter(Boolean);
   return result;
 }
@@ -61,7 +102,7 @@ function putLocal(value, key, pack, upload) {
   const merged = mergeMessages(existing.msgs, messages);
   const cards = Object.assign({}, existing.cards || {});
   messages.forEach(message => (message.cards || []).forEach(full => { cards[full.id] = full; }));
-  value.threads[key] = { threadKey: key, msgs: merged, cards, requests: existing.requests || {}, updatedAt: Math.max(timestamp, existing.updatedAt || 0), cursor: existing.cursor || null, hasMore: !!existing.hasMore };
+  value.threads[key] = { threadKey: key, msgs: merged, cards, context: pack.context || existing.context || {}, requests: existing.requests || {}, updatedAt: Math.max(timestamp, existing.updatedAt || 0), cursor: existing.cursor || null, hasMore: !!existing.hasMore };
   if (upload) messages.forEach(message => {
     if (message.role === 'ai' && message.reqId && message.status !== 'succeeded') return;
     const prior = (existing.msgs || []).find(item => item.id === message.id);
@@ -118,14 +159,18 @@ function save(ctx, pack) {
   const key = threadKey(ctx);
   if (value.threads[key] && value.threads[key].deleted) { const error = new Error('对话已删除，请新建对话'); error.code = 'thread_deleted'; throw error; }
   const record = putLocal(value, key, pack, true);
+  record.context = clone(ctx || {});
   write(account, value);
   return record;
 }
 function call(action, data) {
+  let snapshot;
+  try { snapshot = auth.requireSession(); } catch (e) { return Promise.reject(e); }
   const account = owner();
   if (!wx.cloud || !wx.cloud.callFunction) return Promise.reject(new Error('offline'));
   return wx.cloud.callFunction({ name: 'userRecords', data: Object.assign({}, data || {}, { action, expectedOpenid: owner() }) }).then(response => {
     const result = response && response.result;
+    auth.check(snapshot);
     if (!result || !result.ok) { const error = new Error(result && result.reason || 'upload_failed'); error.code = result && result.reason || 'upload_failed'; throw error; }
     return result;
   }).catch(error => {
@@ -278,6 +323,7 @@ function deleteThread(ctx) {
   const value = migrate(account);
   const key = threadKey(ctx);
   value.threads[key] = { deleted: true, deletedAt: Date.now() };
+  if (value.drafts) delete value.drafts[key];
   value.outbox = value.outbox.filter(item => item.threadKey !== key);
   queue(value, { id: 'delete:' + key, action: 'deleteThread', threadKey: key });
   write(account, value);
@@ -285,4 +331,4 @@ function deleteThread(ctx) {
   return flush();
 }
 
-module.exports = { threadKey, load, save, pull, flush, retry: flush, status, call, trackRequest, requestInput, recover, claimAction, finishAction, rejectAction, reconcileAction, deleteThread, actionKey, actionReceipt, prepareLocal, targetsPresent, legacyStatus, confirmLegacyOwnership, LEGACY_KEY, PREFIX };
+module.exports = { threadKey, loadDraft, saveDraft, load, save, pull, flush, retry: flush, status, call, trackRequest, requestInput, recover, claimAction, finishAction, rejectAction, reconcileAction, deleteThread, actionKey, actionReceipt, prepareLocal, targetsPresent, legacyStatus, confirmLegacyOwnership, LEGACY_KEY, PREFIX };

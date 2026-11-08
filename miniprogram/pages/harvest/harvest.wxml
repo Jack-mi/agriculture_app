@@ -1,4 +1,5 @@
 <view class="wrap">
+  <view class="card"><view class="sec-title">{{plotName}} · {{cropName}}</view><view class="muted">收获、卖粮、到账分别记录；更正产量不改原销售。</view></view>
   <view class="card">
     <view class="field">
       <view class="label">收获日期<text class="req">*</text></view>
@@ -36,6 +37,7 @@
       <view class="flex1" style="min-width:0">
         <view class="f-t">{{item.name}}</view>
         <view class="muted" style="font-size:25rpx">{{item.area}} 亩<text wx:if="{{item.perMu}}"> · {{item.perMu}} 斤/亩</text></view>
+        <picker mode="date" value="{{item.date}}" end="{{today}}" bindchange="onRowDate" data-i="{{index}}"><view class="picker">{{item.date}} · 原季 {{item.seasonId || '待核对'}}</view></picker>
       </view>
       <view class="input-unit" style="width:240rpx">
         <input class="input num" style="min-height:84rpx;font-size:34rpx" type="digit" value="{{item.jin}}" bindinput="onRowJin" data-i="{{index}}" placeholder="0" placeholder-class="ph" />
@@ -54,20 +56,23 @@
   </view>
 
   <!-- 顺手收入账 -->
-  <view class="sec-title">顺手收入账</view>
+  <view class="sec-title">本次卖粮（选填）</view>
   <view class="card" style="padding:28rpx">
     <view class="row between">
       <view>
         <view style="font-weight:700;font-size:32rpx">把卖粮收入一起记了</view>
-        <view class="muted" style="font-size:25rpx">不用再去记一笔，收获时一次填完</view>
+        <view class="muted" style="font-size:25rpx">不选则只记收获，不默认全售或到账</view>
       </view>
       <view class="chip {{withIncome ? 'on' : ''}}" bindtap="toggleIncome">{{withIncome ? '开' : '关'}}</view>
     </view>
     <block wx:if="{{withIncome}}">
+      <view class="btn ghost small" bindtap="newSale" style="margin-top:20rpx">{{saleSelection === 'new' ? '已选：新增一笔销售' : '明确新增一笔销售'}}</view>
+      <picker mode="date" value="{{saleDate}}" end="{{today}}" bindchange="onSaleField" data-k="saleDate"><view class="picker">实际销售日期 {{saleDate}}</view></picker>
       <view class="row" style="margin-top:24rpx">
         <view class="col">
           <view class="label">卖了多少斤</view>
-          <view class="unitbox"><text class="num">{{rows.length ? rowTotalText : (yieldJin || '0')}}</text><text class="u">斤</text></view>
+          <input class="input num" type="digit" value="{{soldQty}}" bindinput="onSaleField" data-k="soldQty" placeholder="可不填，库存标待核对" />
+          <view class="chip small" bindtap="sellAll">明确本次全部售出</view>
         </view>
         <view class="col" style="margin-left:20rpx">
           <view class="label">卖价</view>
@@ -78,9 +83,10 @@
         </view>
       </view>
       <view class="row between" style="margin-top:20rpx">
-        <text class="muted">收入</text>
+        <text class="muted">本次金额预览</text>
         <text class="num" style="font-size:44rpx;font-weight:800;color:var(--green)">＋¥{{incomeText}}</text>
       </view>
+      <view class="label">核对销售总额（元）</view><input class="input" type="digit" value="{{saleAmount}}" bindinput="onSaleField" data-k="saleAmount" placeholder="实际约定金额，与单价算式不符需核对" />
       <view class="label" style="margin-top:24rpx">粮款结了吗</view>
       <view class="chips">
         <view wx:for="{{settleOpts}}" wx:key="k" class="chip small {{settle === item.k ? 'on' : ''}}" bindtap="pickSettle" data-k="{{item.k}}">{{item.n}}</view>
@@ -89,8 +95,17 @@
         <view wx:for="{{partyList}}" wx:key="*this" class="chip small {{party === item ? 'on' : ''}}" bindtap="pickParty" data-n="{{item}}">{{item}}</view>
       </view>
       <input class="input" style="margin-top:16rpx" value="{{party}}" bindinput="onParty" placeholder="{{settle === 'due' ? '谁欠：粮站 / 收粮人' : '卖给谁（选填）'}}" placeholder-class="ph" />
-      <view wx:if="{{settle === 'due'}}" class="muted" style="font-size:24rpx;margin-top:12rpx">未结款会挂成「应收」，去「账本 → 欠款」销账。</view>
+      <view wx:if="{{settle === 'unpaid' || settle === 'partial'}}" class="muted" style="font-size:26rpx;margin-top:12rpx">剩余款在欠款页核对；结款不再新记一笔收入。</view>
+      <block wx:if="{{settle === 'partial' || settle === 'paid'}}">
+      <view class="label">实际到账金额（元）</view><input class="input" type="digit" value="{{paidAmount}}" bindinput="onSaleField" data-k="paidAmount" placeholder="全部收齐可沿用总额；部分须明确金额" />
+      <picker mode="date" value="{{paymentDate}}" end="{{today}}" bindchange="onSaleField" data-k="paymentDate"><view class="picker">到账日期 {{paymentDate}}</view></picker>
+      <view class="label" style="margin-top:20rpx">钱到了哪儿（选填）</view>
+      <view class="chips"><view class="chip small {{!account ? 'on' : ''}}" bindtap="pickAccount" data-key="">未挂账户</view><view wx:for="{{acctList}}" wx:key="key" class="chip small {{account === item.key ? 'on' : ''}}" bindtap="pickAccount" data-key="{{item.key}}">{{item.name}}</view></view>
+      </block>
     </block>
+    <view wx:if="{{legacyHarvest}}" class="btn ghost small" bindtap="reviewSale" style="margin-top:20rpx">核对原卖粮账 / 仅更正产量</view>
+    <view wx:if="{{saleCostId}}" class="muted" style="margin-top:16rpx">原关联账 {{saleCostId}} 保留；仅修改产量不改变销售或到账。</view>
+    <view wx:for="{{sales}}" wx:key="id" class="kv" bindtap="openSale" data-id="{{item.id}}"><text>{{item.date}} · 原卖粮账</text><text>¥{{item.amountText}} ›</text></view>
   </view>
 
   <view class="sec-title">全周期汇总</view>
@@ -101,7 +116,7 @@
     <view class="sum-cell"><view class="muted">总投入</view><view class="num v">¥{{preview.cost}}</view></view>
     <view wx:if="{{preview.costPerJin}}" class="sum-cell"><view class="muted">每斤粮成本</view><view class="num v wheat-t">{{preview.costPerJin}}<text class="u">元/斤</text></view></view>
     <view wx:if="{{withIncome && price}}" class="sum-cell full">
-      <view class="muted">净收益（收入 − 投入）</view>
+      <view class="muted">本次粮款 − 本季投入（非最终利润）</view>
       <view class="num v" style="color:{{preview.netPos ? 'var(--green)' : 'var(--heat)'}}">{{preview.netPos ? '＋' : '−'}}¥{{preview.netText}}</view>
     </view>
   </view>
@@ -109,5 +124,5 @@
 </view>
 
 <view class="fixed-bar">
-  <view class="btn wheat" hover-class="btn-hover" bindtap="save">确认收获，结束本季</view>
+  <view class="btn wheat" hover-class="btn-hover" bindtap="save">{{saving ? '保存中' : legacyHarvest ? '保存原季收获更正' : '确认收获，结束本季'}}</view>
 </view>

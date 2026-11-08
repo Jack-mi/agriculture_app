@@ -1,8 +1,9 @@
 <view class="wrap">
 
   <view class="card">
-    <view class="sec-title" style="margin-top:0">资金余额（{{scopeName}}）</view>
-    <view class="big" style="font-size:56rpx;font-weight:800">¥{{sum.totalBalanceText}}</view>
+    <view class="sec-title" style="margin-top:0">{{scope === 'all' ? '账户记录余额' : '期间已记收付变动'}} · {{scopeName}}</view>
+    <view class="big" style="font-size:56rpx;font-weight:800">{{scope === 'all' ? completeAccounts ? '¥' + sum.totalBalanceText : '完整余额待核对' : '收 ¥' + sum.totalIncomeText + ' / 付 ¥' + sum.totalExpenseText}}</view>
+    <view class="muted">统计截止 {{today}}；未提供起点只覆盖已记收付，不代表完整钱包余额。</view>
     <view class="row between" style="margin-top:16rpx">
       <text class="muted">期初 ¥{{sum.totalInitText}}</text>
       <text class="in">收 ¥{{sum.totalIncomeText}}</text>
@@ -21,12 +22,18 @@
       <text class="del" bindtap="del" data-i="{{i}}">删除</text>
     </view>
     <view class="row between" style="margin-top:18rpx">
-      <text class="muted">期初余额</text>
-      <input class="input init" type="digit" value="{{r.initText}}" data-i="{{i}}" data-k="init" bindinput="onIn" placeholder="0" />
+      <text class="muted">设置余额起点</text><view class="chip {{r.openingKnown ? 'on' : ''}}" bindtap="toggleOpening" data-i="{{i}}">{{r.openingKnown ? '已提供' : '未提供'}}</view>
     </view>
+    <view class="muted">{{r.openingKnown ? '起点 ¥' + r.openingText + ' · ' + r.openingDate : '未提供期初，余额仅覆盖已记收付'}}{{r.openingAsOfAt ? ' · ' + r.openingAsOfAt : ''}}</view>
+    <block wx:if="{{r.openingKnown}}"><view class="label">那时实际余额（可负数）</view><input class="input" type="text" value="{{r.openingText}}" data-i="{{i}}" data-k="openingText" bindinput="onIn" placeholder="例如 -200 或 5000" /><picker mode="date" value="{{r.openingDate}}" end="{{today}}" bindchange="onIn" data-i="{{i}}" data-k="openingDate"><view class="picker">{{r.openingDate || '选起点日期'}}</view></picker><view class="btn ghost small" bindtap="startNow" data-i="{{i}}">按现在余额设起点</view><view class="muted">按现在设起点不会再加以前记录；同日收付款时刻不明确时需单独核对。</view></block>
     <view class="row between" style="margin-top:18rpx">
       <text class="muted">收 ¥{{r.incomeText}} · 支 ¥{{r.expenseText}}</text>
-      <text class="bal {{r.neg ? 'neg' : ''}}">¥{{r.balanceText}}</text>
+      <text wx:if="{{scope === 'all'}}" class="bal {{r.neg ? 'neg' : ''}}">{{r.coverage && r.coverage.complete ? '¥' + r.coverage.balance : '余额待核对'}}</text>
+    </view>
+    <view wx:if="{{r.coverage}}" class="muted">已知收付净变动 ¥{{r.coverage.netChange}} · {{r.coverage.missing}} 项日期或同日起点待核对</view>
+    <view class="row" style="margin-top:16rpx">
+      <view wx:if="{{i > 0}}" class="chip" bindtap="move" data-i="{{i}}" data-direction="-1">上移</view>
+      <view wx:if="{{i < edit.length - 1}}" class="chip" bindtap="move" data-i="{{i}}" data-direction="1">下移</view>
     </view>
   </view>
 

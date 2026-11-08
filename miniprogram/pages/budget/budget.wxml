@@ -1,4 +1,8 @@
 <view class="wrap">
+  <view wx:if="{{!prog}}" class="card">
+    <view class="sec-title">按季管理种植预算</view>
+    <view class="muted">可设置总预算、每亩目标和分类预算，对比实际投入与剩余额度。登录并创建种植季后使用。</view>
+  </view>
 
   <view class="card">
     <view class="sec-title">选一个种植季</view>
@@ -10,15 +14,16 @@
   <block wx:if="{{prog}}">
     <view class="card">
       <view class="sec-title">本季预算</view>
-      <view class="field">
+      <view class="chips"><view class="chip {{budgetMode === 'none' ? 'on' : ''}}" bindtap="pickBudgetMode" data-k="none">暂不设</view><view class="chip {{budgetMode === 'total' ? 'on' : ''}}" bindtap="pickBudgetMode" data-k="total">总额</view><view class="chip {{budgetMode === 'perMu' ? 'on' : ''}}" bindtap="pickBudgetMode" data-k="perMu">每亩目标</view></view>
+      <view class="field" wx:if="{{budgetMode === 'total'}}">
         <view class="label">总预算（元）</view>
         <input class="input" type="digit" value="{{b.totalText}}" data-k="total" bindinput="onIn" placeholder="如 12000" />
       </view>
-      <view class="field">
+      <view class="field" wx:if="{{budgetMode === 'perMu'}}">
         <view class="label">每亩目标成本（元/亩 · 选填）</view>
         <input class="input" type="digit" value="{{b.perMuText}}" data-k="perMu" bindinput="onIn" placeholder="如 800" />
       </view>
-      <view class="muted">只填每亩目标时，按本季地块 {{prog.area}} 亩自动折算成总预算；两个都空 = 不设预算。</view>
+      <view class="muted">仅选中的口径生效。{{b.totalText ? '已有总额 ¥' + b.totalText : ''}}{{b.perMuText ? ' · 已有每亩目标 ¥' + b.perMuText : ''}}</view>
     </view>
 
     <view class="card" wx:if="{{prog.hasBudget}}">
@@ -39,8 +44,9 @@
     </view>
 
     <view class="card">
-      <view class="sec-title">分类预算（选填）</view>
-      <view class="brow" wx:for="{{cats}}" wx:key="key">
+      <view class="sec-title" bindtap="toggleCategories">分类预算（选填） · {{categoriesOpen ? '收起' : '展开'}}</view>
+      <view wx:if="{{categorySummary}}" class="muted">{{categorySummary}}</view>
+      <view wx:if="{{categoriesOpen}}" class="brow" wx:for="{{cats}}" wx:key="key">
         <view class="bhead">
           <text class="bname"><text class="cdot" style="background:{{item.color}}"></text>{{item.name}}</text>
           <text class="muted">已花 ¥{{item.usedText}}{{item.target ? ' / ' + item.targetText : ''}}</text>

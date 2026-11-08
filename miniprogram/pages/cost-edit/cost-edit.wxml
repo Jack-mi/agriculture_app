@@ -1,4 +1,5 @@
 <view class="page">
+  <scroll-view scroll-y class="form-scroll">
   <!-- ① 什么时候的：连续补账进度 → 方向 → 日期 / 周期 -->
   <view class="topbar">
     <view wx:if="{{batch}}" class="bhead">
@@ -80,7 +81,7 @@
   </view>
 
   <!-- ③ 分类 + 备注 + 附件（都在这页里，不再挤成一行 chip） -->
-  <scroll-view scroll-y class="mid">
+  <view class="mid">
     <block wx:if="{{dir === 'out'}}">
       <scroll-view scroll-x enhanced show-scrollbar="{{false}}" class="seg">
         <view wx:for="{{cats}}" wx:key="key" class="sg {{cat === item.key ? 'on' : ''}}" bindtap="pickCat" data-k="{{item.key}}">
@@ -120,7 +121,7 @@
     <view class="inline">
       <view class="row" style="align-items:center">
         <text class="ilb">✎ 备注</text>
-        <input class="inline-in flex1" value="{{note}}" bindinput="onNote" maxlength="60" confirm-type="done"
+        <input class="inline-in flex1" value="{{note}}" bindinput="onNote" maxlength="2000" confirm-type="done"
           placeholder="{{notePh}}" placeholder-class="ph" />
         <text class="attbtn {{attachments.length ? 'on' : ''}}" bindtap="addAtt">▣ {{attachments.length ? attachments.length : '附件'}}</text>
       </view>
@@ -133,21 +134,29 @@
       <view wx:if="{{attachments.length}}" class="muted" style="font-size:23rpx;margin-top:8rpx">原图先存本机（离线也能看），联网后自动传云端</view>
     </view>
 
+    <view wx:if="{{dir === 'in' && cat === 'grain'}}" class="inline">
+      <view class="label">实际售出斤数 · 独立于金额算法</view>
+      <input class="input" type="digit" value="{{soldQty}}" bindinput="onSoldQty" placeholder="只知道金额可留空，库存待核对" />
+      <view class="muted">{{soldQty ? '已明确 ' + soldQty + ' 斤，切金额模式仍保留；清空须核对库存影响。' : '未确认数量，不以收获量当售出量。'}}</view>
+      <view wx:for="{{allocView}}" wx:key="id" wx:if="{{item.on && picked.length > 1}}"><view class="muted">{{item.name}}</view><input class="input" type="digit" value="{{saleQty[item.id]}}" data-id="{{item.id}}" bindinput="setSaleQuantity" placeholder="该季明确售出斤数" /></view>
+    </view>
     <view wx:if="{{isEdit}}" class="delbox"><view class="btn danger" hover-class="btn-hover" bindtap="del">删除这笔账（可在回收站恢复）</view></view>
     <view style="height:24rpx"></view>
+  </view>
   </scroll-view>
 
   <!-- ④ 钱怎么走的 -->
   <view class="paybar">
     <view class="pchip {{account ? 'hl' : ''}}" bindtap="openAcct">⌂ {{account ? acctName : '账户'}}</view>
     <view class="pchip {{debt ? 'debt' : ''}}" bindtap="openDebt">
-      {{debt ? (dir === 'in' ? '应收 · ' : '应付 · ') + debt.party : (dir === 'in' ? '未结款' : '赊账')}}
+      {{dir === 'in' ? '到账' : '付款'}} · {{settlementState === 'unknown' ? '未核对' : settlementState === 'unpaid' ? '还没结' : settlementState === 'partial' ? '已结一部分' : '全部结清'}}{{party ? ' · ' + party : ''}}
     </view>
     <view wx:if="{{logId}}" class="pchip hl">已关联记事</view>
   </view>
 
   <!-- ⑤ 键盘 -->
-  <keypad expr="{{kpExpr}}" okText="{{batch ? '保存并下一天' : (isEdit ? '保存' : '完成')}}" tone="{{dir === 'in' ? 'in' : ''}}"
+  <keypad class="entry-keypad" expr="{{kpExpr}}" okText="{{editingAdvisorDraft ? '返回确认' : (batch ? '保存并下一天' : (isEdit ? '保存' : '完成'))}}" tone="{{dir === 'in' ? 'in' : ''}}"
+    preferences="{{kpPref}}"
     showAgain="{{!isEdit && !batch}}" disabled="{{!(total > 0)}}"
     bind:input="onKey" bind:done="onKeyDone" bind:again="onKeyAgain" bind:fn="onKeyFn" />
 </view>
@@ -179,6 +188,7 @@
       </view>
     </scroll-view>
     <view wx:if="{{allocErr}}" class="aerr">手动分摊合计与总额不符：{{allocErr}}</view>
+    <view wx:for="{{inactiveAllocations}}" wx:key="key" class="muted">{{item.name}} · ¥{{item.amountText}}（原份额保留，不挤入当前季）</view>
     <view class="muted" style="font-size:24rpx;margin:16rpx 0 24rpx">按亩均摊按地块面积比例拆分，最后一季吸收分位尾差，合计恒等于总额。未开季的地块需先开季。</view>
     <view class="btn" hover-class="btn-hover" bindtap="closeSheet">确定</view>
   </view>
@@ -188,25 +198,29 @@
 <view wx:if="{{sheet === 'debt'}}" class="mask" bindtap="closeSheet">
   <view class="sheet" catchtap="noop">
     <view class="sh-close" bindtap="closeSheet">✕</view>
-    <view class="sheet-title">{{dir === 'in' ? '挂成应收' : '挂成应付'}}</view>
-    <view class="muted" style="font-size:24rpx">这笔不落现金，记成「{{dir === 'in' ? '别人欠我' : '我欠别人'}}」。结清时去「账本 → 欠款」销账。</view>
+    <view class="sheet-title">{{dir === 'in' ? '钱到账了吗' : '钱给了吗'}}</view>
+    <view class="chips"><view wx:for="{{settlementOpts}}" wx:key="k" class="chip {{settlementState === item.k ? 'on' : ''}}" bindtap="pickSettlement" data-k="{{item.k}}">{{item.n}}</view></view>
+    <view class="muted">未核对不表示已付；已有分笔不会因更改状态消失。编辑原账需新增结款时去欠款页。</view>
+    <block wx:if="{{settlementState === 'partial' || settlementState === 'paid'}}"><view class="sheet-lb">实际已结金额</view><input class="input" type="digit" value="{{paidAmountText}}" bindinput="onPaidAmount" placeholder="全部结清可用总额，部分须填写" /><picker mode="date" value="{{paymentDate}}" end="{{today}}" bindchange="onPaymentDate"><view class="picker">结款日期 {{paymentDate}}</view></picker></block>
     <view class="card flat" style="margin:0">
       <view class="kv"><text class="muted">这笔金额</text><text class="num">{{dir === 'in' ? '＋¥' : '−¥'}}{{totalText}}</text></view>
       <view class="kv"><text class="muted">方向</text><text style="color:var(--debt);font-weight:700">{{dir === 'in' ? '应收（别人欠我）' : '应付（我欠别人）'}}</text></view>
     </view>
-    <view class="sheet-lb">{{dir === 'in' ? '谁欠' : '欠给谁'}}</view>
+    <view class="sheet-lb">{{dir === 'in' ? '买方 / 对方' : '给谁'}}{{settlementState === 'unpaid' || settlementState === 'partial' ? '（必填）' : '（选填）'}}</view>
     <view class="chips">
       <view wx:for="{{partyList}}" wx:key="*this" class="chip small {{party === item ? 'on' : ''}}" bindtap="pickParty" data-n="{{item}}">{{item}}</view>
     </view>
     <input class="input" style="margin-top:16rpx" value="{{party}}" bindinput="onParty" placeholder="填名字，如：县城农资店、老王" placeholder-class="ph" />
-    <view class="sheet-lb" style="margin-top:24rpx">约定哪天结</view>
+    <block wx:if="{{settlementState === 'unpaid' || settlementState === 'partial' || dueDate}}">
+    <view class="sheet-lb" style="margin-top:24rpx">约定哪天结（选填）</view>
     <view class="chips">
       <view wx:for="{{dueTags}}" wx:key="*this" class="chip small {{dueTag === item && !dueDate ? 'on' : ''}}" bindtap="pickDueTag" data-n="{{item}}">{{item}}</view>
     </view>
     <picker mode="date" value="{{dueDate}}" bindchange="onDueDate" style="margin-top:16rpx">
       <view class="picker">{{dueDate || '选具体日期'}}</view>
     </picker>
-    <view class="btn wheat" bindtap="confirmDebt">确认，记成{{dir === 'in' ? '应收' : '应付'}} ¥{{totalText}}</view>
+    </block>
+    <view class="btn wheat" bindtap="confirmDebt">确认结款信息</view>
     <view class="btn ghost" style="margin-top:16rpx" bindtap="closeSheet">取消</view>
     <view wx:if="{{debt}}" class="btn ghost" bindtap="clearDebt">取消挂账</view>
   </view>

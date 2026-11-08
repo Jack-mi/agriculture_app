@@ -1,0 +1,134 @@
+<view class="advisor-shell {{embedded ? 'embedded' : 'standalone'}} {{expanded ? 'expanded' : ''}}" style="{{!embedded && keyboardHeight ? 'padding-bottom:' + keyboardHeight + 'px' : ''}}">
+  <view class="panel-header" data-advisor-surface="header" bindtouchstart="onAdvisorTouchStart" catchtouchmove="onAdvisorTouchMove" bindtouchend="onAdvisorTouchEnd" bindtouchcancel="onAdvisorTouchCancel"><text class="panel-title">农事参谋</text><text wx:if="{{embedded}}" class="panel-expand" bindtap="toggleExpanded">{{expanded ? '收起' : '展开'}}</text><block wx:else><text bindtap="returnToday">今天</text><text bindtap="closePanel">返回</text></block></view>
+  <view class="context-line"><text bindtap="originalContext">{{contextLabel || '全部农田'}}</text><text style="margin-left:18rpx" bindtap="openHistory">历史</text><text style="float:right" bindtap="chooseScope">切换范围 ▾</text></view>
+  <view wx:if="{{head}}" class="head" bindtap="goTaskHead">
+    <block wx:if="{{head.kind === 'task'}}">
+      <text class="lv {{head.lv === 'now' ? 'red' : 'org'}}">{{head.lv === 'now' ? '马上办' : '任务'}}</text>
+      <text class="head-t">{{head.title}}</text><text class="muted">{{head.sub}}</text>
+    </block>
+    <block wx:else>
+      <view class="crop xs {{head.cls}}"><image class="crop-img" src="{{head.icon}}" mode="aspectFit" /></view>
+      <text class="head-t">{{head.title}}</text>
+    </block>
+  </view>
+
+  <scroll-view scroll-y class="body" data-advisor-surface="messages" bindtouchstart="onAdvisorTouchStart" bindtouchmove="onAdvisorTouchMove" bindtouchend="onAdvisorTouchEnd" bindtouchcancel="onAdvisorTouchCancel" scroll-into-view="{{scrollTo}}" bindscroll="onMessageScroll" scroll-with-animation>
+    <view wx:if="{{historyOpen}}" class="card"><view class="row between"><text>会话历史</text><text bindtap="closeHistory">关闭</text></view><view wx:if="{{!threadList.length}}" class="muted">暂无已同步会话</view><view wx:for="{{threadList}}" wx:key="key" class="record-retry" bindtap="chooseHistory" data-key="{{item.key}}">{{item.title}} {{item.count}}</view></view>
+    <view wx:if="{{guest}}" class="record-state" style="padding:12rpx 24rpx">问农事、记收支、安排任务；发送时再登录。</view>
+    <view class="pad">
+      <view wx:if="{{!guest && (!embedded || expanded)}}" class="history-tools">
+        <text wx:if="{{hasMore}}" bindtap="loadOlder">加载更早记录</text>
+        <text bindtap="deleteHistory">删除本段对话</text>
+      </view>
+      <view wx:if="{{!guest && (!embedded || expanded || syncError || syncPending)}}" class="record-state">
+        <text>{{syncError || (syncPending ? '已存本机，历史等待上传' : '对话本机保留；云端状态另行核对')}}{{syncPending ? '（' + syncPending + '条待传）' : ''}}</text>
+        <text class="record-retry" bindtap="retrySync">只重试保存</text>
+      </view>
+      <view wx:if="{{legacyQuarantined}}" class="record-state">旧版对话归属未确认，已隔离且未上传。<text class="record-retry" bindtap="restoreLegacy">确认是我的旧对话并恢复</text></view>
+      <view wx:for="{{msgs}}" wx:key="id" id="{{item.id}}" class="msg {{item.role}}">
+        <image wx:if="{{item.img}}" src="{{item.img}}" class="photo" mode="aspectFill" />
+        <view wx:elif="{{item.thinking || item.text || item.reasoning || (item.cards && item.cards.length) || item.list}}" class="bub {{item.role}} {{(item.cards && item.cards.length) || item.prompts ? 'wide' : ''}} {{item.thinking ? 'thinking' : ''}}">
+          <block wx:if="{{item.thinking}}">
+            <view class="think-live" catchtap="toggleThink" data-id="{{item.id}}">
+              <text>思考中<text class="dot">.</text><text class="dot d2">.</text><text class="dot d3">.</text></text>
+              <text class="reason-act">{{item.thinkOpen ? '收起' : '展开'}}</text>
+            </view>
+            <view wx:if="{{item.liveSteps}}" class="steps live">
+              <view wx:for="{{item.liveSteps}}" wx:for-item="s" wx:for-index="si" wx:key="index" class="step {{si === item.liveSteps.length - 1 ? 'now' : ''}}">
+                <text class="sdot {{s.expert ? '' : 'sub'}} {{s.folded ? 'fold' : ''}}"></text>
+                <text>{{s.text}}</text><text wx:if="{{s.n > 1}}" class="sn">（{{s.n}} 次）</text>
+              </view>
+            </view>
+            <view wx:if="{{item.thinkOpen}}" class="reason-bd">参谋已经想了 {{item.thinkSec || 0}} 秒{{item.liveSteps ? '，上面是干到哪一步的实况' : '。你的账本、地块、天气都要挨个翻'}}，一轮一般要十几秒到一分钟，问得越杂越久。</view>
+          </block>
+          <block wx:else>
+          <view wx:if="{{item.trace && item.trace.length}}" class="reason" catchtap="toggleSteps" data-id="{{item.id}}">
+            <text>参谋干了这些</text><text class="reason-act">{{item.stepsOpen ? '收起' : '展开'}}</text>
+          </view>
+          <view wx:if="{{item.trace && item.stepsOpen}}" class="steps">
+            <view wx:for="{{item.trace}}" wx:for-item="s" wx:key="index" class="step">
+              <text class="sdot {{s.expert ? '' : 'sub'}} {{s.folded ? 'fold' : ''}}"></text>
+              <text>{{s.text}}</text><text wx:if="{{s.n > 1}}" class="sn">（{{s.n}} 次）</text>
+            </view>
+          </view>
+          <view wx:if="{{item.reasoning}}" class="reason" catchtap="toggleReason" data-id="{{item.id}}">
+            <text>{{item.trace && item.trace.length ? '看原始思考' : '已思考'}}</text><text class="reason-act">{{item.reasonOpen ? '收起' : '展开'}}</text>
+          </view>
+          <text wx:if="{{item.reasoning && item.reasonOpen}}" class="reason-bd" user-select>{{item.reasoning}}</text>
+          <rich-text wx:if="{{item.nodes && item.nodes.length}}" nodes="{{item.nodes}}" />
+          <text wx:elif="{{item.text}}">{{item.text}}</text>
+          <view wx:if="{{item.interaction && item.interaction.kind === 'clarify' && item.interaction.options}}" class="prompts">
+            <view wx:for="{{item.interaction.options}}" wx:for-item="p" wx:key="value" class="prompt" bindtap="tapInteraction" data-label="{{p.label}}" data-value="{{p.value}}">
+              <text class="prompt-t">{{p.label}}</text><text class="prompt-a">›</text>
+            </view>
+          </view>
+          <view wx:if="{{item.interaction && item.interaction.kind === 'error' && item.interaction.manualKind}}" class="record-retry" bindtap="openManual" data-kind="{{item.interaction.manualKind}}" data-season="{{item.interaction.draft.seasonId}}">改用手动填写（不会自动保存）</view>
+          <view wx:if="{{item.evidenceRefs && item.evidenceRefs.length}}" class="reason" catchtap="toggleEvidence" data-id="{{item.id}}">
+            <text>查看依据（{{item.evidenceRefs.length}}）</text><text class="reason-act">{{item.evidenceOpen ? '收起' : '展开'}}</text>
+          </view>
+          <view wx:if="{{item.evidenceRefs && item.evidenceOpen}}" class="steps">
+            <view wx:for="{{item.evidenceRefs}}" wx:for-item="reference" wx:key="id" class="step"><text class="sdot sub"></text><text>{{reference.label}} · {{reference.source === 'cloud' ? '已读取' : '本机快照'}}</text></view>
+          </view>
+          <view wx:if="{{item.reqId && item.status === 'succeeded' && item.interaction && item.interaction.kind !== 'clarify'}}" class="record-state">
+            <text wx:if="{{item.feedback}}">已记录：{{item.feedback === 'helpful' ? '有用' : '不准'}}</text>
+            <block wx:else><text class="record-retry" bindtap="feedback" data-req="{{item.reqId}}" data-value="helpful">有用</text><text>　</text><text class="record-retry" bindtap="feedback" data-req="{{item.reqId}}" data-value="unhelpful">不准</text></block>
+          </view>
+          <view wx:for="{{item.references}}" wx:for-item="reference" wx:key="id" class="record-retry" bindtap="openReference" data-id="{{reference.id}}">原账 {{reference.id}} · {{reference.source === 'cloud' ? '云端读取' : reference.source === 'local_pending_upload' ? '本机快照，待上传' : '本机发送时快照'}}</view>
+          <view wx:if="{{item.status === 'running'}}" class="record-retry" bindtap="queryResult" data-req="{{item.reqId}}">查询结果</view>
+          <view wx:elif="{{item.status === 'retryable'}}" class="record-retry" bindtap="retryOriginal" data-req="{{item.reqId}}">重试原问题</view>
+          <view wx:elif="{{item.status === 'needs_image'}}" class="record-retry" bindtap="photo">重新选择照片</view>
+          <view wx:if="{{item.prompts}}" class="prompts">
+            <view class="prompt-tip">不知道问啥？点一个试试</view>
+            <view wx:for="{{item.prompts}}" wx:for-item="p" wx:key="*this" class="prompt" bindtap="tapPrompt" data-t="{{p}}">
+              <text class="prompt-t">{{p}}</text><text class="prompt-a">›</text>
+            </view>
+          </view>
+          <view wx:if="{{item.list}}" class="mlist">
+            <view wx:for="{{item.list}}" wx:for-item="li" wx:for-index="li_i" wx:key="id" class="mli">
+              <text class="num muted" style="width:32rpx">{{li_i + 1}}</text><text class="flex1">{{li.text}}</text><text class="muted" style="font-size:22rpx">{{li.src}}</text>
+            </view>
+          </view>
+          <view wx:for="{{item.cards}}" wx:for-item="c" wx:key="id" class="act {{c.state}}">
+            <view class="row" style="margin-bottom:6rpx"><text class="lv {{c.tagCls}}">{{c.tag}}</text><text class="act-t">{{c.title}}</text></view>
+            <view wx:if="{{c.state === 'open'}}" class="muted" style="font-size:23rpx">草稿 v{{c.draftVersion}} · 还未记入账本或农事，请核对下面内容</view>
+            <view wx:for="{{c.rows}}" wx:for-item="r" wx:key="*this" class="act-r">
+              <block wx:if="{{r.old !== undefined}}"><text class="old">{{r.old}}</text> → <text class="b">{{r.now}}</text></block>
+              <text wx:else>{{r.text}}</text>
+            </view>
+            <view class="record-retry" bindtap="originalRecord" data-id="{{c.id}}">查看原记录</view>
+            <view wx:if="{{c.warn}}" class="warn">{{c.warn}}</view>
+            <view wx:if="{{c.state === 'open'}}" class="row act-b">
+              <view class="btn ghost small-b draft-check-btn" bindtap="checkCard" data-id="{{c.id}}">核对</view>
+              <view class="btn ghost small-b draft-reject-btn" bindtap="reject" data-id="{{c.id}}">不采用</view>
+              <view wx:if="{{c.editable}}" class="btn ghost small-b draft-edit-btn" bindtap="edit" data-id="{{c.id}}">修改</view>
+              <view class="btn small-b pri draft-confirm-btn" bindtap="confirm" data-id="{{c.id}}">{{c.ok || '确认'}}</view>
+            </view>
+            <view wx:elif="{{c.state === 'done'}}" class="done">✓ {{c.saveState || '已确认 · 记录状态待核对'}}</view>
+            <view wx:elif="{{c.state === 'confirming'}}" class="record-state">正在核对并保存…请勿重复确认</view>
+            <view wx:elif="{{c.state === 'edit'}}" class="muted" style="font-size:24rpx;margin-top:8rpx">已打开编辑页</view>
+            <view wx:elif="{{c.state === 'uncertain'}}" class="record-retry" bindtap="reconcileCard" data-id="{{c.id}}">结果待核对 · 点此核对</view>
+            <view wx:else class="muted" style="font-size:24rpx;margin-top:8rpx">已作废</view>
+          </view>
+          </block>
+        </view>
+      </view>
+    </view>
+  </scroll-view>
+
+  <view class="bar">
+    <view wx:if="{{voiceReview}}" class="record-state">语音已转成文字，请核对或修改后点发送。</view>
+    <view wx:if="{{sending}}" class="record-retry" bindtap="stopWaiting">停止等待（不取消云端处理）</view>
+    <view class="row">
+      <view class="ib" bindtap="photo"><image src="/assets/icons/cam_sub.svg" class="ii" /></view>
+      <block wx:if="{{typing || !hasVoice}}">
+        <input class="tin" value="{{text}}" bindinput="onInput" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="问参谋，或记一笔…" placeholder-class="ph" />
+        <view class="btn send" bindtap="sendText">发送</view>
+      </block>
+      <view wx:else class="btn hold {{recording ? 'on' : ''}}" bindtouchstart="holdStart" bindtouchend="holdEnd" bindtouchcancel="holdEnd">
+        <image src="/assets/icons/mic_w.svg" class="ii" style="margin-right:8rpx" />{{recording ? '松开转文字' : '按住说话'}}
+      </view>
+      <view wx:if="{{hasVoice}}" class="ib" bindtap="toggleType"><image src="{{typing ? '/assets/icons/mic_sub.svg' : '/assets/icons/kb_sub.svg'}}" class="ii" /></view>
+    </view>
+  </view>
+  <view wx:if="{{!embedded}}" class="standalone-return" bindtap="returnToday"><image src="/assets/icons/sprout_sub.svg" mode="aspectFit" /><text>今天</text></view>
+</view>

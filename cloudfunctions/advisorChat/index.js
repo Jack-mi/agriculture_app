@@ -12,6 +12,7 @@
 const cloud = require('wx-server-sdk');
 const https = require('https');
 const errorInfo = require('./error-info');
+const auth = require('./auth');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
@@ -30,18 +31,17 @@ async function cfgDoc(openid) {
   return db.collection('config').doc(LEGACY_DOC).get().then(r => r.data).catch(() => null);
 }
 
-// ponytail: 计数非原子（读+写），并发下会少计几次；限流是防滥用不是计费，够用
-async function rateLimit(openid, action, cap) {
+async function rateLimit(openid, action, cap, event) {
   const day = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
   const id = 'rl_' + action + '_' + openid + '_' + day;
-  try {
-    const col = db.collection('config');
-    const r = await col.doc(id).get().catch(() => null);
-    const n = (r && r.data && r.data.n) || 0;
+  return db.runTransaction(async txn => {
+    await auth.touch(txn, openid, event);
+    const previous = await auth.read(txn, 'config', id);
+    const n = previous && previous.n || 0;
     if (n >= cap) return false;
-    await col.doc(id).set({ data: { n: n + 1, updatedAt: Date.now() } });
+    await txn.collection('config').doc(id).set({ data: { _openid: openid, n: n + 1, updatedAt: Date.now() } });
     return true;
-  } catch (e) { return true; } // 限流自身失败不阻塞业务
+  });
 }
 
 function validBase(u) {
@@ -62,7 +62,7 @@ function postJSON(url, headers, body) {
   });
 }
 
-exports.main = async (event) => {
+async function handle(event) {
   const action = event.action || 'chat';
   const openid = (cloud.getWXContext() || {}).OPENID || '';
   if (!openid) return { ok: false, reason: 'noauth' };
@@ -72,13 +72,16 @@ exports.main = async (event) => {
     if (apiKey.length < 10) return { ok: false, reason: 'badkey' };
     const baseUrl = String(event.baseUrl || '').trim() || DEFAULT_BASE;
     if (!validBase(baseUrl)) return { ok: false, reason: 'badbase' };
-    await db.collection('config').doc(cfgDocId(openid)).set({
+    await db.runTransaction(async txn => {
+      await auth.touch(txn, openid, event);
+      await txn.collection('config').doc(cfgDocId(openid)).set({
       data: {
-        apiKey,
+        _openid: openid, apiKey,
         baseUrl,
         model: String(event.model || '').trim() || DEFAULT_MODEL,
         updatedAt: Date.now()
       }
+      });
     });
     return { ok: true };
   }
@@ -95,8 +98,9 @@ exports.main = async (event) => {
     if (!model) return { ok: false, reason: 'badargs' };
     const baseUrl = c.baseUrl || DEFAULT_BASE;
     if (!validBase(baseUrl)) return { ok: false, reason: 'badbase' };
-    await db.collection('config').doc(cfgDocId(openid)).set({
-      data: { apiKey: c.apiKey, baseUrl, model, updatedAt: Date.now() }
+    await db.runTransaction(async txn => {
+      await auth.touch(txn, openid, event);
+      await txn.collection('config').doc(cfgDocId(openid)).set({ data: { _openid: openid, apiKey: c.apiKey, baseUrl, model, updatedAt: Date.now() } });
     });
     return { ok: true };
   }
@@ -108,7 +112,7 @@ exports.main = async (event) => {
   }
 
   // chat：messages 原样转发（系统提示由客户端组装），返回纯文本
-  if (!(await rateLimit(openid, 'chat', RL_CAP))) return { ok: false, reason: 'ratelimit' };
+  if (!(await rateLimit(openid, 'chat', RL_CAP, event))) return { ok: false, reason: 'ratelimit' };
   const c = await cfgDoc(openid);
   if (!c || !c.apiKey) return { ok: false, reason: 'nokey' };
   if (!Array.isArray(event.messages) || !event.messages.length) return { ok: false, reason: 'badargs' };
@@ -141,4 +145,14 @@ exports.main = async (event) => {
     console.error(JSON.stringify(Object.assign({ event: 'agriculture.error' }, diagnostic)));
     return { ok: false, reason: 'parse', diagnostic };
   }
+}
+
+exports.main = async (event = {}) => {
+  const openid = (cloud.getWXContext() || {}).OPENID;
+  try {
+    await auth.verify(db, openid, event);
+    const result = await handle(event);
+    await auth.verify(db, openid, event);
+    return result;
+  } catch (error) { return { ok: false, reason: error.code || 'storage' }; }
 };

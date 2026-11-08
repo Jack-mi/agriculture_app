@@ -4,64 +4,96 @@ const store = require('../../utils/store.js');
 const stats = require('../../utils/stats.js');
 const C = require('../../utils/const.js');
 const U = require('../../utils/util.js');
+const ledgerRange = require('../../utils/ledger-range.js');
 
-const SCOPES = [{ k: 'year', n: '今年' }, { k: 'season', n: '本季' }, { k: 'month', n: '本月' }, { k: 'all', n: '全部' }];
+const SCOPES = [{ k: 'year', n: '今年' }, { k: 'season', n: '指定季' }, { k: 'month', n: '本月' }, { k: 'all', n: '全部' }];
 
 Page({
-  data: { scopes: SCOPES, scope: 'year', scopeName: '今年', ov: {}, rows: [], st: {}, trend: [], debt: {}, periodText: '', trendTitle: '' },
+  data: { scopes: SCOPES, scope: 'year', scopeName: '今年', ov: {}, rows: [], st: {}, trend: [], debt: {}, periodText: '', trendTitle: '', financeOpen: false },
 
   onShow() { this.render(); },
+  onLoad(query = {}) {
+    let seasonId = query.seasonId;
+    if (!seasonId && query.range) {
+      try {
+        let range;
+        try { range = JSON.parse(query.range); } catch (error) { range = JSON.parse(decodeURIComponent(query.range)); }
+        seasonId = range.filter && range.filter.seasonId;
+      } catch (error) { U.toast('范围未能读取，显示今年'); }
+    }
+    if (seasonId && store.seasons.get(seasonId)) this.setData({ scope: 'season', selectedSeasonId: seasonId });
+  },
 
   render() {
     const scope = this.data.scope, today = U.today();
     const g = store.seasons.growing()[0];
-    const season = scope === 'season' ? (g || store.seasons.all()[0]) : null;
+    const season = scope === 'season' ? (store.seasons.get(this.data.selectedSeasonId) || g || store.seasons.all()[0]) : null;
     const opt = { today, season };
     const filter = stats.scopeFilter(scope, opt);
+    this.reportRange = filter.range;
     const ov = stats.overview(filter, opt);
     const st = stats.structureOf(filter);
-    const trend = stats.monthlyTrend(6, stats.scopeFilter('all'), today);
+    const trend = stats.monthlyTrend(6, filter, today);
     const rows = stats.bySeasonRows(filter).map(r => Object.assign(r, {
       netText: (r.net >= 0 ? '＋¥' : '−¥') + U.money(Math.abs(r.net)),
       incomeText: '¥' + r.incomeText, expenseText: '¥' + r.expenseText,
       perMuText: r.area ? '¥' + r.perMuNet + '/亩' : ''
     }));
-    const ds = stats.debtSummary();
+    const ds = ledgerRange.summary(this.reportRange);
     const bSeason = season || g;
     const bud = bSeason ? stats.budgetProgress(bSeason.id) : null;
-    const acc = stats.accountRows(filter);
+    const acc = stats.accountRows();
     const bs = stats.balanceSheet();
-    const scopeName = this.data.scopes.find(x => x.k === scope).n + (season ? ' · ' + (store.plots.get(season.plotId) || {}).name : '');
-    const period = scope === 'month' ? today.slice(0, 7) : scope === 'year' ? today.slice(0, 4) + ' 年' : scope === 'all' ? '全部时间' : (season ? season.sowDate + ' ~' : '');
+    const scopeName = scope === 'season' ? ledgerRange.title(this.reportRange) : scope === 'year' ? today.slice(0, 4) + ' 年' : scope === 'month' ? today.slice(0, 7).replace('-', ' 年 ') + ' 月 · ' + this.reportRange.filter.from + '至' + this.reportRange.filter.to : '全部历史';
     this.setData({
       ov: Object.assign(ov, {
         netText2: (ov.net >= 0 ? '＋¥' : '−¥') + U.money(Math.abs(ov.net)),
         inPct: ov.income + ov.expense ? Math.round(ov.income / (ov.income + ov.expense) * 100) : 0
       }),
       st, trend, rows, scopeName,
-      periodText: period,
+      periodText: '',
       trendTitle: '月度趋势（近 6 个月）',
       debt: {
-        payableText: ds.payable.totalText, receivableText: ds.receivable.totalText,
-        payable: ds.payable.total, receivable: ds.receivable.total,
-        count: ds.receivable.count + ds.payable.count
+        payableText: U.money(ds.payable), receivableText: U.money(ds.receivable),
+        payable: ds.payable, receivable: ds.receivable, count: ds.count
       },
       budget: bud ? Object.assign(bud, { barW: Math.min(100, bud.pct), totalText2: U.money(bud.total) }) : null,
       acc, bs
     });
   },
 
-  setScope(e) { this.setData({ scope: e.currentTarget.dataset.k }); this.render(); },
+  setScope(e) {
+    const scope = e.currentTarget.dataset.k;
+    if (!SCOPES.some(item => item.k === scope)) return;
+    if (scope !== 'season') { this.setData({ scope }); this.render(); return; }
+    const seasons = store.seasons.all();
+    if (!seasons.length) return U.toast('还没有种植季');
+    const groups = [];
+    for (let index = 0; index < seasons.length; index += 5) groups.push(seasons.slice(index, index + 5));
+    const pick = groupIndex => wx.showActionSheet({ itemList: groups[groupIndex].map(season => ((store.plots.get(season.plotId) || {}).name || '地块') + ' · ' + stats.seasonYearLabel(season)).concat(groupIndex + 1 < groups.length ? ['更多种植季'] : []), success: result => {
+      if (result.tapIndex >= groups[groupIndex].length) return pick(groupIndex + 1);
+      this.setData({ scope, selectedSeasonId: groups[groupIndex][result.tapIndex].id }); this.render();
+    } });
+    pick(0);
+  },
+  toggleFinance() { this.setData({ financeOpen: !this.data.financeOpen }); },
+  openCategory(e) {
+    const category = e.currentTarget.dataset.k;
+    const rows = ledgerRange.rows(this.reportRange).filter(cost => !store.isIncome(cost) && cost.cat === category);
+    this.setData({ categoryRows: rows.map(cost => ({ id: cost.id, date: cost.date, title: cost.sub || C.catOf(cost.cat).name, amount: U.money(ledgerRange.amountFor(cost, this.reportRange)) })), categoryName: C.catOf(category).name });
+  },
+  closeCategory() { this.setData({ categoryRows: null }); },
+  openRecord(e) { wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + encodeURIComponent(e.currentTarget.dataset.id) + '&range=' + encodeURIComponent(JSON.stringify(this.reportRange)) }); },
   goLedger() { wx.switchTab({ url: '/pages/ledger/ledger' }); },
-  goDebt() { wx.navigateTo({ url: '/pages/debt/debt' }); },
+  goDebt(e) { wx.navigateTo({ url: '/pages/debt/debt?range=' + encodeURIComponent(JSON.stringify(this.reportRange)) + '&dir=' + ((e && e.currentTarget.dataset.dir) || 'in') }); },
   goBudget() {
-    const g = store.seasons.growing()[0] || store.seasons.all()[0];
-    if (!g) return U.toast('还没有种植季');
-    wx.navigateTo({ url: '/pages/budget/budget?seasonId=' + g.id });
+    const g = store.seasons.get(this.reportRange && this.reportRange.filter.seasonId) || store.seasons.growing()[0] || store.seasons.all()[0];
+    wx.navigateTo({ url: '/pages/budget/budget' + (g ? '?seasonId=' + g.id : '') });
   },
   goFunds() { wx.navigateTo({ url: '/pages/funds/funds' }); },
   goBalance() { wx.navigateTo({ url: '/pages/balance/balance' }); },
-  goSeason() {
+  goSeason(e) {
+    if (e.currentTarget.dataset.id) return wx.navigateTo({ url: '/pages/season/season?id=' + e.currentTarget.dataset.id + '&tab=cost' });
     const g = store.seasons.growing()[0] || store.seasons.all()[0];
     if (!g) return U.toast('还没有种植季');
     wx.navigateTo({ url: '/pages/season/season?id=' + g.id + '&tab=cost' });
