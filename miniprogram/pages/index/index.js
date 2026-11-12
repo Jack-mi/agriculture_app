@@ -15,7 +15,7 @@ const C = require('../../utils/const.js');
 Page({
   // showAI：参谋入口前端总开关（true=正常展示跟参谋说卡片；曾按 2026-10-08 要求临时隐藏）
   data: { showAI: true, todayText: '', week: '', hasPlots: false, growing: 0, online: true, wxLine: '', month: '0', v: null, showLater: false, tpls: [], loading: false,
-    nick: '', lm: null, advisorContext: { sourcePage: 'index', ledgerRange: { filter: { currentGrowing: true }, version: 1 } }, homeScrollTop: 0, recent: [], homeTaskRows: [], homeTaskCount: 0, homeTaskExpanded: false,
+    nick: '', lm: null, advisorContext: { sourcePage: 'index' }, homeScrollTop: 0, recent: [], homeTaskRows: [], homeTaskCount: 0, homeTaskExpanded: false,
     money: {}, stock: {}, dueCount: 0, showWeek: false, weekShow: [], weekRest: 0 },
 
   onShareAppMessage() {

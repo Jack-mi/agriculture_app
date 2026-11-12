@@ -29,6 +29,18 @@ function normalizeConfirmed(command, snapshot, actionId) {
   command.expectedVersions = domain.execute(snapshot, command, { today: '2026-11-05' }).requiredReferences;
 }
 
+async function claimDraft(db, service, snapshot, draft, reqId, context = {}) {
+  const records = require('../../cloudfunctions/advisorAgent/records').createRecords(db);
+  await records.begin('owner', { reqId, ctxKey: reqId, message: 'Confirm the original draft', context });
+  const response = await records.finish('owner', reqId, { ok: true, reply: 'Review before saving', actions: [draft] }, 'fixture');
+  const action = response.actions[0];
+  const claim = await service.dispatch('owner', { action: 'claimAction', actionId: action.actionId, reqId, cardId: action.actionId });
+  const operation = domain.actionOperations(claim.action.canonicalDraft, snapshot, '2026-11-05')[0];
+  const command = build(snapshot, operation.commandType, operation.payload, reqId + '-command').command;
+  Object.assign(command, { actionId: action.actionId, draftVersion: claim.action.draftVersion, scopeDigest: claim.action.scopeDigest });
+  return { claim, command, base: { actionId: action.actionId, claimToken: claim.claimToken } };
+}
+
 test('客户端与云端业务计算和默认值逐字一致', () => {
   for (const file of ['business-domain.js', 'business-defaults.js']) for (const root of ['userRecords', 'advisorAgent']) assert.equal(fs.readFileSync(require.resolve('../utils/' + file), 'utf8'), fs.readFileSync(require.resolve('../../cloudfunctions/' + root + '/' + file), 'utf8'));
 });
@@ -64,15 +76,22 @@ test('云端永久删地复核确认范围，新记录导致原事务无业务�
   snapshot.weather = { plot: { '2026-11-01': { t: 5, p: null } } };
   await seed(db, 'owner', snapshot);
   await db.collection('weather').doc('plot@2026-11-01').set({ data: { _openid: 'owner', plotId: 'plot', date: '2026-11-01', t: 5, p: null } });
-  const impact = domain.plotRemovalImpact(snapshot, 'plot');
-  const command = build(snapshot, 'plot.remove', { plotId: 'plot', impactReceiptId: 'reviewed', affectedRecordIds: impact.affectedRecordIds }, 'remove-plot').command;
+  const records = require('../../cloudfunctions/advisorAgent/records').createRecords(db);
+  await records.begin('owner', { reqId: 'remove-plot', ctxKey: 'remove-plot', message: 'Review only this plot' });
+  const response = await records.finish('owner', 'remove-plot', { ok: true, actions: [{ type: 'plot.remove', plotId: 'plot' }] }, 'fixture');
+  const action = response.actions[0];
+  const claim = await service.dispatch('owner', { action: 'claimAction', actionId: action.actionId, reqId: action.reqId, cardId: action.actionId });
+  const base = { actionId: action.actionId, claimToken: claim.claimToken };
+  const review = await service.dispatch('owner', { ...base, action: 'getBusinessReview', draftVersion: claim.action.draftVersion, scopeDigest: claim.action.scopeDigest });
+  const prepared = await service.dispatch('owner', { ...base, action: 'prepareBusinessAction', command: review.command });
+  await service.dispatch('owner', { ...base, action: 'beginBusinessAction', executionGeneration: prepared.generation });
   await db.collection('logs').doc('late-log').set({ data: { _openid: 'owner', id: 'late-log', seasonId: 'season', text: '确认后新记录' } });
   const previous = db.dump('logs');
-  await assert.rejects(service.dispatch('owner', { action: 'applyBusinessCommand', command }), error => error.code === 'IMPACT_CHANGED');
+  await assert.rejects(service.dispatch('owner', { action: 'applyBusinessCommand', command: review.command }), error => error.code === 'IMPACT_CHANGED');
   assert.deepEqual(db.dump('logs'), previous);
   assert.equal(db.dump('plots').length, 1);
   assert.equal(db.dump('weather').length, 1);
-  assert.equal(db.dump('config').some(record => record.commandId === 'remove-plot'), false);
+  assert.equal(db.dump('config').some(record => record.commandId === review.command.commandId), false);
 });
 
 test('删除会话正文不裁掉待上传确认命令，原命令仍可提交且不复活会话', async () => {
@@ -193,6 +212,18 @@ test('AI确认不能换动作或记录，取消与开始执行的状态互斥', 
   assert.equal(db.dump('costs').length, 1);
 });
 
+test('configuration AI confirmation repairs legacy missing target binding without changing its draft', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture(); await seed(db, 'owner', snapshot);
+  const actionId = 'configuration:0', claimToken = 'claim-token', scopeDigest = domain.fingerprint({ filter: {}, q: '', version: 1 });
+  const payload = { kind: 'preference', operation: 'update', values: { logStock: true } };
+  const created = build(snapshot, 'configuration.apply', payload, 'configuration-command');
+  Object.assign(created.command, { actionId, draftVersion: 1, scopeDigest });
+  const canonicalDraft = { id: actionId, actionId, type: 'configuration.apply', canonicalCommand: true, payload };
+  await db.collection('advisorActions').doc(require('../../cloudfunctions/userRecords/auth').digest('owner\0' + actionId)).set({ data: { _openid: 'owner', actionId, actionType: 'configuration.apply', claimToken, status: 'claimed', expectedTargets: [], canonicalDraft, draftVersion: 1, draftHash: domain.actionBinding([{ commandType: 'configuration.apply', payload }]), scopeDigest } });
+  const prepared = await service.dispatch('owner', { action: 'prepareBusinessAction', actionId, claimToken, command: created.command });
+  assert.equal(prepared.status, 'cloudClaimed');
+});
+
 test('取消先赢时晚到开始保存和接管均拒绝，没有原账或云成功回执', async () => {
   const db = createDatabase(), service = createAuthenticatedService(db);
   const snapshot = fixture(); await seed(db, 'owner', snapshot);
@@ -285,4 +316,418 @@ test('指定季范围推导地块，原模型提出的另地天气恢复也不�
   Object.assign(command, { actionId: action.actionId, draftVersion: claim.action.draftVersion, scopeDigest: claim.action.scopeDigest });
   await assert.rejects(service.dispatch('owner', { action: 'prepareBusinessAction', actionId: action.actionId, claimToken: claim.claimToken, command }), error => error.code === 'SCOPE_VIOLATION');
   assert.equal(db.dump('config').filter(record => record.commandId).length, 0);
+});
+
+test('canonical custom IDs bind cost tail, log, memory and new season rather than their parent records', async () => {
+  const cases = [
+    { type: 'cost.create', collection: 'costs', entityType: 'cost', payload: { ...cost(), id: 'custom-tail', calc: { mode: 'fixed' }, splitMode: 'even', allocationLedger: ['season', 'second', 'third'].map((seasonId, index) => ({ seasonId, originSeasonId: seasonId, attributionState: 'active', amountCents: index === 2 ? 3334 : 3333 })) } },
+    { type: 'log.create', collection: 'logs', entityType: 'log', payload: { id: 'custom-log', seasonId: 'season', date: '2026-11-05', ops: ['巡田'], stockChoice: 'recordOnly', text: 'Keep the explicit log ID' } },
+    { type: 'memory.create', collection: 'memory', entityType: 'memory', payload: { id: 'custom-memory', userText: 'Keep the original assertion', scope: { plotId: 'plot', seasonId: 'season' }, sourceMessageId: 'original-memory' } },
+    { type: 'season.start', collection: 'seasons', entityType: 'season', payload: { id: 'custom-season', plotId: 'empty-plot', crop: 'wheat', sowDate: '2026-11-01' } }
+  ];
+  for (const scenario of cases) {
+    const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+    for (const seasonId of ['second', 'third']) snapshot.seasons.push({ ...snapshot.seasons[0], id: seasonId });
+    snapshot.plots.push({ id: 'empty-plot', name: 'New season parent', area: 5 });
+    await seed(db, 'owner', snapshot);
+    const { claim, command, base } = await claimDraft(db, service, snapshot, { type: scenario.type, payload: scenario.payload }, scenario.collection);
+    assert.equal(claim.action.canonicalDraft.canonicalCommand, true);
+    assert.deepEqual(claim.action.expectedTargets, [{ entityType: scenario.entityType, entityId: scenario.payload.id }]);
+    const actionDoc = require('../../cloudfunctions/userRecords/auth').digest('owner\0' + base.actionId);
+    await db.collection('advisorActions').doc(actionDoc).update({ data: { expectedTargets: [{ entityType: scenario.entityType, entityId: 'plot' }] } });
+    const original = db.dump('advisorActions')[0];
+    const prepare = actual => service.dispatch('owner', { ...base, action: 'prepareBusinessAction', command: actual });
+    const tampered = structuredClone(command);
+    tampered.payload.id = 'retargeted'; tampered.payloadHash = domain.fingerprint(tampered.payload);
+    await assert.rejects(prepare(tampered), error => error.code === 'target_mismatch');
+    await assert.rejects(prepare({ ...command, draftVersion: 999 }), error => error.code === 'DRAFT_VERSION_CONFLICT');
+    await assert.rejects(prepare({ ...command, scopeDigest: 'wrong' }), error => error.code === 'DRAFT_VERSION_CONFLICT');
+    await assert.rejects(service.dispatch('owner', { ...base, claimToken: 'wrong', action: 'prepareBusinessAction', command }), error => error.code === 'forbidden');
+    const contentChanged = structuredClone(command);
+    contentChanged.payload[scenario.type === 'memory.create' ? 'userText' : scenario.type === 'season.start' ? 'variety' : scenario.type === 'log.create' ? 'text' : 'note'] = 'Unconfirmed content';
+    contentChanged.payloadHash = domain.fingerprint(contentChanged.payload);
+    await assert.rejects(prepare(contentChanged), error => error.code === 'PAYLOAD_CHANGED');
+    const stale = structuredClone(command);
+    stale.expectedVersions.find(ref => ref.id === scenario.payload.id).version = '0123456789abcdef';
+    await assert.rejects(prepare(stale), error => error.code === 'VERSION_CONFLICT');
+    assert.deepEqual(db.dump('advisorActions')[0], original);
+    const prepared = await prepare(command);
+    const recovered = db.dump('advisorActions')[0];
+    assert.deepEqual(recovered.expectedTargets, claim.action.expectedTargets);
+    for (const field of ['canonicalDraft', 'draftHash', 'draftVersion', 'scopeDigest', 'claimToken']) assert.deepEqual(recovered[field], original[field]);
+    await service.dispatch('owner', { ...base, action: 'beginBusinessAction', executionGeneration: prepared.generation });
+    await service.dispatch('owner', { action: 'applyBusinessCommand', command });
+    const saved = db.dump(scenario.collection).find(row => row.id === scenario.payload.id);
+    assert.ok(saved);
+    if (scenario.type === 'cost.create') assert.deepEqual(saved.allocationLedger.map(row => row.amountCents), [3333, 3333, 3334]);
+    if (scenario.type === 'memory.create') assert.equal(saved.plotId, 'plot');
+  }
+});
+
+test('canonical log rejects invalid IDs and altered parent while legacy log retains generated identity', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+  snapshot.seasons.push({ ...snapshot.seasons[0], id: 'other-season' });
+  await seed(db, 'owner', snapshot);
+  const canonical = await claimDraft(db, service, snapshot, { type: 'log.create', payload: { id: 'explicit-log', seasonId: 'season', date: '2026-11-05', ops: ['巡田'], stockChoice: 'recordOnly' } }, 'canonical-log', { currentSeasonId: 'season' });
+  const altered = structuredClone(canonical.command);
+  altered.payload.seasonId = 'other-season'; altered.payloadHash = domain.fingerprint(altered.payload);
+  await assert.rejects(service.dispatch('owner', { ...canonical.base, action: 'prepareBusinessAction', command: altered }), error => error.code === 'SCOPE_VIOLATION');
+  const invalid = { ...canonical.command, payload: { ...canonical.command.payload, id: 'invalid id' } };
+  invalid.payloadHash = domain.fingerprint(invalid.payload);
+  await assert.rejects(service.dispatch('owner', { ...canonical.base, action: 'prepareBusinessAction', command: invalid }), error => error.code === 'target_mismatch' || error.code === 'VALIDATION');
+  const legacy = await claimDraft(db, service, snapshot, { type: 'log.create', log: { seasonIds: ['season'], date: '2026-11-05', ops: ['巡田'], stockChoice: 'recordOnly' } }, 'legacy-log');
+  assert.equal(legacy.claim.action.canonicalDraft.canonicalCommand, false);
+  assert.equal(legacy.claim.action.expectedTargets, null);
+  assert.equal(legacy.command.payload.id, 'ai_' + legacy.base.actionId + ':0');
+  await assert.rejects(service.dispatch('owner', { ...legacy.base, action: 'prepareBusinessAction', command: { ...legacy.command, payload: { ...legacy.command.payload, id: 'legacy-retargeted' }, payloadHash: domain.fingerprint({ ...legacy.command.payload, id: 'legacy-retargeted' }) } }), error => error.code === 'target_mismatch');
+  assert.equal((await service.dispatch('owner', { ...legacy.base, action: 'prepareBusinessAction', command: legacy.command })).status, 'cloudClaimed');
+  assert.equal(db.dump('logs').length, 0);
+});
+
+test('canonical create revision cannot retarget the original draft identity', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture(); await seed(db, 'owner', snapshot);
+  const { claim, base } = await claimDraft(db, service, snapshot, { type: 'cost.create', payload: { ...cost(), id: 'custom-revision', calc: { mode: 'fixed' } } }, 'canonical-revision');
+  const card = structuredClone(claim.action.canonicalDraft);
+  card.payload.id = 'retargeted';
+  await assert.rejects(service.dispatch('owner', { ...base, action: 'reviseBusinessDraft', expectedDraftVersion: 1, card }), error => error.code === 'target_mismatch');
+  card.payload.id = 'custom-revision'; card.payload.note = 'An allowed edit';
+  const revised = await service.dispatch('owner', { ...base, action: 'reviseBusinessDraft', expectedDraftVersion: 1, card });
+  assert.equal(revised.draftVersion, 2);
+  assert.deepEqual(db.dump('advisorActions')[0].expectedTargets, [{ entityType: 'cost', entityId: 'custom-revision' }]);
+  assert.equal(db.dump('costs').length, 0);
+});
+
+test('canonical batch and recycling claims bind actual targets without executing dedicated actions', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+  snapshot.seasons.push({ ...snapshot.seasons[0], id: 'second' });
+  await seed(db, 'owner', snapshot);
+  const records = require('../../cloudfunctions/advisorAgent/records').createRecords(db);
+  const drafts = [
+    { type: 'recycle.empty', payload: { targets: [{ collection: 'costs', id: 'deleted-cost' }, { collection: 'logs', id: 'deleted-log' }] } },
+    { type: 'harvest.upsert', payload: { mode: 'batch', rows: ['season', 'second'].map(seasonId => ({ seasonId, date: '2026-11-05', yieldJinDecimal: '100' })) } }
+  ];
+  for (const draft of drafts) {
+    await records.begin('owner', { reqId: draft.type, ctxKey: draft.type, message: 'Review the target group' });
+    const response = await records.finish('owner', draft.type, { ok: true, actions: [draft] }, 'fixture');
+    const action = response.actions[0];
+    const claim = await service.dispatch('owner', { action: 'claimAction', actionId: action.actionId, reqId: draft.type, cardId: action.actionId });
+    assert.deepEqual(claim.action.expectedTargets, draft.type === 'recycle.empty' ? [{ entityType: 'cost', entityId: 'deleted-cost' }, { entityType: 'log', entityId: 'deleted-log' }] : [{ entityType: 'season', entityId: 'season' }, { entityType: 'season', entityId: 'second' }]);
+  }
+  assert.equal(db.dump('costs').length, 0);
+  assert.equal(db.dump('seasons').every(row => row.status === 'growing'), true);
+});
+
+test('command transactions retry native commit conflicts and duplicate replays never create another record', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture(); await seed(db, 'owner', snapshot);
+  const { claim, command, base } = await claimDraft(db, service, snapshot, { type: 'cost.create', payload: { ...cost(), id: 'retry-cost', calc: { mode: 'fixed' } } }, 'retry');
+  const transact = db.runTransaction.bind(db);
+  let failures = 0, attempts = 0;
+  db.runTransaction = callback => transact(async txn => {
+    attempts++;
+    const result = await callback(txn);
+    if (failures-- > 0) throw Object.assign(new Error('Native commit conflict'), { errCode: -501001 });
+    return result;
+  });
+  failures = 5; attempts = 0;
+  const card = { ...claim.action.canonicalDraft, payload: { ...command.payload, note: 'Retry revision' } };
+  const revision = await service.dispatch('owner', { ...base, action: 'reviseBusinessDraft', expectedDraftVersion: 1, card });
+  assert.equal(attempts, 6);
+  Object.assign(command, build(snapshot, 'cost.create', card.payload, command.commandId).command, { draftVersion: revision.draftVersion, scopeDigest: revision.scopeDigest });
+  failures = 5; attempts = 0;
+  const prepared = await service.dispatch('owner', { ...base, action: 'prepareBusinessAction', command });
+  assert.equal(attempts, 6);
+  failures = 0;
+  await service.dispatch('owner', { ...base, action: 'beginBusinessAction', executionGeneration: prepared.generation });
+  failures = 5; attempts = 0;
+  await service.dispatch('owner', { action: 'applyBusinessCommand', command });
+  assert.equal(attempts, 6);
+  failures = 2;
+  const replays = await Promise.all([service.dispatch('owner', { action: 'applyBusinessCommand', command }), service.dispatch('owner', { action: 'applyBusinessCommand', command })]);
+  assert.ok(replays.every(result => result.duplicate && result.status === 'cloudApplied'));
+  assert.equal(db.dump('costs').length, 1);
+});
+
+test('service writes retry native conflicts but semantic errors and exhausted retries stay terminal', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture(); await seed(db, 'owner', snapshot);
+  await service.dispatch('owner', { action: 'getThreads' });
+  const transact = db.runTransaction.bind(db);
+  let failures = 5, attempts = 0;
+  db.runTransaction = callback => transact(async txn => {
+    attempts++;
+    const result = await callback(txn);
+    if (failures-- > 0) throw Object.assign(new Error('Conflict after callback'), { code: '-501001' });
+    return result;
+  });
+  const message = { id: 'retry-message', role: 'user', text: 'Preserve one message', at: Date.now() };
+  await service.dispatch('owner', { action: 'putMessages', threadKey: 'retry-service', messages: [message] });
+  assert.equal(attempts, 6);
+  assert.equal(db.dump('advisorMessages').length, 1);
+  failures = 5; attempts = 0;
+  await service.dispatch('owner', { action: 'deleteUserEvents' });
+  assert.equal(attempts, 6);
+  const command = build(snapshot, 'cost.create', cost(), 'never-applied').command;
+  for (const code of ['noauth', 'VALIDATION']) {
+    attempts = 0;
+    db.runTransaction = async () => { attempts++; throw Object.assign(new Error('Not transient despite -501001 text'), { code }); };
+    await assert.rejects(service.dispatch('owner', { action: 'applyBusinessCommand', command }), error => error.code === code);
+    assert.equal(attempts, 1);
+  }
+  attempts = 0;
+  db.runTransaction = async () => { attempts++; throw Object.assign(new Error('Commit conflict'), { errCode: -501001 }); };
+  await assert.rejects(service.dispatch('owner', { action: 'applyBusinessCommand', command }), error => error.errCode === -501001);
+  assert.equal(attempts, 6);
+  assert.equal(db.dump('costs').length, 0);
+});
+
+test('server review permits scoped deleted season, binds all impact and refuses tampered receipts', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+  snapshot.seasons[0].deletedAt = Date.now();
+  snapshot.logs.push({ id: 'season-log', seasonId: 'season', deletedWithSeason: 'season', deletedAt: Date.now(), text: 'Deleted with the season' });
+  await seed(db, 'owner', snapshot);
+  const { claim, command, base } = await claimDraft(db, service, snapshot, { type: 'season.purge', payload: { seasonId: 'season' } }, 'scoped-purge', { currentSeasonId: 'season' });
+  await assert.rejects(service.dispatch('owner', { ...base, action: 'prepareBusinessAction', command }), error => error.code === 'REVIEW_REQUIRED');
+  const args = { ...base, action: 'getBusinessReview', draftVersion: claim.action.draftVersion, scopeDigest: claim.action.scopeDigest };
+  assert.equal((await service.dispatch('owner', { ...args, commandId: 'arbitrary' })).reason, 'REVIEW_REQUEST_FIELDS_INVALID');
+  const review = await service.dispatch('owner', args);
+  assert.deepEqual(review.changes.map(change => change.id).sort(), ['season', 'season-log']);
+  assert.match(review.impactReviewId, /^[a-f0-9]{48}$/);
+  assert.match(review.impactHash, /^[a-f0-9]{64}$/);
+  assert.deepEqual((await service.dispatch('owner', args)).command, review.command);
+  const forged = { ...review.command, impactReviewId: 'not-issued' };
+  await assert.rejects(service.dispatch('owner', { ...base, action: 'prepareBusinessAction', command: forged }), error => error.code === 'REVIEW_REQUIRED');
+  const added = structuredClone(review.command);
+  added.operations = [{ commandType: added.commandType, payload: added.payload }, { commandType: 'log.remove', payload: { logId: 'season-log' } }];
+  added.payloadHash = domain.fingerprint(added.operations);
+  await assert.rejects(service.dispatch('owner', { ...base, action: 'prepareBusinessAction', command: added }), error => error.code === 'target_mismatch');
+  const prepared = await service.dispatch('owner', { ...base, action: 'prepareBusinessAction', command: review.command });
+  await service.dispatch('owner', { ...base, action: 'beginBusinessAction', executionGeneration: prepared.generation });
+  await db.collection('logs').doc('late-deleted-log').set({ data: { _openid: 'owner', id: 'late-deleted-log', seasonId: 'season', deletedWithSeason: 'season', deletedAt: Date.now() } });
+  await assert.rejects(service.dispatch('owner', { action: 'applyBusinessCommand', command: review.command }), error => error.code === 'REVIEW_CHANGED');
+  assert.equal(db.dump('seasons').length, 1);
+  assert.equal(db.dump('logs').length, 2);
+});
+
+test('server review rejects outside deleted season, expired receipt and foreign action ownership', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+  snapshot.seasons[0].deletedAt = Date.now();
+  snapshot.plots.push({ id: 'outside-plot', name: 'Outside', area: 4 });
+  snapshot.seasons.push({ ...snapshot.seasons[0], id: 'outside-season', plotId: 'outside-plot' });
+  await seed(db, 'owner', snapshot);
+  const outside = await claimDraft(db, service, snapshot, { type: 'season.purge', payload: { seasonId: 'outside-season' } }, 'outside-season-purge', { currentSeasonId: 'season' });
+  await assert.rejects(service.dispatch('owner', { ...outside.base, action: 'getBusinessReview', draftVersion: outside.claim.action.draftVersion, scopeDigest: outside.claim.action.scopeDigest }), error => error.code === 'SCOPE_VIOLATION');
+  const inside = await claimDraft(db, service, snapshot, { type: 'season.purge', payload: { seasonId: 'season' } }, 'inside-season-purge', { currentSeasonId: 'season' });
+  const args = { ...inside.base, action: 'getBusinessReview', draftVersion: inside.claim.action.draftVersion, scopeDigest: inside.claim.action.scopeDigest };
+  const review = await service.dispatch('owner', args);
+  await assert.rejects(service.dispatch('other', args), error => error.code === 'forbidden');
+  const actionDoc = require('../../cloudfunctions/userRecords/auth').digest('owner\0' + inside.base.actionId);
+  await db.collection('advisorActions').doc(actionDoc).update({ data: { 'review.expiresAt': Date.now() - 1 } });
+  await assert.rejects(service.dispatch('owner', { ...inside.base, action: 'prepareBusinessAction', command: review.command }), error => error.code === 'REVIEW_REQUIRED');
+  const withoutReview = { ...review.command }; delete withoutReview.impactReviewId;
+  await assert.rejects(service.dispatch('owner', { ...inside.base, action: 'prepareBusinessAction', command: withoutReview }), error => error.code === 'REVIEW_REQUIRED');
+  assert.equal(db.dump('seasons').length, 2);
+});
+
+test('server review ignores injected userInfo without trusting identity or allowing other extra fields', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+  snapshot.costs.push({ ...cost(), id: 'platform-review-cost', deletedAt: Date.now() });
+  await seed(db, 'owner', snapshot);
+  const { claim, base } = await claimDraft(db, service, snapshot, { type: 'recycle.purge', payload: { collection: 'costs', id: 'platform-review-cost' } }, 'platform-review', { currentSeasonId: 'season' });
+  const args = { ...base, action: 'getBusinessReview', draftVersion: claim.action.draftVersion, scopeDigest: claim.action.scopeDigest, userInfo: { openId: 'untrusted-other-owner', appId: 'untrusted-app' }, tcbContext: { openid: 'untrusted-other-owner', envId: 'untrusted-env' } };
+  const review = await service.dispatch('owner', args);
+  assert.equal(review.ok, true);
+  assert.deepEqual(review.changes.map(change => change.id), ['platform-review-cost']);
+  const saved = db.dump('advisorActions')[0];
+  assert.equal(saved._openid, 'owner');
+  assert.equal(saved.review.command.userInfo, undefined);
+  assert.equal(saved.review.command.tcbContext, undefined);
+  await assert.rejects(service.dispatch('owner', { ...args, sessionToken: undefined }), error => error.code === 'noauth');
+  await assert.rejects(service.dispatch('owner', { ...args, expectedOpenid: 'untrusted-other-owner' }), error => error.code === 'account_changed');
+  await assert.rejects(service.dispatch('other', args), error => error.code === 'forbidden');
+  for (const extra of [{ commandId: 'arbitrary' }, { payload: { id: 'other-target' } }, { config: { stage: 'review' } }, { accountEpoch: 1 }, { sessionGeneration: 1 }]) {
+    const denied = await service.dispatch('owner', { ...args, ...extra });
+    assert.equal(denied.reason, 'REVIEW_REQUEST_FIELDS_INVALID');
+    assert.deepEqual(denied.unexpectedFields, Object.keys(extra));
+  }
+  assert.equal(db.dump('costs').length, 1);
+});
+
+test('recycle review scopes original deleted allocations and refuses extra or shared outside targets', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+  snapshot.seasons[0].deletedAt = Date.now();
+  snapshot.plots.push({ id: 'other-plot', name: 'Outside plot', area: 3 });
+  snapshot.seasons.push({ ...snapshot.seasons[0], id: 'other-season', plotId: 'other-plot' });
+  snapshot.costs.push({ ...cost(), id: 'deleted-cost', deletedAt: Date.now(), allocationLedger: [{ seasonId: null, originSeasonId: 'season', attributionState: 'deletedSeason', amountCents: 10000 }] });
+  snapshot.costs.push({ ...cost(), id: 'shared-cost', deletedAt: Date.now(), allocationLedger: [{ seasonId: null, originSeasonId: 'season', attributionState: 'deletedSeason', amountCents: 5000 }, { seasonId: null, originSeasonId: 'other-season', attributionState: 'deletedSeason', amountCents: 5000 }] });
+  snapshot.logs.push({ id: 'outside-log', seasonId: 'other-season', deletedAt: Date.now() });
+  await seed(db, 'owner', snapshot);
+  const good = await claimDraft(db, service, snapshot, { type: 'recycle.purge', payload: { collection: 'costs', id: 'deleted-cost' } }, 'recycle-good', { currentSeasonId: 'season' });
+  const review = await service.dispatch('owner', { ...good.base, action: 'getBusinessReview', draftVersion: good.claim.action.draftVersion, scopeDigest: good.claim.action.scopeDigest });
+  const prepared = await service.dispatch('owner', { ...good.base, action: 'prepareBusinessAction', command: review.command });
+  await service.dispatch('owner', { ...good.base, action: 'beginBusinessAction', executionGeneration: prepared.generation });
+  assert.equal((await service.dispatch('owner', { action: 'applyBusinessCommand', command: review.command })).status, 'cloudApplied');
+  assert.equal(db.dump('costs').some(row => row.id === 'deleted-cost'), false);
+  for (const draft of [
+    { type: 'recycle.purge', payload: { collection: 'costs', id: 'shared-cost' } },
+    { type: 'recycle.empty', payload: { targets: [{ collection: 'costs', id: 'shared-cost' }, { collection: 'logs', id: 'outside-log' }] } },
+    { type: 'recycle.purge', payload: { collection: 'logs', id: 'outside-log' } }
+  ]) {
+    const request = await claimDraft(db, service, snapshot, draft, draft.type + '-' + (draft.payload.id || 'empty'), { currentSeasonId: 'season' });
+    await assert.rejects(service.dispatch('owner', { ...request.base, action: 'getBusinessReview', draftVersion: request.claim.action.draftVersion, scopeDigest: request.claim.action.scopeDigest }), error => error.code === 'SCOPE_VIOLATION');
+  }
+  assert.equal(db.dump('costs').some(row => row.id === 'shared-cost'), true);
+  assert.equal(db.dump('logs').length, 1);
+});
+
+test('recycle empty review binds exact list, versions and survives no unreviewed command changes', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+  snapshot.costs.push({ ...cost(), id: 'deleted-one', deletedAt: Date.now() }, { ...cost(), id: 'deleted-two', deletedAt: Date.now() });
+  await seed(db, 'owner', snapshot);
+  const { claim, base } = await claimDraft(db, service, snapshot, { type: 'recycle.empty', payload: { targets: [{ collection: 'costs', id: 'deleted-one' }] } }, 'empty-one', { currentSeasonId: 'season' });
+  const args = { ...base, action: 'getBusinessReview', draftVersion: claim.action.draftVersion, scopeDigest: claim.action.scopeDigest };
+  const review = await service.dispatch('owner', args);
+  const changed = structuredClone(review.command);
+  changed.payload.targets.push({ collection: 'costs', id: 'deleted-two' }); changed.payloadHash = domain.fingerprint(changed.payload);
+  await assert.rejects(service.dispatch('owner', { ...base, action: 'prepareBusinessAction', command: changed }), error => error.code === 'PAYLOAD_CHANGED');
+  await db.collection('costs').doc('deleted-one').update({ data: { note: 'Changed after review' } });
+  await assert.rejects(service.dispatch('owner', { ...base, action: 'prepareBusinessAction', command: review.command }), error => error.code === 'VERSION_CONFLICT');
+  const refreshed = await service.dispatch('owner', args);
+  assert.notEqual(refreshed.impactReviewId, review.impactReviewId);
+  const prepared = await service.dispatch('owner', { ...base, action: 'prepareBusinessAction', command: refreshed.command });
+  await service.dispatch('owner', { ...base, action: 'beginBusinessAction', executionGeneration: prepared.generation });
+  const applied = await service.dispatch('owner', { action: 'applyBusinessCommand', command: refreshed.command });
+  assert.equal(applied.status, 'cloudApplied');
+  assert.equal((await service.dispatch('owner', { action: 'applyBusinessCommand', command: refreshed.command })).duplicate, true);
+  assert.deepEqual(db.dump('costs').map(row => row.id), ['deleted-two']);
+});
+
+test('release review derives original season and pins semantic timestamps across different execution times', async context => {
+  let now = Date.now();
+  context.mock.method(Date, 'now', () => now);
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+  snapshot.tags.recurring.push({ id: 'rent', name: 'Rent', frequency: 'month', day: 1, amount: 100, enabled: false, occurrences: [{ key: 'rent:M:2026-11', costId: 'original-period', commandId: 'original-period-command', date: '2026-11-01', amountCents: 10000 }] });
+  await seed(db, 'owner', snapshot);
+  const auth = require('../../cloudfunctions/userRecords/auth');
+  const originalPayload = { ...cost(), id: 'original-period', calc: { mode: 'fixed' } };
+  const sourceCommand = build(snapshot, 'cost.create', originalPayload, 'original-period-command').command;
+  sourceCommand.actionId = 'original-period-action';
+  await db.collection('advisorActions').doc(auth.digest('owner\0original-period-action')).set({ data: { _openid: 'owner', status: 'cloudApplied', confirmedCommand: sourceCommand } });
+  await db.collection('config').doc('mutation_' + auth.digest('owner\0original-period-command')).set({ data: { _openid: 'owner', commandId: sourceCommand.commandId, payloadHash: sourceCommand.payloadHash, receipt: { actionId: sourceCommand.actionId } } });
+  const payload = { ruleId: 'rent', occurrenceKey: 'rent:M:2026-11', deletedCostRef: { costId: 'original-period', commandId: sourceCommand.commandId }, reason: 'Reviewed original period', explicitReRecord: true };
+  const { claim, base } = await claimDraft(db, service, snapshot, { type: 'recurring.releaseOccurrence', payload }, 'release-in-scope', { currentSeasonId: 'season' });
+  const review = await service.dispatch('owner', { ...base, action: 'getBusinessReview', draftVersion: claim.action.draftVersion, scopeDigest: claim.action.scopeDigest });
+  const reviewedAt = review.command.occurredAtMs;
+  const earlier = domain.execute(snapshot, review.command, { today: '2026-11-05', now: reviewedAt + 1000 });
+  const later = domain.execute(snapshot, review.command, { today: '2026-11-05', now: reviewedAt + 60000 });
+  assert.deepEqual(domain.stable(later.changes), domain.stable(earlier.changes));
+  assert.equal(later.snapshot.tags.recurring[0].occurrences[0].releasedAt, reviewedAt);
+  now += 10000;
+  const prepared = await service.dispatch('owner', { ...base, action: 'prepareBusinessAction', command: review.command });
+  await service.dispatch('owner', { ...base, action: 'beginBusinessAction', executionGeneration: prepared.generation });
+  now += 50000;
+  assert.equal((await service.dispatch('owner', { action: 'applyBusinessCommand', command: review.command })).status, 'cloudApplied');
+  assert.equal(db.dump('tags')[0].recurring[0].occurrences[0].releasedAt, reviewedAt);
+  assert.equal((await service.dispatch('owner', { action: 'applyBusinessCommand', command: review.command })).duplicate, true);
+  const fresh = createDatabase(), freshService = createAuthenticatedService(fresh); await seed(fresh, 'owner', snapshot);
+  const missing = await claimDraft(fresh, freshService, snapshot, { type: 'recurring.releaseOccurrence', payload }, 'release-missing', { currentSeasonId: 'season' });
+  await assert.rejects(freshService.dispatch('owner', { ...missing.base, action: 'getBusinessReview', draftVersion: missing.claim.action.draftVersion, scopeDigest: missing.claim.action.scopeDigest }), error => error.code === 'SCOPE_SOURCE_MISSING');
+  snapshot.plots.push({ id: 'other-plot', name: 'Other', area: 4 });
+  snapshot.seasons.push({ ...snapshot.seasons[0], id: 'other-season', plotId: 'other-plot' });
+  await fresh.collection('plots').doc('other-plot').set({ data: { ...snapshot.plots[1], _openid: 'owner' } });
+  await fresh.collection('seasons').doc('other-season').set({ data: { ...snapshot.seasons[1], _openid: 'owner' } });
+  const outsideCommand = { ...sourceCommand, payload: { ...originalPayload, allocationLedger: [{ seasonId: 'other-season', originSeasonId: 'other-season', amountCents: 10000, attributionState: 'active' }] } };
+  outsideCommand.payloadHash = domain.fingerprint(outsideCommand.payload);
+  await fresh.collection('advisorActions').doc(auth.digest('owner\0original-period-action')).set({ data: { _openid: 'owner', status: 'cloudApplied', confirmedCommand: outsideCommand } });
+  await fresh.collection('config').doc('mutation_' + auth.digest('owner\0original-period-command')).set({ data: { _openid: 'owner', commandId: outsideCommand.commandId, payloadHash: outsideCommand.payloadHash, receipt: { actionId: outsideCommand.actionId } } });
+  await assert.rejects(freshService.dispatch('owner', { ...missing.base, action: 'getBusinessReview', draftVersion: missing.claim.action.draftVersion, scopeDigest: missing.claim.action.scopeDigest }), error => error.code === 'SCOPE_VIOLATION');
+});
+
+test('memory scope checks both old target and requested scope while direct writes validate scope consistency', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+  snapshot.plots.push({ id: 'other-plot', name: 'Other plot', area: 3 });
+  snapshot.seasons.push({ ...snapshot.seasons[0], id: 'other-season', plotId: 'other-plot' });
+  snapshot.memory.push({ id: 'outside-memory', text: 'Outside', userText: 'Outside', plotId: 'other-plot', seasonId: 'other-season', sourceMessageId: 'original' });
+  await seed(db, 'owner', snapshot);
+  for (const draft of [
+    { type: 'memory.create', payload: { id: 'outside-new', userText: 'Outside', scope: { seasonId: 'other-season' }, sourceMessageId: 'new' } },
+    { type: 'memory.update', payload: { memoryId: 'outside-memory', userText: 'Changed', sourceMessageId: 'edit' } },
+    { type: 'memory.forget', payload: { memoryId: 'outside-memory' } }
+  ]) {
+    const request = await claimDraft(db, service, snapshot, draft, draft.type, { currentSeasonId: 'season' });
+    await assert.rejects(service.dispatch('owner', { ...request.base, action: 'prepareBusinessAction', command: request.command }), error => error.code === 'SCOPE_VIOLATION');
+  }
+  const invalid = { contractVersion: 2, commandId: 'direct-memory', commandType: 'memory.create', payload: { id: 'invalid-memory', userText: 'Wrong pair', scope: { plotId: 'plot', seasonId: 'other-season' }, sourceMessageId: 'direct' }, expectedVersions: [] };
+  invalid.payloadHash = domain.fingerprint(invalid.payload);
+  await assert.rejects(service.dispatch('owner', { action: 'applyBusinessCommand', command: invalid }), error => error.code === 'SCOPE_VIOLATION');
+  assert.deepEqual(db.dump('memory').map(row => row.id), ['outside-memory']);
+});
+
+test('old successful dedicated commands replay their original receipt before new review requirements', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture(); await seed(db, 'owner', snapshot);
+  const auth = require('../../cloudfunctions/userRecords/auth');
+  for (const commandType of ['season.purge', 'recycle.purge', 'recycle.empty', 'recurring.releaseOccurrence', 'plot.remove']) {
+    const payload = commandType === 'recycle.empty' ? { targets: [{ collection: 'costs', id: 'already-gone' }] } : commandType === 'recycle.purge' ? { collection: 'costs', id: 'already-gone' } : commandType === 'season.purge' ? { seasonId: 'already-gone' } : commandType === 'plot.remove' ? { plotId: 'already-gone', impactReceiptId: 'legacy', affectedRecordIds: [] } : { ruleId: 'already-gone', occurrenceKey: 'old-period', deletedCostRef: { costId: 'old-cost' }, explicitReRecord: true, reason: 'Old confirmation' };
+    const command = { contractVersion: 2, commandId: 'old-' + commandType, commandType, payload, payloadHash: domain.fingerprint(payload), expectedVersions: [] };
+    const receipt = { commandId: command.commandId, actionStatus: 'cloudApplied', syncStatus: 'synced' };
+    await db.collection('config').doc('mutation_' + auth.digest('owner\0' + command.commandId)).set({ data: { _openid: 'owner', commandId: command.commandId, commandType, payloadHash: command.payloadHash, receipt, changedRefs: [] } });
+    const result = await service.dispatch('owner', { action: 'applyBusinessCommand', command });
+    assert.equal(result.duplicate, true);
+    assert.deepEqual(result.receipt, receipt);
+    const changed = { ...command, payload: { ...payload, reason: 'Changed payload' } };
+    changed.payloadHash = domain.fingerprint(changed.payload);
+    await assert.rejects(service.dispatch('owner', { action: 'applyBusinessCommand', command: changed }), error => error.code === 'id_conflict');
+  }
+  assert.equal(db.dump('seasons').length, 1);
+  assert.equal(db.dump('plots').length, 1);
+});
+
+test('dedicated review cannot hide in ordinary operations and confirmed review survives deleted conversation', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+  snapshot.costs.push({ ...cost(), id: 'deleted-cost', deletedAt: Date.now() });
+  await seed(db, 'owner', snapshot);
+  const operations = [{ commandType: 'configuration.apply', payload: { kind: 'preference', operation: 'update', values: { logStock: true } } }, { commandType: 'recycle.purge', payload: { collection: 'costs', id: 'deleted-cost' } }];
+  const command = { contractVersion: 2, commandId: 'hidden-purge', actionId: 'hidden-ai-action', commandType: operations[0].commandType, payload: operations[0].payload, operations, payloadHash: domain.fingerprint(operations), expectedVersions: [] };
+  await assert.rejects(service.dispatch('owner', { action: 'applyBusinessCommand', command }), error => error.code === 'REVIEW_REQUIRED');
+  const { claim, base } = await claimDraft(db, service, snapshot, { type: 'recycle.purge', payload: { collection: 'costs', id: 'deleted-cost' } }, 'deleted-conversation', { currentSeasonId: 'season' });
+  const review = await service.dispatch('owner', { ...base, action: 'getBusinessReview', draftVersion: claim.action.draftVersion, scopeDigest: claim.action.scopeDigest });
+  const prepared = await service.dispatch('owner', { ...base, action: 'prepareBusinessAction', command: review.command });
+  await service.dispatch('owner', { ...base, action: 'beginBusinessAction', executionGeneration: prepared.generation });
+  await service.dispatch('owner', { action: 'deleteThread', threadKey: 'deleted-conversation' });
+  const retained = db.dump('advisorActions')[0];
+  assert.ok(retained.review);
+  assert.equal(retained.canonicalDraft, null);
+  assert.equal((await service.dispatch('owner', { action: 'applyBusinessCommand', command: review.command })).status, 'cloudApplied');
+  assert.equal(db.dump('costs').length, 0);
+  assert.ok(db.dump('advisorThreads')[0].deletedAt);
+});
+
+test('page commands without actionId keep destructive and stock batch compatibility with version checks', async () => {
+  const scenarios = [
+    { type: 'season.purge', payload: { seasonId: 'season' } },
+    { type: 'recycle.purge', payload: { collection: 'costs', id: 'deleted-cost' } },
+    { type: 'recycle.empty', payload: { targets: [{ collection: 'costs', id: 'deleted-cost' }] } },
+    { type: 'recurring.releaseOccurrence', payload: { ruleId: 'rent', occurrenceKey: 'rent:M:2026-11', deletedCostRef: { costId: 'already-gone' }, explicitReRecord: true, reason: 'Confirmed on dedicated page' } },
+    { type: 'plot.remove', payload: { plotId: 'plot', impactReceiptId: 'page-confirmed', affectedRecordIds: null } }
+  ];
+  for (const scenario of scenarios) {
+    const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+    snapshot.seasons[0].deletedAt = Date.now();
+    snapshot.costs.push({ ...cost(), id: 'deleted-cost', deletedAt: Date.now() });
+    snapshot.tags.recurring.push({ id: 'rent', name: 'Rent', frequency: 'month', day: 1, enabled: false, amount: 100, occurrences: [{ key: 'rent:M:2026-11', costId: 'already-gone', date: '2026-11-01', amountCents: 10000 }] });
+    await seed(db, 'owner', snapshot);
+    const payload = scenario.type === 'plot.remove' ? { ...scenario.payload, affectedRecordIds: domain.plotRemovalImpact(snapshot, 'plot').affectedRecordIds } : scenario.payload;
+    const command = build(snapshot, scenario.type, payload, 'page-' + scenario.type).command;
+    assert.equal(command.actionId, undefined);
+    const stale = structuredClone(command);
+    stale.expectedVersions[0].version = '0123456789abcdef';
+    await assert.rejects(service.dispatch('owner', { action: 'applyBusinessCommand', command: stale }), error => error.code === 'VERSION_CONFLICT');
+    assert.equal((await service.dispatch('owner', { action: 'applyBusinessCommand', command })).status, 'cloudApplied');
+    assert.equal((await service.dispatch('owner', { action: 'applyBusinessCommand', command })).duplicate, true);
+  }
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+  await seed(db, 'owner', snapshot);
+  const operations = [{ commandType: 'stock.item.create', payload: { id: 'page-stock', name: 'Page stock', baseUnit: '袋' } }, { commandType: 'stock.move', payload: { id: 'page-stock-movement', itemId: 'page-stock', direction: 'in', quantityDecimal: '2', baseUnit: '袋', occurredOn: '2026-11-05', timePrecision: 'date', recordOnly: false } }];
+  const command = { contractVersion: 2, commandId: 'page-stock-batch', commandType: operations[0].commandType, payload: operations[0].payload, operations, payloadHash: domain.fingerprint(operations) };
+  command.expectedVersions = domain.execute(snapshot, command, { today: '2026-11-05' }).requiredReferences;
+  assert.equal((await service.dispatch('owner', { action: 'applyBusinessCommand', command })).status, 'cloudApplied');
+  assert.equal(db.dump('tags')[0].stock.find(row => row.id === 'page-stock').onHand, 2);
 });

@@ -312,3 +312,37 @@ test('crash before pending bubble renders restores a query entry and only-save n
   assert.equal(db.dump('advisorRequests').length, 0);
   instance.onUnload();
 });
+
+test('expired read-only task resumes the exact original input with pending interaction', async () => {
+  reset();
+  const records = createRecords(db), normal = wx.cloud.callFunction;
+  const context = { threadKey: 'resume_readonly_ui', currentSeasonId: 'season', plotId: 'plot' };
+  const reqId = 'resume-readonly-ui';
+  const pendingInteraction = require('../../cloudfunctions/advisorAgent/task-flow').interaction({ kind: 'clarify', slot: 'operation' });
+  const input = { reqId, ctxKey: context.threadKey, message: '请只读核对账本和种植季，不修改任何记录', context: { currentSeasonId: 'season', plotId: 'plot' }, history: [], pendingInteraction, source: 'test', expectedOpenid: 'one' };
+  chatlog.trackRequest(context, reqId, 'test', input);
+  await records.begin('one', input);
+  await records.checkpoint('one', reqId, { version: 'mas-harness-mvp/1', readOnly: true, status: 'running' }, 1);
+  const stored = db.dump('advisorRequests').find(row => row.reqId === reqId);
+  await db.collection('advisorRequests').doc(stored._id).update({ data: { deadlineAt: 1 } });
+  let resumeInput, inferences = 0;
+  wx.cloud.callFunction = async args => {
+    if (args.name !== 'advisorAgent') return normal(args);
+    inferences += 1;
+    resumeInput = JSON.parse(JSON.stringify(args.data));
+    const admitted = await records.begin('one', args.data);
+    assert.equal(admitted.started, true);
+    assert.equal(admitted.record.executionGeneration, 2);
+    return { result: await records.finish('one', reqId, { ok: true, reply: '续跑完成', actions: [] }, 'actual-model', undefined, 2) };
+  };
+  const instance = page();
+  instance.ctx = context;
+  await instance.queryResult({ currentTarget: { dataset: { req: reqId } } });
+  assert.equal(instance.data.msgs.find(message => message.reqId === reqId).status, 'retryable');
+  await instance.retryOriginal({ currentTarget: { dataset: { req: reqId } } });
+  assert.equal(inferences, 1);
+  assert.deepEqual(resumeInput, { ...input, resume: true });
+  assert.deepEqual(resumeInput.pendingInteraction, pendingInteraction);
+  assert.equal(instance.data.msgs.find(message => message.id === 'ai:' + reqId).text, '续跑完成');
+  instance.onUnload();
+});

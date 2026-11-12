@@ -396,6 +396,17 @@ test('C24 old login clients remain compatible and protected canonical payload ca
   assert.equal(db.dump('users')[0].nickName, '旧客户端');
 });
 
+test('C24 host-injected context fields are accepted but never override the trusted openid', async () => {
+  const { login, auth, db } = await setupC24();
+  const snapshot = auth.requireSession(), session = { expectedOpenid: snapshot.openid, sessionToken: snapshot.token }, version = auth.userCache().version;
+  const result = await login({ ...session, action: 'profile.update', profileVersion: version, nickname: '平台上下文字段', tcbContext: { OPENID: 'forged-context' }, userInfo: { openId: 'forged-user' } });
+  assert.equal(result.ok, true);
+  assert.equal(result.openid, snapshot.openid);
+  assert.equal(result.user.nickName, '平台上下文字段');
+  assert.equal(db.dump('users').filter(row => row._openid === snapshot.openid).length, 1);
+  assert.equal(db.dump('users').some(row => row._openid.startsWith('forged')), false);
+});
+
 test('C24 simultaneous profile writes with one version admit exactly one cloud commit', async () => {
   const { auth, login, db } = await setupC24();
   const snapshot = auth.requireSession();
@@ -441,24 +452,25 @@ test('C24 profile works while ledger ownership is unresolved and does not claim 
   assert.equal(JSON.stringify(memory.guyuji_db_v1), previous);
 });
 
-test('C24 mine failure restores previous name, preserves avatar, and serializes clicks', async () => {
+test('C24 mine conflict preserves edited name and avatar, and serializes clicks', async () => {
   const filename = path.join(__dirname, '../pages/mine/mine.js');
   const state = { owner: 'one', messages: [], calls: 0 };
   const previous = { nickName: '旧昵称', avatarUrl: 'cloud://old/avatar' };
-  const auth = { requireSession: () => ({ openid: state.owner }), check(snapshot) { if (snapshot.openid !== state.owner) throw new Error('account_changed'); } };
+  const auth = { requireSession: () => ({ openid: state.owner }), userCache: () => ({ version: 1 }), check(snapshot) { if (snapshot.openid !== state.owner) throw new Error('account_changed'); } };
   let rejectSave;
   const sync = { profile: () => ({ ...previous }), updateProfile() { state.calls++; return new Promise((resolve, reject) => { rejectSave = reject; }); } };
   let definition;
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { Page(value) { definition = value; }, require(name) { if (name.includes('/auth')) return auth; if (name.includes('/sync')) return sync; if (name.includes('/util')) return { toast: value => state.messages.push(value) }; return {}; } }, { filename });
   const page = Object.assign({}, definition, { data: { profile: previous, avatarSrc: 'old-preview' }, setData(patch) { Object.assign(this.data, patch); }, onShow() {} });
+  page.beginProfileEdit();
   const saving = page.onNickBlur({ detail: { value: '新昵称' } });
   page.onChooseAvatar({ detail: { avatarUrl: 'wxfile://another' } });
   assert.equal(state.calls, 1);
   rejectSave(Object.assign(new Error('PROFILE_VERSION_CONFLICT'), { code: 'PROFILE_VERSION_CONFLICT' }));
   await saving;
-  assert.equal(page.data.profile.nickName, '旧昵称'); assert.equal(page.data.avatarSrc, 'old-preview');
+  assert.equal(page.data.profile.nickName, '新昵称'); assert.equal(page.data.avatarSrc, 'old-preview');
   assert.equal(page._profileSaving, false);
-  assert.match(state.messages[0], /资料已变化.*原值保留/);
+  assert.match(state.messages[0], /资料已变化.*输入保留/);
 });
 
 test('C24 rejects missing version, empty edits and invalid aliases before uploads or cache writes', async () => {

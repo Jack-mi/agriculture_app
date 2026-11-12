@@ -37,7 +37,7 @@
     </view>
   </view>
 
-  <view class="btn ghost" bindtap="add">＋ 添加账户</view>
-  <view class="btn" style="margin-top:20rpx" bindtap="save">保存账户</view>
+  <view class="btn ghost add-account" bindtap="add">＋ 添加账户</view>
+  <view class="btn save-accounts" style="margin-top:20rpx" bindtap="save">保存账户</view>
 
 </view>

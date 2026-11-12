@@ -67,6 +67,7 @@ Page({
   },
 
   onLoad(q) {
+    q = U.recordQuery(q);
     const today = U.today();
     const seasonOpts = store.seasons.all().map(s => {
       const p = store.plots.get(s.plotId) || {};
@@ -121,7 +122,7 @@ Page({
       const sameDir = (last.dir || 'out') === dir;
       const cat = q.cat || (sameDir ? last.cat : '') || C.catsFor(dir)[0].key;
       const sub = q.sub ? decodeURIComponent(q.sub) : (q.cat ? '' : (sameDir && last.cat === cat ? last.sub : ''));
-      const picked = q.seasonId ? [q.seasonId] : q.chooseSeason ? [] : (store.seasons.growing()[0] ? [store.seasons.growing()[0].id] : []);
+      const picked = q.seasonId ? [q.seasonId] : q.chooseSeason || q.recurring ? [] : (store.seasons.growing()[0] ? [store.seasons.growing()[0].id] : []);
       // 收入类型自带默认算法（卖粮=按斤×价）；支出：雇工默认按人天，带亩数则按亩
       const mode = C.catOf(cat).mode || (dir === 'out' && cat === 'labor' ? 'perDay' : (q.mu ? 'perMu' : 'fixed'));
       this.setData({
@@ -313,13 +314,13 @@ Page({
     let list, subs = [];
     if (dir === 'in') {
       const names = store.tags.income();
-      const cur = this.data.sub || (names[0] || '卖粮');
+      const cur = this.data.sub || (this.data.recurringId ? c.name : names[0] || '卖粮');
       const options = names.includes(cur) ? names : names.concat([cur]);
       const key = this._incomeIdentity && this._incomeIdentity.sub === cur ? this._incomeIdentity.cat : C.incomeKeyOf(cur);
       this.setData({
         notePh, modes: C.modesFor('in'),
         incList: options.map(n => { const k = this._incomeIdentity && this._incomeIdentity.sub === n ? this._incomeIdentity.cat : C.incomeKeyOf(n); return { name: n, key: k, icon: C.iconOf('', k), iconOn: C.iconOf('', k, 'w') }; }),
-        cat: key, catName: cur, sub: cur, catColor: C.INCOME_COLOR,
+        cat: key, catName: cur, sub: this.data.recurringId && !this.data.sub ? '' : cur, catColor: C.INCOME_COLOR,
         subIcon: C.iconOf('', key), iconOn: C.iconOf('', key, 'w'),
         cats: C.COST_CATS, subs: []
       });
@@ -328,7 +329,7 @@ Page({
     list = store.tags.cost(cat).slice();
     let sub = this.data.sub;
     if (sub && list.indexOf(sub) < 0) list.push(sub);
-    if (!sub) sub = list[0] || '';
+    if (!sub && !this.data.recurringId) sub = list[0] || '';
     this.setData({
       notePh, modes: C.modesFor('out'),
       incList: [],
@@ -377,8 +378,13 @@ Page({
         if (!r.confirm) return;
         const name = (r.content || '').trim();
         if (!name) return U.toast('请输入名称');
-        if (isIn) store.tags.addIncome(name);
-        else if (!store.tags.addCost(cat, name) && store.tags.cost(cat).indexOf(name) < 0) return U.toast('添加失败');
+        const exists = isIn ? store.tags.income().includes(name) : store.tags.cost(cat).includes(name);
+        if (!exists) {
+          try {
+            const result = store.executeBusiness('configuration.apply', { kind: isIn ? 'incomeType' : 'subtype', operation: 'create', values: isIn ? { name } : { category: cat, name } });
+            if (!result.ok) return U.toast('添加失败');
+          } catch (error) { return U.toast('添加失败，名称可能重复'); }
+        }
         if (isIn) this.setData({ sub: name, catName: name });
         else { this.setData({ sub: name }); }
         this.syncCat();
@@ -598,6 +604,10 @@ Page({
   pickMonthIdx(e) { this.setData({ 'rec.month': (+e.detail.value || 0) + 1 }); this.recView(); },
   saveRec() {
     const d = this.data;
+    if (d.recurringId || this._recurringTarget) {
+      try { this.checkRecurring(); }
+      catch (error) { return U.toast('原周期规则、账号或期次日期已变化，输入保留，请返回核对'); }
+    }
     if (!(d.total > 0)) return U.toast('先输入金额');
     if (!d.date || d.date > U.today()) return U.toast('账目日期不能晚于今天');
     const name = d.sub || d.catName || C.catOf(d.cat).name;
@@ -607,15 +617,33 @@ Page({
     this.setData({ sheet: '', recSaved: name, recLabel: '已成周期账' });
   },
   applyRecurring(id) {
-    const r = store.recurring.get(id, this.data.recurringDate || U.today());
-    if (!r) return;
+    const date = this.data.recurringDate || U.today();
+    const original = store.recurring.get(id);
+    this._recurringTarget = null;
+    if (!original || original.deletedAt) return U.toast('原周期规则不存在，请返回核对');
+    this._recurringTarget = { session: auth.requireSession(), id, date, version: store.businessDomain.version(original) };
+    const r = store.recurring.get(id, date);
     const mode = r.mode || r.calc && r.calc.mode || 'fixed';
-    const patch = { dir: r.dir, cat: r.category || r.cat, sub: r.sub, mode, field: fieldOf(mode), note: this.data.note || '', recSaved: r.name || '周期账', recLabel: '已成周期账' };
+    const patch = { recurringId: id, recurringDate: date, date, dir: r.dir, cat: r.category || r.cat, sub: r.sub || '', mode, field: fieldOf(mode), note: this.data.note || '', recSaved: r.name || '周期账', recLabel: '已成周期账' };
+    if (r.dir === 'in') this._incomeIdentity = { cat: patch.cat, sub: patch.sub || C.catOf(patch.cat).name };
     if (mode === 'fixed') patch.amountExpr = K.fromNumber(r.amount || r.calc && r.calc.amount || 0);
     else patch.priceExpr = K.fromNumber(r.unitPrice || r.calc && r.calc.unitPriceDecimal || 0);
+    if (mode === 'perMu' || mode === 'perMuPrice') {
+      const area = r.calc && r.calc.areaMuDecimal !== undefined ? r.calc.areaMuDecimal : r.calc && r.calc.mu !== undefined ? r.calc.mu : r.mu;
+      if (area !== undefined && area !== null && area !== '') Object.assign(patch, { muExpr: K.fromNumber(area), muTouched: true });
+    }
     if (r.calc && r.calc.quantityDecimal) patch[mode === 'perDay' ? 'peopleExpr' : 'qtyExpr'] = r.calc.quantityDecimal;
     if (r.accountKey || r.account) { patch.account = r.accountKey || r.account; patch.acctName = store.accounts.name(patch.account); }
     this.setData(patch);
+  },
+
+  checkRecurring() {
+    const target = this._recurringTarget, d = this.data;
+    if (!target || d.recurringId !== target.id || d.recurringDate !== target.date || d.date !== target.date) throw new Error('recurring_changed');
+    auth.check(target.session);
+    const rule = store.recurring.get(target.id);
+    if (!rule || rule.deletedAt || store.businessDomain.version(rule) !== target.version) throw new Error('recurring_changed');
+    return rule;
   },
 
   // ---------- 常用账 ----------
@@ -661,12 +689,17 @@ Page({
       title: '存为常用账', editable: true, content: d.sub || d.catName,
       success: r => {
         if (!r.confirm) return;
-        const rec = store.tags.saveTemplate({
-          name: r.content, dir: d.dir, cat: d.cat, sub: d.sub, mode: d.mode,
-          unitPrice: K.evalExpr(d.priceExpr), amount: d.mode === 'fixed' ? d.total : 0, people: K.evalExpr(d.peopleExpr),
-          qty: K.evalExpr(d.qtyExpr), mu: K.evalExpr(d.muExpr), unit: d.unit, account: d.account,
-          split: d.picked.length > 1 ? d.split : 'current', note: d.note
-        });
+        const id = U.uid('tpl');
+        let rec;
+        try {
+          const result = store.executeBusiness('configuration.apply', { kind: 'template', operation: 'create', targetId: id, values: {
+            id, name: r.content, dir: d.dir, cat: d.cat, sub: d.sub, mode: d.mode,
+            unitPrice: K.evalExpr(d.priceExpr), amount: d.mode === 'fixed' ? d.total : 0, people: K.evalExpr(d.peopleExpr),
+            qty: K.evalExpr(d.qtyExpr), mu: K.evalExpr(d.muExpr), account: d.account,
+            split: d.picked.length > 1 ? d.split : 'current', note: d.note
+          } });
+          if (result.ok) rec = store.tags.template(id);
+        } catch (error) {}
         if (!rec) return U.toast('请填写名称');
         U.toast('已存为常用账');
         this.setData({ templates: this.tplView() });
@@ -680,6 +713,10 @@ Page({
   async save(again) {
     if (this._saving || this._leaving) return;
     const d = this.data;
+    if (d.recurringId || this._recurringTarget) {
+      try { this.checkRecurring(); }
+      catch (error) { return U.toast('原周期规则、账号或期次日期已变化，输入保留，请返回核对'); }
+    }
     if (!(d.total > 0)) return U.toast('先输入金额');
     if (!d.picked.length && !(this._inactiveLedger || []).length) return U.toast('请选择种植季');
     if (d.allocErr) { this.setData({ sheet: 'alloc' }); return U.toast('分摊合计要等于总额'); }
@@ -745,7 +782,10 @@ Page({
           U.toast('草稿已修改，返回参谋核对确认');
           wx.navigateBack();
           return;
-        } else if (d.recurringId) outcome = store.executeBusiness('recurring.recordOccurrence', { ruleId: d.recurringId, occurrenceKey: domain.occurrenceKey(store.recurring.get(d.recurringId), d.recurringDate), date: d.recurringDate, costPayload: Object.assign({ id: U.uid('cost') }, payload) });
+        } else if (d.recurringId) {
+          const rule = this.checkRecurring();
+          outcome = store.executeBusiness('recurring.recordOccurrence', { ruleId: d.recurringId, occurrenceKey: domain.occurrenceKey(rule, d.recurringDate), date: d.recurringDate, costPayload: Object.assign({ id: U.uid('cost') }, payload) });
+        }
         else outcome = store.executeBusiness(d.isEdit ? 'cost.update' : 'cost.create', d.isEdit ? { id: d.id, patch: payload } : Object.assign({ id: U.uid('cost') }, payload));
         if (!outcome.ok) return U.toast(outcome.message || '保存失败，输入保留，请核对原账');
         const reference = (outcome.changes || []).find(change => change.collection === 'costs');
@@ -757,7 +797,6 @@ Page({
     }
     store.setAuditSrc('local');
     if (saved && d.recurringId) {
-      if (!store.executeBusiness || this._advisorDraft) store.recurring.fire(d.recurringId, d.recurringDate);
       if (this.getOpenerEventChannel) this.getOpenerEventChannel().emit('recurringSaved', { costId: saved.id });
     }
     // 附件联网后补传（不阻塞保存，传完回填 fileID）
@@ -790,7 +829,7 @@ Page({
   },
 
   del() {
-    try { if (store.executeBusiness) store.executeBusiness('cost.remove', { costId: this.data.id }); else store.costs.remove(this.data.id); }
+    try { store.executeBusiness('cost.remove', { costId: this.data.id }); }
     catch (error) { return U.toast('删除未完成，原账保留'); }
     U.toast('已删除，可在「我的 → 回收站」恢复');
     setTimeout(() => wx.navigateBack(), 450);

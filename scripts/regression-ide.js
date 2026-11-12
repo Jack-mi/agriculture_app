@@ -19,7 +19,7 @@ function createClient(root, signal) {
   return async (tool, flags = []) => {
     if (signal?.aborted) throw Object.assign(new Error('本轮已取消'), { code: 'CANCELLED' });
     const { runProcess } = require('./regression');
-    const result = await runProcess({ root, command: 'wechatide', args: ['-c', 'codex', tool, '--project', root, ...flags, '--token', token], timeoutMs: 30000, signal });
+    const result = await runProcess({ root, command: 'wechatide', args: ['-c', 'codex', tool, '--project', root, ...flags, '--token', token], timeoutMs: 30000, signal, redactOutput: false });
     if (result.cancelled) throw Object.assign(new Error('本轮已取消'), { code: 'CANCELLED' });
     const output = result.output;
     if (!output.includes('{')) throw Object.assign(new Error('微信工具调用未完成: ' + tool + '；不自动重复任务'), { code: 'TOOL_FAILURE' });
@@ -43,7 +43,8 @@ async function runtimeIdentity(client) {
 async function waitPage(client, expected, signal, { attempts = 12, intervalMs = 500, timeoutMs = 15000, record = null, readyFields = [], expectedData = {} } = {}) {
   let observed, recovered = false;
   const deadline = Date.now() + timeoutMs;
-  const source = 'function(){const page=getCurrentPages().slice(-1)[0];return page?{path:page.route,data:page.data}:null;}';
+  const fields = [...new Set(readyFields.concat(Object.keys(expectedData), record ? [record.key] : []))];
+  const source = 'function(){const page=getCurrentPages().slice(-1)[0];if(!page)return null;const data={};for(const field of ' + JSON.stringify(fields) + '){const parts=field.split(".");let target=data;for(const part of parts.slice(0,-1))target=target[part]||(target[part]={});target[parts[parts.length-1]]=parts.reduce((value,key)=>value&&value[key],page.data);}return {path:page.route,data};}';
   for (let attempt = 0; attempt < attempts && Date.now() < deadline; attempt++) {
     if (signal?.aborted) throw Object.assign(new Error('本轮已取消'), { code: 'CANCELLED' });
     try { observed = await evaluate(client, source); }

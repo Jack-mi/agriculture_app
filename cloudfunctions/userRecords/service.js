@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const auth = require('./auth');
 const { AsyncLocalStorage } = require('async_hooks');
 const { createBusiness } = require('./business');
-const { createCommands } = require('./business-command');
+const { createCommands, operationTargets, runTransaction } = require('./business-command');
 const errorInfo = require('./error-info');
 const DIAGNOSTIC_RETENTION_MS = 14 * 86400000;
 
@@ -15,7 +15,7 @@ const TYPES = ['', 'plot', 'plots', 'season', 'seasons', 'cost', 'costs', 'log',
 const ACTION_TYPES = ['plot.create', 'plot.update', 'plot.remove', 'plot.locate', 'season.create', 'season.harvest', 'season.remove', 'season.variety', 'season.update', 'task.create', 'task.update', 'task.dismiss', 'task.complete', 'log.create', 'log.update', 'log.remove', 'cost.create', 'cost.remove', 'debt.settle', 'recurring.create', 'stock.adjust', 'tag.cost', 'tag.income', 'tag.log', 'weather.set', 'stage.calibrate', 'memory.add', 'memory.remove'];
 ACTION_TYPES.push('cost.update');
 ACTION_TYPES.push(...Object.keys(require('./business-domain').AI_COMMAND_SCHEMAS));
-const CARD_KEYS = ['id', 'type', 'tag', 'tagCls', 'title', 'rows', 'warn', 'ok', 'state', 'reqId', 'actionId', 'payload', 'draftVersion', 'draftHash', 'scopeDigest'];
+const CARD_KEYS = ['id', 'type', 'canonicalCommand', 'tag', 'tagCls', 'title', 'rows', 'warn', 'ok', 'state', 'reqId', 'actionId', 'payload', 'draftVersion', 'draftHash', 'scopeDigest'];
 const PAYLOAD_KEYS = ['plotId', 'seasonId', 'seasonIds', 'taskId', 'logId', 'costId', 'id', 'name', 'area', 'address', 'crop', 'sowDate', 'variety', 'seedRate', 'tillage', 'date', 'yieldJin', 'note', 'dir', 'cat', 'sub', 'allocations', 'calc', 'split', 'account', 'debt', 'title', 'dueStart', 'dueEnd', 'ops', 'source', 'why', 'steps', 'ref', 'matType', 'target', 'key', 'reason', 'remember', 'text', 'machine', 'materials', 'areaMu', 'amount', 'freq', 'day', 'month', 'unit', 'qty', 'price', 't', 'p', 'wind', 'stage', 'actionId', 'reqId'];
 const SAFE_NESTED_KEYS = new Set(PAYLOAD_KEYS.concat(['type', 'mode', 'unitPrice', 'mu', 'people', 'rate', 'party', 'dueDate', 'settled', 'paidAmount', 'old', 'now']));
 ['phase', 'stockChoice', 'baseUnit'].forEach(field => SAFE_NESTED_KEYS.add(field));
@@ -30,13 +30,16 @@ function id(value, fallback) {
 }
 function key(openid, value) { return crypto.createHash('sha256').update(openid + '\0' + value).digest('hex'); }
 function writable(record) { const data = JSON.parse(JSON.stringify(record)); delete data._id; return data; }
-function expectedTargets(draft, actionId) {
+function expectedTargets(draft, actionId, snapshot, today) {
+  if (draft.canonicalCommand === true) return operationTargets(require('./business-domain').actionOperations(draft, snapshot, today));
   const payload = draft.payload || draft;
   const type = draft.type;
   if (require('./business-domain').AI_COMMAND_SCHEMAS[type]) {
-    if (type.startsWith('stock.') || type.startsWith('recurring.') || type === 'accounts.update') return [{ entityType: 'tags', entityId: 'tags' }];
+    if (type.startsWith('stock.') || type.startsWith('recurring.') || ['accounts.update', 'configuration.apply'].includes(type)) return [{ entityType: 'tags', entityId: 'tags' }];
     if (type === 'budget.set') return [{ entityType: 'season', entityId: payload.seasonId }];
-    if (type === 'weather.reset') return [{ entityType: 'plot', entityId: payload.plotId }];
+    if (type === 'weather.reset' || type === 'weather.correct') return [{ entityType: 'plot', entityId: payload.plotId }];
+    if (type === 'harvest.upsert') return [{ entityType: 'season', entityId: payload.seasonId || payload.rows && payload.rows[0] && payload.rows[0].seasonId }];
+    if (type === 'grainSale.update') return [{ entityType: 'cost', entityId: payload.costId }];
     if (type === 'task.reopen') return [{ entityType: 'task', entityId: payload.taskId }];
     if (type === 'memory.update') return [{ entityType: 'memory', entityId: payload.memoryId }];
   }
@@ -72,14 +75,14 @@ function card(value) {
   const result = {};
   CARD_KEYS.forEach(field => {
     if (value[field] === undefined) return;
-    if (field === 'payload' && require('./business-domain').AI_COMMAND_SCHEMAS[value.type]) {
+    if (field === 'payload' && value.canonicalCommand === true && require('./business-domain').AI_COMMAND_SCHEMAS[value.type]) {
       const domain = require('./business-domain');
       if (!domain.schemaMatches(value.payload, { type: 'object', properties: domain.AI_COMMAND_SCHEMAS[value.type], required: domain.AI_COMMAND_REQUIRED[value.type], additionalProperties: false })) fail('badargs');
       result.payload = JSON.parse(JSON.stringify(value.payload));
     } else if (field === 'payload') result.payload = safeNested(value.payload, 0);
     else if (field === 'rows') result.rows = safeNested(value.rows, 0);
     else if (field === 'draftVersion') { if (!Number.isSafeInteger(value.draftVersion) || value.draftVersion < 1) fail('badargs'); result.draftVersion = value.draftVersion; }
-    else if (field === 'ok' && typeof value[field] === 'boolean') result.ok = value.ok;
+    else if (['ok', 'canonicalCommand'].includes(field) && typeof value[field] === 'boolean') result[field] = value[field];
     else result[field] = text(value[field], field === 'title' || field === 'warn' ? 8000 : 200);
   });
   return result;
@@ -123,9 +126,11 @@ function messageRecord(value) {
     result.interaction = normalized;
   }
   if (Array.isArray(value.evidenceRefs)) result.evidenceRefs = value.evidenceRefs.slice(0, 30).map(reference => {
-    if (!reference || !['plot', 'season', 'weather', 'kb', 'cost'].includes(reference.kind)) fail('badargs');
-    return { kind: reference.kind, id: id(reference.id), label: text(reference.label, 120), fields: Array.isArray(reference.fields) ? reference.fields.slice(0, 12).map(field => text(field, 40)) : [], updatedAt: Number.isFinite(reference.updatedAt) ? reference.updatedAt : 0, source: ['local_snapshot', 'local_pending_upload', 'cloud'].includes(reference.source) ? reference.source : 'cloud' };
+    if (!reference || !['plot', 'season', 'weather', 'kb', 'cost', 'log', 'task', 'memory', 'tags'].includes(reference.kind)) fail('badargs');
+    if (reference.version !== undefined && !/^[a-f0-9]{16}$/.test(reference.version)) fail('badargs');
+    return { kind: reference.kind, id: id(reference.id), label: text(reference.label, 120), fields: Array.isArray(reference.fields) ? reference.fields.slice(0, 12).map(field => text(field, 40)) : [], updatedAt: Number.isFinite(reference.updatedAt) ? reference.updatedAt : 0, source: ['local_snapshot', 'local_pending_upload', 'cloud'].includes(reference.source) ? reference.source : 'cloud', ...(reference.version ? { version: reference.version } : {}) };
   });
+  if (Array.isArray(value.prompts)) result.prompts = value.prompts.slice(0, 3).map(prompt => text(prompt, 40)).filter(Boolean);
   if (value.model) result.model = text(value.model, 100);
   if (value.status) result.status = id(value.status);
   return result;
@@ -153,15 +158,16 @@ function createService(db, clock, storage) {
           while (true) {
             const page = await target.limit(50).get();
             if (!page.data.length) break;
-            for (const item of page.data) await raw.runTransaction(async txn => {
+            for (const item of page.data) removed += await runTransaction(raw, async txn => {
               await auth.touch(txn, session.openid, session.event);
               const fresh = await auth.read(txn, name, item._id);
-              if (fresh && fresh._openid === session.openid) { await txn.collection(name).doc(item._id).remove(); removed++; }
+              if (fresh && fresh._openid === session.openid) { await txn.collection(name).doc(item._id).remove(); return 1; }
+              return 0;
             });
           }
           return { stats: { removed } };
         }
-        return raw.runTransaction(async txn => {
+        return runTransaction(raw, async txn => {
           await auth.touch(txn, session.openid, session.event);
           let destination = txn.collection(name);
           steps.forEach(([step, values]) => { destination = destination[step](...values); });
@@ -182,19 +188,11 @@ function createService(db, clock, storage) {
     catch (error) { if (error.errCode === -502005 || error.code === 'DOCUMENT_NOT_FOUND' || /document.*(?:not exist|not found)/i.test(error.message || '')) return null; throw error; }
   }
   async function transaction(callback) {
-    for (let attempt = 0; ; attempt++) {
-      try { return await db.runTransaction(async txn => {
-        const session = context.getStore();
-        if (session) await auth.touch(txn, session.openid, session.event);
-        return callback(txn);
-      }); }
-      catch (error) {
-        const conflict = [error.code, error.errCode, error.message, error.errMsg].some(value => /DATABASE_TRANSACTION_CONFLICT|TransactionConflict/i.test(String(value || '')));
-        if (!conflict || attempt >= 2) throw error;
-        // SDK-wrapped commit conflicts can bypass its built-in retry.
-        await new Promise(resolve => setTimeout(resolve, 50 * (attempt + 1)));
-      }
-    }
+    return runTransaction(raw, async txn => {
+      const session = context.getStore();
+      if (session) await auth.touch(txn, session.openid, session.event);
+      return callback(txn);
+    });
   }
   function order(timestamp, docId) { return String(timestamp).padStart(16, '0') + ':' + docId; }
   async function page(col, openid, event, extra) {
@@ -347,12 +345,13 @@ function createService(db, clock, storage) {
         }
         const priorState = draft.state === 'done' ? 'completed' : draft.state === 'no' || draft.state === 'edit' ? 'rejected' : '';
         if (event.claimToken && (typeof event.claimToken !== 'string' || !/^[a-zA-Z0-9_-]{24,100}$/.test(event.claimToken))) fail('badargs');
-        record = { _openid: openid, actionId, reqId, cardId, threadKey, actionType: draft.type, draft, expectedTargets: expectedTargets(draft, actionId), status: priorState || (operation === 'rejectAction' ? 'rejected' : 'claimed'), claimedAt: now(), targets: [], claimToken: event.claimToken || crypto.randomBytes(24).toString('hex'), version: '1' };
+        record = { _openid: openid, actionId, reqId, cardId, threadKey, actionType: draft.type, draft, status: priorState || (operation === 'rejectAction' ? 'rejected' : 'claimed'), claimedAt: now(), targets: [], claimToken: event.claimToken || crypto.randomBytes(24).toString('hex'), version: '1' };
         record.scopeRange = scopeRange || { filter: {}, q: '', version: 1 };
         record.scopeDigest = scopeDigest || require('./business-domain').fingerprint(record.scopeRange);
         const snapshot = (await require('./business-command').readSnapshot(txn, openid, db.command)).snapshot;
         const today = new Date(now() + 8 * 3600000).toISOString().slice(0, 10);
         record.canonicalDraft = require('./business-domain').actionCard(draft, snapshot, today);
+        record.expectedTargets = expectedTargets(record.canonicalDraft.canonicalCommand ? record.canonicalDraft : draft, actionId, snapshot, today);
         record.draftVersion = 1;
         if (!['plot.locate', 'plot.remove'].includes(record.actionType)) record.draftHash = require('./business-domain').actionBinding(require('./business-domain').actionOperations(record.canonicalDraft, snapshot, today));
         if (!['plot.locate', 'plot.remove'].includes(record.actionType)) record.draftMetadata = require('./business-domain').draftMetadata(record.canonicalDraft, snapshot, today);
@@ -518,7 +517,7 @@ function createService(db, clock, storage) {
   }
   async function authenticatedDispatch(openid, event) {
     await auth.verify(db, openid, event);
-    if (['applyBusinessCommand', 'getBusinessCommand', 'prepareBusinessAction', 'reviseBusinessDraft', 'beginBusinessAction', 'markBusinessLocalSaved', 'cancelBusinessAction'].includes(event.action)) return commands.dispatch(openid, event);
+    if (['applyBusinessCommand', 'getBusinessCommand', 'getBusinessReview', 'prepareBusinessAction', 'reviseBusinessDraft', 'beginBusinessAction', 'markBusinessLocalSaved', 'cancelBusinessAction'].includes(event.action)) return commands.dispatch(openid, event);
     if (['readBusiness', 'writeBusiness', 'listBusiness', 'registerSubscriptions', 'prepareFile', 'commitFile', 'getFileURLs'].includes(event.action)) return business.dispatch(openid, event);
     return context.run({ openid, event }, async () => {
       const result = await dispatch(openid, event);

@@ -3,6 +3,7 @@ const store = require('../../utils/store.js');
 const advisor = require('../../utils/advisor.js');
 const growth = require('../../utils/growth.js');
 const C = require('../../utils/const.js');
+const U = require('../../utils/util.js');
 
 const NAME = { rain: '连阴雨', frost: '降温霜冻', wind: '大风', dryHotWind: '干热风' };
 const IMPACT = {
@@ -17,6 +18,7 @@ Page({
   data: { a: null, plots: [], seasonId: '', sourceDate: '' },
   onLoad(q) {
     const key = decodeURIComponent(q.key || '');
+    q = U.recordQuery(q);
     this.setData({ seasonId: q.seasonId || '' });
     const v = advisor.today();
     const a = key ? v.alerts.find(x => x.key === key) : v.alerts[0];

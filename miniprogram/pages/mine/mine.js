@@ -19,9 +19,15 @@ function ago(ts) {
 }
 
 Page({
-  data: { sync: { state: '', ok: false }, profile: { nickName: '', avatarUrl: '' }, avatarSrc: '', avatarState: '', login: { state: '', ok: false }, accountLifecycle: { status: 'active' }, subState: '', localPreview: null, syncing: false, statusExpanded: false, statusRows: [], capabilityExpanded: false },
+  data: { sync: { state: '', ok: false }, profile: { nickName: '', avatarUrl: '' }, profileSaving: false, avatarSrc: '', avatarState: '', login: { state: '', ok: false }, accountLifecycle: { status: 'active' }, subState: '', localPreview: null, syncing: false },
 
   onShow() {
+    this._profileClosed = false;
+    this._profileVisible = true;
+    if (this._profileTarget) {
+      try { auth.check(this._profileTarget.session); }
+      catch (error) { this._profileTarget = null; this._profileDraft = null; this._profileSave = null; this._profileSaving = false; }
+    }
     if (!this._unsubscribeAuth) this._unsubscribeAuth = auth.subscribe(() => this.onShow());
     const gd = (getApp() || {}).globalData || {};
     const details = sync.status();
@@ -35,16 +41,6 @@ Page({
     const storageError = details.storageError || !!wx.getStorageSync('guyuji_storage_err');
     const subscriptions = sync.subscriptionStatus();
     const display = dataStatus.describe({ ...details, enabled: details.enabled, loggedIn: auth.isAuthenticated(), online: session.online, storageError, chatPending: conversation.pending, chatError: conversation.error, activityPending: events.pending, activityError: events.error, subscriptionPending: subscriptions.pending });
-    const statusRows = [
-      { key: 'local', label: '本机保存', value: storageError ? '保存失败；不要清缓存' : '本机数据保留，云端状态另行核对' },
-      { key: 'pending', label: '业务记录待上传', value: (details.pending || 0) + ' 项' },
-      { key: 'attachments', label: '附件', value: (details.attachments || 0) + ' 项待传 · ' + (details.attachmentFailed || 0) + ' 项失败' },
-      { key: 'chat', label: '对话历史', value: (conversation.pending || 0) + ' 项待传' + (conversation.error ? ' · 上传失败，可重试' : '') },
-      { key: 'activity', label: '使用记录', value: (events.pending || 0) + ' 项待传' + (events.error ? ' · 上传失败，可重试' : '') },
-      { key: 'subscriptions', label: '提醒授权', value: (subscriptions.pending || 0) + ' 项待登记；自动推送未开启' },
-      { key: 'failure', label: '失败 / 冲突', value: (details.failed || 0) + ' 项失败队列 · ' + (details.dead || 0) + ' 项需处理 · ' + (details.conflicts || 0) + ' 项数据冲突 · ' + (details.commandConflicts || 0) + ' 项命令冲突' + (details.pullError ? ' · 云端数据未拉全' : '') },
-      { key: 'last', label: '上次云端同步', value: syncedAt ? ago(syncedAt) : '尚无完整同步回执' }
-    ];
     const ok = display.ok && !details.commandConflicts;
     const state = details.commandConflicts ? details.commandConflicts + ' 项操作冲突，原记录与回执保留' : display.state + (ok && syncedAt ? ' · ' + ago(syncedAt) : '');
     if (session.status === 'logged_out') this._loggingIn = false;
@@ -59,63 +55,36 @@ Page({
     const sb = submsg.credits();
     const subState = '剩 ' + (sb.weather || 0) + ' 条天气 · ' + (sb.alert || 0) + ' 条预警 · ' + (sb.task || 0) + ' 条任务提醒；自动推送暂未开启' + (sync.subscriptionStatus().pending ? '；授权待登记' : '');
     this.setData({
-      sync: { state, ok }, login, accountLifecycle, profile: sync.profile(), subState, statusRows: auth.isAuthenticated() ? statusRows : [], canUse: auth.isAuthenticated(), localSources: auth.isAuthenticated() ? store.localSources() : []
+      sync: { state, ok }, login, accountLifecycle, profile: Object.assign({}, sync.profile(), this._profileDraft && this._profileDraft.nickname !== undefined ? { nickName: this._profileDraft.nickname } : {}), profileSaving: !!this._profileSaving, subState, canUse: auth.isAuthenticated(), localSources: auth.isAuthenticated() ? store.localSources() : []
     });
     const avatarGeneration = this._avatarGeneration = (this._avatarGeneration || 0) + 1;
-    const avatar = this.data.profile.avatarUrl;
-    this.setData({ avatarSrc: avatar && !avatar.startsWith('cloud://') ? avatar : '', avatarState: avatar && avatar.startsWith('cloud://') ? '头像加载中' : '' });
+    const avatar = this._profileDraft && this._profileDraft.avatarUrl || this.data.profile.avatarUrl;
+    this.setData({ avatarSrc: avatar && !avatar.startsWith('cloud://') ? avatar : '', avatarState: this._profileDraft && this._profileDraft.avatarUrl && !this._profileSaving ? '头像未保存，点此重试' : avatar && avatar.startsWith('cloud://') ? '头像加载中' : '' });
     if (avatar && avatar.startsWith('cloud://') && auth.isAuthenticated()) this.loadAvatar(avatar, avatarGeneration);
     if (!login.ok && auth.consumeLoginRequest()) this.relogin();
   },
 
-  onUnload() { this._avatarGeneration++; if (this._unsubscribeAuth) this._unsubscribeAuth(); },
+  onHide() { this._profileVisible = false; this._avatarGeneration++; },
+  onUnload() { this._profileClosed = true; this._profileVisible = false; this._profileSave = null; this._profileSaving = false; this._profileTarget = null; this._profileDraft = null; this._avatarGeneration++; if (this._unsubscribeAuth) this._unsubscribeAuth(); },
 
   async loadAvatar(fileID, generation) {
     const snapshot = auth.requireSession();
     try {
       const urls = await sync.fileURLs([fileID]);
       auth.check(snapshot);
-      if (generation !== this._avatarGeneration) return;
+      if (this._profileClosed || generation !== this._avatarGeneration) return;
       if (!urls[fileID]) throw auth.error('storage');
       this.setData({ avatarSrc: urls[fileID], avatarState: '' });
     } catch (error) {
       try { auth.check(snapshot); } catch (ignored) { return; }
-      if (generation === this._avatarGeneration) this.setData({ avatarSrc: '', avatarState: '头像加载失败，点此重试' });
+      if (!this._profileClosed && generation === this._avatarGeneration) this.setData({ avatarSrc: '', avatarState: '头像加载失败，点此重试' });
     }
   },
   onAvatarError(e) { if (e.currentTarget.dataset.src === this.data.avatarSrc) this.setData({ avatarSrc: '', avatarState: '头像加载失败，点此重试' }); },
-  retryAvatar() { this.onShow(); },
-  toggleDataStatus() { this.setData({ statusExpanded: !this.data.statusExpanded }); },
-  toggleCapabilities() { this.setData({ capabilityExpanded: !this.data.capabilityExpanded }); },
+  retryAvatar() { if (this._profileDraft && this._profileDraft.avatarUrl && this._profileTarget) return this.saveProfile(this._profileDraft, '头像'); this.onShow(); },
+  goAdvisorSettings() { wx.navigateTo({ url: '/pages/advisor-settings/advisor-settings' }); },
   goProfile() { wx.navigateTo({ url: '/pages/profile-setup/profile-setup' }); },
   goTrash() { wx.navigateTo({ url: '/pages/trash/trash' }); },
-  goHistory() { wx.navigateTo({ url: '/pages/chat/chat?history=1' }); },
-  viewMemory() { this.setData({ memoryOpen: !this.data.memoryOpen, memoryRows: store.memory.all().map(item => ({ id: item.id, text: item.userText || item.text || item.title || item.reason || '已保存的参谋记忆', scope: item.scope || item.plotId || '当前账号' })) }); },
-  forgetMemory(e) {
-    const id = e.currentTarget.dataset.id;
-    wx.showModal({ title: '删除这条参谋记忆', content: '不会删除账目、农事或会话。', confirmText: '删除', success: result => {
-      if (!result.confirm) return;
-      try {
-        const outcome = store.executeBusiness('memory.forget', { memoryId: id });
-        if (!outcome.ok) return U.toast('未删除，请重试');
-        this.setData({ memoryRows: this.data.memoryRows.filter(item => item.id !== id) });
-      } catch (error) { U.toast('未删除，原记忆保留'); }
-    } });
-  },
-  editMemory(e) {
-    const id = e.currentTarget.dataset.id;
-    const original = store.memory.get(id);
-    if (!original) return;
-    wx.showModal({ title: '修改明确记忆', editable: true, content: original.userText || original.text || '', confirmText: '保存', success: result => {
-      if (!result.confirm || !(result.content || '').trim()) return;
-      try {
-        const outcome = store.executeBusiness('memory.update', { memoryId: id, userText: result.content.trim(), sourceMessageId: original.sourceMessageId || 'manual:' + id });
-        if (!outcome.ok) return U.toast('记忆未保存，原值保留');
-        this.setData({ memoryRows: this.data.memoryRows.map(item => item.id === id ? Object.assign({}, item, { text: result.content.trim() }) : item) });
-      } catch (error) { U.toast('记忆未保存，原值保留'); }
-    } });
-  },
-
   relogin() {
     if (this.data.login.ok || this._loggingIn) return;
     this._loggingIn = true;
@@ -170,33 +139,63 @@ Page({
     });
   },
 
+  beginProfileEdit() {
+    if (this._profileSaving || this._profileClosed) return;
+    this._profileTarget = { session: auth.requireSession(), profileVersion: auth.userCache().version };
+  },
+  onNickInput(e) {
+    if (this._profileSaving || this._profileClosed || !this._profileTarget) return;
+    try { auth.check(this._profileTarget.session); }
+    catch (error) { return; }
+    this._profileDraft = { nickname: e.detail.value || '' };
+    this.setData({ profile: Object.assign({}, this.data.profile, { nickName: this._profileDraft.nickname }) });
+  },
   onChooseAvatar(e) {
-    if (this._profileSaving) return;
+    if (this._profileSaving || this._profileClosed || !this._profileTarget) return;
     const avatarUrl = e.detail.avatarUrl;
+    if (!avatarUrl) return;
+    this._avatarGeneration = (this._avatarGeneration || 0) + 1;
     return this.saveProfile({ avatarUrl }, '头像');
   },
 
   onNickBlur(e) {
     const nickName = (e.detail.value || '').trim();
-    if (this._profileSaving) { this.setData({ profile: sync.profile() }); return; }
-    if (nickName === this.data.profile.nickName) return;
+    if (this._profileSaving || this._profileClosed || !this._profileTarget) return;
+    if (nickName === sync.profile().nickName) return;
     return this.saveProfile({ nickname: nickName }, '昵称');
   },
   async saveProfile(patch, label) {
-    const snapshot = auth.requireSession();
-    this._profileSaving = true;
+    if (this._profileSaving || this._profileClosed) return;
+    const target = this._profileTarget;
     try {
-      const result = await sync.updateProfile(patch);
-      auth.check(snapshot);
-      this.onShow();
-      U.toast(result.cloudStatus === 'unchanged' ? label + '未变更' : label + '已存云端和本机', 'success');
+      auth.check(target.session);
+      if (!Number.isSafeInteger(target.profileVersion) || target.profileVersion < 1 || auth.userCache().version !== target.profileVersion) throw Object.assign(new Error('PROFILE_VERSION_CONFLICT'), { code: 'PROFILE_VERSION_CONFLICT' });
     } catch (error) {
-      try { auth.check(snapshot); } catch (changed) { return; }
-      this.setData({ profile: sync.profile() });
-      if (error.code === 'PROFILE_VERSION_CONFLICT') U.toast('资料已变化，原值保留，请刷新后核对');
+      if (error.code === 'PROFILE_VERSION_CONFLICT') U.toast('资料已变化，输入保留，请刷新后核对');
+      return;
+    }
+    this._profileDraft = Object.assign({}, patch);
+    if (patch.nickname !== undefined) this.setData({ profile: Object.assign({}, this.data.profile, { nickName: patch.nickname }) });
+    if (patch.avatarUrl) this.setData({ avatarSrc: patch.avatarUrl, avatarState: '' });
+    const saving = this._profileSave = { target };
+    this._profileSaving = true;
+    this.setData({ profileSaving: true });
+    try {
+      const result = await sync.updateProfile(Object.assign({}, patch, { profileVersion: target.profileVersion }));
+      auth.check(target.session);
+      if (this._profileClosed || this._profileSave !== saving) return;
+      this._profileDraft = null; this._profileTarget = null;
+      if (this._profileVisible !== false) { this.onShow(); U.toast(result.cloudStatus === 'unchanged' ? label + '未变更' : label + '已存云端和本机', 'success'); }
+    } catch (error) {
+      try { auth.check(target.session); } catch (changed) { return; }
+      if (this._profileClosed || this._profileSave !== saving || this._profileVisible === false) return;
+      if (patch.avatarUrl) this.setData({ avatarState: '头像未保存，点此重试' });
+      if (error.code === 'PROFILE_VERSION_CONFLICT') U.toast('资料已变化，输入保留，请刷新后核对');
       else if (error.cloudStatus === 'saved') U.toast('云端已保存，本机回读失败，请重试加载');
-      else U.toast(label + '保存未完成，旧值保留，请重试');
-    } finally { this._profileSaving = false; }
+      else U.toast(label + '保存未完成，输入与旧资料保留，请重试');
+    } finally {
+      if (this._profileSave === saving) { this._profileSave = null; this._profileSaving = false; if (!this._profileClosed) this.setData({ profileSaving: false }); }
+    }
   },
 
   syncNow() {
@@ -221,7 +220,7 @@ Page({
   },
   reviewCommandConflicts() {
     const pending = store.business.pending().filter(entry => entry.status === 'conflict');
-    this.setData({ commandConflictRows: pending.map(entry => ({ id: entry.command.commandId, type: entry.command.commandType, error: entry.error || '版本冲突', targets: (entry.receipt && entry.receipt.affectedRecordIds || []).join('、') })), statusExpanded: true });
+    this.setData({ commandConflictRows: pending.map(entry => ({ id: entry.command.commandId })) });
     U.toast('冲突原件保留；先核对记录，不自动重放');
     return sync.pull().then(() => this.resolveSyncConflict()).catch(() => U.toast('最新云记录未拉全，原版本保留，请重试'));
   },

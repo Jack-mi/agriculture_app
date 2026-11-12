@@ -10,7 +10,7 @@ const TOOL_TEXT = {
   query_costs: '翻了账本', query_summary: '翻了账本',
   query_debts: '查了欠款', query_accounts: '看了账户余额',
   query_stock: '查了库存', query_budget: '对了预算',
-  query_recurring: '查了周期账', query_templates: '查了常用账',
+  query_recurring: '查了周期账', query_templates: '查了常用账', read_record: '核对了原记录', query_finance: '查了财务报表', query_stock_movements: '查了原库存流水',
   query_logs: '翻了农事记录', query_tasks: '看了待办',
   query_plots: '看了地块和种植季', query_seasons: '看了地块和种植季',
   query_weather: '看了天气', weather_forecast: '看了天气',

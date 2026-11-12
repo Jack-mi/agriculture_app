@@ -44,6 +44,29 @@ test('首页 JS 改待办只选首页和编译，不误扩大到云 / AI / 真�
   assert.equal(result.localRequired, true);
 }));
 
+test('dev selects transitive dependent tests while frozen candidate retains the full suite', () => fixture(({ root, put }) => {
+  put('miniprogram/tests/home-only.test.js', "require('../pages/index/index'); require('node:test')('home',()=>{});");
+  put('miniprogram/tests/report-only.test.js', "require('../pages/report/report'); require('node:test')('report',()=>{});");
+  const baseline = captureManifest(root).manifest;
+  put('miniprogram/pages/index/index.js', 'Page({ todos: [1] });');
+  const current = captureManifest(root);
+  const dev = buildPlan({ ...current, baseline, mode: 'dev' });
+  assert.ok(dev.localTestFiles.includes('miniprogram/tests/home-only.test.js'));
+  assert.equal(dev.localTestFiles.includes('miniprogram/tests/report-only.test.js'), false);
+  assert.match(dev.localTestReason, /dev仅执行/);
+  const candidate = buildPlan({ ...current, baseline, mode: 'candidate' });
+  assert.ok(candidate.localTestFiles.includes('miniprogram/tests/home-only.test.js'));
+  assert.ok(candidate.localTestFiles.includes('miniprogram/tests/report-only.test.js'));
+}));
+
+test('dev expands when dependency resolution cannot justify a selective test set', () => fixture(({ root, put }) => {
+  const baseline = captureManifest(root).manifest;
+  put('scripts/new-contract.js', 'module.exports = 1;');
+  const dev = buildPlan({ ...captureManifest(root), baseline, mode: 'dev' });
+  assert.deepEqual(dev.localTestFiles, ['miniprogram/tests/existing.test.js']);
+  assert.match(dev.localTestReason, /保守执行全量/);
+}));
+
 test('首页模板 / 安全区变化保留手机专项说明但不作为必验门禁', () => fixture(({ put, plan }) => {
   put('miniprogram/pages/index/index.wxml', '<view class="safe-area">待办</view>');
   const result = plan();
@@ -243,6 +266,14 @@ test('独立本地任务实际并发，失败 / 超时 / 取消保留真实状�
   assert.equal(cancelled.status, 'failed');assert.equal(cancelled.cancelled, true);
 }));
 
+test('structured IDE JSON keeps split UTF-8 and escaped fields intact before presentation redaction', async () => {
+  const program = `const b=Buffer.from(JSON.stringify({value:'中文',sessionToken:'private-fixture'}));process.stdout.write(b.subarray(0,11));setTimeout(()=>process.stdout.write(b.subarray(11)),5);`;
+  const raw = await runProcess({ root: process.cwd(), command: process.execPath, args: ['-e', program], redactOutput: false });
+  assert.deepEqual(JSON.parse(raw.output), { value: '中文', sessionToken: 'private-fixture' });
+  const normal = await runProcess({ root: process.cwd(), command: process.execPath, args: ['-e', 'process.stdout.write("token=private-fixture")'] });
+  assert.doesNotMatch(normal.output, /private-fixture/);
+});
+
 test('本地全绿但真实验收 blocked 不能提审；dev 和文档通过也不代表完整目标完成', () => fixture(({ root, put, plan }) => {
   put('miniprogram/pages/index/index.js', 'Page({ todos: [1] });');
   const current = captureManifest(root).manifest;
@@ -315,7 +346,8 @@ test('手机专项在full中明确不执行，旧必验缺口不继承且不抹�
   assert.equal(receipt.gates.G3, 'passed');
   assert.equal(receipt.status, 'passed');
   assert.equal(receipt.inheritedPending.length, 0);
-  assert.equal(receipt.acceptance.complete, true);
+  assert.equal(receipt.acceptance.selectedContractsComplete, true);
+  assert.equal(receipt.acceptance.complete, false);
   const failed = finishReceipt({ ...result, scenarios: result.scenarios.map(item => item.id === 'business-chain' ? { ...item, status: 'failed' } : item) }, current.manifest, current.manifest, [{ status: 'passed' }]);
   assert.equal(failed.status, 'failed');
   assert.ok(failed.acceptance.pending.includes('business-chain'));
@@ -348,6 +380,11 @@ test('CLI 禁止任意执行 / 隐式上传；日志脱敏；设计脚本语法�
   assert.throws(() => parseArgs(['--ide', '--run']), /只用于/);
   assert.throws(() => parseArgs(['--ide', '--mode', 'candidate', '--plan']), /只用于/);
   assert.equal(parseArgs(['--ide', '--mode', 'candidate', '--run']).ide, true);
+  assert.throws(() => parseArgs(['--business', '--mode', 'candidate', '--run', '--ide']), /--business 必须/);
+  assert.equal(parseArgs(['--business', '--mode', 'full', '--run', '--ide']).business, true);
+  assert.equal(parseArgs(['--business', '--business-evidence', '/tmp/evidence.json', '--mode', 'full', '--run', '--ide']).businessEvidence, '/tmp/evidence.json');
+  assert.throws(() => parseArgs(['--business-evidence', '/tmp/evidence.json', '--mode', 'full', '--run', '--ide']), /--business-evidence 必须/);
+  assert.throws(() => parseArgs(['--business', '--business', '--mode', 'full', '--run', '--ide']), /--business 只能指定一次/);
   assert.doesNotMatch(redact('Bearer SECRET api_key=SECRET https://example.com/?token=SECRET'), /SECRET/);
   put('docs/design.html', '<html><script>const = ;</script></html>');
   assert.equal(validateDocuments(root, ['docs/design.html']).status, 'failed');
@@ -633,7 +670,11 @@ test('必需契约及验证证据齐全能收敛完成，但不隐式授权发�
   const result = plan();
   result.scenarios = result.scenarios.map(item => item.required ? { ...item, status: 'passed', evidenceVerified: true } : item);
   const receipt = finishReceipt(result, baseline, baseline, [{ status: 'passed' }]);
-  assert.equal(receipt.acceptance.complete, true);
+  assert.equal(receipt.acceptance.selectedContractsComplete, true);
+  assert.equal(receipt.acceptance.complete, false);
+  const full = finishReceipt({ ...result, capabilityAcceptance: { ok: true, total: 59, verified: 59 } }, baseline, baseline, [{ status: 'passed' }]);
+  assert.equal(full.acceptance.complete, true);
+  assert.equal(full.acceptance.releaseAllowed, false);
   assert.equal(receipt.acceptance.releaseAllowed, false);
   assert.equal(receipt.release.upload, 'not_started');
   assert.equal(receipt.release.publish, 'not_started');

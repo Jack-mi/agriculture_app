@@ -9,7 +9,7 @@ let pulling = null;
 let flushingOwner = '';
 let pullingOwner = '';
 const COLS = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'weather', 'tags'];
-const HARD_DEL_COLS = ['plots', 'seasons', 'tasks', 'memory'];
+const HARD_DEL_COLS = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory'];
 const OPENID_KEY = 'guyuji_openid';
 const PROFILE_KEY = 'guyuji_profile';
 const SUBS_KEY = 'guyuji_subs';
@@ -400,7 +400,7 @@ function flush() {
     const uploaded = await require('./attach.js').flushAll();
     checkAccount(owner);
     const journal = store.business.pending();
-    const frozen = journal.flatMap(entry => entry.legacyDependencies || []).filter(entry => !(store.db()._sync.appliedLegacyVersions || []).includes(entry.version));
+    const frozen = journal.flatMap(requiredLegacyDependencies).filter(entry => !(store.db()._sync.appliedLegacyVersions || []).includes(entry.version));
     const current = store.outbox().filter(entry => !pendingCommands(store.db(), entry.col, entry.id).length);
     const queue = Array.from(new Map(frozen.concat(current).map(entry => [entry.version, entry])).values()).sort((left, right) => left.at - right.at);
     for (const entry of queue) {
@@ -426,25 +426,29 @@ function flush() {
       checkAccount(owner);
       if (entry.status === 'conflict') continue;
       if ((entry.dependencies || []).some(id => !completedCommands.has(id))) continue;
-      if ((entry.legacyDependencies || []).some(item => !(state().appliedLegacyVersions || []).includes(item.version))) continue;
+      if (requiredLegacyDependencies(entry).some(item => !(state().appliedLegacyVersions || []).includes(item.version))) continue;
       if (entry.changes.some(change => (change.next && change.next.attachments || []).some(attachment => !attachment.fileID))) continue;
       try {
         const result = await recordsCall({ action: 'applyBusinessCommand', command: entry.command });
         checkAccount(owner);
         if (!result.ok || result.status !== 'cloudApplied') throw Object.assign(new Error(result.reason || 'RESULT_UNKNOWN'), { code: result.reason || 'RESULT_UNKNOWN' });
-        try { store.business.acknowledge(entry.command.commandId, result.receipt); }
-        catch (error) {
-          if (error.code !== 'RESULT_UNKNOWN' || entry.command.actionId) throw error;
-          const verifiedRecords = [];
-          for (const target of result.receipt && result.receipt.targetVersions || []) {
-            const expected = entry.receipt.targetVersions.find(value => value.collection === target.collection && value.id === target.id);
-            if (!expected || expected.version === target.version || target.collection !== 'seasons') continue;
-            const remote = await readRemote(target.collection, target.id, owner);
-            checkAccount(owner);
-            verifiedRecords.push({ ...target, record: remoteRecord(remote, target.collection) });
+        const verifiedRecords = [];
+        for (const target of result.receipt && result.receipt.targetVersions || []) {
+          let record;
+          if (target.collection === 'tags') {
+            const page = await recordsCall({ action: 'listBusiness', collection: 'tags' });
+            if (page.items.length !== 1 || page.nextCursor) throw auth.error('RESULT_UNKNOWN');
+            record = remoteRecord(page.items[0], 'tags');
+          } else {
+            record = remoteRecord(await readRemote(target.collection, target.id, owner), target.collection);
+            if (target.collection === 'weather' && record) { delete record.plotId; delete record.date; }
           }
-          store.business.acknowledge(entry.command.commandId, result.receipt, verifiedRecords);
+          checkAccount(owner);
+          const domain = store.businessDomain;
+          if (domain.version(record) !== target.version && !(record && target.collection === 'seasons' && record.deletionInfo && domain.fingerprint(record) === target.version)) throw auth.error('RESULT_UNKNOWN');
+          verifiedRecords.push({ ...target, record });
         }
+        store.business.acknowledge(entry.command.commandId, result.receipt, verifiedRecords);
         completedCommands.add(entry.command.commandId);
         pushed++;
       } catch (error) {
@@ -459,6 +463,13 @@ function flush() {
     return Object.assign(status(), { pushed, uploaded, errors, busy: false });
   })().finally(() => { flushing = null; flushingOwner = ''; });
   return flushing;
+}
+function requiredLegacyDependencies(entry) {
+  const expected = entry.command && entry.command.expectedVersions;
+  if (!Array.isArray(expected)) return entry.legacyDependencies || [];
+  // Older clients persisted unrelated outbox items; only records read by the command may gate it.
+  const required = new Set(expected.map(reference => reference.collection + ':' + reference.id));
+  return (entry.legacyDependencies || []).filter(item => required.has(item.col + ':' + item.id));
 }
 async function pullCol(name, since, owner) {
   checkAccount(owner);

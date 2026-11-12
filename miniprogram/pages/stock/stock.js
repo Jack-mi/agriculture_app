@@ -53,7 +53,13 @@ Page({
   sellGrain(e) { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?seasonId=' + encodeURIComponent(e.currentTarget.dataset.id) + '&dir=in&cat=grain' }); },
   openHarvest(e) { wx.navigateTo({ url: '/pages/harvest/harvest?id=' + encodeURIComponent(e.currentTarget.dataset.id) }); },
   initStock() { this.startMove('in'); this.setData({ 'move.initial': true, 'move.makeCost': false }); },
-  initLogOnly() { store.stock.init(false); store.tags.setLogStock(false); U.toast('只记录不扣减'); this.render(); },
+  initLogOnly() {
+    try {
+      const result = store.executeBusiness('configuration.apply', { kind: 'preference', operation: 'update', values: { stockInit: true, logStock: false } });
+      if (!result.ok) return U.toast('设置未保存');
+      U.toast('只记录不扣减'); this.render();
+    } catch (error) { U.toast('设置未保存'); }
+  },
 
   startMove(dir, name) {
     const it = name ? store.stock.find(name) : null;
@@ -62,13 +68,15 @@ Page({
       sheet: 'move',
       'move.dir': dir || 'in', 'move.name': name || '', 'move.unit': it ? it.unit : '袋',
       'move.qty': '', 'move.price': it ? String(it.lastPrice || '') : '',
-      'move.warnAt': it && it.warnAt ? String(it.warnAt) : '', 'move.date': U.today(), 'move.makeCost': false, 'move.initial': false, 'move.recordOnly': false, 'move.itemId': it && it.id || '', 'move.daySequence': ''
+      'move.warnAt': it && it.warnAt ? String(it.warnAt) : '', 'move.date': U.today(), 'move.makeCost': false, 'move.initial': false, 'move.itemOnly': false, 'move.recordOnly': false, 'move.itemId': it && it.id || '', 'move.daySequence': ''
     });
   },
   openMove(e) {
     const d = e.currentTarget.dataset || {};
     this.startMove(d.dir || 'in', d.name || '');
   },
+  newItem() { this.startMove('in'); this.setData({ 'move.itemOnly': true }); },
+  initializeItem() { const name = this.data.itemDetail.name; this.closeItem(); this.startMove('in', name); this.setData({ 'move.initial': true }); },
   closeSheet() { this.setData({ sheet: '' }); },
   noop() {},
   pickDir(e) { this.setData({ 'move.dir': e.currentTarget.dataset.k, 'move.makeCost': false }); },
@@ -103,6 +111,14 @@ Page({
   save() {
     const m = this.data.move;
     if (!m.name) return U.toast('先选或新增品名');
+    if (m.itemOnly) {
+      try {
+        const result = store.executeBusiness('stock.item.create', { id: U.uid('stock'), name: m.name.trim(), baseUnit: m.unit });
+        if (!result.ok) return U.toast('品项未保存，输入保留');
+        this.closeSheet(); this.render(); U.toast('品项已存本机，未改变实物数量');
+      } catch (error) { U.toast('品项未保存，请核对重名和单位'); }
+      return;
+    }
     const qty = parseFloat(m.qty);
     if (!Number.isFinite(qty) || (m.initial ? qty < 0 : !(qty > 0))) return U.toast('填一下数量，起点可明确填0');
     if (!/^\d+(?:\.\d{1,6})?$/.test(String(m.qty))) return U.toast('数量最多六位小数');
@@ -132,26 +148,21 @@ Page({
       } catch (error) { U.toast('库存未保存，请核对起点、单位或可用量'); }
       return;
     }
-    const delta = m.dir === 'in' ? qty : -qty;
-    store.stock.applyDelta(m.name, m.unit, delta, { price: parseFloat(m.price) || 0 });
-    if (m.warnAt !== '') store.stock.upsert({ name: m.name, unit: m.unit, warnAt: parseFloat(m.warnAt) || 0 });
-    if (m.dir === 'in' && m.makeCost) {
-      const amount = Math.round(qty * (parseFloat(m.price) || 0) * 100) / 100;
-      if (amount > 0) {
-        if (store.seasons.all().length) {
-          wx.navigateTo({ url: '/pages/cost-edit/cost-edit?date=' + m.date + '&cat=' + this.data.pickCat + '&sub=' + encodeURIComponent(this.data.pickSub) + '&amount=' + amount + '&note=' + encodeURIComponent(m.name + ' ' + qty + m.unit + (m.price ? ' × ¥' + m.price : '')) + '&chooseSeason=1' });
-        } else U.toast('已入库；没有种植季，未自动记采购费用');
-      }
-    }
-    U.toast(m.dir === 'in' ? '入库好了' : '出库好了', 'success');
-    this.setData({ sheet: '' });
-    this.render();
   },
   removeItem(e) {
-    const name = e.currentTarget.dataset.n;
+    const session = auth.requireSession(), name = e.currentTarget.dataset.n;
+    const item = store.stock.find(name);
+    if (!item) return U.toast('品项已变化，请刷新核对');
+    const command = { contractVersion: 2, commandId: U.uid('command'), commandType: 'stock.item.remove', payload: { itemId: item.id } };
+    try { command.expectedVersions = require('../../utils/business-domain.js').execute(store.db(), command, { today: U.today() }).requiredReferences; }
+    catch (error) { return U.toast('品项已变化，请刷新核对'); }
     wx.showModal({
       title: '移出库存', content: '「' + name + '」的余量记录会删掉，已记的账和记事不动。',
-      success: r => { if (r.confirm) { store.stock.remove(name); this.render(); } }
+      success: r => {
+        if (!r.confirm) return;
+        try { auth.check(session); store.executeBusiness(command); this.closeItem(); this.render(); }
+        catch (error) { U.toast('未移出，原品项和流水保留'); }
+      }
     });
   },
   editItem(e) {

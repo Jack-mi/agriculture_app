@@ -1206,6 +1206,15 @@ const weather = {
     const w = weather.ofPlot(plotId);
     const fromCloud = opts && opts.fromCloud;
     Object.keys(map).forEach(date => {
+      if (fromCloud && (db()._outbox.concat(db()._sync.dead).some(entry => entry.col === 'weather' && entry.id === weatherId(plotId, date)) || business.pending().some(entry => entry.changes.some(change => change.collection === 'weather' && change.id === weatherId(plotId, date))))) return;
+      if (fromCloud && map[date].src === 'manual') {
+        if (w[date] && (w[date].updatedAt || 0) > (map[date].updatedAt || 0)) return;
+        const incoming = Object.assign({}, map[date]);
+        delete incoming._id; delete incoming._openid; delete incoming.plotId; delete incoming.date;
+        // Backfill may return the saved manual record, not raw upstream measurements.
+        w[date] = incoming;
+        return;
+      }
       if (w[date] && w[date].src === 'manual') {
         if (w[date].manualOverlay) {
           w[date].apiValues = { t: map[date].t, p: map[date].p, wind: map[date].wind };
@@ -1213,7 +1222,6 @@ const weather = {
         }
         return;
       }
-      if (fromCloud && (db()._outbox.concat(db()._sync.dead).some(entry => entry.col === 'weather' && entry.id === weatherId(plotId, date)) || business.pending().some(entry => entry.changes.some(change => change.collection === 'weather' && change.id === weatherId(plotId, date))))) return;
       w[date] = { t: map[date].t, p: map[date].p, wind: map[date].wind, src: fromCloud && map[date].src === 'manual' ? 'manual' : 'api', updatedAt: fromCloud && map[date].updatedAt || Date.now() };
       if (!fromCloud) notify('weather', 'upsert', weatherId(plotId, date));
     });
@@ -1401,7 +1409,7 @@ function executeBusiness(commandType, payload, options) {
   const journal = (before._commandJournal || []).map(entry => entry.status === 'cloudApplied' && !retainedDependencies.has(entry.command.commandId) ? Object.assign({}, entry, { changes: [], legacyDependencies: [], command: { contractVersion: entry.command.contractVersion, commandId: entry.command.commandId, commandType: entry.command.commandType, actionId: entry.command.actionId, requestId: entry.command.requestId, payloadHash: entry.command.payloadHash, archived: true } }) : entry);
   const requiredKeys = new Set(result.requiredReferences.map(reference => reference.collection + ':' + reference.id));
   const dependencies = journal.filter(item => !['cloudApplied', 'rejected'].includes(item.status) && item.changes.some(change => requiredKeys.has(change.collection + ':' + change.id))).map(item => item.command.commandId);
-  const legacyDependencies = before._outbox.concat(before._sync.dead).filter(entry => !journal.some(previous => previous.status !== 'cloudApplied' && previous.changes.some(change => change.collection === entry.col && change.id === entry.id))).map(copy);
+  const legacyDependencies = before._outbox.concat(before._sync.dead).filter(entry => requiredKeys.has(entry.col + ':' + entry.id) && !journal.some(previous => previous.status !== 'cloudApplied' && previous.changes.some(change => change.collection === entry.col && change.id === entry.id))).map(copy);
   const entry = { command, changes: result.changes, dependencies, legacyDependencies, status: 'localSavedAwaitingSync', receipt: result.receipt, at: Date.now(), owner: session.openid };
   journal.push(entry);
   if (JSON.stringify(journal).length > 2000000) throw Object.assign(new Error('CAPACITY_LIMIT'), { code: 'CAPACITY_LIMIT' });
@@ -1416,11 +1424,12 @@ function executeBusiness(commandType, payload, options) {
 }
 const business = {
   recordState(collection, id) {
-    const entries = (db()._commandJournal || []).filter(entry => entry.changes.some(change => change.collection === collection && change.id === id));
+    const entries = (db()._commandJournal || []).filter(entry => entry.changes.some(change => change.collection === collection && change.id === id) || (entry.receipt && entry.receipt.targetVersions || []).some(target => target.collection === collection && target.id === id));
     if (entries.some(entry => entry.status === 'conflict')) return '本机已存 · 云端冲突待核对';
     if (entries.some(entry => !['cloudApplied', 'rejected'].includes(entry.status))) return '本机已存 · 待上传';
     if (outbox().some(entry => entry.col === collection && entry.id === id)) return '本机已存 · 待上传';
-    return entries.length && entries[entries.length - 1].status === 'cloudApplied' ? '本机已存 · 云端已同步' : '本机记录 · 云端状态待核对';
+    const latest = entries[entries.length - 1], target = latest && (latest.receipt.targetVersions || []).find(target => target.collection === collection && target.id === id);
+    return latest && latest.status === 'cloudApplied' && target && businessDomain.version(businessDomain.collectionRecord(db(), collection, id)) === target.version ? '本机已存 · 云端已同步' : '本机记录 · 云端状态待核对';
   },
   pending() { return (db()._commandJournal || []).filter(entry => entry.status !== 'cloudApplied' && entry.status !== 'rejected').map(copy); },
   receipt(commandId) { const entry = (db()._commandJournal || []).find(item => item.command.commandId === commandId); return entry && copy(entry.receipt); },
@@ -1440,6 +1449,10 @@ const business = {
         const actual = received.find(value => key(value) === key(target));
         if (!actual) unknown();
         if (actual.version === target.version) continue;
+        if (target.collection === 'tags' && receipt.source === 'verified_cloud' && receipt.actionStatus === 'cloudApplied') {
+          translations.push({ ...target, previous: target.version, version: actual.version });
+          continue;
+        }
         const change = entry.changes.find(value => key(value) === key(target));
         const verified = (verifiedRecords || []).find(value => key(value) === key(target));
         const record = verified && verified.record;

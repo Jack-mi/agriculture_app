@@ -4,6 +4,19 @@ const stats = require('../../utils/stats.js');
 const C = require('../../utils/const.js');
 const U = require('../../utils/util.js');
 const R = require('../../utils/rec.js');
+const auth = require('../../utils/auth.js');
+const domain = require('../../utils/business-domain.js');
+
+function captureRule(id) {
+  return { session: auth.requireSession(), id, version: id ? domain.version(store.recurring.get(id)) : null };
+}
+function checkRule(target, id) {
+  if (!target || target.id !== id) throw new Error('rule_changed');
+  auth.check(target.session);
+  const rule = id && store.recurring.get(id);
+  if (id && (!rule || rule.deletedAt || domain.version(rule) !== target.version)) throw new Error('rule_changed');
+  return rule;
+}
 
 const FREQS = R.FREQS;
 const DIRS = [{ k: 'out', n: '支出' }, { k: 'in', n: '收入' }];
@@ -12,13 +25,22 @@ const TAGS = C.DUE_TAGS;
 Page({
   data: {
     freqs: FREQS, dirs: DIRS, dueTags: TAGS, today: '',
-    list: [], due: [], empty: true,
+    list: [], due: [], empty: true, reviewChanges: [],
     weekDays: R.WEEK_DAYS, monthOpts: R.MONTH_OPTS, dayOpts: R.DAY_OPTS,
     editNeedMonth: false, editRule: '', editNext: '',
     sheet: '', edit: null, costCats: C.COST_CATS, incomeCats: C.INCOME_CATS, subList: [], advancedOpen: false
   },
-  onLoad() { this.setData({ today: U.today() }); },
-  onShow() { this.recording = false; this.render(); },
+  onLoad(query) { query = U.recordQuery(query); this._reviewToken = query.reviewToken || ''; this._reviewRelease = query.reviewRelease ? { ruleId: query.ruleId, occurrenceKey: query.occurrenceKey } : null; this.setData({ today: U.today() }); if (this._reviewToken) { try { this.setData({ reviewChanges: require('../../utils/advisor-entry.js').reviewRows(this._reviewToken, 'recurring.releaseOccurrence') }); } catch (error) { this._reviewRelease = null; U.toast('核对凭证已变化，请返回原草稿'); } } },
+  onShow() {
+    this.recording = false; this.render();
+    if (!this._reviewRelease) return;
+    const review = this._reviewRelease;
+    this._reviewRelease = null;
+    const rule = store.recurring.get(review.ruleId);
+    const occurrence = rule && (rule.occurrences || []).find(item => item.key === review.occurrenceKey && !item.releasedAt && !store.costs.get(item.costId));
+    if (!occurrence) return U.toast('期次已变化，请重新核对');
+    this.confirmRelease(rule, occurrence);
+  },
 
   render() {
     const today = U.today();
@@ -46,6 +68,7 @@ Page({
   },
 
   openNew() {
+    this._editTarget = captureRule('');
     const sub = (store.tags.cost('asset')[0] || '');
     this.setData({
       sheet: 'edit',
@@ -56,15 +79,16 @@ Page({
   },
   openEdit(e) {
     const r = store.recurring.get(e.currentTarget.dataset.id);
-    if (!r) return;
+    if (!r || r.deletedAt) return;
+    this._editTarget = captureRule(r.id);
     this.setData({
       sheet: 'edit',
       edit: Object.assign({ amount: '', unitPrice: '', installTotal: '', installPeriods: '' }, r, { mode: r.mode || r.calc && r.calc.mode || 'fixed', cat: r.category || r.cat, freq: r.frequency || r.freq, amount: r.amount || r.calc && r.calc.amount || '', unitPrice: r.unitPrice || r.calc && r.calc.unitPriceDecimal || '', month: R.anchorMonth(r), installTotal: r.installment ? String(r.installment.total) : r.installTotalCents ? String(r.installTotalCents / 100) : '', installPeriods: r.installment ? String(r.installment.periods) : r.installPeriods ? String(r.installPeriods) : '' }),
-      subList: r.dir === 'in' ? store.tags.income() : store.tags.cost(r.cat).slice()
+      subList: r.dir === 'in' ? store.tags.income() : store.tags.cost(r.category || r.cat).slice()
     });
     this.editView();
   },
-  closeSheet() { this.setData({ sheet: '', edit: null }); },
+  closeSheet() { this._editTarget = null; this.setData({ sheet: '', edit: null }); },
   toggleAdvanced() { this.setData({ advancedOpen: !this.data.advancedOpen }); },
   noop() {},
   onField(e) { this.setData({ ['edit.' + e.currentTarget.dataset.k]: e.detail.value }); },
@@ -112,6 +136,9 @@ Page({
 
   save() {
     const e = this.data.edit;
+    let previous;
+    try { previous = checkRule(this._editTarget, e && e.id); }
+    catch (error) { return U.toast('规则或账号已变化，输入保留，请重新核对'); }
     if (!(e.name || '').trim()) return U.toast('起个名字，如「土地流转」');
     const periods = Number(e.installPeriods), total = Number(e.installTotal);
     const hasInstallment = e.installPeriods !== '' || e.installTotal !== '';
@@ -120,11 +147,18 @@ Page({
     if (!hasInstallment && e.mode === 'fixed' && (!Number.isFinite(Number(e.amount)) || !(Number(e.amount) > 0))) return U.toast('填每期金额');
     if (e.mode !== 'fixed' && (!Number.isFinite(Number(e.unitPrice)) || !(Number(e.unitPrice) > 0))) return U.toast('填单价');
     if (e.endAt && e.endAt < e.startAt) return U.toast('结束日期不能早于开始日期');
-    const previous = e.id && store.recurring.get(e.id);
     if (previous && ((previous.frequency || previous.freq) !== e.freq || R.NEED_MONTH(e.freq) && R.anchorMonth(previous) !== Number(e.month))) return U.toast('频率或锚月变化请新建规则，旧期次与账目保留');
     if (previous && previous.installment && previous.installment.index > 1 && (!hasInstallment || periods !== previous.installment.periods)) return U.toast('已开始分期的期数不改；修改总额只调整未来期次');
     if (previous && previous.installment && (previous.occurrences || []).length && total !== previous.installment.total && !this._installmentReviewed) {
-      wx.showModal({ title: '核对未来分期', content: '已记和当前已开始期次金额保留，剩余未开始期次按新总额重新分摊。总额低于已保留金额时不能保存。新总额 ¥' + U.money(total), confirmText: '确认调整', success: result => { if (result.confirm) { this._installmentReviewed = true; try { this.save(); } finally { this._installmentReviewed = false; } } } });
+      const target = this._editTarget, form = domain.fingerprint(e);
+      U.confirmIrreversible({ title: '核对未来分期', content: '已记和当前已开始期次金额保留，剩余未开始期次按新总额重新分摊。总额低于已保留金额时不能保存。新总额 ¥' + U.money(total), confirmText: '确认调整', success: result => {
+        if (!result.confirm) return;
+        this._installmentReviewed = true;
+        try { this.save(); } finally { this._installmentReviewed = false; }
+      } }, () => {
+        checkRule(target, this.data.edit && this.data.edit.id);
+        if (this._editTarget !== target || !this.data.edit || domain.fingerprint(this.data.edit) !== form) throw new Error('form_changed');
+      });
       return;
     }
     const rec = {
@@ -144,6 +178,7 @@ Page({
       rec.amount = (index === periods ? cents - regular * (periods - 1) : regular) / 100;
     }
     try {
+      checkRule(this._editTarget, e.id);
       if (store.executeBusiness) {
         const domain = require('../../utils/business-domain.js');
         const calc = { mode: e.mode };
@@ -154,18 +189,20 @@ Page({
         else if (previous && (previous.installment || previous.installPeriods)) { values.installTotalCents = null; values.installPeriods = null; }
         const outcome = store.executeBusiness(e.id ? 'recurring.update' : 'recurring.create', e.id ? { ruleId: e.id, patch: values } : Object.assign({ id: U.uid('rec') }, values));
         if (!outcome.ok) return U.toast('周期规则未保存，输入保留');
-      } else store.recurring.save(rec);
+      }
     } catch (error) { return U.toast('周期规则未保存，请核对金额与日期'); }
     U.toast(e.id ? '改好了' : '存好了', 'success');
+    this._editTarget = null;
     this.setData({ sheet: '', edit: null });
     this.render();
   },
   remove(e) {
     const id = e.currentTarget.dataset.id;
+    const target = captureRule(id);
     wx.showModal({
       title: '删掉这个周期账', content: '已生成的账目不受影响，只是以后不再提醒。',
       confirmText: '删掉', confirmColor: '#B3372B',
-      success: r => { if (r.confirm) { try { if (store.executeBusiness) store.executeBusiness('recurring.remove', { ruleId: id }); else store.recurring.remove(id); this.render(); } catch (error) { U.toast('未删除，旧账和规则保留'); } } }
+      success: r => { if (r.confirm) { try { checkRule(target, id); store.executeBusiness('recurring.remove', { ruleId: id }); this.render(); } catch (error) { U.toast('未删除，旧账和规则保留'); } } }
     });
   },
   // 到期 → 直接带参进记一笔（金额分类已填好），确认后标记本期已生成
@@ -181,7 +218,6 @@ Page({
         const cost = result && store.costs.get(result.costId);
         const current = store.recurring.get(id);
         if (!cost || !current || cost.recurringId !== id || cost.recurringDate !== date || current.lastFiredAt === date) return;
-        store.recurring.fire(id, date);
         this.render();
       } },
       fail: () => { this.recording = false; U.toast('打开失败，本期仍待记'); }
@@ -190,11 +226,14 @@ Page({
   recordNow(e) { this.record(e); },
   choosePeriod(e) {
     const ruleId = e.currentTarget.dataset.id;
+    const target = captureRule(ruleId);
     wx.showModal({ title: '选择待补期次', editable: true, placeholderText: '输入该期日期，如 2026-10-01', confirmText: '选期次', success: result => {
       if (!result.confirm) return;
+      let rule;
+      try { rule = checkRule(target, ruleId); }
+      catch (error) { return U.toast('规则或账号已变化，请重新选择期次'); }
       const date = (result.content || '').trim();
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > U.today()) return U.toast('请填写有效的过去期次日期');
-      const rule = store.recurring.get(ruleId);
       if (!rule || rule.deletedAt || rule.enabled === false || rule.startAt && date < rule.startAt || rule.endAt && date > rule.endAt) return U.toast('该日期不在有效规则范围内');
       const key = require('../../utils/business-domain.js').occurrenceKey(rule, date);
       if ((rule.occurrences || []).some(item => item.key === key && !item.releasedAt)) return U.toast('该期已记，去原账核对');
@@ -208,15 +247,27 @@ Page({
     wx.showActionSheet({ itemList: missing.map(item => item.date + ' · ¥' + U.money(item.amountCents / 100)), success: selected => {
       const occurrence = missing[selected.tapIndex];
       if (!occurrence) return;
-      wx.showModal({ title: '核对后重新补记', content: '原期账目已永久删除，无法恢复。释放该期后才可重新补记，旧操作证据仍保留。日期 ' + occurrence.date + '，原账 ' + occurrence.costId, confirmText: '允许补记', success: result => {
-        if (!result.confirm) return;
-        try {
-          store.executeBusiness('recurring.releaseOccurrence', { ruleId: rule.id, occurrenceKey: occurrence.key, deletedCostRef: { costId: occurrence.costId, commandId: occurrence.commandId || '' }, reason: '用户核对永久删除原账后明确重新补记', explicitReRecord: true });
-          this.render();
-          wx.navigateTo({ url: '/pages/cost-edit/cost-edit?recurring=' + encodeURIComponent(rule.id) + '&recurringDate=' + occurrence.date });
-        } catch (error) { U.toast('未释放，原期次保留，请先核对同步状态'); }
-      } });
+      this.confirmRelease(rule, occurrence);
     } });
+  },
+  confirmRelease(rule, occurrence) {
+    let command = { contractVersion: 2, commandId: U.uid('command'), commandType: 'recurring.releaseOccurrence', payload: { ruleId: rule.id, occurrenceKey: occurrence.key, deletedCostRef: { costId: occurrence.costId, commandId: occurrence.commandId || '' }, reason: '用户核对永久删除原账后明确重新补记', explicitReRecord: true } };
+    try {
+      if (this._reviewToken) {
+        command = require('../../utils/advisor-entry.js').readReview(this._reviewToken, 'recurring.releaseOccurrence').command;
+        if (command.payload.ruleId !== rule.id || command.payload.occurrenceKey !== occurrence.key) throw new Error('target_mismatch');
+      } else command.expectedVersions = require('../../utils/business-domain.js').execute(store.db(), command, { today: U.today() }).requiredReferences;
+    }
+    catch (error) { return U.toast('原期次已变化，请重新核对'); }
+    U.confirmIrreversible({ title: '核对后重新补记', content: '原期账目已永久删除，无法恢复。释放该期后才可重新补记，旧操作证据仍保留。日期 ' + occurrence.date + '，原账 ' + occurrence.costId, confirmText: '允许补记', success: async result => {
+      if (!result.confirm) return;
+      try {
+        const result = this._reviewToken ? await require('../../utils/advisor-entry.js').executeReview(this._reviewToken, 'recurring.releaseOccurrence') : store.executeBusiness(command);
+        if (!result.ok) return U.toast('未释放，原期次保留');
+        this.render();
+        wx.navigateTo({ url: '/pages/cost-edit/cost-edit?recurring=' + encodeURIComponent(rule.id) + '&recurringDate=' + occurrence.date });
+      } catch (error) { U.toast('未释放，原期次保留，请先核对同步状态'); }
+    } }, () => { require('../../utils/business-domain.js').execute(store.db(), command, { today: U.today() }); });
   },
   goDebt() { wx.navigateTo({ url: '/pages/debt/debt' }); }
 });

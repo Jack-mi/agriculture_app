@@ -37,7 +37,12 @@
     </view>
     <view wx:if="{{item.cur && item.cur.missing}}" class="muted" style="margin-top:12rpx">{{item.cur.missing}} 天天气未完整记录，积温与降雨仅是已知值。</view>
     <view wx:if="{{!item.cur}}" class="btn ghost" style="margin-top:24rpx" hover-class="btn-hover" bindtap="newSeason" data-id="{{item.id}}">＋ 在这块地开始新一季</view>
-    <view class="btn ghost small" style="margin-top:20rpx" bindtap="askPlot" data-id="{{item.id}}">问这块地 · {{item.cur ? '当前季' : '含往季记录'}}</view>
+    <view class="ai-hero" style="margin-top:24rpx;margin-bottom:0" bindtap="askPlot" data-id="{{item.id}}" hover-class="btn-hover">
+      <view class="ai-ribbon">✨ AI</view>
+      <view class="ai-mic ai-mic-glow"><image src="/assets/icons/mic_w.svg" class="ai-mic-img" mode="aspectFit" /></view>
+      <view class="flex1"><view class="ai-t">问这块地</view><view class="ai-s"><text class="ai-spark">✨ </text><text class="ai-s-ai">AI 农事参谋</text> · {{item.cur ? '当前季' : '含往季记录'}} · 问建议 · 记农活</view></view>
+      <text class="ai-go">›</text>
+    </view>
 
     <view wx:if="{{item.history.length}}" class="his">
       <view class="history-toggle" bindtap="toggleHistory" data-id="{{item.id}}">往季 {{item.history.length}} 季 · {{item.history[0].label}} <text>{{historyOpen[item.id] ? '收起' : '展开'}}</text></view>
@@ -48,4 +53,4 @@
     </view>
   </view>
 </view>
-<advisor-panel wx:if="{{advisorOpen}}" context="{{advisorContext}}" bindclose="closeAdvisor" />
+<advisor-launcher id="advisor-launcher" source="plots" />

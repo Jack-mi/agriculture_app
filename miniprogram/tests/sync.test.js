@@ -323,6 +323,18 @@ test('cloud weather merge respects pending manual edits and preserves remote man
   assert.equal(store.outbox().length, 1);
 });
 
+test('backfill preserves saved manual overlays and never promotes them to upstream values', () => {
+  reset();
+  const day = { t: null, p: null, wind: 2, src: 'manual', apiValues: { t: null, p: null, wind: null }, manualOverlay: { p: null, wind: 2 }, updatedAt: 10 };
+  const map = { '2026-10-30': { ...day, _id: 'p1@2026-10-30', _openid: mem.guyuji_openid, plotId: 'p1', date: '2026-10-30' } };
+  store.weather.putApi('p1', map, { fromCloud: true });
+  store.weather.putApi('p1', map, { fromCloud: true });
+  assert.deepEqual(store.weather.get('p1', '2026-10-30'), day);
+  assert.equal(store.outbox().length, 0);
+  store.weather.putApi('p1', { '2026-10-30': { ...day, t: 99, updatedAt: 9 } }, { fromCloud: true });
+  assert.deepEqual(store.weather.get('p1', '2026-10-30'), day);
+});
+
 test('conflict reporting survives restart and time windows without losing new remote evidence', async () => {
   reset();
   const diagnostics = require('../utils/diagnostics.js');
@@ -385,6 +397,17 @@ test('reconcile removes confirmed ghost but preserves pending new record', async
   store.plots.save({ id: 'pending', name: 'not-uploaded' });
   await sync.pull();
   assert.deepEqual(store.db().plots.map(record => record.id), ['pending']);
+});
+
+test('reconcile removes hard-deleted costs and logs while preserving their pending creates', async () => {
+  reset({ costs: [{ id: 'ghost-cost', updatedAt: 1 }], logs: [{ id: 'ghost-log', updatedAt: 1 }] });
+  store.costs.save({ id: 'pending-cost', note: 'not-uploaded' });
+  store.logs.save({ id: 'pending-log', text: 'not-uploaded' });
+  await sync.pull();
+  assert.deepEqual(store.db().costs.map(record => record.id), ['pending-cost']);
+  assert.deepEqual(store.db().logs.map(record => record.id), ['pending-log']);
+  assert.ok(store.db()._sync.reconcileAt.costs);
+  assert.ok(store.db()._sync.reconcileAt.logs);
 });
 
 test('reconcile is daily only after all collections were read and saved', async () => {

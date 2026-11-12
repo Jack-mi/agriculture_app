@@ -1,3 +1,4 @@
+@import "../../utils/advisor-entry-card.wxss";
 .big-n { font-size: 44rpx; font-weight: 800; }
 .p-name { font-size: 40rpx; font-weight: 800; }
 .edit { font-size: 28rpx; }

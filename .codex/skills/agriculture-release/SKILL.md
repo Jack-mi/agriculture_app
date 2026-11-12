@@ -79,7 +79,9 @@ node scripts/check-kb-sync.js
    It keeps cheap local gates full and parallel, scopes expensive scenarios, and
    validates private evidence artifacts, contracts and live environment before reuse.
    Partial probes, absent cleanup, stale cloud/model fingerprints or naked `ok:true`
-   are not acceptance. `acceptance.complete` covers only the selected contracts;
+   are not acceptance. `selectedContractsComplete` covers selected contracts;
+   `acceptance.complete` additionally requires all C01-C25 / Q01-Q09 real AI and
+   page paths, cloud readback, cancellation/negative checks and targeted cleanup.
    `releaseAllowed:false` never authorizes upload, review or publication.
 6. Deploy changed cloud functions only within the requested scope, via the
    cloudbase-operator scene or the relevant existing project deploy helper.

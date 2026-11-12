@@ -2,6 +2,7 @@ const store = require('../../utils/store.js');
 const stats = require('../../utils/stats.js');
 const C = require('../../utils/const.js');
 const auth = require('../../utils/auth.js');
+const advisorEntry = require('../../utils/advisor-entry.js');
 
 Page({
   data: { list: [], totalArea: 0, historyOpen: {} },
@@ -33,7 +34,6 @@ Page({
   askPlot(e) {
     const plotId = e.currentTarget.dataset.id;
     const season = store.seasons.current(plotId);
-    this.setData({ advisorOpen: true, advisorContext: { sourcePage: 'plots', plotId, seasonId: season && season.id || '' } });
-  },
-  closeAdvisor() { this.setData({ advisorOpen: false }); }
+    advisorEntry.open({ sourcePage: 'plots', plotId, seasonId: season && season.id || '' });
+  }
 });

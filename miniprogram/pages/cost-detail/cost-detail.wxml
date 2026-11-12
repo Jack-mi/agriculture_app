@@ -31,7 +31,7 @@
       <text class="muted">结款</text>
       <text style="color:var(--debt)">{{debt.party}} · {{debt.settled ? '已结清' : '未结'}}{{debt.paidText ? '（已结 ¥' + debt.paidText + '）' : ''}} · 约定 {{debt.dueText}} ›</text>
     </view>
-    <view class="kv" bindtap="openNote">
+    <view class="kv edit-note" bindtap="openNote">
       <text class="muted">备注</text>
       <text wx:if="{{c.note}}">{{c.note}}</text>
       <text wx:else class="link">没写备注 · 点这里写 ›</text>
@@ -76,7 +76,7 @@
       placeholder="想到啥写啥，如：复合肥 20 袋" placeholder-class="ph" />
     <view class="row" style="margin-top:24rpx">
       <view class="btn ghost" style="flex:1;margin-right:16rpx" bindtap="closeNote">取消</view>
-      <view class="btn" style="flex:2" bindtap="saveNote">保存</view>
+      <view class="btn save-note" style="flex:2" bindtap="saveNote">保存</view>
     </view>
   </view>
 </view>

@@ -13,7 +13,7 @@ Page({
 
   onLoad(q) {
     if (q && ['in', 'out'].includes(q.dir)) this.setData({ tab: q.dir });
-    if (q && q.seasonId) this.range = ledgerRange.normalize({ seasonId: q.seasonId });
+    if (q && q.seasonId) this.range = ledgerRange.normalize({ seasonId: U.recordQuery(q).seasonId });
     if (q && q.range) { try { this.range = ledgerRange.normalize(JSON.parse(decodeURIComponent(q.range))); } catch (error) { this.range = null; U.toast('范围无效，显示全局欠款'); } }
   },
   onShow() { this.render(); },
@@ -103,7 +103,7 @@ Page({
         if (opening && opening.date === s.date && s.openingChoice) payment.openingInclusion = { openingRevision: opening.revision, included: s.openingChoice === 'included' };
         const outcome = store.executeBusiness('debt.settle', { costId: d.id, payment });
         if (!outcome.ok) return U.toast(outcome.message || '结款未完成，原记录保留');
-      } else store.costs.settle(d.id, { amount, date: s.date, method: s.method, account: s.account });
+      }
       this._paymentId = null;
     }
     catch (error) { return U.toast('销账失败，请核对原账剩余款'); }

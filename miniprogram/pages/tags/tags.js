@@ -8,6 +8,23 @@ const stats = require('../../utils/stats.js');
 function priceLabel(mode) {
   return mode === 'perMu' ? '元/亩' : mode === 'perJin' ? '元/斤' : mode === 'perMuPrice' ? '元/亩' : mode === 'perDay' ? '元/人·天' : '元';
 }
+function applyConfiguration(payload, message) {
+  try {
+    const result = store.executeBusiness('configuration.apply', payload);
+    if (!result.ok) throw new Error('save_failed');
+    return true;
+  } catch (error) {
+    U.toast(message || '设置未保存，请核对后重试');
+    return false;
+  }
+}
+function shifted(values, target, direction) {
+  const index = values.indexOf(target), next = index + direction;
+  if (index < 0 || next < 0 || next >= values.length) return values.slice();
+  const result = values.slice(), item = result[index];
+  result[index] = result[next]; result[next] = item;
+  return result;
+}
 
 Page({
   data: {
@@ -40,7 +57,7 @@ Page({
 
   setTab(e) { this.setData({ tab: e.currentTarget.dataset.t }); },
   pickCat(e) { this.setData({ cat: e.currentTarget.dataset.k }); this.render(); },
-  toggleLogStock() { store.tags.setLogStock(!this.data.logStock); this.render(); U.toast(this.data.logStock ? '已开：填农资用量会自动扣库存' : '已关：只记录不扣库存'); },
+  toggleLogStock() { const enabled = !this.data.logStock; if (!applyConfiguration({ kind: 'preference', operation: 'update', values: { logStock: enabled } })) return; this.render(); U.toast(enabled ? '已开：填农资用量会自动扣库存' : '已关：只记录不扣库存'); },
 
   // ---- 收入类型 ----
   addIncome() {
@@ -48,7 +65,7 @@ Page({
       title: '新增收入类型', editable: true, placeholderText: '如：青贮、农机服务',
       success: r => {
         if (!r.confirm) return;
-        if (!store.tags.addIncome(r.content)) return U.toast('名称为空或已存在');
+        if (!applyConfiguration({ kind: 'incomeType', operation: 'create', values: { name: (r.content || '').trim() } }, '名称为空或已存在')) return;
         this.render();
       }
     });
@@ -63,7 +80,7 @@ Page({
             title: '改名', editable: true, content: name,
             success: m => {
               if (!m.confirm) return;
-              if (!store.tags.renameIncome(name, m.content)) return U.toast('改名失败：重名或为空');
+              if (!applyConfiguration({ kind: 'incomeType', operation: 'rename', targetId: name, values: { name: (m.content || '').trim() } }, '改名失败：重名或为空')) return;
               this.render(); U.toast('改好了，历史流水也一起改了');
             }
           });
@@ -72,7 +89,7 @@ Page({
           wx.showModal({
             title: '删除收入类型', content: used && used.count ? '有 ' + used.count + ' 笔账用了它，删掉类型不影响那些账，只是以后不再出现。' : '',
             confirmText: '删掉', confirmColor: '#B3372B',
-            success: m => { if (m.confirm) { store.tags.removeIncome(name); this.render(); } }
+            success: m => { if (m.confirm && applyConfiguration({ kind: 'incomeType', operation: 'remove', targetId: name })) this.render(); }
           });
         }
       }
@@ -85,7 +102,7 @@ Page({
       title: '新增「' + C.catOf(this.data.cat).name + '」类型', editable: true, placeholderText: '输入类型名称',
       success: r => {
         if (!r.confirm) return;
-        if (!store.tags.addCost(this.data.cat, r.content)) return U.toast('名称为空或已存在');
+        if (!applyConfiguration({ kind: 'subtype', operation: 'create', values: { category: this.data.cat, name: (r.content || '').trim() } }, '名称为空或已存在')) return;
         this.render();
       }
     });
@@ -101,17 +118,18 @@ Page({
             title: '改名', editable: true, content: name,
             success: m => {
               if (!m.confirm || m.content.trim() === name) return;
-              if (!store.tags.renameCost(cat, name, m.content)) return U.toast('名称为空或已存在');
+              if (!applyConfiguration({ kind: 'subtype', operation: 'rename', targetId: name, values: { category: cat, name: (m.content || '').trim() } }, '名称为空或已存在')) return;
               U.toast('已改名，历史账目同步更新'); this.render();
             }
           });
         } else if (r.tapIndex === 1 || r.tapIndex === 2) {
-          store.tags.move('cost', cat, name, r.tapIndex === 1 ? -1 : 1); this.render();
+          const order = shifted(store.tags.cost(cat), name, r.tapIndex === 1 ? -1 : 1);
+          if (applyConfiguration({ kind: 'subtype', operation: 'reorder', values: { category: cat }, order })) this.render();
         } else if (r.tapIndex === 3) {
           wx.showModal({
             title: '删除「' + name + '」', content: '已记的账目保留原类型名，只是以后不再出现在选项里。',
             confirmText: '删除', confirmColor: '#B3372B',
-            success: m => { if (m.confirm) { store.tags.removeCost(cat, name); this.render(); } }
+            success: m => { if (m.confirm && applyConfiguration({ kind: 'subtype', operation: 'remove', targetId: name, values: { category: cat } })) this.render(); }
           });
         }
       }
@@ -151,18 +169,17 @@ Page({
   saveEdit() {
     const ed = this.data.edit;
     const patch = { name: ed.name, color: ed.color, costCat: ed.costCat, costSub: ed.costSub, fields: ed.fields || [], matType: (ed.fields || []).indexOf('mat') >= 0 ? ed.matType : '' };
-    const ok = ed.isNew ? store.tags.addLog(patch) : store.tags.updateLog(ed.from, patch);
-    if (!ok) return U.toast('名称为空或已存在');
+    if (!applyConfiguration({ kind: 'logType', operation: ed.isNew ? 'create' : 'update', ...(ed.isNew ? {} : { targetId: ed.from }), values: patch }, '名称为空或已存在')) return;
     this.setData({ edit: null }); this.render();
     U.toast(!ed.isNew && ed.from !== ed.name.trim() ? '已改名，历史记事同步更新' : '已保存');
   },
-  moveLog(e) { store.tags.move('log', '', this.data.edit.from, +e.currentTarget.dataset.d); this.render(); },
+  moveLog(e) { const order = shifted(store.tags.log().map(item => item.name), this.data.edit.from, +e.currentTarget.dataset.d); if (applyConfiguration({ kind: 'logType', operation: 'reorder', order })) this.render(); },
   delLog() {
     const name = this.data.edit.from;
     wx.showModal({
       title: '删除「' + name + '」', content: '已记的记事保留原类型名，只是以后不再出现在选项里。',
       confirmText: '删除', confirmColor: '#B3372B',
-      success: m => { if (m.confirm) { store.tags.removeLog(name); this.setData({ edit: null }); this.render(); } }
+      success: m => { if (m.confirm && applyConfiguration({ kind: 'logType', operation: 'remove', targetId: name })) { this.setData({ edit: null }); this.render(); } }
     });
   },
 
@@ -215,22 +232,24 @@ Page({
   saveTpl() {
     const t = this.data.tpl;
     if (t.mode === 'fixed' ? !(parseFloat(t.amount) > 0) : !(parseFloat(t.unitPrice) > 0)) return U.toast(t.mode === 'fixed' ? '请填写金额' : '请填写单价');
-    const values = Object.assign({}, t); delete values.modeList; delete values.subs; delete values.priceLabel;
-    const rec = store.tags.saveTemplate(values);
+    const values = Object.assign({}, t), id = values.id || U.uid('tpl'), editing = !!values.id;
+    delete values.modeList; delete values.subs; delete values.priceLabel; delete values.id;
+    if (!applyConfiguration({ kind: 'template', operation: editing ? 'update' : 'create', targetId: id, values: editing ? values : Object.assign({}, values, { id }) })) return;
+    const rec = store.tags.template(id);
     if (!rec) return U.toast('请填写名称');
     this.setData({ tpl: null }); this.render(); U.toast('已保存');
   },
-  moveTpl(e) { store.tags.moveTemplate(this.data.tpl.id, +e.currentTarget.dataset.d); this.render(); },
+  moveTpl(e) { const order = shifted(store.tags.templates().map(item => item.id), this.data.tpl.id, +e.currentTarget.dataset.d); if (applyConfiguration({ kind: 'template', operation: 'reorder', order })) this.render(); },
   delTpl() {
     const id = this.data.tpl.id;
     wx.showModal({ title: '删除常用账', content: '已记的账不受影响。', confirmText: '删除', confirmColor: '#B3372B',
-      success: m => { if (m.confirm) { store.tags.removeTemplate(id); this.setData({ tpl: null }); this.render(); } } });
+      success: m => { if (m.confirm && applyConfiguration({ kind: 'template', operation: 'remove', targetId: id })) { this.setData({ tpl: null }); this.render(); } } });
   },
 
   reset() {
     wx.showModal({
       title: '恢复默认类型', content: '自定义的类型会被清除（已记的账目、记事不受影响）。',
-      success: m => { if (m.confirm) { store.tags.resetDefault(); this.render(); U.toast('已恢复'); } }
+      success: m => { if (m.confirm && applyConfiguration({ kind: 'subtype', operation: 'reset' })) { this.render(); U.toast('已恢复'); } }
     });
   }
 });

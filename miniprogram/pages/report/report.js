@@ -13,6 +13,7 @@ Page({
 
   onShow() { this.render(); },
   onLoad(query = {}) {
+    query = U.recordQuery(query);
     let seasonId = query.seasonId;
     if (!seasonId && query.range) {
       try {

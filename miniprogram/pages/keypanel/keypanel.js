@@ -2,6 +2,7 @@
 // 只影响本机（utils/pref.js），不同步云端，换手机回默认
 const pref = require('../../utils/pref.js');
 const U = require('../../utils/util.js');
+const store = require('../../utils/store.js');
 
 const PRESETS = [
   { k: 'default', n: '默认', desc: '左下「再记」，开千分位和按键震动' },
@@ -17,26 +18,39 @@ const PRESET_MAP = {
   entry: { fnKey: 'clear', recentCount: 6, recentSub: true, thousands: true, vibrate: true, longClear: true },
   simple: { fnKey: 'again', recentCount: 0, recentSub: false, thousands: false, vibrate: false, longClear: true }
 };
+function savePreferences(patch) {
+  try {
+    const result = store.executeBusiness('configuration.apply', { kind: 'keyboard', operation: 'update', values: patch });
+    if (!result.ok) throw new Error('save_failed');
+    return pref.set(patch);
+  } catch (error) { U.toast('键盘设置未保存'); return null; }
+}
 
 Page({
   data: { p: {}, presets: PRESETS, fnKeys: FN_KEYS, sample: '' },
 
-  onShow() { this.setData({ p: pref.all(), sample: pref.all().thousands ? '15,120' : '15120' }); },
+  onShow() {
+    const synced = store.db().tags.keyboard || {};
+    if (Object.keys(synced).length) pref.set(synced);
+    this.setData({ p: pref.all(), sample: pref.all().thousands ? '15,120' : '15120' });
+  },
 
   pickPreset(e) {
     const k = e.currentTarget.dataset.k;
-    const p = pref.set(Object.assign({ preset: k }, PRESET_MAP[k] || {}));
+    const p = savePreferences(Object.assign({ preset: k }, PRESET_MAP[k] || {}));
+    if (!p) return;
     this.setData({ p, sample: p.thousands ? '15,120' : '15120' });
     U.toast('已套用「' + (PRESETS.find(x => x.k === k) || {}).n + '」');
   },
-  pickFn(e) { this.setData({ p: pref.set({ fnKey: e.currentTarget.dataset.k, preset: 'custom' }) }); },
+  pickFn(e) { const p = savePreferences({ fnKey: e.currentTarget.dataset.k, preset: 'custom' }); if (p) this.setData({ p }); },
   toggle(e) {
     const k = e.currentTarget.dataset.k;
-    this.setData({ p: pref.set({ [k]: !this.data.p[k], preset: 'custom' }) });
-    this.setData({ sample: this.data.p.thousands ? '15,120' : '15120' });
+    const p = savePreferences({ [k]: !this.data.p[k], preset: 'custom' });
+    if (p) this.setData({ p, sample: p.thousands ? '15,120' : '15120' });
   },
   reset() {
-    const p = pref.reset();
+    const p = savePreferences({ preset: 'default', ...PRESET_MAP.default });
+    if (!p) return;
     this.setData({ p, sample: p.thousands ? '15,120' : '15120' });
     U.toast('已恢复默认');
   }

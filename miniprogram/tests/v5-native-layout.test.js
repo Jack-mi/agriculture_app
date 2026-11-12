@@ -31,7 +31,7 @@ test('native home keeps the exact hero markup and internal CSS hashes', () => {
   const heroStart = markup.indexOf('<view class="hero">');
   const hero = markup.slice(heroStart, markup.indexOf('\n\n', heroStart)).trim().replace('<view class="hero-wx" bindtap="weatherPosition"><image class="hero-wx-ic" src="/assets/icons/location_w.svg" /><text>{{wxLine}}</text></view>', '<view wx:if="{{wxLine}}" class="hero-wx"><image class="hero-wx-ic" src="/assets/icons/rain_w.svg" />{{wxLine}}</view>');
   const hash = value => crypto.createHash('sha256').update(value).digest('hex');
-  assert.equal(hash(hero), 'bd1c943240547aeec1aacef1176ca384a4ee844647305f0279537165e9fae52e');
+  assert.equal(hash(hero), 'fb1946330c997bcb4c37c8b26c5cfcb98e2829db5758aac158d459fd6450198d');
   assert.equal(hash(JSON.stringify(styles.split('\n').filter(line => /^\.hero[^ ]*\s*\{/.test(line)))), '23d5da620ef358d56784f43d0b5b8956935e7f1fe3971f1f34e7782a37d6350c');
 });
 
@@ -41,10 +41,10 @@ test('home restores the original green AI card before manual actions with no inl
   assert.ok(markup.indexOf('class="ai-hero"') < markup.indexOf('class="manual-actions"'));
   assert.doesNotMatch(markup, /advisor-panel|home-panel-toggle|home-return|class="(?:sug|alertbar)"|<input/);
   assert.doesNotMatch(styles, /home-advisor-slot|home-advisor\.is-expanded|has-keyboard/);
-  assert.equal(JSON.parse(read('pages/index/index.json')).usingComponents, undefined);
+  assert.equal(JSON.parse(read('pages/index/index.json')).usingComponents['advisor-launcher'], '/components/advisor-launcher/advisor-launcher');
 });
 
-test('home opens standalone chat with growing-only scope and preserves workbench position', () => {
+test('home opens standalone chat with all plots and ledger while preserving workbench position', () => {
   const { home, navigation } = homepage();
   home.onHomeScroll({ detail: { scrollTop: 240 } });
   home.talk();
@@ -53,10 +53,27 @@ test('home opens standalone chat with growing-only scope and preserves workbench
   assert.match(options.url, /^\/pages\/chat\/chat\?context=/);
   const context = JSON.parse(decodeURIComponent(options.url.split('?context=')[1]));
   assert.equal(context.sourcePage, 'index');
-  assert.equal(context.ledgerRange.filter.currentGrowing, true);
+  assert.equal(context.ledgerRange, undefined);
   assert.equal(context.returnState.scrollTop, 240);
   assert.equal(home.data.homeScrollTop, 240);
   assert.equal(home.data.advisorExpanded, undefined);
+});
+
+test('ledger advisor uses the complete ledger rather than the current filter', () => {
+  const source = read('pages/ledger/ledger.js');
+  const method = source.slice(source.indexOf('askLedger()'), source.indexOf('// 行渲染'));
+  assert.match(method, /scopeType:\s*'ledger'/);
+  assert.doesNotMatch(method, /ledgerRange|rangeSnapshot|this\.range\(/);
+});
+
+test('ledger scope uses the approved full-width card without changing the picker', () => {
+  const markup = read('pages/ledger/ledger.wxml');
+  assert.match(markup, /class="ledger-scope" bindtap="pickScope"/);
+  assert.match(markup, /账本范围/);
+  assert.match(markup, /切换 ›/);
+  assert.doesNotMatch(markup, /class="chip" bindtap="pickScope"/);
+  assert.match(read('pages/ledger/ledger.wxss'), /\.ledger-scope \{[^}]*min-height:\s*112rpx/);
+  assert.ok(markup.indexOf('class="ledger-scope"') < markup.indexOf('class="hub"'));
 });
 
 test('standalone scope changes update the home reentry scope without resetting scroll', () => {
@@ -71,12 +88,53 @@ test('standalone scope changes update the home reentry scope without resetting s
   assert.equal(returned.returnState.scrollTop, 240);
 });
 
-test('standalone chat has range selection and an explicit bottom Today return', () => {
+test('advisor has one scope selector and ends at the unified composer', () => {
   const shared = read('utils/advisor-template.wxml');
-  assert.match(shared, /<text style="float:right" bindtap="chooseScope">/);
-  assert.match(shared, /wx:if="{{!embedded}}" class="standalone-return" bindtap="returnToday"/);
-  assert.match(read('utils/advisor-template.wxss'), /\.standalone-return[^}]*safe-area-inset-bottom/);
+  assert.match(shared, /class="scope-selector" bindtap="chooseScope"/);
+  assert.doesNotMatch(shared, /standalone-return|panel-header|context-line|删除本段对话|只重试保存/);
+  assert.match(shared, /class="advisor-composer"/);
+  const styles = read('utils/advisor-template.wxss');
+  assert.match(styles, /\.advisor-composer[^}]*safe-area-inset-bottom/);
+  assert.match(styles, /\.hold[^}]*min-width:\s*0[^}]*height:\s*88rpx/);
+  assert.doesNotMatch(styles, /\.embedded\s+\.bar|\.ib\s*\{[^}]*72rpx/);
   assert.match(shared, /adjust-position="{{false}}"/);
+});
+
+test('mine opens an independent advisor settings page without inline expansion', () => {
+  const mine = read('pages/mine/mine.wxml');
+  assert.doesNotMatch(mine, /保存明细|业务记录待上传|使用记录|失败 \/ 冲突|toggleDataStatus/);
+  assert.match(mine, /bindtap="goAdvisorSettings"/);
+  assert.doesNotMatch(mine, /advisorSettingsOpen|toggleCapabilities|viewMemory/);
+  assert.ok(JSON.parse(read('app.json')).pages.includes('pages/advisor-settings/advisor-settings'));
+  assert.ok(mine.indexOf('数据保存状态') < mine.indexOf('参谋设置'));
+  assert.ok(mine.indexOf('参谋设置') < mine.indexOf('数据与隐私</view>'));
+});
+
+test('all native tabs expose the selected circular AI launcher and ledger and plots retain prominent AI cards', () => {
+  for (const [page, source] of [['index', 'index'], ['ledger', 'ledger'], ['plots', 'plots'], ['mine', 'mine']]) {
+    const markup = read(`pages/${page}/${page}.wxml`);
+    assert.match(markup, new RegExp(`<advisor-launcher id="advisor-launcher" source="${source}"`));
+    assert.equal(JSON.parse(read(`pages/${page}/${page}.json`)).usingComponents['advisor-launcher'], '/components/advisor-launcher/advisor-launcher');
+  }
+  assert.match(read('components/advisor-launcher/advisor-launcher.wxml'), /advisor-ai-fab\.png/);
+  assert.match(read('components/advisor-launcher/advisor-launcher.wxss'), /border-radius:\s*50%/);
+  assert.match(read('pages/ledger/ledger.wxml'), /class="ai-hero" bindtap="askLedger"/);
+  assert.match(read('pages/plots/plots.wxml'), /class="ai-hero"[^>]*bindtap="askPlot"/);
+  assert.doesNotMatch(read('pages/ledger/ledger.wxml'), /advisor-panel/);
+  assert.doesNotMatch(read('pages/plots/plots.wxml'), /advisor-panel/);
+});
+
+test('launcher passes entry-specific context without inventing a plot', () => {
+  const filename = path.join(root, 'components/advisor-launcher/advisor-launcher.js');
+  let definition, opened;
+  const entry = { open: context => { opened = context; } };
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { Component: value => { definition = value; }, require: name => name.includes('advisor-entry') ? entry : { seasons: { growing: () => [] } } }, { filename });
+  definition.methods.open.call({ data: { source: 'ledger', plotId: '', seasonId: '' } });
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), { sourcePage: 'ledger', scopeType: 'ledger' });
+  definition.methods.open.call({ data: { source: 'plots', plotId: 'south', seasonId: 'winter' } });
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), { sourcePage: 'plots', plotId: 'south', seasonId: 'winter' });
+  definition.methods.open.call({ data: { source: 'index', plotId: '', seasonId: '' } });
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), { sourcePage: 'index' });
 });
 
 test('bookkeeping reserves keypad space and scrolls the complete form on small screens', () => {
@@ -92,4 +150,9 @@ test('bookkeeping reserves keypad space and scrolls the complete form on small s
   assert.match(css, /\.form-scroll\s*\{[^}]*flex:\s*1;[^}]*height:\s*0;[^}]*min-height:\s*0/);
   assert.match(css, /\.entry-keypad\s*\{[^}]*flex-shrink:\s*0/);
   assert.doesNotMatch(css, /\.mid\s*\{[^}]*min-height:\s*160rpx/);
+});
+
+test('keypad exposes its actual save control and disabled state to accessibility', () => {
+  const template = read('components/keypad/keypad.wxml');
+  assert.match(template, /role="button"[^>]*aria-label="\{\{hasOp \? '计算结果' : okText\}\}"[^>]*aria-disabled=/);
 });

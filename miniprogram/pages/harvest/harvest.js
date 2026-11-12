@@ -28,6 +28,7 @@ Page({
   },
 
   onLoad(q) {
+    q = U.recordQuery(q);
     const s = store.seasons.get(q.id);
     if (!s) { wx.navigateBack(); return; }
     const plot = store.plots.get(s.plotId) || {};

@@ -1,0 +1,3 @@
+.advisor-fab { position: fixed; right: 28rpx; z-index: 80; width: 112rpx; height: 112rpx; padding: 0; border: 4rpx solid rgba(255,255,255,.92); border-radius: 50%; overflow: hidden; background: #E4ECDD; box-shadow: 0 10rpx 28rpx rgba(31,64,36,.28); }
+.advisor-fab image { display: block; width: 100%; height: 100%; border-radius: 50%; }
+.advisor-fab-pressed { transform: scale(.94); opacity: .88; }

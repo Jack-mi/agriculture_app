@@ -2,5 +2,5 @@
   "navigationBarTitleText": "账本",
   "enablePullDownRefresh": false,
   "disableScroll": true,
-  "usingComponents": { "advisor-panel": "/components/advisor-panel/advisor-panel" }
+  "usingComponents": { "advisor-launcher": "/components/advisor-launcher/advisor-launcher" }
 }

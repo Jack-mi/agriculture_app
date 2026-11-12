@@ -99,15 +99,16 @@ function title(range) {
 function snapshot(range) {
   const normalized = normalize(range);
   const records = rows(normalized);
-  const commands = store.business.pending();
-  const pending = new Set(store.outbox().filter(entry => entry.col === 'costs').map(entry => entry.id).concat(commands.flatMap(entry => entry.changes.filter(change => change.collection === 'costs').map(change => change.id))));
+  const selected = new Set(records.map(cost => cost.id));
+  const commands = store.business.pending().filter(entry => entry.changes.some(change => change.collection === 'costs' && (selected.has(change.id) || change.previous && matches(change.previous, normalized))));
+  const legacy = store.outbox().filter(entry => entry.col === 'costs' && (selected.has(entry.id) || entry.base && matches(entry.base, normalized)));
   return {
     version: 1, range: normalized, title: title(normalized), capturedAt: Date.now(), owner: store.db()._owner,
-    source: 'local', pending: records.some(cost => pending.has(cost.id)), summary: summary(normalized, records),
-    pendingCommands: commands.filter(entry => entry.changes.some(change => change.collection === 'costs' && records.some(cost => cost.id === change.id))).map(entry => ({ commandId: entry.command.commandId, status: entry.status, error: entry.error || '' })),
+    source: 'local', pending: commands.length > 0 || legacy.length > 0, summary: summary(normalized, records),
+    pendingCommands: commands.map(entry => ({ commandId: entry.command.commandId, status: entry.status, error: entry.error || '' })).concat(legacy.map(entry => ({ col: entry.col, id: entry.id, op: entry.op, version: entry.version, status: 'local_pending_upload' }))),
     seasons: store.seasons.all().map(season => ({ id: season.id, plotId: season.plotId, status: season.status })),
     plots: store.plots.all().map(plot => ({ id: plot.id, name: plot.name })),
-    records: records.map(cost => ({ id: cost.id, date: cost.date, dir: store.dirOf(cost), cat: cost.cat, catName: C.catOf(cost.cat).name, sub: cost.sub || '', note: cost.note || '', account: cost.account || '', debt: cost.debt || null, settlement: store.businessDomain.settlementOf(cost), settlements: cost.settlements, legacyPaidCents: cost.legacyPaidCents, totalCents: store.businessDomain.totalCents(cost), allocationLedger: store.businessDomain.ledgerOf(cost), logId: cost.logId || '', attachments: (cost.attachments || []).map(attachment => ({ name: attachment.name || '', fileID: attachment.fileID || '' })), allocations: store.costs.allocOf(cost), total: store.allocTotal(cost), amount: amountFor(cost, normalized), updatedAt: cost.updatedAt || 0 }))
+    records: records.map(cost => ({ id: cost.id, date: cost.date, dir: store.dirOf(cost), cat: cost.cat, catName: C.catOf(cost.cat).name, sub: cost.sub || '', note: cost.note || '', account: cost.account || '', debt: cost.debt || null, settlement: store.businessDomain.settlementOf(cost), settlements: cost.settlements, legacyPaidCents: cost.legacyPaidCents, totalCents: store.businessDomain.totalCents(cost), allocationLedger: store.businessDomain.ledgerOf(cost), calc: cost.calc ? JSON.parse(JSON.stringify(cost.calc)) : null, businessVersion: store.businessDomain.version(cost), logId: cost.logId || '', attachments: (cost.attachments || []).map(attachment => ({ name: attachment.name || '', fileID: attachment.fileID || '' })), allocations: store.costs.allocOf(cost), total: store.allocTotal(cost), amount: amountFor(cost, normalized), updatedAt: cost.updatedAt || 0 }))
   };
 }
 

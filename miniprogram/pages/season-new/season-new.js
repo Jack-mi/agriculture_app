@@ -3,6 +3,14 @@ const C = require('../../utils/const.js');
 const U = require('../../utils/util.js');
 const weather = require('../../utils/weather.js');
 
+function applyConfiguration(payload) {
+  try {
+    const result = store.executeBusiness('configuration.apply', payload);
+    if (!result.ok) throw new Error('save_failed');
+    return true;
+  } catch (error) { U.toast('设置未保存，请核对后重试'); return false; }
+}
+
 Page({
   data: {
     plots: [], plotId: '', crops: C.CROPS, crop: 'wheat', variety: '', varUsed: [], varList: [],
@@ -12,6 +20,7 @@ Page({
   },
 
   onLoad(q) {
+    q = U.recordQuery(q);
     const plots = store.plots.all();
     const busy = {};
     plots.forEach(p => { if (store.seasons.current(p.id)) busy[p.id] = true; });
@@ -59,7 +68,7 @@ Page({
         if (!r.confirm) return;
         const name = (r.content || '').trim();
         if (!name) return U.toast('填个品种名');
-        store.varieties.add(crop, name);
+        if (!applyConfiguration({ kind: 'variety', operation: 'create', values: { crop, name } })) return;
         this.setData({ variety: name.slice(0, 20) });
         this.loadVarieties();
       }
@@ -69,7 +78,7 @@ Page({
     const v = e.currentTarget.dataset.v;
     wx.showModal({
       title: '从清单里去掉', content: '「' + v + '」不再出现在品种快捷项里，已经开过的季不受影响。',
-      success: r => { if (r.confirm) { store.varieties.remove(this.data.crop, v); this.loadVarieties(); } }
+      success: r => { if (r.confirm && applyConfiguration({ kind: 'variety', operation: 'remove', targetId: v, values: { crop: this.data.crop } })) this.loadVarieties(); }
     });
   },
   onDate(e) { this.setData({ sowDate: e.detail.value }); },
@@ -89,7 +98,7 @@ Page({
         if (!r.confirm) return;
         const name = (r.content || '').trim();
         if (!name) return U.toast('填个名称');
-        store.tillage.add(name);
+        if (!applyConfiguration({ kind: 'tillage', operation: 'create', values: { name } })) return;
         this.loadTillage();
         this.appendTill(name.slice(0, 12));
       }
@@ -99,7 +108,7 @@ Page({
     const w = e.currentTarget.dataset.w;
     wx.showModal({
       title: '去掉这一项', content: '「' + w + '」不再出现在快捷项里。',
-      success: r => { if (r.confirm) { store.tillage.remove(w); this.loadTillage(); } }
+      success: r => { if (r.confirm && applyConfiguration({ kind: 'tillage', operation: 'remove', targetId: w })) this.loadTillage(); }
     });
   },
 
@@ -119,7 +128,7 @@ Page({
         const outcome = store.executeBusiness('season.start', { id, plotId: d.plotId, crop: d.crop, variety: d.variety.trim(), sowDate: d.sowDate, ...(d.seedRate ? { seedRateDecimal: d.seedRate } : {}), tillage: d.tillage.trim() });
         if (!outcome.ok) return U.toast('开季未完成，输入保留');
         s = store.seasons.get(id);
-      } else s = store.seasons.save({ plotId: d.plotId, crop: d.crop, variety: d.variety.trim(), sowDate: d.sowDate, seedRate: d.seedRate ? parseFloat(d.seedRate) : '', tillage: d.tillage.trim(), status: 'growing' });
+      }
     } catch (error) { return U.toast('开季未完成，请核对同地在种季'); }
     weather.fillSeason(s).catch(() => null);
     U.toast('开季成功', 'success');

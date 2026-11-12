@@ -1,4 +1,12 @@
 <view class="wrap">
+<view wx:if="{{reviewChanges.length}}" class="card">
+    <view class="strong">本次影响清单 · {{reviewChanges.length}} 项</view>
+    <view class="muted">仅执行本轮目标；数据变化后需要重新核对。</view>
+    <view wx:for="{{reviewChanges}}" wx:key="key" class="kv">
+      <view><view>{{item.title}}</view><view class="muted">{{item.collection}} · {{item.id}}</view></view>
+      <view>{{item.effect}}</view>
+    </view>
+  </view>
   <view class="card">
     <view class="field">
       <view class="label">地块名称<text class="req">*</text></view>

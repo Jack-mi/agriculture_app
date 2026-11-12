@@ -12,7 +12,7 @@ const domain = require('../../utils/business-domain.js');
 Page({
   data: { id: '', c: {}, allocs: [], allocText: '', atts: [], fileReadError: false, debt: null, pending: 0, log: null, noteOpen: false, noteDraft: '' },
 
-  onLoad(q) { if (q.id) this.setData({ id: q.id }); if (q.range) { try { this.range = JSON.parse(decodeURIComponent(q.range)); } catch (error) {} } },
+  onLoad(q) { q = U.recordQuery(q); if (q.id) this.setData({ id: q.id }); if (q.range) { try { this.range = JSON.parse(decodeURIComponent(q.range)); } catch (error) {} } },
   onShow() { this.render(); },
   onUnload() { this._fileGeneration++; },
 
@@ -90,7 +90,7 @@ Page({
     if (!c) { this.setData({ noteOpen: false }); return; }
     const note = (this.data.noteDraft || '').trim();
     // 传副本，store.costs.save 才拿得到"旧值"做留痕比对（留痕只在数据里，界面不展示）
-    try { if (store.executeBusiness) store.executeBusiness('cost.update', { id: c.id, patch: { note } }); else store.costs.save(Object.assign({}, c, { note })); }
+    try { store.executeBusiness('cost.update', { id: c.id, patch: { note } }); }
     catch (error) { return U.toast('保存失败，原备注保留'); }
     this.setData({ noteOpen: false, noteDraft: note });
     U.toast('备注保存了');
@@ -116,9 +116,20 @@ Page({
     attach.flush(this.data.id).then(n => { U.toast(n ? '传上去 ' + n + ' 张' : '还没传成功，联网后自动重试'); this.render(); });
   },
   del() {
-    try { if (store.executeBusiness) store.executeBusiness('cost.remove', { costId: this.data.id }); else store.costs.remove(this.data.id); }
-    catch (error) { return U.toast('删除未完成，原账保留'); }
-    U.toast('已删除，可在「我的 → 回收站」恢复');
-    setTimeout(() => wx.navigateBack(), 450);
+    const session = auth.requireSession(), id = this.data.id, version = domain.version(store.costs.get(id));
+    if (!version) return;
+    wx.showModal({
+      title: '删除这笔账', content: '移入回收站，可以恢复；不会改变结款和分摊历史。', confirmText: '移入回收', confirmColor: '#B3372B',
+      success: result => {
+        if (!result.confirm) return;
+        try {
+          auth.check(session);
+          if (this.data.id !== id || domain.version(store.costs.get(id)) !== version) return U.toast('账目已变化，请重新确认');
+          store.executeBusiness('cost.remove', { costId: id });
+        } catch (error) { return U.toast('删除未完成，原账保留'); }
+        U.toast('已删除，可在「我的 → 回收站」恢复');
+        setTimeout(() => wx.navigateBack(), 450);
+      }
+    });
   }
 });

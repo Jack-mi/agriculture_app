@@ -36,9 +36,11 @@ async function rateLimit(openid, action, cap, event) {
   const id = 'rl_' + action + '_' + openid + '_' + day;
   return db.runTransaction(async txn => {
     await auth.touch(txn, openid, event);
+    const access = await auth.read(txn, 'config', 'advisor_test_access_' + openid);
+    const unlimited = access && access._openid === openid && access.unlimitedDailyRequests === true;
     const previous = await auth.read(txn, 'config', id);
     const n = previous && previous.n || 0;
-    if (n >= cap) return false;
+    if (!unlimited && n >= cap) return false;
     await txn.collection('config').doc(id).set({ data: { _openid: openid, n: n + 1, updatedAt: Date.now() } });
     return true;
   });

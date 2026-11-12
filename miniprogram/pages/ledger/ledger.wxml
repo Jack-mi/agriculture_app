@@ -1,5 +1,10 @@
 <scroll-view scroll-y="{{true}}" class="ledger-scroll" scroll-top="{{scrollTop}}" bindscroll="onScroll">
 <view class="wrap">
+  <view class="ledger-scope" bindtap="pickScope" hover-class="ledger-scope-pressed">
+    <view class="ledger-scope-icon"><image src="/assets/icons/sprout_green.svg" mode="aspectFit" /></view>
+    <view class="flex1 ledger-scope-copy"><view class="ledger-scope-label">账本范围</view><view class="ledger-scope-value">{{scopeName}}</view></view>
+    <view class="ledger-scope-action">切换 ›</view>
+  </view>
   <view wx:if="{{noGrowing}}" class="card"><view class="label">没有在种季</view><view class="muted">当前范围未扩大到往季；可主动看全部历史。</view><view class="btn ghost" bindtap="goAll">全部历史</view></view>
   <view wx:if="{{unsynced && !offline}}" class="muted">本机已保存 · {{unsynced}} 项待上传</view>
   <view wx:if="{{guest}}" class="card">
@@ -40,8 +45,14 @@
     <text class="muted">›</text>
   </view>
 
-  <!-- 搜索 + 筛选 + 范围 -->
-  <view class="row between" style="margin-bottom:20rpx"><view class="chip" bindtap="pickScope">{{scopeName}} ▾</view><view class="btn ghost small" bindtap="askLedger">问这些账</view></view>
+  <view class="ai-hero" bindtap="askLedger" hover-class="btn-hover">
+    <view class="ai-ribbon">✨ AI</view>
+    <view class="ai-mic ai-mic-glow"><image src="/assets/icons/mic_w.svg" class="ai-mic-img" mode="aspectFit" /></view>
+    <view class="flex1"><view class="ai-t">问 AI 账本参谋</view><view class="ai-s"><text class="ai-spark">✨ </text><text class="ai-s-ai">整个账本</text> · 查收支 · 问欠款 · 帮你记一笔</view></view>
+    <text class="ai-go">›</text>
+  </view>
+
+  <!-- 搜索 + 筛选 -->
   <view class="srch-box">
     <input class="srch" value="{{q}}" bindinput="onQ" placeholder="搜备注 / 对方 / 品名" placeholder-class="ph" confirm-type="search" />
     <view class="chip" bindtap="openFilter"><text style="font-weight:700">筛选</text>{{chips.length ? ' · ' + chips.length : ''}}</view>
@@ -198,7 +209,7 @@
 </view>
 
 <!-- 筛选 -->
-<advisor-panel wx:if="{{advisorOpen}}" context="{{advisorContext}}" bindclose="closeAdvisor" />
+<advisor-launcher id="advisor-launcher" source="ledger" />
 <view wx:if="{{sheet === 'filter'}}" class="mask" bindtap="closeSheet">
   <view class="sheet" catchtap="noop">
     <view class="sh-close" bindtap="closeSheet">✕</view>

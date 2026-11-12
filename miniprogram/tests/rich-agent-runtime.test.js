@@ -5,6 +5,12 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { createRequire } = require('node:module');
 const { createDatabase } = require('./ai-records-db');
+test('every provider tool and each expert tool list has a unique function name', () => {
+  const filename = path.join(__dirname, '../../cloudfunctions/advisorAgent/index.js'), nativeRequire = createRequire(filename);
+  const sandbox = { exports: {}, require: name => name === 'wx-server-sdk' ? { init() {}, database: () => ({}) } : nativeRequire(name), console, setTimeout, clearTimeout, Buffer, process };
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\nexports.tools={TOOLS,BOOK_TOOLS,LOG_TOOLS,AGRI_TOOLS};', sandbox);
+  for (const [name, list] of Object.entries(sandbox.exports.tools)) assert.equal(new Set(list.map(tool => tool.function.name)).size, list.length, name);
+});
 test('查支出和花了多少钱是只读查询，不进入新增费用追问或草稿', async () => {
   const flow = require('../../cloudfunctions/advisorAgent/task-flow');
   for (const message of ['查当前季支出', '花了多少钱', '查看化肥花费', '统计本月收入']) {
@@ -95,7 +101,7 @@ test('真实工具汇总已完成后模型超时保留准确范围、原账和�
   exports.check = () => sessionContext.run({ openid: 'owner', event: { context: { currentSeasonId: 's1', plotId: 'p1' } }, references: new Map() }, () => runAgent({ message: '查当前季支出', context: { currentSeasonId: 's1', plotId: 'p1' } }, 'owner', { apiKey: 'fixture', deadlineAt: Date.now() + 10000 }));`;
   vm.runInNewContext(fs.readFileSync(filename, 'utf8') + injected, sandbox, { filename });
   const result = await sandbox.exports.check();
-  assert.equal(result.ok, true);
+  assert.equal(result.ok, true, JSON.stringify(result));
   assert.match(result.reply, /等待超时/);
   assert.match(result.reply, /33\.33 元/);
   assert.match(result.reply, /19\.99 元/);
@@ -116,12 +122,26 @@ test('天气范围查询完整分页而不只取40天，负温与缺测来源不
   const nativeRequire = createRequire(filename);
   const sandbox = { exports: {}, require: name => name === 'wx-server-sdk' ? { init() {}, database: () => db, getWXContext: () => ({ OPENID: 'owner' }) } : nativeRequire(name), console: { error() {} }, setTimeout, clearTimeout, Buffer, process };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\nexports.queryWeather=()=>sessionContext.run({event:{context:{currentSeasonId:"season"}}},()=>impl("owner","query_weather",{},[]));', sandbox, { filename });
-  const rows = await sandbox.exports.queryWeather();
+  const { records: rows } = await sandbox.exports.queryWeather();
   assert.equal(rows.length, 105);
   assert.equal(rows.at(-1).t, -5);
   assert.equal(rows.at(-1).p, null);
   assert.equal(rows.at(-1).source, 'manual');
   assert.equal(rows.at(-1).observedAt, 1);
+});
+
+test('记忆工具与地块范围一致，不把其他地块的季记忆送入模型', async () => {
+  const db = createDatabase();
+  for (const season of [{ id: 'past', plotId: 'p', status: 'done' }, { id: 'current-p', plotId: 'p', status: 'growing' }, { id: 'current-q', plotId: 'q', status: 'growing' }]) await db.collection('seasons').doc(season.id).set({ data: { _openid: 'owner', ...season } });
+  for (const memory of [{ id: 'past-memory', plotId: 'p', seasonId: 'past', text: '南地往季' }, { id: 'q-memory', plotId: 'q', seasonId: 'current-q', text: '北地在种' }, { id: 'global-memory', text: '全局' }]) await db.collection('memory').doc(memory.id).set({ data: { _openid: 'owner', ...memory } });
+  const filename = path.join(__dirname, '../../cloudfunctions/advisorAgent/index.js');
+  const nativeRequire = createRequire(filename);
+  const sandbox = { exports: {}, require: name => name === 'wx-server-sdk' ? { init() {}, database: () => db, getWXContext: () => ({ OPENID: 'owner' }) } : nativeRequire(name), console: { error() {} }, setTimeout, clearTimeout, Buffer, process };
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\nexports.queryMemory=context=>sessionContext.run({event:{context}},()=>impl("owner","memory_search",{},[]));', sandbox, { filename });
+  const plot = await sandbox.exports.queryMemory({ plotId: 'p' });
+  assert.deepEqual(plot.records.map(item => item.id).sort(), ['global-memory', 'past-memory']);
+  const growing = await sandbox.exports.queryMemory({ ledgerRange: { filter: { currentGrowing: true } } });
+  assert.deepEqual(growing.records.map(item => item.id).sort(), ['global-memory', 'q-memory']);
 });
 
 test('生产main实际入口完成认证与请求登记，不能引用尚未定义的admission', async () => {

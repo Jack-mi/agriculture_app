@@ -47,7 +47,7 @@ function configure(name) {
   const admin = target(name);
   const current = status(name);
   if (current.state !== 'Active') throw new Error('函数尚未可用，不能修改配置');
-  admin.cloud('scf', 'UpdateFunctionConfiguration', { FunctionName: name, Namespace: admin.env, Timeout: name === 'advisorAgent' ? 60 : 30 }, '2018-04-16');
+  admin.cloud('scf', 'UpdateFunctionConfiguration', { FunctionName: name, Namespace: admin.env, Timeout: name === 'advisorAgent' ? 120 : 30 }, '2018-04-16');
   return status(name);
 }
 

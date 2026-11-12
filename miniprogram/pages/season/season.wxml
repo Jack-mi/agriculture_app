@@ -82,6 +82,7 @@
       </view>
     </view>
     <view wx:else class="card muted" style="padding:28rpx;text-align:center">没有已登记的待办，不代表无需现场查看。</view>
+    <view class="btn ghost small" style="margin:12rpx 0 20rpx" bindtap="addTask">＋ 新建待办</view>
     <view class="card">
       <view class="sec-title" style="margin-top:0">本季收获</view>
       <view class="muted">{{season.harvestDate ? '收获日期 ' + season.harvestDate : '尚未记录收获'}} · {{seasonInfo.yieldText || '产量未填写'}}</view>
@@ -303,11 +304,11 @@
   <block wx:if="{{tab === 'info'}}">
     <view class="card"><view class="label">阶段 · 规则参考 / 现场观察</view><view class="muted">{{stageObserved ? '已校准为 ' + stageObserved : '尚无现场校准，阶段仅为规则参考'}}</view><picker range="{{stageOptions}}" range-key="name" bindchange="calibrateStage"><view class="picker">按现场观察校准 ›</view></picker></view>
     <view class="card">
-      <view class="kv" bindtap="editVariety" hover-class="btn-hover"><text class="muted">品种</text><text class="{{season.variety ? '' : 'muted'}}">{{season.variety || '未填 · 点此补填'}} ›</text></view>
+      <view class="kv edit-variety" bindtap="editVariety" hover-class="btn-hover"><text class="muted">品种</text><text class="{{season.variety ? '' : 'muted'}}">{{season.variety || '未填 · 点此补填'}} ›</text></view>
       <picker mode="date" value="{{season.sowDate}}" end="{{todayDate}}" bindchange="editSow">
         <view class="kv" hover-class="btn-hover"><text class="muted">播种时间</text><text>{{seasonInfo.sow}} ›</text></view>
       </picker>
-      <view class="kv" bindtap="editSeed" hover-class="btn-hover"><text class="muted">播种量</text><text class="{{season.seedRate ? '' : 'muted'}}">{{seasonInfo.seed}}{{season.seedRate ? '' : ' · 点此补填'}} ›</text></view>
+      <view class="kv edit-seed" role="button" aria-label="修改播种量" bindtap="editSeed" hover-class="btn-hover"><text class="muted">播种量</text><text class="{{season.seedRate ? '' : 'muted'}}">{{seasonInfo.seed}}{{season.seedRate ? '' : ' · 点此补填'}} ›</text></view>
       <view class="kv" bindtap="editTillage" hover-class="btn-hover"><text class="muted">整地情况</text><text class="{{season.tillage ? '' : 'muted'}}">{{seasonInfo.tillage}}{{season.tillage ? '' : ' · 点此补填'}} ›</text></view>
     </view>
     <view wx:if="{{brief.status === 'done'}}" class="card">
@@ -390,9 +391,8 @@
     <view class="muted">留空表示手工标缺测，恢复自动才移除手工覆盖。</view>
     <view wx:if="{{edit.src === 'manual'}}" class="chips"><view class="chip {{resetFields.t ? 'on' : ''}}" bindtap="toggleResetField" data-k="t">温度</view><view class="chip {{resetFields.p ? 'on' : ''}}" bindtap="toggleResetField" data-k="p">雨量</view><view class="chip {{resetFields.wind ? 'on' : ''}}" bindtap="toggleResetField" data-k="wind">风速</view></view>
     <view class="row">
-      <view wx:if="{{edit.src === 'manual'}}" class="btn ghost" style="flex:1;margin-right:20rpx" bindtap="resetEdit">恢复选中自动值</view>
-      <view class="btn" style="flex:2" bindtap="saveEdit">保存</view>
+      <view wx:if="{{edit.src === 'manual'}}" class="btn ghost reset-weather" style="flex:1;margin-right:20rpx" bindtap="resetEdit">恢复选中自动值</view>
+      <view class="btn save-weather" style="flex:2" bindtap="saveEdit">保存</view>
     </view>
   </view>
 </view>
-<advisor-panel wx:if="{{advisorOpen}}" context="{{advisorContext}}" bindclose="closeAdvisor" />

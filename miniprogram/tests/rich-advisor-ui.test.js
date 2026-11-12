@@ -108,11 +108,90 @@ test('参谋删地卡仅打开专用核对页，不直接删除或宣称已完�
   panel.data.msgs = [{ cards: [{ id: card.id, state: 'open' }] }];
   let destination;
   wx.navigateTo = options => { destination = options.url; };
-  await panel.confirm({ currentTarget: { dataset: { id: card.id } } });
-  assert.equal(destination, '/pages/plot-edit/plot-edit?id=delete-plot');
+  const original = entry.prepareReview;
+  entry.prepareReview = async value => entry.putReview(value);
+  try { await panel.confirm({ currentTarget: { dataset: { id: card.id } } }); }
+  finally { entry.prepareReview = original; }
+  assert.match(destination, /^\/pages\/plot-edit\/plot-edit\?id=delete-plot&reviewToken=/);
+  assert.equal(entry.readReview(decodeURIComponent(destination.split('reviewToken=')[1]), 'plot.remove').command.payload.plotId, 'delete-plot');
   assert.equal(panel.data.msgs[0].cards[0].state, 'open');
   assert.ok(store.plots.get('delete-plot'));
   assert.deepEqual(await chat.executeConfirmed(card), { ok: false, reason: 'PLOT_REMOVAL_DEDICATED_SERVICE' });
+});
+test('永久季账农事回收站与期次释放都进入各自专用核对页', async () => {
+  const cases = [
+    [{ type: 'season.purge', payload: { seasonId: 'season-old' } }, 'col=seasons&id=season-old', 'SEASON_PURGE_DEDICATED_SERVICE'],
+    [{ type: 'recycle.purge', payload: { collection: 'costs', id: 'cost-old' } }, 'col=costs&id=cost-old', 'RECYCLE_PURGE_DEDICATED_SERVICE'],
+    [{ type: 'recycle.empty', payload: { targets: [] } }, 'review=empty', 'RECYCLE_EMPTY_DEDICATED_SERVICE'],
+    [{ type: 'recurring.releaseOccurrence', payload: { ruleId: 'rule', occurrenceKey: 'rule:M:2026-10', deletedCostRef: { costId: 'cost-old' } } }, 'ruleId=rule&occurrenceKey=rule%3AM%3A2026-10', 'RECURRING_RELEASE_DEDICATED_SERVICE']
+  ];
+  for (const [definition, expectedUrl, reason] of cases) {
+    reset();
+    const panel = instance(), card = { id: 'dedicated', ...definition };
+    panel.cards[card.id] = card;
+    panel.data.msgs = [{ cards: [{ id: card.id, state: 'open' }] }];
+    let destination;
+    wx.navigateTo = options => { destination = options.url; };
+    const original = entry.prepareReview;
+    entry.prepareReview = async () => 'review-fixture';
+    try {
+    await panel.confirm({ currentTarget: { dataset: { id: card.id } } });
+    assert.ok(destination.includes(expectedUrl), destination);
+    assert.deepEqual(await chat.executeConfirmed(card), { ok: false, reason });
+    assert.equal(panel.data.msgs[0].cards[0].state, 'open');
+    } finally { entry.prepareReview = original; }
+  }
+});
+
+test('cancelled native map selection reopens the original draft without executing it', async () => {
+  reset();
+  const panel = instance(), card = { id: 'location', type: 'plot.locate', payload: { plotId: 'plot' } };
+  panel.cards[card.id] = card;
+  panel.data.msgs = [{ cards: [{ id: card.id, state: 'open' }] }];
+  wx.chooseLocation = options => options.fail({ errMsg: 'chooseLocation:fail cancel' });
+  await panel.confirm({ currentTarget: { dataset: { id: card.id } } });
+  assert.equal(panel._busy, '');
+  assert.equal(panel.data.msgs[0].cards[0].state, 'open');
+  assert.equal(store.business.pending().length, 0);
+});
+
+test('canonical command cards retain their strict payload marker across local conversation reload', () => {
+  reset();
+  const card = { id: 'canonical', actionId: 'canonical', type: 'configuration.apply', canonicalCommand: true, payload: { kind: 'preference', operation: 'update', values: { logStock: false } } };
+  const ctx = { threadKey: 'canonical-test' };
+  chatlog.save(ctx, { cards: { canonical: card }, msgs: [{ id: 'message', role: 'ai', cards: [{ id: card.id, state: 'open' }] }] });
+  const restored = chatlog.load(ctx).cards.canonical;
+  assert.equal(restored.canonicalCommand, true);
+  assert.deepEqual(restored.payload, card.payload);
+  assert.equal(chat.cardOperations(restored)[0].commandType, 'configuration.apply');
+});
+
+test('same-request recovery repairs an unconfirmed legacy-filtered canonical card without a new request', () => {
+  reset();
+  const panel = instance();
+  const previous = { id: 'request:0', actionId: 'request:0', reqId: 'request', type: 'configuration.apply', payload: {}, draftVersion: 1 };
+  panel.cards[previous.id] = previous;
+  panel.data.msgs = [{ id: 'ai:request', status: 'succeeded', cards: [{ id: previous.id, state: 'uncertain' }] }];
+  const original = chatlog.actionReceipt;
+  chatlog.actionReceipt = () => null;
+  panel.reconcileCards = async () => {};
+  try {
+    panel.reply({ status: 'succeeded', cards: [{ ...previous, canonicalCommand: true, payload: { kind: 'preference', operation: 'update', values: { logStock: false } } }] }, null, 'request');
+    assert.equal(panel.cards[previous.id].canonicalCommand, true);
+    assert.equal(panel.cards[previous.id].payload.values.logStock, false);
+    assert.equal(panel.data.msgs.length, 1);
+  } finally { chatlog.actionReceipt = original; }
+});
+test('模型永久操作草稿只生成专用核对卡，普通规范命令保留统一确认卡', () => {
+  reset();
+  const result = chat.fromLLM({ reply: '已拟好', actions: [
+    { type: 'recycle.purge', payload: { collection: 'costs', id: 'old-cost' } },
+    { type: 'stock.item.create', payload: { id: 'fert', name: '尿素', baseUnit: '袋' } }
+  ] }, {});
+  assert.equal(result.cards.length, 2);
+  assert.equal(result.cards[0].ok, '去核对');assert.equal(result.cards[0].tagCls, 'red');
+  assert.match(result.cards[0].warn, /再次核对/);
+  assert.equal(result.cards[1].ok, '确认保存');assert.equal(result.cards[1].title, '新建库存品项');
 });
 
 test('embedded business panels preserve conversation state during click and swipe expansion', () => {
@@ -196,7 +275,7 @@ test('workbench uses independent native scrolling and leaves shared panels avail
   assert.match(read('pages/index/index.wxss'), /\.home-scroll \{[^}]*flex: 1;[^}]*min-height: 0;[^}]*height: 0/);
   assert.doesNotMatch(read('pages/index/index.js'), /hideTabBar|showTabBar/);
   const shared = read('utils/advisor-template.wxml');
-  assert.match(shared, /data-advisor-surface="header"[^>]*bindtouchcancel="onAdvisorTouchCancel"/);
+  assert.doesNotMatch(shared, /panel-header|data-advisor-surface="header"/);
   assert.match(shared, /data-advisor-surface="messages"[^>]*bindtouchmove="onAdvisorTouchMove"/);
   assert.doesNotMatch(shared.match(/<scroll-view scroll-y class="body"[^>]*>/)[0], /catchtouchmove/);
 });
@@ -233,8 +312,9 @@ test('scope and history selection keep expanded layout and save the outgoing uns
     let loaded;
     panel.onLoad = context => { loaded = context; panel.ctx = context; };
     if (selection === 'scope') {
-      wx.showActionSheet = options => options.success({ tapIndex: 0 });
       panel.chooseScope();
+      const index = panel.data.scopeOptions.findIndex(option => option.title === '全部在种季');
+      panel.selectScope({ currentTarget: { dataset: { index } } });
       assert.ok(loaded.ledgerRange);
     } else {
       panel.chooseHistory({ currentTarget: { dataset: { key: 's_old' } } });
@@ -255,12 +335,23 @@ test('page and embedded panel reuse one runtime and one message/card/composer te
   assert.match(read('components/advisor-panel/advisor-panel.wxss'), /advisor-template.wxss/);
 });
 
-test('shared advisor removes the redundant bottom suggestions but retains opening prompts and composer', () => {
+test('shared advisor keeps only the scope selector, conversation and unified composer', () => {
   const template = read('utils/advisor-template.wxml');
   assert.doesNotMatch(template, /class="chips"|bindtap="tapChip"/);
   assert.doesNotMatch(read('utils/advisor-template.wxss'), /\.chips\s*\{/);
-  assert.match(template, /class="prompts"/);
+  assert.doesNotMatch(template, /panel-header|context-line|standalone-return|删除本段对话|只重试保存/);
+  assert.match(template, /class="scope-selector" bindtap="chooseScope"/);
   assert.match(template, /class="tin"/);
+  assert.match(template, /class="advisor-composer"/);
+});
+
+test('legacy opening cards never render ahead of the first real user query', () => {
+  reset();
+  const page = instance();
+  page.applyPack({ msgs: [{ id: 'm0', role: 'ai', text: '旧开场提示' }, { id: 'user:1', role: 'me', text: '真实问题' }], cards: {} });
+  assert.equal(page.data.msgs.length, 1);
+  assert.equal(page.data.msgs[0].role, 'me');
+  assert.deepEqual(page.history, [{ role: 'user', content: '真实问题' }]);
 });
 
 test('draft token preserves complete form data, validates kind before one-time consumption and isolates owner', () => {
@@ -453,7 +544,7 @@ test('oversized and unsupported photos are rejected before any inference or enco
   }
 });
 
-test('request forwards full snapshot and historical/current season metadata', async () => {
+test('request forwards the selected season snapshot without unrelated season metadata', async () => {
   reset();
   store.plots.save({ id: 'p', name: '南地', area: 10 });
   store.seasons.save({ id: 'old', plotId: 'p', crop: 'wheat', sowDate: '2025-10-01', status: 'done' });
@@ -463,15 +554,52 @@ test('request forwards full snapshot and historical/current season metadata', as
   wx.cloud = { callFunction: async options => { seen = options.data; return { result: { ok: true, reqId: 'request', reply: '已读', actions: [] } }; } };
   await chat.ask('看往季', { plotId: 'p', ledgerRange: { filter: { seasonId: 'old' } }, rangeSnapshot: snapshot }, null, [], 'request');
   assert.deepEqual(seen.context.rangeSnapshot, snapshot);
-  assert.equal(seen.context.seasons.length, 2);
+  assert.equal(seen.context.seasons.length, 1);
+  assert.equal(seen.context.seasons[0].id, 'old');
+  assert.equal(seen.context.plots.length, 1);
   assert.ok(seen.context.seasons.every(season => season.id === season.seasonId && season.plotId === 'p'));
+});
+
+test('plot, growing-only and global scopes each send matching model metadata and memory', async () => {
+  reset();
+  store.plots.save({ id: 'p', name: '南地', area: 10 });
+  store.plots.save({ id: 'q', name: '北地', area: 20 });
+  store.seasons.save({ id: 'past', plotId: 'p', crop: 'wheat', sowDate: '2025-10-01', status: 'done' });
+  store.seasons.save({ id: 'current-p', plotId: 'p', crop: 'wheat', sowDate: '2026-10-01', status: 'growing' });
+  store.seasons.save({ id: 'current-q', plotId: 'q', crop: 'corn', sowDate: '2026-09-01', status: 'growing' });
+  store.memory.add({ text: '南地往季记忆', plotId: 'p', seasonId: 'past' });
+  store.memory.add({ text: '北地在种记忆', plotId: 'q', seasonId: 'current-q' });
+  store.memory.add({ text: '全局记忆' });
+  wx.cloud = { callFunction: async options => ({ result: { ok: true, reqId: options.data.reqId, reply: '已读', actions: [] } }) };
+  async function contextFor(context, reqId) {
+    await chat.ask('看看', context, null, [], reqId);
+    return chatlog.requestInput(context, reqId).context;
+  }
+  const plot = await contextFor({ plotId: 'p' }, 'scope-plot');
+  assert.deepEqual(plot.plots.map(item => item.plotId), ['p']);
+  assert.deepEqual(plot.seasons.map(item => item.id).sort(), ['current-p', 'past']);
+  assert.deepEqual(plot.memory.map(item => item.text).sort(), ['南地往季记忆', '全局记忆'].sort());
+  const growing = await contextFor({ ledgerRange: { filter: { currentGrowing: true } } }, 'scope-growing');
+  assert.deepEqual(growing.seasons.map(item => item.id).sort(), ['current-p', 'current-q']);
+  assert.deepEqual(growing.memory.map(item => item.text).sort(), ['北地在种记忆', '全局记忆'].sort());
+  const global = await contextFor({}, 'scope-global');
+  assert.equal(global.plots.length, 2);
+  assert.equal(global.seasons.length, 3);
+  assert.equal(global.memory.length, 3);
+  const ledger = await contextFor({ scopeType: 'ledger' }, 'scope-ledger');
+  assert.equal(ledger.scopeType, 'ledger');
+  assert.equal(ledger.ledgerRange, null);
+  assert.equal(ledger.seasons.length, 3);
+  assert.notEqual(chatlog.threadKey({ scopeType: 'ledger' }), chatlog.threadKey({}));
 });
 
 test('homepage hero matches baseline and non-hero area has independent scroll plus the original standalone AI entry', () => {
   const home = read('pages/index/index.wxml');
   function hero(content) { return content.slice(content.indexOf('<view class="hero">'), content.indexOf('\n\n', content.indexOf('<view class="hero">'))).trim().replace('<view class="hero-wx" bindtap="weatherPosition"><image class="hero-wx-ic" src="/assets/icons/location_w.svg" /><text>{{wxLine}}</text></view>', '<view wx:if="{{wxLine}}" class="hero-wx"><image class="hero-wx-ic" src="/assets/icons/rain_w.svg" />{{wxLine}}</view>'); }
   const hash = value => require('node:crypto').createHash('sha256').update(value).digest('hex');
-  assert.equal(hash(hero(home)), 'bd1c943240547aeec1aacef1176ca384a4ee844647305f0279537165e9fae52e');
+  assert.equal(hash(hero(home)), 'fb1946330c997bcb4c37c8b26c5cfcb98e2829db5758aac158d459fd6450198d');
+  assert.doesNotMatch(home, /hero-m1">\{\{todayText\}\} \{\{week\}\} · \{\{lm\.monthText\}\}/);
+  assert.match(home, /'农历' \+ lm\.monthText/);
   const heroRules = content => content.split('\n').filter(line => /^\.hero[^ ]*\s*\{/.test(line));
   assert.equal(hash(JSON.stringify(heroRules(read('pages/index/index.wxss')))), '23d5da620ef358d56784f43d0b5b8956935e7f1fe3971f1f34e7782a37d6350c');
   assert.match(home, /scroll-y class="home-scroll"/);

@@ -50,7 +50,7 @@
           <view style="font-size:31rpx;font-weight:700">农资用量联动库存</view>
           <view class="muted" style="font-size:26rpx">允许使用库存；每次农事仍要明确选择扣减，同名同单位才可扣，不自动换算。</view>
         </view>
-        <view class="chip {{logStock ? 'on' : ''}}" bindtap="toggleLogStock">{{logStock ? '开' : '关'}}</view>
+        <view class="chip toggle-log-stock {{logStock ? 'on' : ''}}" bindtap="toggleLogStock">{{logStock ? '开' : '关'}}</view>
       </view>
     </view>
     <view class="card" style="padding:0 32rpx">

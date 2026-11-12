@@ -1,0 +1,20 @@
+<view class="wrap">
+  <view class="card">
+    <view class="title">参谋能做什么</view>
+    <view class="muted">查当前范围的账目、地块和农事，帮你拟记账和待办草稿。你核对并确认后才保存，手动表单始终可用。</view>
+    <view class="muted">照片只辅助讨论，不能当作可靠病虫害诊断；农药资料需核对适用作物和现行登记。</view>
+  </view>
+
+  <view class="card list">
+    <view class="item" bindtap="goHistory"><view class="flex1"><view class="title">会话历史</view><view class="muted">按原会话查询、删除，不影响业务账目</view></view><text class="muted">›</text></view>
+  </view>
+
+  <view class="sec-title">明确保存的参谋记忆</view>
+  <view wx:if="{{canUse}}" class="btn ghost small" style="margin-bottom:16rpx" bindtap="addMemory">＋ 新增记忆</view>
+  <view wx:if="{{!canUse}}" class="card muted">登录后可查看和管理自己的参谋记忆。</view>
+  <view wx:elif="{{!memoryRows.length}}" class="card muted">尚无明确保存的参谋记忆</view>
+  <view wx:for="{{memoryRows}}" wx:key="id" class="card memory">
+    <view class="memory-text">{{item.text}}</view><view class="muted">{{item.scope}}</view>
+    <view class="actions"><view class="chip" bindtap="editMemory" data-id="{{item.id}}">修改</view><view class="chip danger" bindtap="forgetMemory" data-id="{{item.id}}">删除</view></view>
+  </view>
+</view>

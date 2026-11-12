@@ -12,6 +12,7 @@ function storageKey(account) { return PREFIX + account; }
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
 function threadKey(ctx) {
   ctx = ctx || {};
+  if (!ctx.threadKey && ctx.scopeType === 'ledger' && !ctx.taskId && !ctx.seasonId && !ctx.plotId && !ctx.ledgerRange) return 'v3_' + encodeScope({ scopeType: 'ledger' });
   if (!ctx.threadKey && (ctx.ledgerRange || ctx.plotId && !ctx.seasonId && !ctx.taskId)) {
     const scope = ctx.ledgerRange ? { plotId: ctx.plotId || '', seasonId: ctx.seasonId || '', taskId: ctx.taskId || '', ledgerRange: ctx.ledgerRange } : { plotId: ctx.plotId };
     return 'v3_' + encodeScope(scope);
@@ -68,11 +69,12 @@ function slimMessage(message, cards, timestamp) {
   if (message.references) result.references = message.references;
   if (message.interaction) result.interaction = clone(message.interaction);
   if (message.evidenceRefs) result.evidenceRefs = clone(message.evidenceRefs);
+  if (Array.isArray(message.prompts)) result.prompts = message.prompts.map(value => String(value || '').slice(0, 40)).filter(Boolean).slice(0, 3);
   if (message.feedback) result.feedback = message.feedback;
   if (message.cards) result.cards = message.cards.map(view => {
     const full = cards && cards[view.id] || view;
     if (!full.type) return null;
-    return { id: full.id, type: full.type, tag: full.tag || '', tagCls: full.tagCls || '', title: full.title || '', rows: full.rows || [], warn: full.warn || '', ok: full.ok === undefined ? '' : full.ok, state: view.state || full.state || 'open', payload: full.payload || {}, reqId: full.reqId || '', actionId: full.actionId || '', draftVersion: full.draftVersion || 1, draftHash: full.draftHash || '', ...(full.scopeDigest ? { scopeDigest: full.scopeDigest } : {}), ...(full.metadata ? { metadata: clone(full.metadata) } : {}) };
+    return { id: full.id, type: full.type, canonicalCommand: full.canonicalCommand === true, tag: full.tag || '', tagCls: full.tagCls || '', title: full.title || '', rows: full.rows || [], warn: full.warn || '', ok: full.ok === undefined ? '' : full.ok, state: view.state || full.state || 'open', payload: full.payload || {}, reqId: full.reqId || '', actionId: full.actionId || '', draftVersion: full.draftVersion || 1, draftHash: full.draftHash || '', ...(full.scopeDigest ? { scopeDigest: full.scopeDigest } : {}), ...(full.metadata ? { metadata: clone(full.metadata) } : {}) };
   }).filter(Boolean);
   return result;
 }
@@ -226,7 +228,23 @@ async function pull(ctx, older) {
   const value = state(account);
   if (value.threads[key] && value.threads[key].deleted) return null;
   if (result.deleted) { value.threads[key] = { deleted: true }; value.outbox = value.outbox.filter(item => item.threadKey !== key); write(account, value); return null; }
-  const messages = (result.items || []).map(message => Object.assign({}, message, { role: message.role === 'user' ? 'me' : 'ai' }));
+  const repairedCards = new Map();
+  for (const message of result.items || []) for (const card of message.cards || []) {
+    const domain = require('./business-domain.js');
+    if (!domain.AI_COMMAND_SCHEMAS[card.type] || card.canonicalCommand || !card.reqId || (card.draftVersion || 1) !== 1) continue;
+    const record = await call('getRequest', { reqId: card.reqId });
+    if (owner() !== account) return null;
+    const original = record.request && record.request.status === 'succeeded' && (record.request.result.actions || []).find(action => action.actionId === card.actionId && action.type === card.type && action.payload);
+    if (!original) continue;
+    const restored = require('./chat.js').responseResult({ ...record.request.result, actions: [original] }, ctx).cards.find(value => value.actionId === card.actionId);
+    if (restored && restored.canonicalCommand) repairedCards.set(card.id, Object.assign({}, restored, { state: card.state || 'open' }));
+  }
+  const messages = (result.items || []).map(message => Object.assign({}, message, { role: message.role === 'user' ? 'me' : 'ai', cards: (message.cards || []).map(card => {
+    if (repairedCards.has(card.id)) return repairedCards.get(card.id);
+    if (card.canonicalCommand || !require('./business-domain.js').AI_COMMAND_SCHEMAS[card.type]) return card;
+    const local = prior.cards && prior.cards[card.id];
+    return local && local.canonicalCommand ? Object.assign({}, local, { state: card.state || local.state }) : card;
+  }) }));
   const pack = putLocal(value, key, { msgs: messages, updatedAt: prior.updatedAt || Date.now() }, false);
   pack.cursor = result.nextCursor;
   pack.hasMore = !!result.nextCursor;
@@ -242,7 +260,7 @@ function trackRequest(ctx, reqId, source, input) {
   if (input && (input.expectedOpenid !== account || input.reqId !== reqId || input.ctxKey !== key)) throw new Error('account_changed');
   pack.requests = pack.requests || {};
   const prior = pack.requests[reqId] || {};
-  const savedInput = input && !input.image ? clone({ message: input.message, context: input.context, history: input.history, reqId: input.reqId, ctxKey: input.ctxKey, source: input.source, expectedOpenid: input.expectedOpenid }) : null;
+  const savedInput = input && !input.image ? clone({ message: input.message, context: input.context, history: input.history, ...(input.pendingInteraction !== undefined ? { pendingInteraction: input.pendingInteraction } : {}), reqId: input.reqId, ctxKey: input.ctxKey, source: input.source, expectedOpenid: input.expectedOpenid }) : null;
   if (prior.input && savedInput && JSON.stringify(prior.input) !== JSON.stringify(savedInput)) throw new Error('id_conflict');
   pack.requests[reqId] = Object.assign({}, prior, { reqId, at: prior.at || Date.now(), status: prior.status || 'running', source: source || prior.source || 'manual', kind: input && input.image ? 'image' : prior.kind || 'text' });
   if (savedInput) pack.requests[reqId].input = savedInput;

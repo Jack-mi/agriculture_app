@@ -30,6 +30,107 @@ test('范围按季金额和部分结款比例一致，搜索涵盖地名', () =>
   assert.equal(range.snapshot(scoped).records[0].total, 100);
   assert.equal(range.snapshot(scoped).records[0].amount, 33.33);
 });
+
+function snapshotSeed() {
+  seed();
+  store.replaceAll({ ...store.db(), costs: [], _outbox: [], _commandJournal: [] });
+}
+
+function snapshotCost(id = 'snapshot-cost', seasonId = 's1') {
+  return { id, dir: 'out', date: '2026-11-05', category: 'mach', totalCents: 36000, calc: { mode: 'perMu', areaMuDecimal: '12', unitPriceDecimal: '30' }, allocationLedger: [{ seasonId, originSeasonId: seasonId, amountCents: 36000, attributionState: 'active' }], settlement: { state: 'unpaid', party: 'Supplier' } };
+}
+
+test('range snapshot preserves new and edited canonical calc and original local business version', () => {
+  snapshotSeed();
+  const created = store.executeBusiness('cost.create', snapshotCost());
+  const selected = { filter: { seasonId: 's1' } };
+  const first = range.snapshot(selected), original = store.costs.get('snapshot-cost');
+  assert.equal(first.pending, true);
+  assert.equal(first.pendingCommands.length, 1);
+  assert.equal(first.pendingCommands[0].commandId, created.command.commandId);
+  assert.deepEqual(first.records[0].calc, original.calc);
+  assert.notEqual(first.records[0].calc, original.calc);
+  assert.equal(first.records[0].businessVersion, store.businessDomain.version(original));
+  assert.notEqual(first.records[0].businessVersion, store.businessDomain.version(first.records[0]));
+  const previousVersion = first.records[0].businessVersion;
+  const edited = store.executeBusiness('cost.update', { id: original.id, patch: { note: 'Updated' } });
+  const second = range.snapshot(selected);
+  assert.equal(second.pending, true);
+  assert.ok(second.pendingCommands.some(entry => entry.commandId === edited.command.commandId));
+  assert.notEqual(second.records[0].businessVersion, previousVersion);
+  assert.equal(second.records[0].businessVersion, store.businessDomain.version(store.costs.get(original.id)));
+  assert.deepEqual(second.records[0].calc, snapshotCost().calc);
+  first.records[0].calc.areaMuDecimal = '99';
+  assert.equal(store.costs.get(original.id).calc.areaMuDecimal, '12');
+});
+
+test('range snapshot marks modern soft deletion pending by its previous matching record', () => {
+  snapshotSeed();
+  store.replaceAll({ ...store.db(), costs: [snapshotCost()] });
+  const removed = store.executeBusiness('cost.remove', { costId: 'snapshot-cost' });
+  const selected = { filter: { seasonId: 's1', from: '2026-11-01', to: '2026-11-10', dir: 'out' } };
+  assert.ok(store.costs.get('snapshot-cost').deletedAt);
+  const snapshot = range.snapshot(selected);
+  assert.equal(snapshot.pending, true);
+  assert.equal(snapshot.records.length, 0);
+  assert.equal(snapshot.summary.expense, 0);
+  assert.deepEqual(snapshot.pendingCommands.map(entry => entry.commandId), [removed.command.commandId]);
+  assert.equal(snapshot.pendingCommands[0].status, 'localSavedAwaitingSync');
+});
+
+test('range snapshot detects a pending edit that moves the original record out of the date range', () => {
+  snapshotSeed();
+  store.replaceAll({ ...store.db(), costs: [snapshotCost()] });
+  const edited = store.executeBusiness('cost.update', { id: 'snapshot-cost', patch: { date: '2026-11-10' } });
+  const snapshot = range.snapshot({ filter: { seasonId: 's1', to: '2026-11-09' } });
+  assert.equal(snapshot.pending, true);
+  assert.equal(snapshot.records.length, 0);
+  assert.equal(snapshot.pendingCommands[0].commandId, edited.command.commandId);
+});
+
+test('range snapshot marks legacy create edit and soft delete pending from current rows or outbox base', () => {
+  snapshotSeed();
+  store.costs.save({ id: 'legacy', date: '2026-11-05', cat: 'agri', note: 'Selected', allocations: [{ seasonId: 's1', amount: 100 }] });
+  const selected = { filter: { seasonId: 's1', from: '2026-11-01', to: '2026-11-10' }, q: 'Selected' };
+  const created = range.snapshot(selected);
+  assert.equal(created.pending, true);
+  assert.equal(created.pendingCommands[0].id, 'legacy');
+  const entry = store.outbox().find(value => value.col === 'costs' && value.id === 'legacy');
+  store.acknowledge(entry, entry.data);
+  assert.equal(range.snapshot(selected).pending, false);
+  store.costs.save({ ...store.costs.get('legacy'), note: 'Selected edit' });
+  assert.equal(range.snapshot(selected).pending, true);
+  const edited = store.outbox().find(value => value.col === 'costs' && value.id === 'legacy');
+  store.acknowledge(edited, edited.data);
+  store.costs.remove('legacy');
+  const deleted = store.outbox().find(value => value.col === 'costs' && value.id === 'legacy');
+  assert.ok(deleted.base && !deleted.base.deletedAt);
+  const snapshot = range.snapshot(selected);
+  assert.equal(snapshot.pending, true);
+  assert.equal(snapshot.records.length, 0);
+  assert.equal(snapshot.pendingCommands.length, 1);
+  assert.equal(snapshot.pendingCommands[0].id, deleted.id);
+  assert.equal(snapshot.pendingCommands[0].version, deleted.version);
+  assert.equal(snapshot.pendingCommands[0].op, 'upsert');
+  assert.equal(snapshot.pendingCommands[0].status, 'local_pending_upload');
+  assert.equal(snapshot.pendingCommands[0].commandId, undefined);
+});
+
+test('range snapshot zero matches never flags unrelated modern or legacy pending changes', () => {
+  snapshotSeed();
+  store.replaceAll({ ...store.db(), costs: [snapshotCost('modern', 's1')] });
+  store.executeBusiness('cost.remove', { costId: 'modern' });
+  store.costs.save({ id: 'legacy', date: '2026-11-05', cat: 'agri', note: 'Selected', allocations: [{ seasonId: 's1', amount: 100 }] });
+  const entry = store.outbox().find(value => value.col === 'costs' && value.id === 'legacy');
+  store.acknowledge(entry, entry.data);
+  store.costs.remove('legacy');
+  for (const selected of [{ filter: { seasonId: 's2' } }, { filter: { seasonId: 's1', from: '2026-11-06' } }, { filter: { seasonId: 's1', dir: 'in' } }, { filter: { seasonId: 's1', amtMax: 50 } }, { filter: { seasonId: 's1' }, q: 'No matching record' }]) {
+    const snapshot = range.snapshot(selected);
+    assert.equal(snapshot.pending, false, JSON.stringify(selected));
+    assert.equal(snapshot.pendingCommands.length, 0);
+    assert.equal(snapshot.records.length, 0);
+  }
+});
 test('参谋范围标题与实际类别、细分、方向和搜索一致，往季身份不被称当前季', () => {
   seed();const entry=require('../utils/advisor-entry');
   const selected=range.normalize({currentGrowing:true,cats:['agri'],subs:['化肥'],dir:'out'},'供货商');

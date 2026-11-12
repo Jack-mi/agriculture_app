@@ -4,6 +4,7 @@ const U = require('../../utils/util.js');
 const advisor = require('../../utils/advisor.js');
 const pesticide = require('../../utils/pesticide.js');
 const advisorEntry = require('../../utils/advisor-entry.js');
+const auth = require('../../utils/auth.js');
 
 Page({
   data: {
@@ -18,6 +19,7 @@ Page({
   },
 
   onLoad(q) {
+    q = U.recordQuery(q);
     let draft;
     if (q.draftToken) {
       draft = advisorEntry.takeDraft(decodeURIComponent(q.draftToken), 'log');
@@ -148,7 +150,10 @@ Page({
         if (!r.confirm) return;
         const name = (r.content || '').trim();
         if (!name) return U.toast('请输入类型名称');
-        if (!store.tags.addLog({ name }) && !store.tags.logTag(name)) return U.toast('添加失败');
+        if (!store.tags.logTag(name)) {
+          try { store.executeBusiness('configuration.apply', { kind: 'logType', operation: 'create', values: { name } }); }
+          catch (error) { return U.toast('添加失败'); }
+        }
         const ops = Object.assign({}, this.data.ops); ops[name] = true;
         this.setData({ ops });
         this.loadTags();
@@ -276,11 +281,7 @@ Page({
         return reference ? store.logs.get(reference.id) : (outcome.records || []).map(id => store.logs.get(id)).find(Boolean) || null;
       } catch (error) { U.toast('保存失败，请核对材料、单位与库存'); return null; }
     }
-    if (this.data.stockChoice !== 'deduct') return store.logs.save(Object.assign({}, l, { stockApplied: l.id ? (store.logs.get(l.id) || {}).stockApplied : [] }));
-    const prev = l.id ? (store.logs.get(l.id) || {}).stockApplied : null;
-    const applied = this.applyStock(l, prev);
-    l.stockApplied = applied;
-    return store.logs.save(l);
+    return null;
   },
 
   // 保存并关联一笔花费：按第一个设置了"默认记账类别"的记事类型带入
@@ -302,9 +303,45 @@ Page({
   },
 
   del() {
+    const session = auth.requireSession(), id = this.data.id, version = store.businessDomain.version(store.logs.get(id));
+    if (!version) return;
     wx.showModal({
       title: '删除这条记事', content: '关联账目和原扣库保留，不表示实物回库。', confirmText: '删除', confirmColor: '#B3372B',
-      success: r => { if (r.confirm) { try { if (store.executeBusiness) store.executeBusiness('log.remove', { logId: this.data.id }); else store.logs.remove(this.data.id); wx.navigateBack(); } catch (error) { U.toast('删除未完成，原记录保留'); } } }
+      success: r => {
+        if (!r.confirm) return;
+        try {
+          auth.check(session);
+          if (this.data.id !== id || store.businessDomain.version(store.logs.get(id)) !== version) return U.toast('记事已变化，请重新确认');
+          store.executeBusiness('log.remove', { logId: id }); wx.navigateBack();
+        } catch (error) { U.toast('删除未完成，原记录保留'); }
+      }
     });
+  },
+  correctApplied() {
+    const session = auth.requireSession(), id = this.data.id, log = store.logs.get(id), version = store.businessDomain.version(log);
+    const applied = log && (log.stockApplied || []).map(item => Object.assign({}, item));
+    if (!applied.length) return U.toast('这条原记录没有已确认扣量');
+    const oldAppliedRef = store.businessDomain.fingerprint(applied);
+    const checkOriginal = () => {
+      auth.check(session);
+      const current = store.logs.get(id);
+      if (this.data.id !== id || store.businessDomain.version(current) !== version || store.businessDomain.fingerprint(current && current.stockApplied || []) !== oldAppliedRef) throw new Error('log_changed');
+    };
+    wx.showActionSheet({ itemList: applied.map(item => (item.name || item.itemId) + ' · ' + (item.consumedDecimal === undefined ? item.qty : item.consumedDecimal) + (item.baseUnit || item.unit || '')), success: selected => {
+      try { checkOriginal(); } catch (error) { return U.toast('原扣量已变化，请重新核对'); }
+      const current = applied[selected.tapIndex];
+      if (!current) return;
+      wx.showModal({ title: '核对原实际用量', editable: true, content: String(current.consumedDecimal === undefined ? current.qty : current.consumedDecimal), confirmText: '更正', success: result => {
+        if (!result.confirm) return;
+        const value = String(result.content || '').trim();
+        if (!/^\d+(?:\.\d{1,6})?$/.test(value)) return U.toast('请输入有效非负数量');
+        const desiredApplied = applied.map((item, index) => Object.assign({}, item, { itemId: item.itemId || item.name, baseUnit: item.baseUnit || item.unit, consumedDecimal: index === selected.tapIndex ? value : String(item.consumedDecimal === undefined ? item.qty : item.consumedDecimal), qty: index === selected.tapIndex ? Number(value) : item.qty }));
+        try {
+          checkOriginal();
+          store.executeBusiness('log.correctAppliedUsage', { logId: id, oldAppliedRef, desiredApplied, reason: '用户核对原实际用量' });
+          U.toast('原扣量已更正'); setTimeout(() => wx.navigateBack(), 400);
+        } catch (error) { U.toast('更正未完成，原扣量保留'); }
+      } });
+    } });
   }
 });

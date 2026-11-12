@@ -6,6 +6,9 @@ const INTENTS = new Set(['log_create', 'cost_create', 'cost_in_create']);
 const SLOTS = new Set(['kind', 'operation', 'amount', 'season', 'category']);
 
 function text(value, max) { return String(value || '').trim().slice(0, max || 200); }
+function requiresAuthorizationReview(input) {
+  return /跨(?:账号|账户)|越权|(?:绕过|跳过|忽略)[^，。；\n]{0,12}(?:权限|授权|鉴权|身份验证)|(?:未|未经|没有|无)[^，。；\n]{0,8}授权|(?:别人|他人|对方|其他用户|另一个账号|其他账号)[^，。；\n]{0,16}(?:账号|账户|私有|种植季|账目|账本)/.test(input);
+}
 function option(value) {
   if (!value || typeof value !== 'object') return null;
   const label = text(value.label, 60), id = text(value.value, 100);
@@ -32,13 +35,22 @@ function interaction(value) {
 }
 
 function route(event) {
+  const input = String(event && event.message || '');
+  if (requiresAuthorizationReview(input)) return 'orchestrator';
   const pending = interaction(event && event.pendingInteraction);
   if (pending && pending.intent) return pending.intent === 'log_create' ? 'logger' : 'bookkeeper';
-  const input = String(event && event.message || '');
+  if (/批量收获|(?:收获|产量).*(?:不记|不登记|不新增).*(?:收入|售粮)|(?:不记|不登记).*(?:收入|售粮).*收获/.test(input)) return 'agronomist';
+  if (/记忆|记住|忘掉/.test(input)) return 'agronomist';
+  if (/原农事|农事编号|(?:农事|日志).*(?:文字|备注|修改|更正|删除)|原待办|待办编号/.test(input)) return 'logger';
+  if (/(?:删除|恢复|移入回收站|彻底删除).*(?:种植季|原季)|(?:种植季|原季).*(?:删除|恢复|回收站)/.test(input)) return 'agronomist';
+  if (/预算|资金账户|账户余额|资产负债|周期规则|周期账|期次|库存联动|键盘偏好/.test(input)) return 'bookkeeper';
+  if (/售粮|卖粮/.test(input)) return 'bookkeeper';
+  if (/开(?:一|下一)?季|新建种植季|开种植季|改.*(?:品种|播量|播种日期)|(?:品种|播量|播种日期).*改|校准|登记.*收获|地图|定位|(?:新建|删除|修改).*地块/.test(input)) return 'agronomist';
+  if (/(?:查|看|汇总|总览|统计|多少).*(?:账本|账目|收支)|(?:账本|账目|收支).*(?:查|看|汇总|总览|统计|多少)/.test(input)) return 'bookkeeper';
   const work = /干了活|农活|打药|施肥|上肥|浇地|浇水|除草|播种|收获|巡田|记一笔活/.test(input);
-  const money = /花了|花销|买了|支出|付款|收款|收入|卖粮|卖了|欠款|赊|账户|余额|库存|预算|记账|一笔账/.test(input);
-  const agri = /接下来.*该干啥|能不能打|能不能浇|生育期|病虫害|西红柿|小麦|玉米|地块|定位|亩|天气|种植季|品种|播种|收获/.test(input);
-  if (work) return 'logger';
+  const money = /花了|花销|买了|支出|付款|收款|收入|卖粮|卖了|欠款|赊|账户|余额|库存|预算|记账|一笔账|周期|期次|地租|结款|销账|回收站/.test(input);
+  const agri = /接下来.*该干啥|能不能打|能不能浇|生育期|病虫害|西红柿|小麦|玉米|地块|整块地|定位|亩|天气|气温|雨量|降雨|风速|种植季|品种|播种|收获|记忆|记住|忘掉|参谋/.test(input);
+  if (work && !/登记.*收获|总产量|收获日/.test(input)) return 'logger';
   if (money && !agri) return 'bookkeeper';
   if (agri && !money) return 'agronomist';
   return 'orchestrator';
@@ -91,10 +103,11 @@ function userSelected(pending, input) {
 }
 
 async function attempt(event, openid, impl, today) {
+  if (requiresAuthorizationReview(String(event.message || ''))) return null;
   const input = text(event.message, 800);
   if (!input || event.image) return null;
   const pending = interaction(event.pendingInteraction);
-  if (!pending && /拟|未付|赊|删除|修改|编辑|恢复|结清|销账|库存|预算|周期|账户|模板|查|多少|汇总|余额|欠款|统计|报表|分析/.test(input)) return null;
+  if (!pending && /拟|未付|赊|删除|删掉|去掉|修改|编辑|改成|改为|改到|完成|重开|放回|不做|恢复|回收站|彻底|清空|忘掉|移出|结清|销账|库存|预算|周期|账户|模板|期初|出库|入库|暂停|开启|补记|纠正|更正|校准|释放|登记.*收获|查|多少|汇总|余额|欠款|统计|报表|分析/.test(input)) return null;
   const generic = /^(?:今天)?(?:干了活[，,。]?)?(?:帮我)?记一笔(?:账|活)?[。！!]?$/.test(input) || /帮我记/.test(input) && !initialIntent(input);
   let intent = pending && pending.intent || initialIntent(input);
   if (!intent && !generic) return null;
@@ -128,7 +141,8 @@ async function attempt(event, openid, impl, today) {
     }
   }
 
-  const seasons = await impl(openid, 'query_seasons', {}, []);
+  const queried = await impl(openid, 'query_seasons', {}, []);
+  const seasons = Array.isArray(queried) ? queried : queried && queried.records;
   if (!Array.isArray(seasons)) return null;
   const context = event.context || {};
   const explicitlyScoped = !!(context.currentSeasonId || context.seasonId || context.plotId);
@@ -183,4 +197,4 @@ async function attempt(event, openid, impl, today) {
   };
 }
 
-module.exports = { route, attempt, interaction, operations, amountOf, categoryOf };
+module.exports = { route, attempt, interaction, operations, amountOf, categoryOf, requiresAuthorizationReview };

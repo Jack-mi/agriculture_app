@@ -90,7 +90,7 @@
       <picker mode="time" value="{{settle.time}}" bindchange="onSettleTime"><view class="picker">{{settle.time || '实际收付时刻（选填）'}}</view></picker>
       <view wx:if="{{paymentOpening && paymentOpening.date === settle.date}}" class="card"><view class="muted">账户起点 {{paymentOpening.at}}；同日收付需核对。</view><view class="chips"><view class="chip {{settle.openingChoice === 'included' ? 'on' : ''}}" bindtap="chooseOpening" data-k="included">起点余额已包含</view><view class="chip {{settle.openingChoice === 'after' ? 'on' : ''}}" bindtap="chooseOpening" data-k="after">起点之后发生</view></view></view>
       <view class="muted">本次结款针对原账剩余款，不新增收入或费用。</view>
-      <view class="btn wheat" bindtap="doSettle">{{tab === 'in' ? '确认这次收到' : '确认这次付出'}}</view>
+      <view class="btn wheat save-settlement" bindtap="doSettle">{{tab === 'in' ? '确认这次收到' : '确认这次付出'}}</view>
     </block>
     <view wx:else class="muted" style="text-align:center">这笔已经结清了</view>
   </view>

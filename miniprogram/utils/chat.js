@@ -279,11 +279,12 @@ function fromLLM(json, ctx) {
   (json.actions || []).forEach(a => {
     if (!a || ACTIONS.indexOf(a.type) < 0) return;
     try {
-      if (domain.AI_COMMAND_SCHEMAS[a.type]) {
+      if (a.payload !== undefined && domain.AI_COMMAND_SCHEMAS[a.type]) {
         if (!domain.schemaMatches(a.payload, { type: 'object', properties: domain.AI_COMMAND_SCHEMAS[a.type], required: domain.AI_COMMAND_REQUIRED[a.type], additionalProperties: false })) return;
-        const labels = { 'budget.set': '设置本季预算', 'accounts.update': '修改资金账户', 'recurring.update': '修改周期规则', 'recurring.toggle': '启停周期规则', 'recurring.remove': '删除周期规则', 'task.reopen': '重新打开待办', 'stock.initialize': '核对库存期初', 'stock.move': '记录出入库', 'stock.item.update': '修改农资', 'stock.movement.update': '更正原库存流水', 'weather.reset': '恢复自动天气', 'memory.update': '修改明确记忆' };
+        const labels = { 'cost.create': '记一笔账', 'cost.update': '修改原账', 'grainSale.create': '登记售粮', 'grainSale.update': '修改原售粮', 'harvest.upsert': '登记或更正收获', 'season.restore': '恢复种植季', 'season.purge': '彻底删除种植季', 'log.correctAppliedUsage': '更正实际农资用量', 'stock.item.create': '新建库存品项', 'stock.item.remove': '移出库存品项', 'recurring.create': '新建周期账', 'recurring.recordOccurrence': '补记周期账期次', 'recurring.releaseOccurrence': '释放已删除期次', 'configuration.apply': '修改记账设置', 'weather.correct': '改正天气', 'recycle.restore': '恢复回收站记录', 'recycle.purge': '彻底删除回收站记录', 'recycle.empty': '清空回收站', 'memory.create': '记住地块说明', 'budget.set': '设置本季预算', 'accounts.update': '修改资金账户', 'recurring.update': '修改周期规则', 'recurring.toggle': '启停周期规则', 'recurring.remove': '删除周期规则', 'task.reopen': '重新打开待办', 'stock.initialize': '核对库存期初', 'stock.move': '记录出入库', 'stock.item.update': '修改农资', 'stock.movement.update': '更正原库存流水', 'weather.reset': '恢复自动天气', 'memory.update': '修改明确记忆' };
         const fields = { seasonId: '种植季', ruleId: '原规则', taskId: '原任务', itemId: '原农资', eventId: '原流水', plotId: '地块', date: '日期', mode: '预算方式', totalCents: '总预算（分）', perMuPriceDecimal: '每亩预算', categories: '分类预算', listPatch: '账户更改', patch: '核对修改内容', openingQtyDecimal: '期初数量', openingOn: '期初日期', unitCostDecimal: '单价', quantityOnly: '只记录数量', direction: '出入库', quantityDecimal: '数量', baseUnit: '单位', occurredOn: '发生日期', recordOnly: '只记录', resetFields: '恢复字段', userText: '你确认的记忆', sourceMessageId: '来源消息', enabled: '是否启用', reason: '原因' };
-        out.cards.push({ id: cid(), type: a.type, tag: '核对操作', tagCls: 'org', title: labels[a.type], rows: Object.entries(a.payload).map(([field, value]) => (fields[field] || field) + '：' + (typeof value === 'object' ? JSON.stringify(value) : String(value))), ok: '确认保存', payload: a.payload });
+        const dedicated = dedicatedRoute({ type: a.type, payload: a.payload });
+        out.cards.push({ id: cid(), type: a.type, canonicalCommand: true, tag: dedicated ? '专用核对' : '核对操作', tagCls: dedicated ? 'red' : 'org', title: labels[a.type] || a.type, rows: Object.entries(a.payload).map(([field, value]) => (fields[field] || field) + '：' + (typeof value === 'object' ? JSON.stringify(value) : String(value))), ok: dedicated ? '去核对' : '确认保存', warn: dedicated ? '需在专用页再次核对影响范围，确认前不会执行' : '', payload: a.payload });
       } else if (a.type === 'plot.create') {
         const name = String(a.name || '').trim().slice(0, 20);
         if (!name || !(+a.area > 0)) return;
@@ -448,18 +449,45 @@ function modelChoice() {
 function lightContext(ctx) {
   ctx = ctx || {};
   const rc = resolveCtx(ctx);
+  const filter = ctx.rangeSnapshot && ctx.rangeSnapshot.range && ctx.rangeSnapshot.range.filter || ctx.ledgerRange && ctx.ledgerRange.filter || {};
+  const seasonId = filter.seasonId || ctx.seasonId || rc.season && rc.season.id || '';
+  const plotId = filter.plotId || ctx.plotId || rc.plot && rc.plot.id || '';
+  const seasonIds = Array.isArray(filter.seasonIds) ? new Set(filter.seasonIds) : null;
+  const scoped = !!(seasonId || plotId || seasonIds || filter.currentGrowing);
+  const allSeasons = store.seasons.all().map(s => ({ id: s.id, seasonId: s.id, plotId: s.plotId, status: s.status, sowDate: s.sowDate, harvestDate: s.harvestDate || '', plot: plotName(s), crop: C.cropOf(s.crop).name, variety: s.variety || '', stage: growth.current(s).stage.name }));
+  const seasons = allSeasons.filter(season => {
+    if (seasonId && season.id !== seasonId) return false;
+    if (plotId && season.plotId !== plotId) return false;
+    if (seasonIds && !seasonIds.has(season.id)) return false;
+    return !filter.currentGrowing || season.status === 'growing';
+  });
+  const allowedPlots = new Set(seasons.map(season => season.plotId));
+  if (plotId) allowedPlots.add(plotId);
+  const plots = store.plots.all().map(p => ({ plotId: p.id, name: p.name, area: p.area, growingSeasonId: (store.seasons.current(p.id) || {}).id || '' }))
+    .filter(plot => !scoped || allowedPlots.has(plot.plotId));
+  const allowedSeasons = new Set(seasons.map(season => season.id));
+  const memory = store.memory.all().filter(item => {
+    if (!scoped || !item.plotId && !item.seasonId) return true;
+    if (item.seasonId) return allowedSeasons.has(item.seasonId);
+    return allowedPlots.has(item.plotId);
+  }).map(m => ({ id: m.id, text: m.text }));
+  const rangeSnapshot = ctx.rangeSnapshot ? Object.assign({}, ctx.rangeSnapshot,
+    ctx.rangeSnapshot.seasons ? { seasons: ctx.rangeSnapshot.seasons.filter(season => allowedSeasons.has(season.id || season.seasonId)) } : {},
+    ctx.rangeSnapshot.plots ? { plots: ctx.rangeSnapshot.plots.filter(plot => allowedPlots.has(plot.id || plot.plotId)) } : {}
+  ) : null;
   return {
     today: U.today(),
     sourcePage: ctx.sourcePage || '',
-    plotId: ctx.plotId || rc.plot && rc.plot.id || '',
-    currentSeasonId: ctx.seasonId || rc.season && rc.season.id || '',
+    scopeType: ctx.scopeType || '',
+    plotId: plotId,
+    currentSeasonId: seasonId,
     ledgerRange: ctx.ledgerRange || null,
-    rangeSnapshot: ctx.rangeSnapshot || null,
+    rangeSnapshot,
     returnState: ctx.returnState || null,
     task: rc.task ? { id: rc.task.id, title: rc.task.title, due: rc.task.dueStart } : null,
-    plots: store.plots.all().map(p => ({ plotId: p.id, name: p.name, area: p.area, growingSeasonId: (store.seasons.current(p.id) || {}).id || '' })),
-    seasons: store.seasons.all().map(s => ({ id: s.id, seasonId: s.id, plotId: s.plotId, status: s.status, sowDate: s.sowDate, harvestDate: s.harvestDate || '', plot: plotName(s), crop: C.cropOf(s.crop).name, variety: s.variety || '', stage: growth.current(s).stage.name })),
-    memory: store.memory.all().map(m => ({ id: m.id, text: m.text }))
+    plots,
+    seasons,
+    memory
   };
 }
 function responseResult(res, ctx) {
@@ -477,6 +505,7 @@ function responseResult(res, ctx) {
   out.evidenceRefs = res.evidenceRefs || [];
   out.recoveredFrom = res.recoveredFrom || '';
   out.evidenceGuarded = res.evidenceGuarded === true;
+  out.suggestions = Array.isArray(res.suggestions) ? res.suggestions.slice(0, 3) : [];
   return out;
 }
 const retryingRequests = {};
@@ -522,11 +551,41 @@ function retryRequest(reqId, ctx) {
   })().finally(() => { delete retryingRequests[key]; });
   return retryingRequests[key];
 }
+function resumeRequest(reqId, ctx) {
+  const account = wx.getStorageSync('guyuji_openid') || '';
+  const key = 'resume:' + account + ':' + chatlog.threadKey(ctx) + ':' + reqId;
+  if (retryingRequests[key]) return retryingRequests[key];
+  retryingRequests[key] = (async () => {
+    if (!account) throw new Error('noauth');
+    const result = await chatlog.call('getRequest', { reqId });
+    if (wx.getStorageSync('guyuji_openid') !== account) throw new Error('account_changed');
+    const record = result.request;
+    if (record && record.status !== 'timed_out') return responseResult(record.result || { ok: false, reqId, status: record.status }, ctx);
+    if (!record || !record.mas || record.mas.readOnly !== true) return { ok: false, reqId, status: record && record.status || 'failed', reason: 'resume_not_allowed', reply: '这条任务不能自动续跑，请查询原结果。', cards: [] };
+    const input = chatlog.requestInput(ctx, reqId);
+    if (!input) throw new Error('original_input_missing');
+    input.resume = true;
+    return sendRequest(input, ctx);
+  })().finally(() => { delete retryingRequests[key]; });
+  return retryingRequests[key];
+}
 function ask(text, ctx, pending, history, reqId, source) { return askAgent(text, ctx, null, history, reqId, source, pending); }
 function askImage(text, imageBase64, ctx, reqId) { return askAgent(text || '', ctx, imageBase64, null, reqId); }
 
 // ---------- 执行（唯一的写入口） ----------
+function dedicatedRoute(card) {
+  const payload = card && card.payload || {};
+  if (!card) return null;
+  if (card.type === 'plot.remove' && payload.plotId) return { reason: 'PLOT_REMOVAL_DEDICATED_SERVICE', url: '/pages/plot-edit/plot-edit?id=' + encodeURIComponent(payload.plotId) };
+  if (card.type === 'season.purge' && payload.seasonId) return { reason: 'SEASON_PURGE_DEDICATED_SERVICE', url: '/pages/trash/trash?review=purge&col=seasons&id=' + encodeURIComponent(payload.seasonId) };
+  if (card.type === 'recycle.purge' && ['costs', 'logs'].includes(payload.collection) && payload.id) return { reason: 'RECYCLE_PURGE_DEDICATED_SERVICE', url: '/pages/trash/trash?review=purge&col=' + payload.collection + '&id=' + encodeURIComponent(payload.id) };
+  if (card.type === 'recycle.empty') return { reason: 'RECYCLE_EMPTY_DEDICATED_SERVICE', url: '/pages/trash/trash?review=empty' };
+  if (card.type === 'recurring.releaseOccurrence' && payload.ruleId && payload.occurrenceKey && payload.deletedCostRef && payload.deletedCostRef.costId) return { reason: 'RECURRING_RELEASE_DEDICATED_SERVICE', url: '/pages/recurring/recurring?reviewRelease=1&ruleId=' + encodeURIComponent(payload.ruleId) + '&occurrenceKey=' + encodeURIComponent(payload.occurrenceKey) };
+  return null;
+}
 function executeRaw(card) {
+  const dedicated = dedicatedRoute(card);
+  if (dedicated) return { ok: false, reason: dedicated.reason };
   const p = card.payload || {};
   switch (card.type) {
     case 'plot.create': {
@@ -780,7 +839,8 @@ async function cancelConfirmed(card) {
   return result;
 }
 function executeConfirmed(card, operation, editedPayload) {
-  if (card.type === 'plot.remove') return Promise.resolve({ ok: false, reason: 'PLOT_REMOVAL_DEDICATED_SERVICE' });
+  const dedicated = dedicatedRoute(card);
+  if (dedicated) return Promise.resolve({ ok: false, reason: dedicated.reason });
   const key = wx.getStorageSync('guyuji_openid') + ':' + chatlog.actionKey(card);
   if (confirmations.has(key)) return confirmations.get(key);
   const modern = ACTIONS.includes(card.type) && !operation;
@@ -807,9 +867,9 @@ function confirmationError(error) {
   };
   return { message: messages[code] || '确认未完成，输入保留，请查询原结果', retryable: Object.prototype.hasOwnProperty.call(messages, code) && !['ACTION_CANCELLED', 'CANCEL_NOT_ALLOWED'].includes(code) };
 }
-async function executeBusinessCard(card, editedPayload) {
+async function executeBusinessCard(card, editedPayload, reviewedCommand) {
   const session = auth.requireSession();
-  const actionId = chatlog.actionKey(card), commandId = 'ai_' + actionId + ':command';
+  const actionId = chatlog.actionKey(card), commandId = reviewedCommand ? reviewedCommand.commandId : 'ai_' + actionId + ':command';
   const generationKey = actionGenerationKey(card), localGeneration = actionGenerations.get(generationKey) || 0;
   const checkGeneration = () => { auth.check(session); if ((actionGenerations.get(generationKey) || 0) !== localGeneration) throw auth.error('ACTION_CANCELLED'); };
   let local = chatlog.actionReceipt(card);
@@ -846,13 +906,14 @@ async function executeBusinessCard(card, editedPayload) {
   }
   if (!command) {
     if (!claim.claimed && !claim.claimToken) return { ok: false, uncertain: true };
-    const operations = cardOperations(editedPayload ? { ...card, payload: Object.assign({}, card.payload, editedPayload) } : card);
+    const operations = reviewedCommand ? [{ commandType: reviewedCommand.commandType, payload: reviewedCommand.payload }] : cardOperations(editedPayload ? { ...card, payload: Object.assign({}, card.payload, editedPayload) } : card);
     const payload = operations[0].payload;
     if (card.actionId && card.draftVersion && claim.action && card.draftVersion !== claim.action.draftVersion) throw auth.error('DRAFT_VERSION_CONFLICT');
-    command = { contractVersion: 2, commandId, actionId, requestId: card.reqId || '', draftVersion: claim.action && claim.action.draftVersion || 1, scopeDigest: claim.action && claim.action.scopeDigest, occurredAtMs: Date.now(), commandType: operations[0].commandType, payload, ...(operations.length > 1 ? { operations } : {}) };
+    command = reviewedCommand ? JSON.parse(JSON.stringify(reviewedCommand)) : { contractVersion: 2, commandId, actionId, requestId: card.reqId || '', draftVersion: claim.action && claim.action.draftVersion || 1, scopeDigest: claim.action && claim.action.scopeDigest, occurredAtMs: Date.now(), commandType: operations[0].commandType, payload, ...(operations.length > 1 ? { operations } : {}) };
     command.payloadHash = domain.fingerprint(command.operations || payload);
     const result = domain.execute(store.db(), command, { today: U.today() });
-    command.expectedVersions = result.requiredReferences;
+    command.expectedVersions = reviewedCommand ? reviewedCommand.expectedVersions : result.requiredReferences;
+    if (reviewedCommand) domain.execute(store.db(), command, { today: U.today() });
   }
   const claimToken = claim.claimToken || local.claimToken;
   const targets = references.length ? references : command.commandType.startsWith('log.') ? (command.operations || [{ payload: command.payload }]).map(operation => ({ entityType: 'log', entityId: operation.payload.id || operation.payload.logId })) : [{ entityType: command.commandType === 'debt.settle' ? 'cost' : command.commandType.split('.')[0], entityId: command.payload.id || command.payload.costId || command.payload.seasonId || command.payload.taskId || command.payload.plotId || command.payload.memoryId || 'tags' }];
@@ -882,6 +943,33 @@ async function executeBusinessCard(card, editedPayload) {
   const status = entry && entry.status === 'cloudApplied' ? 'cloudApplied' : 'localSavedAwaitingSync';
   chatlog.prepareLocal(card, { status, commandId, targets });
   return Object.assign({}, result, { ...(targets[0].entityType === 'cost' ? { costId: targets[0].entityId } : targets[0].entityType === 'log' ? { logId: targets[0].entityId } : {}), targets, status });
+}
+async function executeReviewed(card, command) {
+  if (!dedicatedRoute(card) || command.commandType !== card.type || !Array.isArray(command.expectedVersions)) throw auth.error('invalid_review');
+  const key = wx.getStorageSync('guyuji_openid') + ':' + chatlog.actionKey(card);
+  if (confirmations.has(key)) return confirmations.get(key);
+  const pending = (async () => {
+    const session = auth.requireSession(), commandId = command.commandId;
+    const existing = await chatlog.call('getBusinessCommand', { commandId });
+    auth.check(session);
+    if (existing && existing.ok && existing.receipt && existing.receipt.actionStatus === 'cloudApplied') return { ok: true, duplicate: true, status: 'cloudApplied', receipt: existing.receipt, command, changes: existing.changes || [], targets: [] };
+    const claim = await chatlog.claimAction(card);
+    auth.check(session);
+    const prepared = await chatlog.call('prepareBusinessAction', { actionId: chatlog.actionKey(card), claimToken: claim.claimToken, command });
+    auth.check(session);
+    if (!prepared || !['localSaving', 'localSavedAwaitingSync'].includes(prepared.status)) await chatlog.call('beginBusinessAction', { actionId: chatlog.actionKey(card), claimToken: claim.claimToken, executionGeneration: prepared.generation });
+    auth.check(session);
+    const result = await chatlog.call('applyBusinessCommand', { command });
+    auth.check(session);
+    if (!result || !result.ok || !result.receipt || result.receipt.actionStatus !== 'cloudApplied') throw auth.error(result && result.reason || 'cloud_failed');
+    await require('./sync.js').pull();
+    auth.check(session);
+    const changes = result.changes || [], targets = changes.map(change => ({ entityType: { plots: 'plot', seasons: 'season', costs: 'cost', logs: 'log', tasks: 'task', memory: 'memory', tags: 'tags', weather: 'weather' }[change.collection], entityId: change.id }));
+    chatlog.prepareLocal(card, { status: 'cloudApplied', command, commandId, targets, dedicatedReview: true });
+    return Object.assign({}, result, { ok: true, status: 'cloudApplied', command, targets });
+  })().finally(() => confirmations.delete(key));
+  confirmations.set(key, pending);
+  return pending;
 }
 async function executeConfirmedInner(card, operation, editedPayload) {
   const account = wx.getStorageSync('guyuji_openid');
@@ -957,4 +1045,4 @@ function chipsFor(ctx) {
   return ['提醒我…', '今天干了啥活', '你记住了啥'];
 }
 
-module.exports = { confirmationError, ask, askImage, retryRequest, execute, executeConfirmed, cancelConfirmed, responseResult, businessSnapshot, prepareCard, cardOperations, fillCard, chipsFor, resolveCtx, fromLLM, ACTIONS, AI_MODELS, AI_MODEL_KEY, modelChoice };
+module.exports = { confirmationError, dedicatedRoute, ask, askImage, retryRequest, resumeRequest, execute, executeConfirmed, executeReviewed, cancelConfirmed, responseResult, businessSnapshot, prepareCard, cardOperations, fillCard, chipsFor, resolveCtx, fromLLM, ACTIONS, AI_MODELS, AI_MODEL_KEY, modelChoice };

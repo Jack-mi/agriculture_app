@@ -237,6 +237,7 @@ test('boot weather failures retry, incomplete maps stay retryable and success is
     './util.js': { today: () => '2026-10-30', range: () => ['2026-10-29', '2026-10-30'], addDays: () => '2026-10-29' },
     './store.js': store,
     './sync.js': { status: () => ({ enabled: true }), manuallyLoggedOut: () => false, flush: async () => {} },
+    './auth.js': { requireSession: () => ({}), check() {} },
     './diagnostics.js': { report() {} }
   };
   const module = { exports: {} };

@@ -3,18 +3,32 @@ const PREFIX = 'guyuji_advisor_drafts_v3_';
 const TTL = 30 * 60 * 1000;
 
 function clone(value) { return JSON.parse(JSON.stringify(value)); }
+function open(context) {
+  wx.navigateTo({ url: '/pages/chat/chat?context=' + encodeURIComponent(JSON.stringify(normalizeContext(context || {}))) });
+}
 function normalizeContext(context) {
   const result = clone(context || {});
-  ['sourcePage', 'plotId', 'seasonId', 'taskId', 'threadKey'].forEach(key => { result[key] = String(result[key] || ''); });
+  ['sourcePage', 'plotId', 'seasonId', 'taskId', 'threadKey', 'scopeType'].forEach(key => { result[key] = String(result[key] || ''); });
   if (!result.seasonId && result.currentSeasonId) result.seasonId = String(result.currentSeasonId);
   if (result.ledgerRange) result.ledgerRange = require('./ledger-range.js').normalize(result.ledgerRange);
   return result;
 }
 function contextLabel(context) {
   const value = context || {};
+  if (value.scopeType === 'ledger') return '整个账本';
   if (value.rangeSnapshot) return value.rangeSnapshot.title || '当前账本筛选范围';
   if (value.ledgerRange) return require('./ledger-range.js').title(value.ledgerRange);
-  return value.taskId ? '当前任务' : value.seasonId ? '当前种植季' : value.plotId ? '当前地块（含历史种植季）' : '全部农田';
+  if (value.taskId) return '当前任务';
+  if (value.seasonId) {
+    const season = require('./store.js').seasons.get(value.seasonId);
+    const plot = season && require('./store.js').plots.get(season.plotId);
+    return (plot && plot.name || '地块') + ' · ' + (season && season.status === 'done' ? '往季' : '当前种植季');
+  }
+  if (value.plotId) {
+    const plot = require('./store.js').plots.get(value.plotId);
+    return (plot && plot.name || '指定地块') + ' · 全部种植季';
+  }
+  return '全部地块和账本';
 }
 function draftState() {
   const owner = auth.requireSession().openid;
@@ -43,6 +57,74 @@ function removeDraft(token) {
   const state = draftState();
   delete state.drafts[token];
   wx.setStorageSync(state.key, state.drafts);
+}
+
+function putReview(card, binding) {
+  const store = require('./store.js'), domain = require('./business-domain.js');
+  const payload = clone(card.payload || {});
+  if (!['plot.remove', 'season.purge', 'recycle.purge', 'recycle.empty', 'recurring.releaseOccurrence'].includes(card.type)) throw new Error('invalid_review');
+  if (card.type === 'plot.remove') {
+    const impact = domain.plotRemovalImpact(store.db(), payload.plotId);
+    payload.affectedRecordIds = impact.affectedRecordIds;
+    payload.impactReceiptId = require('./util.js').uid('impact');
+  }
+  const command = binding ? clone(binding.command) : { contractVersion: 2, commandId: 'review:' + (card.actionId || card.id), commandType: card.type, payload };
+  if (binding && (command.actionId !== card.actionId || command.requestId !== card.reqId || command.commandType !== card.type || !binding.impactReviewId || command.impactReviewId !== binding.impactReviewId || command.impactHash !== binding.impactHash)) throw new Error('invalid_review');
+  const result = binding ? null : domain.execute(store.db(), command, { today: require('./util.js').today() });
+  if (!binding) command.expectedVersions = result.requiredReferences;
+  const state = draftState(), token = require('./util.js').uid('review');
+  state.drafts[token] = { owner: state.owner, expiresAt: Date.now() + TTL, kind: 'review', command, changes: clone(binding ? binding.changes : result.changes), card: clone(card), cardId: card.id, actionId: card.actionId || '', serverValidated: !!binding, impactHash: binding && binding.impactHash || '' };
+  wx.setStorageSync(state.key, state.drafts);
+  return token;
+}
+
+async function prepareReview(card) {
+  const session = auth.requireSession(), chatlog = require('./chatlog.js');
+  const claim = await chatlog.claimAction(card);
+  auth.check(session);
+  const action = claim.action;
+  if (!action || !claim.claimToken || !card.reqId) throw new Error('REVIEW_REQUIRED');
+  const binding = await chatlog.call('getBusinessReview', { actionId: card.actionId, claimToken: claim.claimToken, draftVersion: action.draftVersion, scopeDigest: action.scopeDigest });
+  auth.check(session);
+  return putReview(card, binding);
+}
+
+function reviewRows(token, type) {
+  if (!token) return [];
+  const review = readReview(token, type);
+  return (review.changes || []).map(change => {
+    const record = change.previous || change.next || {};
+    return { key: change.collection + ':' + change.id, title: record.name || record.note || record.text || record.title || record.variety || change.id, id: change.id, collection: change.collection, effect: change.next ? '变更，保留原交易及结款' : '永久删除，无法恢复' };
+  });
+}
+
+function readReview(token, type) {
+  const state = draftState(), review = state.drafts[token];
+  if (!review || review.kind !== 'review' || review.owner !== state.owner || review.command.commandType !== type) throw new Error('invalid_review');
+  if (!review.serverValidated) require('./business-domain.js').execute(require('./store.js').db(), review.command, { today: require('./util.js').today() });
+  else if (!Array.isArray(review.command.expectedVersions) || !/^[a-f0-9]{64}$/.test(review.impactHash || '')) throw new Error('invalid_review');
+  return clone(review);
+}
+
+function recordReviewResult(token, result) {
+  if (!token || !result || !result.ok) return;
+  const state = draftState(), review = state.drafts[token];
+  if (!review || review.kind !== 'review' || review.owner !== state.owner || !review.actionId) return;
+  const command = result.command || require('./chatlog.js').actionReceipt({ actionId: review.actionId, id: review.cardId })?.command || review.command;
+  const targets = (result.changes || []).map(change => ({ entityType: { plots: 'plot', seasons: 'season', costs: 'cost', logs: 'log', tasks: 'task', memory: 'memory', tags: 'tags', weather: 'weather' }[change.collection], entityId: change.id }));
+  try { require('./chatlog.js').prepareLocal({ actionId: review.actionId, id: review.cardId }, { commandId: command.commandId, command, targets, status: result.status === 'cloudApplied' ? 'cloudApplied' : 'localSavedAwaitingSync', dedicatedReview: true }); }
+  catch (error) { require('./util.js').toast('业务已存，回执待核对'); }
+}
+
+async function executeReview(token, type) {
+  const state = draftState(), saved = state.drafts[token];
+  if (!saved || saved.kind !== 'review' || saved.owner !== state.owner || saved.command.commandType !== type) throw new Error('invalid_review');
+  const receipt = require('./chatlog.js').actionReceipt({ actionId: saved.actionId, id: saved.cardId });
+  const review = receipt && receipt.commandId === saved.command.commandId && receipt.command ? clone(saved) : readReview(token, type);
+  if (!review.card || !review.card.reqId) throw new Error('LEGACY_REVIEW_REQUIRED');
+  const result = await require('./chat.js').executeReviewed(review.card, review.command);
+  if (result.ok) recordReviewResult(token, result);
+  return result;
 }
 
 async function updateDraft(draft, payload) {
@@ -92,4 +174,4 @@ async function updateDraft(draft, payload) {
   return card;
 }
 
-module.exports = { putDraft, takeDraft, removeDraft, updateDraft, normalizeContext, contextLabel, TTL };
+module.exports = { open, putDraft, takeDraft, removeDraft, putReview, prepareReview, reviewRows, readReview, recordReviewResult, executeReview, updateDraft, normalizeContext, contextLabel, TTL };

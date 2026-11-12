@@ -6,7 +6,19 @@ const U = require('../../utils/util.js');
 const advisor = require('../../utils/advisor.js');
 const growth = require('../../utils/growth.js');
 const ledgerRange = require('../../utils/ledger-range.js');
+const advisorEntry = require('../../utils/advisor-entry.js');
 const auth = require('../../utils/auth.js');
+const domain = require('../../utils/business-domain.js');
+
+function captureSeason(id) {
+  return { session: auth.requireSession(), id, version: domain.version(store.seasons.get(id)) };
+}
+
+function checkSeason(target, id) {
+  auth.check(target.session);
+  const season = store.seasons.get(target.id);
+  if (id !== target.id || !season || domain.version(season) !== target.version) throw new Error('season_changed');
+}
 
 Page({
   data: {
@@ -20,6 +32,7 @@ Page({
   },
 
   onLoad(q) {
+    q = U.recordQuery(q);
     const s = store.seasons.get(q.id);
     // 在种的季默认打开「参谋」；已收获的季默认「账本」
     this.setData({ id: q.id, tab: q.tab === 'overview' || !q.tab ? 'advisor' : q.tab === 'weather' ? 'wx' : q.tab === 'ledger' ? 'cost' : q.tab });
@@ -125,6 +138,7 @@ Page({
     const wk = stats.costWeek(s, wkStart, calendarOptions);
     wk.cells = wk.cells.map(cell => Object.assign(cell, { hasRecord: recordedDates.has(cell.date) }));
 
+    this._seasonVersion = domain.version(s);
     this.setData({
       season: s, plot, brief, cost, costList, costDays, calYm, cal, logGroups, costSubs, logTags, costTotalCount: allCosts.length, todayDate: U.today(),
       budget: (b => (b ? Object.assign(b, { barW: Math.min(100, b.pct), totalText2: U.money(b.total) }) : null))(stats.budgetProgress(s.id)),
@@ -149,8 +163,9 @@ Page({
     const s = store.seasons.get(this.data.id);
     if (!s) return Promise.resolve({ ok: false, reason: 'missing_season' });
     const session = auth.requireSession();
+    const version = domain.version(s);
     const request = this._weatherRequest = (this._weatherRequest || 0) + 1;
-    const current = () => { try { auth.check(session); return this._visible && this.data.id === s.id && this._weatherRequest === request; } catch (error) { return false; } };
+    const current = () => { try { auth.check(session); return this._visible && this.data.id === s.id && this._weatherRequest === request && domain.version(store.seasons.get(s.id)) === version; } catch (error) { return false; } };
     this.setData({ wxLoading: true, wxMsg: '' });
     return weather.fillSeason(s, { force }).then(r => {
       if (!current()) return r;
@@ -202,23 +217,24 @@ Page({
   setLogFilter(e) { const k = e.currentTarget.dataset.k || ''; this.setData({ logFilter: this.data.logFilter === k ? '' : k }); this.render(); },
   goTags() { wx.navigateTo({ url: '/pages/tags/tags?tab=' + (this.data.tab === 'log' ? 'log' : 'cost') }); },
   goTask(e) { wx.navigateTo({ url: '/pages/task/task?id=' + encodeURIComponent(e.currentTarget.dataset.id) }); },
+  addTask() { wx.navigateTo({ url: '/pages/task/task?create=1&seasonId=' + encodeURIComponent(this.data.id) }); },
   goAlert() { const alert = this.data.adv && this.data.adv.alert; wx.navigateTo({ url: '/pages/alert/alert?seasonId=' + encodeURIComponent(this.data.id) + (alert ? '&key=' + encodeURIComponent(alert.type + alert.start) : '') }); },
   talkSeason() {
     const context = { sourcePage: 'season', seasonId: this.data.id, plotId: this.data.season.plotId };
     if (this.data.tab === 'cost') { context.ledgerRange = this._costRange; context.rangeSnapshot = ledgerRange.snapshot(this._costRange); }
-    this.setData({ advisorOpen: true, advisorContext: context });
+    advisorEntry.open(context);
   },
   talkStage() { this.talkSeason(); },
   calibrateStage(e) {
+    const target = captureSeason(this.data.id);
     const stage = this.data.stageOptions[Number(e.detail.value)];
     if (!stage) return;
     wx.showModal({ title: '确认现场观察', content: '将这一季阶段校准为「' + stage.name + '」。仅记录你的观察，不代表农技诊断或自动执行作业。', confirmText: '校准', success: result => {
       if (!result.confirm) return;
-      try { const outcome = store.executeBusiness('stage.calibrate', { seasonId: this.data.id, observedStage: stage.key, date: U.today() }); if (!outcome.ok) return U.toast('校准未保存'); this.render(); U.toast('观察已存本机'); }
+      try { checkSeason(target, this.data.id); const outcome = store.executeBusiness('stage.calibrate', { seasonId: target.id, observedStage: stage.key, date: U.today() }); if (!outcome.ok) return U.toast('校准未保存'); this.render(); U.toast('观察已存本机'); }
       catch (error) { U.toast('校准未保存，原阶段保留'); }
     } });
   },
-  closeAdvisor() { this.setData({ advisorOpen: false }); },
   goWx() { this.setData({ tab: 'wx' }); },
   setTab(e) { this.setData({ tab: e.currentTarget.dataset.t }); },
   toggleCat(e) { const k = e.currentTarget.dataset.k; this.setData({ openCat: this.data.openCat === k ? '' : k }); },
@@ -255,7 +271,7 @@ Page({
       if (store.executeBusiness) {
         const result = store.executeBusiness('weather.correct', { plotId: this.data.season.plotId, date: ed.date, fields: { t: ed.t === '' ? null : Number(ed.t), p: ed.p === '' ? null : Number(ed.p), wind: ed.wind === '' ? null : Number(ed.wind) } });
         if (!result.ok) return U.toast('修正未保存，请核对原天气');
-      } else store.weather.setManual(this.data.season.plotId, ed.date, isNaN(t) ? null : t, isNaN(p) ? null : p, ed.wind);
+      }
     } catch (error) { return U.toast('修正未保存，输入保留'); }
     this.setData({ edit: null });
     this.render();
@@ -270,7 +286,7 @@ Page({
       if (store.executeBusiness) {
         const result = store.executeBusiness('weather.reset', { plotId: this.data.season.plotId, date: this.data.edit.date, resetFields: fields });
         if (!result.ok) return U.toast('恢复未完成，手工值保留');
-      } else store.weather.resetToApi(this.data.season.plotId, this.data.edit.date);
+      }
       this.setData({ edit: null });
       return await this.loadWeather(true, true);
     } catch (error) { return U.toast('恢复未完成，手工值保留'); }
@@ -280,6 +296,7 @@ Page({
 
   // 品种（选填）：随时补填 / 修改；快捷选项 = 用过的 + 常见品种
   editVariety() {
+    const target = captureSeason(this.data.id);
     const s = this.data.season;
     // wx.showActionSheet 最多 6 项：已填品种时多一个「清空品种」，快捷选项就得少带一个，
     // 否则超上限整个弹层调不起来（点了没反应）
@@ -288,21 +305,23 @@ Page({
     if (s.variety) items.push('清空品种');
     wx.showActionSheet({
       itemList: items,
-      fail: () => U.toast('弹不出来，再点一次试试'),
+      fail: error => { if (!/cancel/i.test(error && error.errMsg || '')) U.toast('弹不出来，再点一次试试'); },
       success: r => {
+        try { checkSeason(target, this.data.id); }
+        catch (error) { return U.toast('品种未保存，原值保留'); }
         const pick = items[r.tapIndex];
         if (r.tapIndex === 0) {
           wx.showModal({
             title: C.cropOf(s.crop).name + '品种', editable: true, content: s.variety || '', placeholderText: s.crop === 'corn' ? '如：登海605' : '如：济麦22',
-            success: m => { if (m.confirm) this.setVariety((m.content || '').trim()); }
+            success: m => { if (m.confirm) this.setVariety((m.content || '').trim(), target); }
           });
-        } else if (pick === '清空品种') this.setVariety('');
-        else this.setVariety(pick);
+        } else if (pick === '清空品种') this.setVariety('', target);
+        else this.setVariety(pick, target);
       }
     });
   },
-  setVariety(v) {
-    try { if (store.executeBusiness) store.executeBusiness('season.update', { seasonId: this.data.id, patch: { variety: v } }); else store.seasons.save({ id: this.data.id, variety: v }); }
+  setVariety(v, target) {
+    try { checkSeason(target, this.data.id); store.executeBusiness('season.update', { seasonId: target.id, patch: { variety: v } }); }
     catch (error) { return U.toast('品种未保存，原值保留'); }
     this.render();
     U.toast(v ? '已记录品种' : '已清空');
@@ -310,19 +329,24 @@ Page({
 
   // 播种时间：改了以后按新日期口径重算第几天/积温，并补拉新区间的天气
   editSow(e) {
+    const session = auth.requireSession(), id = this.data.id;
     const v = e.detail.value;
     if (!v || v === this.data.season.sowDate) return;
     if (v > U.today() || this.data.season.harvestDate && v > this.data.season.harvestDate) return U.toast('播种日不能晚于收获日或今天');
-    try { if (store.executeBusiness) store.executeBusiness('season.update', { seasonId: this.data.id, patch: { sowDate: v } }); else store.seasons.save({ id: this.data.id, sowDate: v }); }
+    try {
+      auth.check(session);
+      if (this.data.season.id !== id || domain.version(store.seasons.get(id)) !== this._seasonVersion) return U.toast('种植季已变化，请刷新后重新核对');
+      store.executeBusiness('season.update', { seasonId: id, patch: { sowDate: v } });
+    }
     catch (error) { return U.toast('日期未保存，请核对已有作业与收获'); }
     this.render();
-    const s = store.seasons.get(this.data.id);
-    if (s) weather.fillSeason(s).then(() => this.render());
+    this.loadWeather();
     U.toast('已改播种时间', 'success');
   },
 
   // 播种量（斤/亩）
   editSeed() {
+    const target = captureSeason(this.data.id);
     const s = this.data.season;
     wx.showModal({
       title: '播种量（斤/亩）', editable: true, content: s.seedRate || '', placeholderText: '如：100',
@@ -330,7 +354,7 @@ Page({
         if (!m.confirm) return;
         const v = m.content === '' || m.content === undefined ? '' : parseFloat(m.content);
         if (v !== '' && !(v > 0)) return U.toast('填数字，比如 100');
-        try { if (store.executeBusiness) store.executeBusiness('season.update', { seasonId: this.data.id, patch: { seedRateDecimal: v === '' ? null : String(v) } }); else store.seasons.save({ id: this.data.id, seedRate: v }); }
+        try { checkSeason(target, this.data.id); store.executeBusiness('season.update', { seasonId: target.id, patch: { seedRateDecimal: v === '' ? null : String(v) } }); }
         catch (error) { return U.toast('播量未保存，原值保留'); }
         this.render();
         U.toast(v === '' ? '已清空' : '已记录播种量', 'success');
@@ -340,12 +364,13 @@ Page({
 
   // 整地情况：自由文本，多项用、隔开（清单管理在开季页）
   editTillage() {
+    const target = captureSeason(this.data.id);
     const s = this.data.season;
     wx.showModal({
       title: '整地情况', editable: true, content: s.tillage || '', placeholderText: '如：免耕、深松',
       success: m => {
         if (!m.confirm) return;
-        try { if (store.executeBusiness) store.executeBusiness('season.update', { seasonId: this.data.id, patch: { tillage: (m.content || '').trim() } }); else store.seasons.save({ id: this.data.id, tillage: (m.content || '').trim() }); }
+        try { checkSeason(target, this.data.id); store.executeBusiness('season.update', { seasonId: target.id, patch: { tillage: (m.content || '').trim() } }); }
         catch (error) { return U.toast('整地情况未保存，原值保留'); }
         this.render();
         U.toast('已保存', 'success');
@@ -354,16 +379,23 @@ Page({
   },
 
   delSeason() {
+    const target = captureSeason(this.data.id);
+    let command;
+    try {
+      command = { contractVersion: 2, commandId: U.uid('command'), commandType: 'season.remove', payload: { seasonId: target.id } };
+      command.expectedVersions = domain.execute(store.db(), command, { today: U.today() }).requiredReferences;
+    } catch (error) { return U.toast('原季或关联记录已变化，请刷新核对'); }
     wx.showModal({
       title: '删除这一季', content: '移入回收站，30天内可恢复该季、农事和任务。共用账只移除本季份额，其他季不动；库存不表示实物回库。', confirmText: '移入回收', confirmColor: '#B3372B',
-      success: r => { if (r.confirm) { try { store.executeBusiness('season.remove', { seasonId: this.data.id }); wx.navigateBack(); } catch (error) { U.toast('未删除，原季和关联记录保留'); } } }
+      success: r => { if (r.confirm) { try { checkSeason(target, this.data.id); store.executeBusiness(command); wx.navigateBack(); } catch (error) { U.toast('未删除，原季和关联记录保留'); } } }
     });
   },
   reopen() {
+    const target = captureSeason(this.data.id);
     wx.showModal({
       title: '撤销收获', content: '仅撤回收获登记，真实销售和到账流水保留。已有新季时不会重开旧季。', success: r => {
         if (!r.confirm) return;
-        try { store.executeBusiness('harvest.upsert', { mode: 'single', seasonId: this.data.id, withdraw: true }); }
+        try { checkSeason(target, this.data.id); store.executeBusiness('harvest.upsert', { mode: 'single', seasonId: target.id, withdraw: true }); }
         catch (error) { return U.toast('撤销未完成，原收获和真实粮款保留'); }
         this.render();
       }

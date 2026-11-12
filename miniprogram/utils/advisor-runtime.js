@@ -20,12 +20,13 @@ let guestDrafts = {};
 let guestGeneration;
 
 const definition = {
-  data: { head: null, msgs: [], typing: false, text: '', recording: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, syncPending: 0, syncError: '', hasMore: false, legacyQuarantined: false, keyboardHeight: 0, voiceReview: false, expanded: false, historyOpen: false, threadList: [], guest: false },
+  data: { head: null, msgs: [], typing: false, text: '', recording: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, syncPending: 0, syncError: '', hasMore: false, legacyQuarantined: false, keyboardHeight: 0, voiceReview: false, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [] },
 
   onLoad(q) {
     this._sessionGeneration = (this._sessionGeneration || 0) + 1;
     this.ctx = entry.normalizeContext(q);
-    this.setData({ contextLabel: entry.contextLabel(this.ctx) });
+    if (!this._scopeOrigin) this._scopeOrigin = this.ctx;
+    this.setData({ contextLabel: entry.contextLabel(this.ctx), scopeOpen: false, scopeOptions: [] });
     this._closed = false;
     this._account = wx.getStorageSync('guyuji_openid') || '';
     this._authGeneration = auth.state().generation;
@@ -85,20 +86,16 @@ const definition = {
   },
   onHide() { this.onAdvisorTouchCancel(); this.holdEnd(); this.saveDraft(); this.onKeyboardHeight({ detail: { height: 0 } }); },
   setHello(rc) {
-    rc = rc || chat.resolveCtx(this.ctx);
-    const hello = rc.task ? '这条任务有啥要改的？直接说地里的实际情况。' : rc.season ? '想问这块地什么，或者记点什么，直接说。' : '想记点啥、问点啥，直接说。比如「后天提醒我去河边地打药」。';
-    // 开场提示集（仅空会话出现一次，点一下直接发送；历史会话拉回时不出现）
-    const prompts = rc.task ? ['这条任务往后推两天', '已经干完了', '这条不做了，以后也别推']
-      : rc.season ? ['这块地接下来该干啥', '这季花了多少', '上回打药是哪天', '帮我记一笔今天的活']
-      : ['接下来地里该干啥', '今天干了活，帮我记一笔', '这季到现在花了多少钱', '提醒我后天去河边地打药'];
     this.history = [];
     this.cards = {};
-    this.setData({ msgs: [{ id: 'm0', role: 'ai', text: hello, nodes: md.mdNodes(hello), prompts }] });
+    const prompts = this.ctx.scopeType === 'ledger' ? ['本月收支怎么样', '哪些账还没结', '查一笔农资支出'] : chat.chipsFor(this.ctx);
+    this.setData({ msgs: [{ id: 'm0', role: 'ai', text: '', prompts }] });
   },
   applyPack(pack) {
-    this.history = (pack.msgs || []).filter(message => message.text && !message.thinking && (message.role === 'me' || !message.reqId || message.status === 'succeeded')).map(message => ({ role: message.role === 'me' ? 'user' : 'assistant', content: message.text })).slice(-12);
+    const persisted = (pack.msgs || []).filter(message => message.id !== 'm0');
+    this.history = persisted.filter(message => message.text && !message.thinking && (message.role === 'me' || !message.reqId || message.status === 'succeeded')).map(message => ({ role: message.role === 'me' ? 'user' : 'assistant', content: message.text })).slice(-12);
     this.cards = pack.cards || {};
-    const msgs = (pack.msgs || []).map(m => Object.assign({}, m, {
+    const msgs = persisted.map(m => Object.assign({}, m, {
       nodes: m.role === 'ai' && m.text ? md.mdNodes(m.text) : null,
       reasonOpen: false,
       stepsOpen: false,
@@ -170,6 +167,7 @@ const definition = {
   },
   async openHistory() {
     if (!this.requireLogin()) return;
+    this.setData({ historyOpen: true });
     const threads = [];
     let cursor;
     try {
@@ -205,7 +203,7 @@ const definition = {
       if (this._closed || wx.getStorageSync('guyuji_openid') !== this._account) return;
       if (record.status === 'succeeded' && record.result) this.reply(chat.responseResult(record.result, this.ctx), null, record.reqId, record.finishedAt);
       else if (record.status === 'running' && !(this.data.msgs || []).some(message => message.reqId === record.reqId && message.role === 'ai')) this.push({ id: 'pending:' + record.reqId, role: 'ai', reqId: record.reqId, status: 'running', text: '参谋仍在处理，点查询结果查看。' });
-      else if (['failed', 'timed_out'].includes(record.status) && !(this.data.msgs || []).some(message => message.reqId === record.reqId && message.role === 'ai')) this.reply({ reply: record.status === 'timed_out' ? '这次等待超时，问题已保留。' : '这次没完成，问题已保留。', status: record.status, cards: [] }, null, record.reqId, record.finishedAt || record.deadlineAt);
+      else if (['failed', 'timed_out'].includes(record.status) && !(this.data.msgs || []).some(message => message.reqId === record.reqId && message.role === 'ai')) this.reply({ reply: record.status === 'timed_out' ? record.mas && record.mas.readOnly ? '这次等待超时，可以续跑原任务。' : '这次等待超时，问题已保留。' : '这次没完成，问题已保留。', status: record.status === 'timed_out' && record.mas && record.mas.readOnly ? 'retryable' : record.status, cards: [] }, null, record.reqId, record.finishedAt || record.deadlineAt);
     }
     cursor = result.nextCursor;
     } while (cursor && !this._closed);
@@ -225,6 +223,7 @@ const definition = {
         return this.reply({ reply: input ? '服务器没收到这条问题，原问题已保留，可以重试。' : request && request.kind === 'image' ? '服务器没收到图片，请重新选择照片后发送。' : '服务器没收到这条问题，请重新发送。', cards: [], status: input ? 'retryable' : request && request.kind === 'image' ? 'needs_image' : 'input_missing' }, null, reqId);
       }
       if (record.status === 'running') return wx.showToast({ title: '还在处理，请稍后查看', icon: 'none' });
+      if (record.status === 'timed_out' && record.mas && record.mas.readOnly) return this.reply({ reply: '这次等待超时，可以续跑原任务。', cards: [], status: 'retryable' }, null, reqId, record.finishedAt || record.deadlineAt);
       this.reply(record.result ? chat.responseResult(record.result, this.ctx) : { reply: '这次等待超时，问题已保留。', cards: [], status: record.status }, null, reqId, record.finishedAt || record.deadlineAt);
     } catch (error) { wx.showToast({ title: '查询失败，稍后重试', icon: 'none' }); }
   },
@@ -234,7 +233,8 @@ const definition = {
     this.setData({ sending: true });
     this._sent = true;
     try {
-      const result = await chat.retryRequest(reqId, this.ctx);
+      const observed = await chatlog.call('getRequest', { reqId });
+      const result = observed.request && observed.request.status === 'timed_out' && observed.request.mas && observed.request.mas.readOnly ? await chat.resumeRequest(reqId, this.ctx) : await chat.retryRequest(reqId, this.ctx);
       this.reply(result, null, reqId);
       if (result.status === 'succeeded' && !this._closed) this.applyPack(chatlog.load(this.ctx));
     } catch (error) {
@@ -245,6 +245,11 @@ const definition = {
     const account = this._account;
     const generation = this._sessionGeneration;
     for (const card of Object.values(this.cards)) {
+      const local = chatlog.actionReceipt(card);
+      if (local && local.dedicatedReview && local.commandId) {
+        const entry = store.business.entry(local.commandId);
+        if (entry) { this.setCardState(card.id, entry.status === 'cloudApplied' || entry.status === 'localSavedAwaitingSync' ? 'done' : 'uncertain'); continue; }
+      }
       const result = await chatlog.call('getAction', { actionId: chatlog.actionKey(card) });
       if (this._closed || account !== this._account || account !== wx.getStorageSync('guyuji_openid') || generation !== this._sessionGeneration) return;
       if (this.cards[card.id] !== card || this._busy === card.id) continue;
@@ -253,7 +258,7 @@ const definition = {
   },
   isUnexecutedDraft(card, action) {
     const local = chatlog.actionReceipt(card);
-    if (!action || !['draft', 'new', 'not_executed'].includes(action.status) || action.confirmedCommand || local && !['new', 'not_executed'].includes(local.status)) return false;
+    if (!action || !['draft', 'new', 'not_executed', 'claimed'].includes(action.status) || action.confirmedCommand || local && (!['new', 'not_executed', 'claimed'].includes(local.status) || local.command || local.commandId)) return false;
     if (action.draftVersion !== undefined && action.draftVersion !== (card.draftVersion || 1)) return false;
     const hash = card.draftHash || card.metadata && card.metadata.payloadHash;
     if (action.draftHash && action.draftHash !== hash) return false;
@@ -276,7 +281,8 @@ const definition = {
       }
       const local = chatlog.actionReceipt(card);
       if (result.action && result.action.confirmedCommand || local && local.claimToken && ['completed', 'executing', 'cloudClaimed', 'localSaving', 'localSavedAwaitingSync'].includes(local.status)) {
-        const completion = await chat.executeConfirmed(card);
+        const originalCommand = result.action && result.action.confirmedCommand || local && local.command;
+        const completion = chat.dedicatedRoute(card) && originalCommand ? await chat.executeReviewed(card, originalCommand) : await chat.executeConfirmed(card);
         if (!current()) return;
         if (completion.ok) return this.setCardState(card.id, 'done');
       }
@@ -390,27 +396,54 @@ const definition = {
     }).exec();
   },
   chooseScope() {
-    const choices = [{ title: '全部在种季', context: { ledgerRange: require('./ledger-range.js').normalize({ currentGrowing: true }) } }]
-      .concat(store.plots.all().map(plot => ({ title: plot.name + ' · 含往季', context: { plotId: plot.id } })))
-      .concat(store.seasons.all().map(season => ({ title: ((store.plots.get(season.plotId) || {}).name || '地块') + ' · ' + season.sowDate + (season.status === 'done' ? ' 往季' : ' 在种'), context: { seasonId: season.id, plotId: season.plotId } })));
-    const choose = offset => wx.showActionSheet({ itemList: choices.slice(offset, offset + 5).map(choice => choice.title).concat(offset + 5 < choices.length ? ['更多范围'] : []), success: result => {
-      if (result.tapIndex === 5) return choose(offset + 5);
-      const choice = choices[offset + result.tapIndex];
-      if (!choice) return;
-      this.saveDraft();
-      const context = Object.assign({ sourcePage: this.ctx.sourcePage, returnState: this.ctx.returnState }, choice.context);
-      const expanded = this.data.expanded, typing = this.data.typing;
-      this.onUnload();
-      this.setData(Object.assign(JSON.parse(JSON.stringify(definition.data)), { expanded, typing }));
-      this.onLoad(context);
-      if (this.triggerEvent) this.triggerEvent('scope', { context });
-      else if (this.getOpenerEventChannel) {
-        const channel = this.getOpenerEventChannel();
-        if (channel && channel.emit) channel.emit('advisorScope', context);
-      }
-      wx.showToast({ title: '已切换范围，输入分别保留', icon: 'none' });
-    } });
-    choose(0);
+    const base = { sourcePage: this.ctx.sourcePage, returnState: this.ctx.returnState };
+    const currentKey = chatlog.threadKey(this.ctx);
+    const options = [];
+    const group = header => options.push({ header });
+    const add = (title, context, subtitle, refreshSnapshot) => options.push({ title, subtitle: subtitle || '', context: Object.assign({}, base, context), refreshSnapshot: !!refreshSnapshot, selected: chatlog.threadKey(Object.assign({}, base, context)) === currentKey });
+    const origin = this._scopeOrigin || this.ctx;
+    if (origin.taskId || origin.ledgerRange && !origin.ledgerRange.filter.currentGrowing) {
+      group('进入时范围');
+      add(origin.taskId ? '当前任务' : entry.contextLabel(origin), {
+        taskId: origin.taskId || '', seasonId: origin.seasonId || '', plotId: origin.plotId || '',
+        ledgerRange: origin.ledgerRange || null, rangeSnapshot: null
+      }, origin.ledgerRange ? '保留账本的全部筛选条件' : '', !!origin.ledgerRange);
+    }
+    group('全局');
+    add('全部地块和账本', {}, '所有地块、种植季和账本');
+    add('整个账本', { scopeType: 'ledger' }, '全部时间和全部地块的账目');
+    add('全部在种季', { ledgerRange: { filter: { currentGrowing: true }, q: '', version: 1 } }, '只包含当前仍在种的地块和种植季');
+    group('地块');
+    store.plots.all().forEach(plot => {
+      const current = store.seasons.current(plot.id);
+      if (current) add(plot.name + ' · 当前种植季', { plotId: plot.id, seasonId: current.id }, current.crop ? require('./const.js').cropOf(current.crop).name + (current.variety ? ' ' + current.variety : '') : '');
+      add(plot.name + ' · 全部种植季', { plotId: plot.id }, current ? '包含当前季和往季' : '暂无在种季，仅查看历史范围');
+    });
+    const past = store.seasons.all().filter(season => season.status === 'done');
+    if (past.length) {
+      group('往季');
+      past.forEach(season => add(((store.plots.get(season.plotId) || {}).name || '地块') + ' · ' + season.sowDate, { plotId: season.plotId, seasonId: season.id }, require('./const.js').cropOf(season.crop).name + ' · 往季'));
+    }
+    this.setData({ scopeOpen: true, scopeOptions: options });
+  },
+  closeScope() { this.setData({ scopeOpen: false }); },
+  stopTap() {},
+  selectScope(e) {
+    const choice = this.data.scopeOptions[Number(e.currentTarget.dataset.index)];
+    if (!choice || !choice.context) return;
+    this.saveDraft();
+    const context = JSON.parse(JSON.stringify(choice.context));
+    if (choice.refreshSnapshot && context.ledgerRange) context.rangeSnapshot = require('./ledger-range.js').snapshot(context.ledgerRange);
+    const expanded = this.data.expanded, typing = this.data.typing;
+    this.onUnload();
+    this.setData(Object.assign(JSON.parse(JSON.stringify(definition.data)), { expanded, typing }));
+    this.onLoad(context);
+    if (this.triggerEvent) this.triggerEvent('scope', { context });
+    else if (this.getOpenerEventChannel) {
+      const channel = this.getOpenerEventChannel();
+      if (channel && channel.emit) channel.emit('advisorScope', context);
+    }
+    wx.showToast({ title: '已切换范围，输入分别保留', icon: 'none' });
   },
   closePanel() {
     this.saveDraft();
@@ -570,7 +603,7 @@ const definition = {
       if (r.status === 'succeeded') {
         const fullCards = Object.assign({}, local.cards);
         (r.cards || []).forEach(card => { fullCards[card.id] = card; });
-        chatlog.save(this.ctx, { msgs: local.msgs.concat([{ id: 'ai:' + reqId, role: 'ai', text: r.reply || '', reqId, at: timestamp || Date.now(), cards: r.cards || [], toolNames: r.toolNames || [], status: r.status, model: r.model, interaction: r.interaction || null, evidenceRefs: r.evidenceRefs || [] }]), cards: fullCards });
+        chatlog.save(this.ctx, { msgs: local.msgs.concat([{ id: 'ai:' + reqId, role: 'ai', text: r.reply || '', reqId, at: timestamp || Date.now(), cards: r.cards || [], toolNames: r.toolNames || [], status: r.status, model: r.model, interaction: r.interaction || null, evidenceRefs: r.evidenceRefs || [], prompts: r.suggestions || [] }]), cards: fullCards });
         chatlog.flush().catch(() => {});
       }
       return;
@@ -582,6 +615,15 @@ const definition = {
     }
     const already = this.data.msgs.find(message => message.id === 'ai:' + reqId && message.status === 'succeeded');
     if (already) {
+      let repaired = false;
+      for (const card of r.cards || []) {
+        const previous = this.cards[card.id], receipt = chatlog.actionReceipt(card);
+        if (previous && card.canonicalCommand === true && !previous.canonicalCommand && !(receipt && receipt.command) && (previous.draftVersion || 1) === (card.draftVersion || 1)) {
+          this.cards[card.id] = Object.assign({}, card, { state: previous.state || 'open' });
+          repaired = true;
+        }
+      }
+      if (repaired) { this.persist(); this.reconcileCards().catch(() => {}); }
       if (r.status === 'succeeded' && (r.cards || []).length && !(already.cards || []).length) {
         (r.cards || []).forEach(card => { this.cards[card.id] = card; });
         already.cards = r.cards.map(card => this.viewCard(card));
@@ -590,7 +632,7 @@ const definition = {
       }
       return;
     }
-    const msgs = this.data.msgs.filter(m => m.id !== replaceId && m.id !== 'pending:' + reqId && m.id !== 'ai:' + reqId);
+    const msgs = this.data.msgs.filter(m => m.id !== replaceId && m.id !== 'pending:' + reqId && m.id !== 'ai:' + reqId).map(m => m.prompts ? Object.assign({}, m, { prompts: null }) : m);
     this.setData({ msgs });
     // 补槽位：改写已有卡片
     if (r.fill) {
@@ -599,7 +641,7 @@ const definition = {
     }
     const cards = (r.cards || []).map(c => { this.cards[c.id] = c; return this.viewCard(c); });
     const text = r.reply || '';
-    this.push({ id: ['running', 'retryable', 'needs_image'].includes(r.status) ? 'pending:' + reqId : reqId ? 'ai:' + reqId : undefined, role: 'ai', reqId, status: r.status || 'succeeded', model: r.model || '', at: timestamp || Date.now(), text, nodes: md.mdNodes(text), toolNames: r.toolNames || [], trace: r.trace || null, stepsOpen: false, list: r.list || null, references: r.references || [], interaction: r.interaction || null, evidenceRefs: r.evidenceRefs || [], cards });
+    this.push({ id: ['running', 'retryable', 'needs_image'].includes(r.status) ? 'pending:' + reqId : reqId ? 'ai:' + reqId : undefined, role: 'ai', reqId, status: r.status || 'succeeded', model: r.model || '', at: timestamp || Date.now(), text, nodes: md.mdNodes(text), toolNames: r.toolNames || [], trace: r.trace || null, stepsOpen: false, list: r.list || null, references: r.references || [], interaction: r.interaction || null, evidenceRefs: r.evidenceRefs || [], prompts: r.suggestions || [], cards });
     if (r.ask) this.push({ role: 'ai', text: r.ask, nodes: md.mdNodes(r.ask) });
     if (r.interaction) this.pending = r.interaction.kind === 'clarify' ? r.interaction : null;
     else this.pending = r.pending || (r.fill ? null : this.pending && r.cards && r.cards.length ? null : this.pending);
@@ -654,9 +696,14 @@ const definition = {
     const id = e.currentTarget.dataset.id;
     const card = this.cards[id];
     if (!card || !this.cardOpen(id) || this._busy === id) return;
-    if (card.type === 'plot.remove') {
-      if (!store.plots.get(card.payload.plotId)) return wx.showToast({ title: '地块已变化，请重新核对', icon: 'none' });
-      return wx.navigateTo({ url: '/pages/plot-edit/plot-edit?id=' + encodeURIComponent(card.payload.plotId) });
+    const dedicated = chat.dedicatedRoute(card);
+    if (dedicated) {
+      let token;
+      this._busy = id;
+      try { token = await require('./advisor-entry.js').prepareReview(card); }
+      catch (error) { return wx.showToast({ title: '目标已变化，请重新核对草稿', icon: 'none' }); }
+      finally { this._busy = ''; }
+      return wx.navigateTo({ url: dedicated.url + '&reviewToken=' + encodeURIComponent(token), fail: () => wx.showToast({ title: '核对页未打开，请从原页面进入', icon: 'none' }) });
     }
     this.setCardState(id, 'confirming');
     if (card.type === 'plot.locate') {
@@ -674,7 +721,7 @@ const definition = {
           this.setCardState(id, 'done');
           this.trackActionCompletion(card);
         },
-        fail: () => { this._busy = ''; wx.showToast({ title: '没选成位置', icon: 'none' }); }
+        fail: () => { this._busy = ''; this.setCardState(id, 'open'); wx.showToast({ title: '没选成位置，尚未保存，可重选', icon: 'none' }); }
       });
       return;
     }
@@ -774,7 +821,8 @@ const definition = {
     const receipt = chatlog.actionReceipt(card);
     const target = receipt && receipt.targets && receipt.targets[0];
     const payload = card.payload || {};
-    const kind = target && target.entityType || card.type.split('.')[0];
+    const targetKind = target && target.entityType || card.type.split('.')[0];
+    const kind = { stage: 'season', harvest: 'season', debt: 'cost', grainSale: 'cost' }[targetKind] || targetKind;
     const id = target && target.entityId || payload.costId || payload.logId || payload.taskId || payload.seasonId || payload.plotId;
     const routes = { cost: 'cost-detail', log: 'log-edit', task: 'task', season: 'season', plot: 'plot-edit' };
     if (!id || !routes[kind]) return wx.showToast({ title: '尚无原记录，请先核对', icon: 'none' });

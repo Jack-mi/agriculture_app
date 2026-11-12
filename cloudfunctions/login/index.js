@@ -4,8 +4,17 @@ cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 const GRACE = 15 * 86400000;
 
-async function profileResponse(txn, user, deviceId, token, changed) {
-  const result = await auth.issue(txn, user, deviceId, token);
+async function profileResponse(txn, user, deviceId, token, changed, existingSession) {
+  // auth.touch already updated this session; do not set the same document again in one cloud transaction.
+  if (existingSession && (existingSession.accountEpoch || 1) !== (user.accountEpoch || 1)) {
+    await txn.collection('config').doc('session_' + auth.digest(token)).update({ data: { accountEpoch: user.accountEpoch || 1 } });
+  }
+  const result = existingSession ? {
+    ok: true, openid: user._openid, accountStatus: user.status || 'active', status: user.status || 'active', accountEpoch: user.accountEpoch || 1,
+    sessionToken: token, expiresAt: existingSession.expiresAt, serverTime: Date.now(), version: user.version || 1,
+    deletionRequestedAt: user.deletionRequestedAt || 0, deletionScheduledAt: user.deletionScheduledAt || 0,
+    user: { nickName: user.nickName || '', avatarUrl: user.avatarUrl || '', subs: user.subs || {} }
+  } : await auth.issue(txn, user, deviceId, token);
   return Object.assign(result, { profileVersion: result.version, localStatus: 'not_written', cloudStatus: changed ? 'saved' : 'unchanged' });
 }
 
@@ -47,7 +56,8 @@ exports.main = async (event = {}) => {
           if (user.status !== 'deleted') auth.fail('not_deleted');
           Object.assign(patch, { status: 'active', accountEpoch: (user.accountEpoch || 1) + 1, nickName: '', avatarUrl: '', subs: { weather: 0, task: 0, alert: 0 }, notified: {}, deletedAt: 0, cleanupStartedAt: 0 });
         } else if (canonicalProfile) {
-          if (Object.keys(event).some(field => !['action', 'nickname', 'verifiedAvatarRef', 'profileVersion', 'sessionToken', 'expectedOpenid', 'deviceId'].includes(field))) auth.fail('badargs');
+          // The mini-program host injects tcbContext/userInfo; neither is an identity authority.
+          if (Object.keys(event).some(field => !['action', 'nickname', 'verifiedAvatarRef', 'profileVersion', 'sessionToken', 'expectedOpenid', 'deviceId', 'tcbContext', 'userInfo'].includes(field))) auth.fail('badargs');
           if (event.nickname === undefined && event.verifiedAvatarRef === undefined) auth.fail('badargs');
           if (!Number.isSafeInteger(event.profileVersion) || event.profileVersion < 1) auth.fail('badargs');
           if (event.profileVersion !== (user.version || 1)) auth.fail('PROFILE_VERSION_CONFLICT');
@@ -67,9 +77,9 @@ exports.main = async (event = {}) => {
             patch.avatarUrl = event.avatarUrl;
           }
         }
-        if (canonicalProfile && (patch.nickName === undefined || patch.nickName === (user.nickName || '')) && (patch.avatarUrl === undefined || patch.avatarUrl === (user.avatarUrl || ''))) return profileResponse(txn, user, session.deviceId, event.sessionToken, false);
+        if (canonicalProfile && (patch.nickName === undefined || patch.nickName === (user.nickName || '')) && (patch.avatarUrl === undefined || patch.avatarUrl === (user.avatarUrl || ''))) return profileResponse(txn, user, session.deviceId, event.sessionToken, false, session);
         await txn.collection('users').doc(user._id).update({ data: patch });
-        return profileResponse(txn, Object.assign({}, user, patch), session.deviceId, event.sessionToken, true);
+        return profileResponse(txn, Object.assign({}, user, patch), session.deviceId, event.sessionToken, true, session);
       });
     }
     const records = await db.collection('users').where({ _openid: openid }).limit(2).get();

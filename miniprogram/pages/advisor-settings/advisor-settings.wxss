@@ -1,0 +1,8 @@
+.title { font-size: 34rpx; font-weight: 700; margin-bottom: 12rpx; }
+.card .muted + .muted { margin-top: 16rpx; }
+.list { padding: 4rpx 28rpx; }
+.item { display: flex; align-items: center; min-height: 88rpx; }
+.memory-text { font-size: 32rpx; line-height: 1.6; margin-bottom: 12rpx; }
+.actions { display: flex; gap: 16rpx; margin-top: 20rpx; }
+.chip { min-width: 120rpx; }
+.danger { color: #A33A18; }

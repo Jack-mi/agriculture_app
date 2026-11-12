@@ -24,6 +24,7 @@
     "pages/tags/tags",
     "pages/task/task",
     "pages/alert/alert",
+    "pages/advisor-settings/advisor-settings",
     "pages/chat/chat",
     "pages/profile-setup/profile-setup"
   ],

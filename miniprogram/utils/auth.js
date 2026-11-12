@@ -200,7 +200,7 @@ function installInteractions() {
 function installPages() {
   installInteractions();
   const register = Page;
-  const publicMine = ['onLoad', 'onShow', 'onHide', 'onUnload', 'relogin', 'continueBrowsing', 'logout', 'about', 'dataPrivacy', 'cancelDeletion', 'reactivateAccount', 'onShareAppMessage', 'goLedgerSettings', 'toggleCapabilities', 'toggleDataStatus'];
+  const publicMine = ['onLoad', 'onShow', 'onHide', 'onUnload', 'relogin', 'continueBrowsing', 'logout', 'about', 'dataPrivacy', 'cancelDeletion', 'reactivateAccount', 'onShareAppMessage', 'goLedgerSettings', 'goAdvisorSettings', 'toggleCapabilities', 'toggleDataStatus'];
   Page = definition => {
     const initial = JSON.parse(JSON.stringify(definition.data || {}));
     ['onLoad', 'onShow'].forEach(name => { if (typeof definition[name] !== 'function') definition[name] = function () {}; });

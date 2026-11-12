@@ -1,3 +1,14 @@
+<view wx:if="{{createMode}}" class="wrap">
+  <view class="card">
+    <view class="title">新建待办</view>
+    <view class="label">要做什么</view>
+    <input class="input" placeholder="如：周五浇地" value="{{newTitle}}" bindinput="onNewTitle" maxlength="30" />
+    <view class="label" style="margin-top:24rpx">日期</view>
+    <picker mode="date" value="{{newDate}}" bindchange="onNewDate"><view class="picker">{{newDate}} ▾</view></picker>
+    <view class="muted" style="margin-top:16rpx">保存后进入当前种植季待办，不会自动生成农事或费用。</view>
+    <view class="btn" style="margin-top:24rpx" bindtap="createTask">保存待办</view>
+  </view>
+</view>
 <view wx:if="{{t}}" class="wrap" style="padding-bottom:200rpx">
   <view class="row" style="margin-bottom:12rpx">
     <text class="lv {{lvCls}}">{{statusText || lvName}}</text>
@@ -48,11 +59,10 @@
 <view wx:if="{{t}}" class="fixed-bar">
   <block wx:if="{{t.status === 'open'}}">
     <view class="btn ghost talk" hover-class="btn-hover" bindtap="talk"><image src="/assets/icons/mic_green.svg" class="mic" />跟参谋说</view>
-    <view class="btn" hover-class="btn-hover" bindtap="complete">确认已完成</view>
+    <view class="btn complete-task" role="button" aria-label="确认待办已完成" hover-class="btn-hover" bindtap="complete">确认已完成</view>
   </block>
   <block wx:else>
-    <view class="btn ghost" hover-class="btn-hover" bindtap="reopen">放回待办</view>
+    <view class="btn ghost reopen-task" hover-class="btn-hover" bindtap="reopen">放回待办</view>
     <view class="btn ghost talk" hover-class="btn-hover" bindtap="talk"><image src="/assets/icons/mic_green.svg" class="mic" />跟参谋说</view>
   </block>
 </view>
-<advisor-panel wx:if="{{advisorOpen}}" context="{{advisorContext}}" bindclose="closeAdvisor" />

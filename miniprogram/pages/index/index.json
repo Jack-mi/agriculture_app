@@ -1,1 +1,1 @@
-{ "enablePullDownRefresh": true, "disableScroll": true }
+{ "enablePullDownRefresh": true, "disableScroll": true, "usingComponents": { "advisor-launcher": "/components/advisor-launcher/advisor-launcher" } }

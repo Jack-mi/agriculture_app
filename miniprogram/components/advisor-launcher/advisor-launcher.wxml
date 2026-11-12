@@ -1,0 +1,3 @@
+<view class="advisor-fab" style="bottom:calc({{bottom}}rpx + env(safe-area-inset-bottom))" bindtap="open" hover-class="advisor-fab-pressed" aria-label="打开农事 AI 参谋" role="button">
+  <image src="/assets/icons/advisor-ai-fab.png" mode="aspectFill" />
+</view>

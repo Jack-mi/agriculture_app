@@ -58,7 +58,7 @@
       </view>
     </view>
 
-    <view class="btn" bindtap="save">保存预算</view>
+    <view class="btn save-budget" bindtap="save">保存预算</view>
     <view class="btn ghost" style="margin-top:20rpx" bindtap="goSeason">看这季账本</view>
   </block>
 

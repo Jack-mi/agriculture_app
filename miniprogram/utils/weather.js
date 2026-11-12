@@ -8,6 +8,7 @@
 const U = require('./util.js');
 const store = require('./store.js');
 const sync = require('./sync.js');
+const auth = require('./auth.js');
 
 function cloudReady() { return sync.status().enabled; }
 
@@ -26,16 +27,17 @@ async function fillSeason(season, opts) {
 
   const owner = wx.getStorageSync('guyuji_openid') || '';
   if (!owner || sync.manuallyLoggedOut() || store.db()._owner !== owner) return { ok: false, reason: 'noauth' };
+  const session = auth.requireSession();
   try {
     await sync.flush();
     if (store.outbox().concat(store.db()._sync.dead).some(entry => entry.col === 'plots' && entry.id === plot.id)) return { ok: false, reason: 'sync_required' };
-    if (owner !== (wx.getStorageSync('guyuji_openid') || '')) return { ok: false, reason: 'account_changed' };
+    auth.check(session);
     const r = await wx.cloud.callFunction({
       name: 'weatherBackfill',
       data: { plotId: plot.id, start: missing[0], end: missing[missing.length - 1], expectedOpenid: owner },
       config: { timeout: 25000 }
     });
-    if (owner !== (wx.getStorageSync('guyuji_openid') || '')) return { ok: false, reason: 'account_changed' };
+    auth.check(session);
     const map = (r.result && r.result.map) || {};
     const keys = Object.keys(map).filter(k => k >= season.sowDate && k <= end);
     if (!keys.length) {
@@ -56,6 +58,7 @@ async function fillSeason(season, opts) {
     })) return { ok: false, reason: 'upstream', added: keys.length };
     return { ok: true, added: keys.length };
   } catch (e) {
+    if (e && e.code === 'account_changed') return { ok: false, reason: 'account_changed' };
     require('./diagnostics.js').report('weather.fill', e, { owner, entityType: 'plot', entityId: plot.id });
     return { ok: false, reason: 'network' };
   }

@@ -1,4 +1,12 @@
 <view class="wrap">
+<view wx:if="{{reviewChanges.length}}" class="card">
+    <view class="strong">本次影响清单 · {{reviewChanges.length}} 项</view>
+    <view class="muted">仅执行本轮目标；数据变化后需要重新核对。</view>
+    <view wx:for="{{reviewChanges}}" wx:key="key" class="kv">
+      <view><view>{{item.title}}</view><view class="muted">{{item.collection}} · {{item.id}}</view></view>
+      <view>{{item.effect}}</view>
+    </view>
+  </view>
   <view wx:if="{{due.length}}" class="card" style="background:#FBF3DE;border-color:#E7CF9A">
     <view style="font-weight:800;color:#7A5210">{{due.length}} 个到期待记</view>
     <view wx:for="{{due}}" wx:key="occurrenceKey" class="drow">
@@ -147,12 +155,12 @@
 
     <view class="row between" style="margin-top:24rpx">
       <text>到期提醒</text>
-      <view class="chip {{edit.enabled !== false ? 'on' : ''}}" bindtap="toggleEnabled">{{edit.enabled !== false ? '开' : '关'}}</view>
+      <view class="chip toggle-recurring {{edit.enabled !== false ? 'on' : ''}}" bindtap="toggleEnabled">{{edit.enabled !== false ? '开' : '关'}}</view>
     </view>
 
     <view class="row" style="margin-top:8rpx">
       <view wx:if="{{edit.id}}" class="btn danger" style="flex:1" bindtap="remove" data-id="{{edit.id}}">删掉</view>
-      <view class="btn wheat" style="flex:2;margin-left:20rpx" bindtap="save">{{edit.id ? '保存' : '建好'}}</view>
+      <view class="btn wheat save-recurring" style="flex:2;margin-left:20rpx" bindtap="save">{{edit.id ? '保存' : '建好'}}</view>
     </view>
   </view>
 </view>

@@ -1,3 +1,4 @@
+@import "../../utils/advisor-entry-card.wxss";
 .hub { display: flex; margin: 0 -8rpx 20rpx; }
 .hub .h { flex: 1; margin: 0 8rpx; background: var(--card); border: 2rpx solid var(--line); border-radius: 20rpx; padding: 22rpx 16rpx; text-align: center; }
 .hub .h:active { opacity: .8; }
@@ -17,6 +18,15 @@
 .reccard:active { opacity: .85; }
 .rc-t { font-size: 31rpx; font-weight: 700; }
 .rc-s { font-size: 24rpx; color: var(--sub); margin-top: 4rpx; }
+
+.ledger-scope { display: flex; align-items: center; gap: 20rpx; min-height: 112rpx; box-sizing: border-box; margin-bottom: 20rpx; padding: 16rpx 24rpx; background: #F2F6EC; border: 2rpx solid #B8C9AE; border-radius: 18rpx; box-shadow: 0 4rpx 12rpx rgba(46,91,52,.06); }
+.ledger-scope-pressed { background: #E8F0DF; }
+.ledger-scope-icon { width: 64rpx; height: 64rpx; border-radius: 16rpx; background: var(--green-l); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ledger-scope-icon image { width: 40rpx; height: 40rpx; }
+.ledger-scope-copy { min-width: 0; }
+.ledger-scope-label { color: var(--sub); font-size: 23rpx; line-height: 1.35; }
+.ledger-scope-value { margin-top: 2rpx; color: var(--ink); font-size: 30rpx; font-weight: 700; line-height: 1.4; overflow-wrap: break-word; }
+.ledger-scope-action { flex-shrink: 0; color: var(--green); font-size: 26rpx; font-weight: 700; }
 
 .bars { padding: 0 8rpx 8rpx; }
 .bar { display: flex; align-items: center; border-radius: 20rpx; padding: 20rpx 24rpx; margin-bottom: 20rpx; font-size: 29rpx; }

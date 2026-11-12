@@ -11,7 +11,7 @@ set -uo pipefail
 CLIENT="${WECHATIDE_CLIENT:-codex}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-node "$HERE/check-release-version.js" "$@" || exit 2
+AGRICULTURE_UPLOAD_GATE=1 node "$HERE/check-release-version.js" "$@" || exit 2
 
 TOKEN="${WECHATIDE_TOKEN:-}"
 if [ -z "$TOKEN" ] && [ -f "$HOME/.wechatide-token" ]; then
@@ -38,7 +38,7 @@ fi
 
 out="$(wechatide -c "$CLIENT" "$@" --token "$TOKEN")"
 printf '%s\n' "$out"
-ok="$(printf '%s' "$out" | jget 'd.get("ok",False) and (not isinstance(d.get("result"),dict) or d["result"].get("success",True))')" || exit 1
+ok="$(printf '%s' "$out" | jget 'd.get("ok",False) and (not isinstance(d.get("result"),dict) or d["result"].get("success",True)) and (not isinstance(d.get("result"),str) or "MCP error" not in d["result"])' )" || exit 1
 [ "$ok" = "True" ] || exit 1
 
 task="$(printf '%s' "$out" | jget 'd["result"].get("taskId","") if isinstance(d.get("result"),dict) else ""')" || exit 1

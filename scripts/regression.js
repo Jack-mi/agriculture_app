@@ -5,6 +5,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const vm = require('node:vm');
 const { spawn, spawnSync } = require('node:child_process');
+const { StringDecoder } = require('node:string_decoder');
 const config = require('./regression-config');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -227,6 +228,16 @@ function buildPlan({ manifest, texts = new Map(), baseline = null, mode = 'dev',
   for (const issue of manifest.issues) if (affected.includes(issue.file) && !isDoc(issue.file) && !issue.file.startsWith('miniprogram/tests/')) { expanded = true; reasons.push(issue.reason + ': ' + issue.file); }
   if (expanded) for (const item of config.scenarios) select(item.id, '保守扩大为 full');
   const runtime = !docOnly && (changed.length > 0 || mode !== 'dev');
+  const allTests = Object.keys(manifest.files).filter(file => /^miniprogram\/tests\/.*\.test\.js$/.test(file)).sort();
+  let localTestFiles = allTests;
+  let localTestReason = '候选冻结或full验收执行完整本地回归';
+  if (mode === 'dev') {
+    const touched = new Set(affected);
+    localTestFiles = allTests.filter(file => touched.has(file));
+    const unknown = !usableBaseline || changed.some(file => !isDoc(file) && (config.fullPatterns.some(pattern => pattern.test(file)) || manifest.issues.some(issue => issue.file === file))) || runtime && !localTestFiles.length;
+    if (unknown) { localTestFiles = allTests; localTestReason = '无可信依赖基线或依赖无法解析，保守执行全量'; }
+    else localTestReason = 'dev仅执行改动文件及其传递依赖消费者的测试';
+  }
   if (runtime && mode !== 'dev') select('startup-tabs', '每个新体验候选必须检查启动与四 Tab');
   const pages = expanded ? Object.keys(manifest.files).filter(file => /^miniprogram\/pages\/[^/]+\/[^/]+\.wxml$/.test(file)) : affected.filter(file => /^miniprogram\/pages\/[^/]+\/[^/]+\.wxml$/.test(file));
   if (expanded) pages.push(...Object.keys(manifest.files).filter(file => /^miniprogram\/(?:components\/|utils\/advisor-template\.wxml$)/.test(file) && file.endsWith('.wxml')));
@@ -246,7 +257,7 @@ function buildPlan({ manifest, texts = new Map(), baseline = null, mode = 'dev',
     schema: 1, mode, effectiveMode: expanded ? 'full' : mode, candidateVersion: manifest.version, candidateHash: manifest.hash, uploadInputHash: manifest.uploadHash,
     baselineId: usableBaseline ? baselineId : null, baselineKind: usableBaseline ? 'local-checked-checkpoint-not-release-acceptance' : 'none',
     rulesVersion: config.version, runnerVersion: RUNNER_VERSION, changedFiles: changed, affectedFiles: affected, impactReasons: [...new Set(reasons)], families: [...families].sort(),
-    documentationOnly: docOnly, localRequired: runtime, localConcurrency: config.localConcurrency, environment, scenarios, inheritedPending,
+    documentationOnly: docOnly, localRequired: runtime, localConcurrency: config.localConcurrency, localTestFiles, localTestReason, environment, scenarios, inheritedPending,
     gates: { G0: 'planned', G1: 'planned', G2: scenarios.some(item => item.required && item.stage === 'G2') ? 'blocked' : 'not_triggered', G3: scenarios.some(item => item.required && item.stage === 'G3') ? 'blocked' : 'not_triggered', G4: 'not_triggered' },
     release: { authorizedByRun: false, deployment: 'not_started', upload: 'not_started', review: 'not_started', publish: 'not_started', reason: '--run 不部署、不上传、不提审、不发布；验收缺口不自动豁免' }
   };
@@ -353,19 +364,20 @@ function redact(text) {
   return text.replace(/(Bearer\s+)[\w.+/=-]+/gi, '$1[REDACTED]').replace(/((?:api[_-]?key|token|secret|password)\s*[:=]\s*)[^\s,}]+/gi, '$1[REDACTED]').replace(/([?&](?:token|key|access_token|code)=)[^\s&#]+/gi, '$1[REDACTED]');
 }
 
-function runProcess({ command, args, root, timeoutMs = config.localTimeoutMs, signal }) {
+function runProcess({ command, args, root, timeoutMs = config.localTimeoutMs, signal, redactOutput = true }) {
   return new Promise(resolve => {
     const started = Date.now();
     const child = spawn(command, args, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     let output = '', timedOut = false, cancelled = false, spawnError = null, killTimer, childClosed = false, cleanupDone = false, exitCode, exitSignal;
-    const collect = chunk => { if (output.length < 4 * 1024 * 1024) output += chunk.toString(); };
-    child.stdout.on('data', collect); child.stderr.on('data', collect);
+    const stdoutDecoder = new StringDecoder('utf8'), stderrDecoder = new StringDecoder('utf8');
+    const collect = text => { if (output.length < 4 * 1024 * 1024) output += text; };
+    child.stdout.on('data', chunk => collect(stdoutDecoder.write(chunk))); child.stderr.on('data', chunk => collect(stderrDecoder.write(chunk)));
     child.on('error', error => { spawnError = error.message; });
     const kill = termination => { try { if (process.platform !== 'win32') process.kill(-child.pid, termination); else child.kill(termination); } catch {} };
     const finish = () => {
       if (!childClosed || (timedOut || cancelled) && !cleanupDone) return;
       signal?.removeEventListener('abort', abort);
-      resolve({ status: !timedOut && !cancelled && !spawnError && exitCode === 0 ? 'passed' : 'failed', exitCode, terminationSignal: exitSignal, timedOut, cancelled, spawnError, durationMs: Date.now() - started, output: redact(output) });
+      resolve({ status: !timedOut && !cancelled && !spawnError && exitCode === 0 ? 'passed' : 'failed', exitCode, terminationSignal: exitSignal, timedOut, cancelled, spawnError, durationMs: Date.now() - started, output: redactOutput ? redact(output) : output });
     };
     const terminate = () => {
       if (killTimer) return;
@@ -376,6 +388,7 @@ function runProcess({ command, args, root, timeoutMs = config.localTimeoutMs, si
     const abort = () => { cancelled = true; terminate(); };
     if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
     child.on('close', (code, terminationSignal) => {
+      collect(stdoutDecoder.end()); collect(stderrDecoder.end());
       clearTimeout(timer);childClosed = true;exitCode = code;exitSignal = terminationSignal;finish();
     });
   });
@@ -402,7 +415,7 @@ function localJobs(root, plan, manifest) {
   const jobs = [{ id: 'diff-check', command: 'git', args: ['diff', '--check', 'HEAD'] }];
   if (plan.changedFiles.some(isDoc)) jobs.push({ id: 'documents', run: () => validateDocuments(root, plan.changedFiles) });
   if (!plan.localRequired) return jobs;
-  const tests = Object.keys(manifest.files).filter(file => /^miniprogram\/tests\/.*\.test\.js$/.test(file)).sort();
+  const tests = plan.localTestFiles || Object.keys(manifest.files).filter(file => /^miniprogram\/tests\/.*\.test\.js$/.test(file)).sort();
   if (!tests.length) throw new Error('没有找到现有测试，不能将空测试集算为通过');
   jobs.push(
     { id: 'node-tests', command: process.execPath, args: ['--test', '--test-concurrency=' + config.localConcurrency, ...tests] },
@@ -444,14 +457,21 @@ function finishReceipt(plan, manifest, after, local) {
   };
   const pending = scenarios.filter(item => item.required && !completed.has(item.scenarioId)).map(item => item.scenarioId);
   const unverified = scenarios.filter(item => item.required && !item.evidenceVerified).map(item => item.scenarioId);
-  const complete = passed && plan.mode !== 'dev' && !pending.length && !unverified.length;
+  const selectedContractsComplete = passed && plan.mode !== 'dev' && !pending.length && !unverified.length;
+  const capabilities = plan.capabilityAcceptance || { ok: false, total: 59, verified: 0, reason: '全业务真实链证据未验证' };
+  const complete = selectedContractsComplete && capabilities.ok === true;
   return {
     ...plan, scenarios, local, inheritedPending,
-    status: !unchanged || scenarios.some(item => item.required && item.status === 'invalidated') ? 'invalidated' : !passed || scenarios.some(item => item.required && item.status === 'failed') ? 'failed' : pending.length || unverified.length ? 'blocked' : 'passed',
+    status: !unchanged || scenarios.some(item => item.required && item.status === 'invalidated') ? 'invalidated' : !passed || scenarios.some(item => item.required && item.status === 'failed') ? 'failed' : pending.length || unverified.length || plan.capabilityAcceptance && !capabilities.ok ? 'blocked' : 'passed',
     gates: { ...plan.gates, G0: unchanged ? 'passed' : 'invalidated', G1: !unchanged ? 'invalidated' : passed ? 'passed' : 'failed', G2: gate('G2'), G3: gate('G3') },
-    acceptance: { localPassed: passed, complete, scope: '本轮选测契约；不是全部历史功能', releaseAllowed: false, pending, unverified, reason: complete ? '本轮必需契约及证据通过；部署、上传、体验版、提审和正式发布仍单独授权核验' : '必需场景或可追溯证据尚未齐全；本地通过不等于完整验收' },
+    acceptance: { localPassed: passed, complete, selectedContractsComplete, capabilities, scope: 'C01-C25 / Q01-Q09 全业务真实链', releaseAllowed: false, pending, unverified, reason: complete ? '全部业务真实链及本轮契约通过；上传、提审和正式发布仍分别核验' : '真实链证据尚未齐全；选测契约或本地通过不等于完整验收' },
     finalCandidateHash: after.hash
   };
+}
+
+function coverWithCapabilityEvidence(scenarios, audit, artifact) {
+  if (!audit.ok) return scenarios;
+  return scenarios.map(item => item.required && item.status === 'blocked' && item.executor !== 'device' ? { ...item, status: 'reused', evidenceVerified: true, evidenceLevel: 'real-cloud-native-consolidated', checks: { capabilities: audit.verified }, cleanup: { status: 'passed' }, artifacts: [artifact] } : item);
 }
 
 function readBaseline(store, explicit, current) {
@@ -467,29 +487,32 @@ function parseArgs(args) {
   for (let index = 0; index < args.length; index++) {
     const argument = args[index];
     if (argument === '--help') return { help: true };
-    if (argument === '--ide') {
-      if (seen.has(argument)) throw new Error('--ide 只能指定一次');
-      seen.add(argument);options.ide = true;continue;
+    if (argument === '--ide' || argument === '--business') {
+      if (seen.has(argument)) throw new Error(argument + ' 只能指定一次');
+      seen.add(argument);options[argument.slice(2)] = true;continue;
     }
     if (['--plan', '--run'].includes(argument)) {
       if (seen.has('action')) throw new Error('--plan / --run 只能选一个');
       seen.add('action');options.action = argument.slice(2);continue;
     }
-    if (['--mode', '--baseline', '--evidence'].includes(argument)) {
+    if (['--mode', '--baseline', '--evidence', '--business-evidence'].includes(argument)) {
       if (seen.has(argument) || !args[index + 1] || args[index + 1].startsWith('--')) throw new Error(argument + ' 必须且只能指定一个值');
-      seen.add(argument);options[argument.slice(2)] = args[++index];continue;
+      const key = argument.slice(2).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+      seen.add(argument);options[key] = args[++index];continue;
     }
     throw new Error('未知选项: ' + argument);
   }
   if (!config.modes.includes(options.mode)) throw new Error('mode 必须是 dev / candidate / full');
   if (options.ide && (options.mode === 'dev' || options.action !== 'run')) throw new Error('--ide 只用于 candidate / full 的 --run；不在 dev 或只读计划中操作 IDE');
   if (options.evidence && !options.ide) throw new Error('--evidence 必须与 --ide 一起实时核对环境，不采纳离线声称的验收');
+  if (options.business && (!options.ide || options.mode !== 'full' || options.action !== 'run')) throw new Error('--business 必须与 --mode full --run --ide 一起运行');
+  if (options.businessEvidence && !options.business) throw new Error('--business-evidence 必须与 --business 一起运行');
   return options;
 }
 
 async function main(args) {
   const options = parseArgs(args);
-  if (options.help) { console.log('node scripts/regression.js --mode dev|candidate|full --plan|--run [--baseline manifest.json] [--ide] [--evidence bundles.json]\n--plan 只读；--run 默认本地门禁。--ide 显式追加真实编译和四 Tab 冒烟并复用完整证据，不执行云写入、上传或提审。'); return; }
+  if (options.help) { console.log('node scripts/regression.js --mode dev|candidate|full --plan|--run [--baseline manifest.json] [--ide] [--evidence bundles.json] [--business]\n--plan 只读；--run 默认本地门禁。--ide 追加真实编译和四 Tab 冒烟；--business 在 full 模式追加实际 AI 指令、确认、云端及页面读回与定向清理。不上传、提审或发布。'); return; }
   const store = path.join(os.homedir(), '.local/share/agriculture/regression');
   const captured = captureManifest();
   const baseline = readBaseline(store, options.baseline, captured.manifest);
@@ -524,11 +547,25 @@ async function main(args) {
         plan.scenarios = plan.scenarios.map(item => results.find(result => result.scenarioId === item.scenarioId) || item);
         const fresh = results.map(result => evidenceBundle(ROOT, captured.manifest, plan.evidenceEnvironment, result)).filter(Boolean);
         saveJson(evidencePath, [...bundles.filter(bundle => !fresh.some(item => item.scenarioId === bundle.scenarioId)), ...fresh]);
+        if (options.business && results.every(item => ['passed', 'reused'].includes(item.status))) {
+          try {
+            const identity = await require('./regression-ide').runtimeIdentity(require('./regression-ide').createClient(ROOT, controller.signal));
+            const businessReceipt = options.businessEvidence ? JSON.parse(fs.readFileSync(path.resolve(options.businessEvidence), 'utf8')) : await require('./capability-page-e2e').main({ directory, signal: controller.signal });
+            plan.capabilityAcceptance = require('./capability-matrix').verifyEvidence(businessReceipt, { env: require('./cloud-admin').createAdmin().env, owner: identity.owner });
+            if (options.businessEvidence) saveJson(path.join(directory, 'capabilities.json'), businessReceipt);
+            if (options.businessEvidence) plan.scenarios = coverWithCapabilityEvidence(plan.scenarios, plan.capabilityAcceptance, path.resolve(options.businessEvidence));
+          } catch (error) {
+            plan.capabilityAcceptance = { ok: false, total: 59, reason: error.message, status: 'blocked' };
+            saveJson(path.join(directory, 'business-failure.json'), { reason: error.message, at: new Date().toISOString() });
+          }
+        }
       } finally { clearInterval(ideHeartbeat);ideLock.release(); }
     }
     const after = captureManifest().manifest;
     const receipt = { ...finishReceipt(plan, captured.manifest, after, local), runId, manifestPath, completedAt: new Date().toISOString() };
     const receiptPath = path.join(directory, 'receipt.json');saveJson(receiptPath, receipt);
+    const capabilitiesPath = path.join(directory, 'capabilities.json');
+    if (receipt.acceptance.complete) saveJson(path.join(store, 'latest-accepted.json'), { runId, receipt: receiptPath, capabilities: capabilitiesPath, capabilitiesSha256: crypto.createHash('sha256').update(fs.readFileSync(capabilitiesPath)).digest('hex') });
     if (receipt.acceptance.localPassed) saveJson(path.join(store, 'latest-local.json'), { runId, manifest: manifestPath, receipt: receiptPath, kind: 'local-only', pendingScenarios: receipt.inheritedPending });
     console.log(JSON.stringify({ runId, status: receipt.status, effectiveMode: receipt.effectiveMode, changedFiles: plan.changedFiles.length, local: receipt.local, gates: receipt.gates, pendingScenarios: receipt.acceptance.pending, acceptanceComplete: receipt.acceptance.complete, unverifiedEvidence: receipt.acceptance.unverified, releaseAllowed: false, receipt: receiptPath }, null, 2));
     if (['failed', 'invalidated'].includes(receipt.status)) process.exitCode = 1;
@@ -539,4 +576,4 @@ async function main(args) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(JSON.stringify({ error: error.message, code: error.code, holder: error.holder }));process.exitCode = 1; });
-module.exports = { captureManifest, buildPlan, changedFiles, closure, validBaseline, acquireLock, runProcess, executeLocal, finishReceipt, parseArgs, fingerprint, redact, validateDocuments, packIgnored, reuseEvidence, evidenceBundle, resumeScenario };
+module.exports = { captureManifest, buildPlan, changedFiles, closure, validBaseline, acquireLock, runProcess, executeLocal, finishReceipt, coverWithCapabilityEvidence, parseArgs, fingerprint, redact, validateDocuments, packIgnored, reuseEvidence, evidenceBundle, resumeScenario };

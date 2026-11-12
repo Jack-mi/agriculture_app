@@ -27,7 +27,10 @@ const STAGE_REFERENCES = {
     { key: 'mature', name: '完熟期', gdd: 1480, tip: '乳线消失、籽粒基部出现黑层' }
   ]
 };
-const COMMANDS = ['plot.create', 'plot.update', 'plot.locate', 'plot.remove', 'season.start', 'season.update', 'stage.calibrate', 'season.remove', 'season.restore', 'season.purge', 'cost.create', 'cost.update', 'cost.remove', 'grainSale.create', 'grainSale.update', 'debt.settle', 'log.create', 'log.update', 'log.remove', 'log.correctAppliedUsage', 'task.create', 'task.update', 'task.complete', 'task.dismiss', 'task.reopen', 'harvest.upsert', 'stock.initialize', 'stock.item.create', 'stock.item.update', 'stock.move', 'stock.movement.update', 'budget.set', 'recurring.create', 'recurring.update', 'recurring.toggle', 'recurring.remove', 'recurring.recordOccurrence', 'recurring.releaseOccurrence', 'accounts.update', 'configuration.apply', 'weather.correct', 'weather.reset', 'recycle.restore', 'recycle.purge', 'recycle.empty', 'memory.create', 'memory.update', 'memory.forget', 'profile.update'];
+const COMMANDS = ['plot.create', 'plot.update', 'plot.locate', 'plot.remove', 'season.start', 'season.update', 'stage.calibrate', 'season.remove', 'season.restore', 'season.purge', 'cost.create', 'cost.update', 'cost.remove', 'grainSale.create', 'grainSale.update', 'debt.settle', 'log.create', 'log.update', 'log.remove', 'log.correctAppliedUsage', 'task.create', 'task.update', 'task.complete', 'task.dismiss', 'task.reopen', 'harvest.upsert', 'stock.initialize', 'stock.item.create', 'stock.item.update', 'stock.item.remove', 'stock.move', 'stock.movement.update', 'budget.set', 'recurring.create', 'recurring.update', 'recurring.toggle', 'recurring.remove', 'recurring.recordOccurrence', 'recurring.releaseOccurrence', 'accounts.update', 'configuration.apply', 'weather.correct', 'weather.reset', 'recycle.restore', 'recycle.purge', 'recycle.empty', 'memory.create', 'memory.update', 'memory.forget', 'profile.update'];
+const DEFAULT_VARIETIES = { wheat: ['济麦22', '济麦44', '烟农1212', '山农29', '鲁原502', '青农2号'], corn: ['登海605', '郑单958', '先玉335', '京科968', '裕丰303', '迪卡517'], peanut: ['花育25', '山花9号'] };
+const DEFAULT_TILLAGE = ['旋耕', '深翻', '深松', '免耕', '秸秆还田'];
+const LOG_COLORS = ['#2E5B34', '#6B8E23', '#2F6F9F', '#C98B1E', '#C4532B', '#6B5B95', '#8A6D3B', '#B0476E', '#5E6656'];
 
 function fail(code, field) { throw Object.assign(new Error(code), { code, field: field || '' }); }
 function clone(value) { return value === undefined ? undefined : JSON.parse(JSON.stringify(value)); }
@@ -47,7 +50,6 @@ function normalizeTags(input) {
     });
     tags.accountsVer = DEFAULT_TAGS.accountsVer;
   }
-  DEFAULT_TAGS.log.forEach(item => { if (!tags.log.some(existing => existing.name === item.name)) tags.log.push(clone(item)); });
   tags.log.forEach(item => {
     if (!Array.isArray(item.fields)) { const defaults = DEFAULT_TAGS.log.find(existing => existing.name === item.name); item.fields = defaults ? defaults.fields.slice() : []; item.matType = defaults ? defaults.matType : ''; }
   });
@@ -79,8 +81,14 @@ function expressionCents(text) {
 }
 function calculatedCents(calc) {
   if (!calc || calc.mode === 'fixed') return null;
+  if (!['perMu', 'perMuPrice', 'perDay', 'perJin'].includes(calc.mode)) fail('VALIDATION', 'calc.mode');
   const price = calc.unitPriceDecimal === undefined ? calc.unitPrice : calc.unitPriceDecimal;
-  const quantity = ['perMu', 'perMuPrice'].includes(calc.mode) ? calc.areaMuDecimal === undefined ? calc.mu : calc.areaMuDecimal : calc.quantityDecimal === undefined ? calc.mode === 'perDay' ? calc.people : calc.qty : calc.quantityDecimal;
+  let quantity = ['perMu', 'perMuPrice'].includes(calc.mode) ? calc.areaMuDecimal === undefined ? calc.mu : calc.areaMuDecimal : calc.quantityDecimal === undefined ? calc.mode === 'perDay' ? calc.people : calc.qty : calc.quantityDecimal;
+  if (calc.mode === 'perDay' && (calc.peopleDecimal !== undefined || calc.daysDecimal !== undefined)) {
+    const personDays = decimal(calc.peopleDecimal, true) * decimal(calc.daysDecimal, true);
+    if (!Number.isSafeInteger(personDays * 1000000) || personDays > 1000000000 || quantity !== undefined && Math.abs(decimal(quantity, true) - personDays) > 0.000001) fail('VALIDATION', 'personDays');
+    quantity = String(personDays);
+  }
   const scaled = value => {
     const parsed = decimal(value, false), text = String(value), pieces = text.split('.');
     const digits = (pieces[1] || '').length;
@@ -300,6 +308,7 @@ function normalizeCost(record, snapshot, previous, today) {
   else result.splitMode = result.split || 'current';
   if (!['out', 'in'].includes(result.dir || 'out')) fail('VALIDATION', 'dir');
   result.dir = result.dir || 'out';
+  if ((!previous || result.category !== (previous.category || previous.cat) || result.dir !== (previous.dir || 'out')) && !(result.dir === 'out' ? Object.hasOwn(DEFAULT_TAGS.cost, result.category) : ['grain', 'subsidy', 'rent', 'service', 'insure', 'inother'].includes(result.category))) fail('VALIDATION', 'category');
   validDate(result.date, today);
   const ledger = ledgerOf(result);
   if (!ledger.length || new Set(ledger.map(item => item.originSeasonId || item.seasonId)).size !== ledger.length) fail('ALLOCATION_MISMATCH');
@@ -345,7 +354,7 @@ function normalizeCost(record, snapshot, previous, today) {
     result.debt = Object.assign({}, result.debt, { party: result.settlement.party || result.debt && result.debt.party || '', dueDate: result.settlement.dueDate || result.debt && result.debt.dueDate || '', paidAmount: paid / 100, settled: paid === sum });
   }
   if (result.calc && result.calc.mode === 'fixed') result.calc = { mode: 'fixed' };
-  else if (result.calc && result.calc.unitPriceDecimal !== undefined && calculatedCents(result.calc) !== sum) fail('ALLOCATION_MISMATCH', 'calc');
+  else if (result.calc && (!previous || fingerprint(result.calc) !== fingerprint(previous.calc) || result.calc.unitPriceDecimal !== undefined) && calculatedCents(result.calc) !== sum) fail('ALLOCATION_MISMATCH', 'calc');
   if (result.grainAllocations) {
     if (!Array.isArray(result.grainAllocations) || new Set(result.grainAllocations.map(item => item.seasonId)).size !== result.grainAllocations.length) fail('GRAIN_QUANTITY_AMBIGUOUS');
     const sold = result.grainAllocations.reduce((total, item) => total + decimal(item.quantityJinDecimal, false), 0);
@@ -478,6 +487,8 @@ function periodEnd(rule, date) {
 }
 function recurringFields(input, previous) {
   const rule = Object.assign({}, previous, input);
+  const category = rule.category || rule.cat;
+  if ((!previous || category !== (previous.category || previous.cat) || (rule.dir || 'out') !== (previous.dir || 'out')) && !((rule.dir || 'out') === 'out' ? Object.hasOwn(DEFAULT_TAGS.cost, category) : ['grain', 'subsidy', 'rent', 'service', 'insure', 'inother'].includes(category))) fail('VALIDATION', 'category');
   if (!String(rule.name || '').trim() || rule.name.length > 60 || !['week', 'month', 'quarter', 'year'].includes(rule.frequency || rule.freq)) fail('VALIDATION', 'recurring');
   const freq = rule.frequency || rule.freq;
   if (!Number.isInteger(rule.day) || rule.day < (freq === 'week' ? 0 : 1) || rule.day > (freq === 'week' ? 6 : 31)) fail('VALIDATION', 'day');
@@ -706,11 +717,12 @@ function executeSingle(input, command, options) {
     if (record.date < season.sowDate && record.phase !== 'preSowing' || season.harvestDate && record.date > season.harvestDate && record.phase !== 'postHarvest') fail('VALIDATION', 'phase');
     if (!Array.isArray(record.ops) || !record.ops.length) fail('MISSING_REQUIRED', 'ops');
     const previousApplied = clone(old && old.stockApplied || []);
+    const usageChanged = !old || type === 'log.correctAppliedUsage' || ['materials', 'stockChoice', 'areaMuDecimal', 'areaMu'].some(field => Object.hasOwn(payload.patch || {}, field) && JSON.stringify(stable(record[field])) !== JSON.stringify(stable(old[field])));
     if (type === 'log.correctAppliedUsage' && (!payload.reason || payload.oldAppliedRef !== fingerprint(previousApplied))) fail('VERSION_CONFLICT', 'oldAppliedRef');
-    if (record.stockChoice === 'deduct' || type === 'log.correctAppliedUsage') read('tags', 'tags');
+    if (usageChanged && (record.stockChoice === 'deduct' || type === 'log.correctAppliedUsage')) read('tags', 'tags');
     let desired = previousApplied;
     if (type === 'log.correctAppliedUsage') desired = payload.desiredApplied;
-    else if (record.stockChoice === 'deduct') {
+    else if (usageChanged && record.stockChoice === 'deduct') {
       if (!snapshot.tags.stockInit) fail('STOCK_NOT_INITIALIZED');
       desired = (record.materials || []).map(material => {
         const usage = materialUsage(material, record.areaMuDecimal === undefined ? record.areaMu : record.areaMuDecimal);
@@ -719,7 +731,7 @@ function executeSingle(input, command, options) {
         return { itemId: item.id, name: item.name, baseUnit: item.unit, consumedDecimal: String(usage.quantity), qty: usage.quantity };
       });
     }
-    const entries = new Set(previousApplied.map(item => item.itemId || item.name).concat((desired || []).map(item => item.itemId || item.name)));
+    const entries = new Set(usageChanged ? previousApplied.map(item => item.itemId || item.name).concat((desired || []).map(item => item.itemId || item.name)) : []);
     entries.forEach(key => {
       const prior = previousApplied.filter(item => (item.itemId || item.name) === key);
       const next = (desired || []).filter(item => (item.itemId || item.name) === key);
@@ -863,6 +875,9 @@ function executeSingle(input, command, options) {
         if (payload.patch.baseUnit && payload.patch.baseUnit !== item.unit && ((snapshot.tags.stockMoves || []).some(movement => movement.itemId === item.id) || item.onHand)) fail('STOCK_UNIT_MISMATCH');
         Object.assign(item, payload.patch);
         if (payload.patch.baseUnit) item.unit = payload.patch.baseUnit;
+      } else if (type === 'stock.item.remove') {
+        keysAllowed(payload, ['itemId']);
+        snapshot.tags.stock = snapshot.tags.stock.filter(record => record.id !== item.id);
       } else if (type === 'stock.move') {
         keysAllowed(payload, ['id', 'itemId', 'direction', 'quantityDecimal', 'baseUnit', 'occurredOn', 'occurredAt', 'timePrecision', 'daySequence', 'unitCostDecimal', 'recordOnly', 'sourceLogId']);
         const quantity = decimal(payload.quantityDecimal, true);
@@ -937,7 +952,7 @@ function executeSingle(input, command, options) {
         if (key !== payload.occurrenceKey) fail('VALIDATION', 'occurrenceKey');
         validDate(payload.date, today);
         if (!recurringDueDate(rule, payload.date)) fail('VALIDATION', 'occurrenceDate');
-        if (rule.deletedAt || rule.enabled === false || rule.startAt && payload.date < rule.startAt || rule.endAt && payload.date > rule.endAt) fail('VALIDATION', 'occurrenceDate');
+        if (rule.deletedAt || rule.startAt && payload.date < rule.startAt || rule.endAt && payload.date > rule.endAt) fail('VALIDATION', 'occurrenceDate');
         const occurrence = (rule.occurrences || []).find(item => item.key === key && !item.releasedAt);
         if (occurrence) fail('OCCURRENCE_ALREADY_RECORDED');
         const cost = Object.assign({}, payload.costPayload, { recurringId: rule.id, occurrenceKey: key, recurringDate: payload.date });
@@ -972,32 +987,203 @@ function executeSingle(input, command, options) {
     });
     affected.push({ collection: 'tags', id: 'tags' });
   } else if (type === 'configuration.apply') {
-    keysAllowed(payload, ['kind', 'operation', 'targetId', 'values', 'order']);
-    const fields = { template: 'templates', incomeType: 'income', logType: 'log', keyboard: 'keyboard', subtype: 'cost', costType: 'cost' };
-    if (!fields[payload.kind]) fail('VALIDATION', 'kind');
-    if (payload.kind === 'keyboard') {
+    const kind = payload.kind, operation = payload.operation;
+    const kinds = ['template', 'incomeType', 'logType', 'keyboard', 'subtype', 'costType', 'variety', 'tillage', 'preference'];
+    const operations = ['create', 'update', 'rename', 'remove', 'reorder', 'reset'];
+    if (!kinds.includes(kind) || !operations.includes(operation)) fail('VALIDATION', kinds.includes(kind) ? 'operation' : 'kind');
+    const only = fields => keysAllowed(payload, ['kind', 'operation'].concat(fields));
+    const text = (value, field, max) => {
+      if (typeof value !== 'string' || !value.trim() || value.trim().length > (max || 60)) fail('VALIDATION', field);
+      return value.trim();
+    };
+    const reordered = (list, order, key) => {
+      const keys = list.map(key);
+      if (!Array.isArray(order) || order.length !== keys.length || new Set(order).size !== order.length || new Set(keys).size !== keys.length || order.some(item => !keys.includes(item))) fail('VALIDATION', 'order');
+      return order.map(id => list[keys.indexOf(id)]);
+    };
+    if (operation === 'reset') {
+      only([]);
+      if (!['costType', 'incomeType', 'logType', 'subtype'].includes(kind)) fail('VALIDATION', 'operation');
+      snapshot.tags.cost = clone(DEFAULT_TAGS.cost);
+      snapshot.tags.income = clone(DEFAULT_TAGS.income);
+      snapshot.tags.log = clone(DEFAULT_TAGS.log);
+    } else if (kind === 'keyboard') {
+      only(['values']);
+      if (!['create', 'update'].includes(operation) || !payload.values || typeof payload.values !== 'object' || Array.isArray(payload.values)) fail('VALIDATION', 'values');
+      keysAllowed(payload.values, ['preset', 'fnKey', 'recentCount', 'recentSub', 'thousands', 'vibrate', 'longClear']);
+      if (!Object.keys(payload.values).length || payload.values.preset !== undefined && !['default', 'entry', 'simple', 'custom'].includes(payload.values.preset) || payload.values.fnKey !== undefined && !['again', 'clear', 'today', 'tpl', 'attach'].includes(payload.values.fnKey) || payload.values.recentCount !== undefined && (!Number.isSafeInteger(payload.values.recentCount) || payload.values.recentCount < 0 || payload.values.recentCount > 20) || ['recentSub', 'thousands', 'vibrate', 'longClear'].some(field => payload.values[field] !== undefined && typeof payload.values[field] !== 'boolean')) fail('VALIDATION', 'values');
       snapshot.tags.keyboard = Object.assign({}, snapshot.tags.keyboard, payload.values);
-    } else if (['template', 'logType', 'incomeType'].includes(payload.kind)) {
-      const field = fields[payload.kind], list = snapshot.tags[field];
-      if (payload.operation === 'remove') snapshot.tags[field] = list.filter(item => typeof item === 'string' ? item !== payload.targetId : item.id !== payload.targetId && item.name !== payload.targetId);
-      else if (payload.operation === 'reorder') list.sort((left, right) => payload.order.indexOf(typeof left === 'string' ? left : left.id || left.name) - payload.order.indexOf(typeof right === 'string' ? right : right.id || right.name));
-      else {
-        const index = list.findIndex(item => typeof item === 'string' ? item === payload.targetId : item.id === payload.targetId || item.name === payload.targetId);
-        const value = payload.kind === 'incomeType' ? payload.values.name : Object.assign({}, index >= 0 ? list[index] : {}, payload.values);
-        if (index >= 0) list[index] = value; else list.push(value);
-        if (payload.operation === 'rename') {
-          snapshot.costs.forEach(cost => { if (cost.sub === payload.targetId) cost.sub = payload.values.name; if (cost.subtypeName === payload.targetId) cost.subtypeName = payload.values.name; });
-          snapshot.logs.forEach(log => { log.ops = (log.ops || []).map(op => op === payload.targetId ? payload.values.name : op); });
+    } else if (kind === 'preference') {
+      only(['values']);
+      if (operation !== 'update') fail('VALIDATION', 'operation');
+      keysAllowed(payload.values, ['logStock', 'stockInit']);
+      if (!Object.keys(payload.values).length || Object.values(payload.values).some(value => typeof value !== 'boolean')) fail('VALIDATION', 'values');
+      Object.assign(snapshot.tags, payload.values);
+    } else if (kind === 'variety' || kind === 'tillage') {
+      const variety = kind === 'variety', values = payload.values || {};
+      only(['targetId', 'values', 'order']);
+      keysAllowed(values, variety ? ['crop', 'name'] : ['name']);
+      let crop = '';
+      if (variety) {
+        crop = text(values.crop, 'crop', 40);
+        if (!/^[A-Za-z0-9_-]+$/.test(crop)) fail('VALIDATION', 'crop');
+        if (!snapshot.tags.variety || typeof snapshot.tags.variety !== 'object' || Array.isArray(snapshot.tags.variety)) snapshot.tags.variety = {};
+      }
+      const stored = variety ? snapshot.tags.variety[crop] : snapshot.tags.tillage;
+      if (stored !== undefined && (!Array.isArray(stored) || stored.some(item => typeof item !== 'string'))) fail('VALIDATION', kind);
+      const list = stored ? stored.slice() : clone(variety ? DEFAULT_VARIETIES[crop] || [] : DEFAULT_TILLAGE);
+      if (operation === 'reorder') {
+        if (payload.targetId !== undefined || Object.keys(values).some(field => field !== 'crop')) fail('VALIDATION', 'payload');
+        const result = reordered(list, payload.order, item => item);
+        if (variety) snapshot.tags.variety[crop] = result; else snapshot.tags.tillage = result;
+      } else if (operation === 'remove') {
+        if (Object.keys(values).some(field => field !== 'crop') || payload.order !== undefined) fail('VALIDATION', 'payload');
+        const target = text(payload.targetId, 'targetId', variety ? 20 : 12), index = list.indexOf(target);
+        if (index < 0) fail('RECORD_NOT_FOUND', 'targetId');
+        list.splice(index, 1);
+        if (variety) snapshot.tags.variety[crop] = list; else snapshot.tags.tillage = list;
+      } else {
+        if (!['create', 'update', 'rename'].includes(operation) || payload.order !== undefined) fail('VALIDATION', 'operation');
+        const name = text(values.name, 'name', variety ? 20 : 12);
+        if (operation === 'create') {
+          if (payload.targetId !== undefined || list.includes(name)) fail('VALIDATION', list.includes(name) ? 'name' : 'targetId');
+          list.push(name);
+        } else {
+          const target = text(payload.targetId, 'targetId', variety ? 20 : 12), index = list.indexOf(target);
+          if (index < 0) fail('RECORD_NOT_FOUND', 'targetId');
+          if (list.includes(name)) fail('VALIDATION', 'name');
+          list[index] = name;
+          snapshot.seasons.forEach(season => {
+            const field = variety ? 'variety' : 'tillage';
+            if ((!variety || season.crop === crop) && season[field] === target) season[field] = name;
+          });
+        }
+        if (variety) snapshot.tags.variety[crop] = list; else snapshot.tags.tillage = list;
+      }
+    } else if (kind === 'template') {
+      const list = snapshot.tags.templates;
+      if (operation === 'reorder') {
+        only(['order']);
+        snapshot.tags.templates = reordered(list, payload.order, item => item.id);
+      } else if (operation === 'remove') {
+        only(['targetId']);
+        const index = list.findIndex(item => item.id === payload.targetId || item.name === payload.targetId);
+        if (index < 0) fail('RECORD_NOT_FOUND', 'targetId');
+        list.splice(index, 1);
+      } else {
+        only(['targetId', 'values']);
+        if (!['create', 'update', 'rename'].includes(operation)) fail('VALIDATION', 'operation');
+        const values = payload.values || {};
+        keysAllowed(values, ['id', 'name', 'dir', 'cat', 'sub', 'mode', 'unitPrice', 'amount', 'people', 'split', 'note', 'subtypeName', 'splitMode', 'qty', 'mu', 'days', 'quantityBasis', 'account', 'debt', 'allocationLedger', 'allocations', 'calc']);
+        if (operation === 'rename') keysAllowed(values, ['name']);
+        if (operation !== 'update' && values.name === undefined || operation === 'update' && !Object.keys(values).length) fail('MISSING_REQUIRED', 'values');
+        if (operation !== 'create' && values.id !== undefined) fail('VALIDATION', 'id');
+        const index = operation === 'create' ? -1 : list.findIndex(item => item.id === payload.targetId || item.name === payload.targetId);
+        if (operation !== 'create' && index < 0) fail('RECORD_NOT_FOUND', 'targetId');
+        const id = index >= 0 ? list[index].id : payload.targetId || values.id;
+        if (operation === 'create' && !id) fail('MISSING_REQUIRED', 'targetId');
+        validId(id);
+        if (operation === 'create' && values.id !== undefined && payload.targetId !== undefined && values.id !== payload.targetId) fail('VALIDATION', 'id');
+        const record = Object.assign({}, index >= 0 ? list[index] : {}, values, { id });
+        record.name = text(record.name, 'name', 60);
+        if (list.some((item, itemIndex) => itemIndex !== index && (item.id === id || item.name === record.name))) fail('VALIDATION', 'name');
+        if (record.dir !== undefined && !['in', 'out'].includes(record.dir)) fail('VALIDATION', 'dir');
+        record.dir = record.dir === 'in' ? 'in' : 'out';
+        record.cat = text(record.cat || 'agri', 'cat', 40);
+        if (record.sub !== undefined && typeof record.sub !== 'string') fail('VALIDATION', 'sub');
+        record.sub = record.sub === undefined ? '' : String(record.sub);
+        record.mode = record.mode || record.calc && record.calc.mode || 'fixed';
+        if (!['fixed', 'perMu', 'perDay', 'perJin', 'perMuPrice'].includes(record.mode)) fail('VALIDATION', 'mode');
+        ['unitPrice', 'amount', 'people'].forEach(field => {
+          const value = record[field] === undefined || record[field] === '' ? 0 : Number(record[field]);
+          if (!Number.isFinite(value) || value < 0) fail('VALIDATION', field);
+          record[field] = value;
+        });
+        moneyCents(record.amount);
+        decimal(record.unitPrice, false);
+        decimal(record.people, false);
+        if (record.mode === 'fixed' ? !(record.amount > 0) : !(record.unitPrice > 0 || record.calc && decimal(record.calc.unitPriceDecimal, true) > 0)) fail('VALIDATION', record.mode === 'fixed' ? 'amount' : 'unitPrice');
+        record.split = record.split || 'current';
+        if (!['current', 'area', 'even', 'manual'].includes(record.split)) fail('VALIDATION', 'split');
+        record.splitMode = values.split !== undefined && values.splitMode === undefined ? record.split : record.splitMode || record.split;
+        record.subtypeName = values.sub !== undefined && values.subtypeName === undefined ? record.sub : record.subtypeName === undefined ? record.sub : record.subtypeName;
+        record.note = record.note || '';
+        if (typeof record.note !== 'string') fail('VALIDATION', 'note');
+        if (index >= 0) list[index] = record; else list.push(record);
+      }
+    } else if (kind === 'incomeType' || kind === 'logType') {
+      const income = kind === 'incomeType', field = income ? 'income' : 'log', list = snapshot.tags[field];
+      const key = item => typeof item === 'string' ? item : item.name;
+      if (operation === 'reorder') {
+        only(['order']);
+        snapshot.tags[field] = reordered(list, payload.order, key);
+      } else if (operation === 'remove') {
+        only(['targetId']);
+        const index = list.findIndex(item => key(item) === payload.targetId);
+        if (index < 0) fail('RECORD_NOT_FOUND', 'targetId');
+        list.splice(index, 1);
+      } else {
+        only(['targetId', 'values']);
+        if (!['create', 'update', 'rename'].includes(operation)) fail('VALIDATION', 'operation');
+        const values = payload.values || {};
+        keysAllowed(values, income ? ['name'] : ['name', 'color', 'costCat', 'costSub', 'fields', 'matType']);
+        if (operation === 'rename') keysAllowed(values, ['name']);
+        if (operation !== 'update' && values.name === undefined || operation === 'update' && !Object.keys(values).length) fail('MISSING_REQUIRED', 'values');
+        const index = operation === 'create' ? -1 : list.findIndex(item => key(item) === payload.targetId);
+        if (operation !== 'create' && index < 0) fail('RECORD_NOT_FOUND', 'targetId');
+        const old = index >= 0 ? list[index] : null, name = text(values.name === undefined ? old && old.name : values.name, 'name', 60);
+        if (list.some((item, itemIndex) => itemIndex !== index && key(item) === name)) fail('VALIDATION', 'name');
+        if (income) {
+          if (index >= 0) list[index] = name; else list.push(name);
+        } else {
+          const record = Object.assign({}, old, values, { name });
+          keysAllowed(record, ['name', 'color', 'costCat', 'costSub', 'fields', 'matType']);
+          record.color = record.color || LOG_COLORS[list.length % LOG_COLORS.length];
+          record.costCat = record.costCat || ''; record.costSub = record.costSub || ''; record.matType = record.matType || '';
+          if (!Array.isArray(record.fields) || new Set(record.fields).size !== record.fields.length || record.fields.some(item => !['mat', 'machine', 'area', 'growth', 'pest', 'moisture'].includes(item))) fail('VALIDATION', 'fields');
+          if (record.costCat && (!Object.hasOwn(snapshot.tags.cost, record.costCat) || !Array.isArray(snapshot.tags.cost[record.costCat]))) fail('VALIDATION', 'costCat');
+          if (record.costSub && (!record.costCat || !snapshot.tags.cost[record.costCat].includes(record.costSub))) fail('VALIDATION', 'costSub');
+          ['color', 'costCat', 'costSub', 'matType'].forEach(field => { if (typeof record[field] !== 'string') fail('VALIDATION', field); });
+          if (index >= 0) list[index] = record; else list.push(record);
+        }
+        if (index >= 0 && key(old) !== name) {
+          snapshot.costs.forEach(cost => {
+            if (cost.sub === key(old) && (income ? cost.dir === 'in' : false)) { cost.sub = name; cost.subtypeName = name; }
+          });
+          if (!income) snapshot.logs.forEach(log => { log.ops = (log.ops || []).map(op => op === key(old) ? name : op); });
         }
       }
     } else {
-      const category = payload.values && payload.values.category;
-      if (!category) fail('MISSING_REQUIRED', 'category');
-      snapshot.tags.cost = snapshot.tags.cost || {};
-      const list = snapshot.tags.cost[category] || [];
-      if (payload.operation === 'remove') snapshot.tags.cost[category] = list.filter(item => item !== payload.targetId);
-      else if (payload.operation === 'rename') { snapshot.tags.cost[category] = list.map(item => item === payload.targetId ? payload.values.name : item); snapshot.costs.forEach(cost => { if (cost.cat === category && cost.sub === payload.targetId) { cost.sub = payload.values.name; cost.subtypeName = payload.values.name; } }); }
-      else snapshot.tags.cost[category] = list.concat(payload.values.name);
+      const values = payload.values || {};
+      only(['targetId', 'values', 'order']);
+      keysAllowed(values, ['category', 'name']);
+      const category = text(values.category, 'category', 40);
+      if (!Object.hasOwn(snapshot.tags.cost, category) || !Array.isArray(snapshot.tags.cost[category])) fail('VALIDATION', 'category');
+      const list = snapshot.tags.cost[category];
+      if (operation === 'reorder') {
+        if (payload.targetId !== undefined || values.name !== undefined) fail('VALIDATION', 'payload');
+        snapshot.tags.cost[category] = reordered(list, payload.order, item => item);
+      } else if (operation === 'remove') {
+        if (values.name !== undefined || payload.order !== undefined) fail('VALIDATION', 'payload');
+        const index = list.indexOf(payload.targetId);
+        if (index < 0) fail('RECORD_NOT_FOUND', 'targetId');
+        list.splice(index, 1);
+        snapshot.tags.log.forEach(item => { if (item.costCat === category && item.costSub === payload.targetId) item.costSub = ''; });
+      } else {
+        if (!['create', 'update', 'rename'].includes(operation) || payload.order !== undefined) fail('VALIDATION', 'operation');
+        const name = text(values.name, 'name', 60);
+        if (operation === 'create') {
+          if (payload.targetId !== undefined || list.includes(name)) fail('VALIDATION', list.includes(name) ? 'name' : 'targetId');
+          list.push(name);
+        } else {
+          const index = list.indexOf(payload.targetId);
+          if (index < 0) fail('RECORD_NOT_FOUND', 'targetId');
+          if (list.includes(name)) fail('VALIDATION', 'name');
+          list[index] = name;
+          snapshot.costs.forEach(cost => { if ((cost.cat || cost.category) === category && cost.sub === payload.targetId) { cost.sub = name; cost.subtypeName = name; } });
+          snapshot.tags.log.forEach(item => { if (item.costCat === category && item.costSub === payload.targetId) item.costSub = name; });
+        }
+      }
     }
     affected.push({ collection: 'tags', id: 'tags' });
   } else if (type === 'weather.correct' || type === 'weather.reset') {
@@ -1044,7 +1230,11 @@ function executeSingle(input, command, options) {
       const update = type === 'memory.update', old = update ? read('memory', payload.memoryId) : null;
       if (!payload.sourceMessageId || !String(payload.userText || '').trim()) fail('MISSING_REQUIRED', 'sourceMessageId');
       keysAllowed(payload, update ? ['memoryId', 'userText', 'scope', 'sourceMessageId', 'kind', 'ruleKey'] : ['id', 'userText', 'scope', 'sourceMessageId', 'kind', 'ruleKey']);
-      put('memory', Object.assign({}, old, { id: update ? old.id : payload.id, text: payload.userText, sourceMessageId: payload.sourceMessageId, plotId: payload.scope === undefined ? old && old.plotId || '' : payload.scope.plotId || '', seasonId: payload.scope === undefined ? old && old.seasonId || '' : payload.scope.seasonId || '', kind: payload.kind === undefined ? old && old.kind || 'note' : payload.kind, ruleKey: payload.ruleKey === undefined ? old && old.ruleKey || '' : payload.ruleKey, source: 'user_confirmed', deletionGeneration: snapshot.tags.memoryDeletionGeneration || 0 }));
+      const memoryScope = payload.scope === undefined ? old || {} : payload.scope;
+      keysAllowed(payload.scope || {}, ['plotId', 'seasonId']);
+      if (memoryScope.plotId) { const plot = read('plots', memoryScope.plotId); if (plot.deletedAt) fail('RECORD_NOT_FOUND', 'plotId'); }
+      if (memoryScope.seasonId) { const season = verifySeason(memoryScope.seasonId); if (memoryScope.plotId && season.plotId !== memoryScope.plotId) fail('SCOPE_VIOLATION'); }
+      put('memory', Object.assign({}, old, { id: update ? old.id : payload.id, text: payload.userText, userText: payload.userText, sourceMessageId: payload.sourceMessageId, plotId: payload.scope === undefined ? old && old.plotId || '' : payload.scope.plotId || '', seasonId: payload.scope === undefined ? old && old.seasonId || '' : payload.scope.seasonId || '', kind: payload.kind === undefined ? old && old.kind || 'note' : payload.kind, ruleKey: payload.ruleKey === undefined ? old && old.ruleKey || '' : payload.ruleKey, source: 'user_confirmed', deletionGeneration: snapshot.tags.memoryDeletionGeneration || 0 }));
     }
   } else {
     keysAllowed(payload, ['nickname', 'verifiedAvatarRef']);
@@ -1077,8 +1267,8 @@ function execute(input, command, options) {
   return { snapshot, changes, requiredReferences: Array.from(references.values()), affected, receipt: { commandId: command.commandId, commandType: command.commandType, actionId: command.actionId || '', requestId: command.requestId || '', affectedRecordIds: changes.map(change => change.id), targetVersions: changes.map(change => ({ collection: change.collection, id: change.id, version: version(change.next) })), localStatus: 'saved', syncStatus: 'pending', actionStatus: 'localSavedAwaitingSync', appliedAt: options && options.now || Date.now(), operations: command.operations.map(operation => operation.commandType) } };
 }
 function actionCard(draft, snapshot, today) {
-  const card = { id: draft.actionId || draft.id, actionId: draft.actionId || '', reqId: draft.reqId || '', type: draft.type, payload: clone(draft.payload || draft) };
-  if (draft.payload) return card;
+  const card = { id: draft.actionId || draft.id, actionId: draft.actionId || '', reqId: draft.reqId || '', type: draft.type, canonicalCommand: !!(draft.payload && AI_COMMAND_SCHEMAS[draft.type]), payload: clone(draft.payload || draft) };
+  if (card.canonicalCommand) return card;
   const source = card.payload;
   if (draft.type === 'cost.create' && draft.cost) {
     const value = draft.cost, ids = value.seasonIds || [value.seasonId], money = value.money || { mode: 'fixed', amount: 0 };
@@ -1109,7 +1299,7 @@ function actionCard(draft, snapshot, today) {
   else if (draft.type === 'task.update') card.payload = { ...source, dueStart: source.dueStart || source.date, dueEnd: source.dueEnd || source.date };
   else if (draft.type === 'log.update') {
     const patch = source.patch || {};
-    ['text', 'ops', 'materials', 'machine', 'areaMu', 'growth', 'pest', 'moisture', 'stockChoice', 'phase', 'date'].forEach(field => { if (source[field] !== undefined) patch[field] = source[field]; });
+    ['text', 'ops', 'materials', 'machine', 'areaMu', 'growth', 'pest', 'moisture', 'stockChoice', 'phase', 'date'].forEach(field => { if (source[field] !== undefined && !(['ops', 'materials'].includes(field) && source[field] === null)) patch[field] = source[field]; });
     card.payload = { logId: source.logId, patch };
   } else if (draft.type === 'stage.calibrate') {
     const season = snapshot.seasons.find(item => item.id === source.seasonId);
@@ -1139,7 +1329,7 @@ function logPayload(source, seasonId, id, snapshot) {
 function actionOperations(card, snapshot, today) {
   const source = card.payload || {}, actionId = card.actionId || 'legacy:' + card.id, id = 'ai_' + actionId + ':0';
   const operation = (commandType, payload) => ({ commandType, payload });
-  if (AI_COMMAND_SCHEMAS[card.type]) {
+  if (card.canonicalCommand === true && AI_COMMAND_SCHEMAS[card.type]) {
     if (!schemaMatches(source, { type: 'object', additionalProperties: false, properties: AI_COMMAND_SCHEMAS[card.type], required: AI_COMMAND_REQUIRED[card.type] })) fail('VALIDATION');
     return [operation(card.type, card.type === 'stock.move' ? { ...source, id: 'ai_' + actionId + ':movement' } : source)];
   }
@@ -1179,7 +1369,10 @@ function actionOperations(card, snapshot, today) {
   if (card.type === 'log.update') {
     const old = snapshot.logs.find(item => item.id === source.logId);
     if (!old) fail('RECORD_NOT_FOUND');
-    const merged = { ...old, ...source, ...source.patch };
+    const patch = { ...source.patch };
+    for (const field of ['ops', 'materials']) if (patch[field] === null) delete patch[field];
+    const merged = { ...old, ...source, ...patch };
+    for (const field of ['ops', 'materials']) if (merged[field] === null) merged[field] = old[field];
     const payload = logPayload(merged, old.seasonId, old.id, snapshot);
     delete payload.id;
     return [operation('log.update', { logId: old.id, patch: payload })];
@@ -1237,7 +1430,59 @@ function costPayload(card, today) {
   if (['paid', 'partial'].includes(payload.settlement.state) && !payload.settlement.initialPayments) payload.settlement.initialPayments = [{ id: id + ':payment', amountCents: payload.settlement.state === 'paid' ? total : payload.settlement.paidCents, occurredOn: source.date, timePrecision: 'date', ...(payload.accountKey ? { accountKey: payload.accountKey } : {}) }];
   return payload;
 }
+const AI_STRING = { type: 'string' };
+const AI_ALLOCATIONS = { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, properties: { seasonId: { type: ['string', 'null'] }, originSeasonId: AI_STRING, amountCents: { type: 'integer', minimum: 0 }, attributionState: { type: 'string', enum: ['active', 'deletedSeason', 'unassigned'] } }, required: ['seasonId', 'originSeasonId', 'amountCents', 'attributionState'] } };
+const AI_CALC = { type: 'object', additionalProperties: false, properties: { mode: { type: 'string', enum: ['fixed', 'perMu', 'perDay', 'perJin', 'perMuPrice'] }, unitPriceDecimal: AI_STRING, quantityDecimal: AI_STRING, quantityBasis: AI_STRING, areaMuDecimal: AI_STRING, peopleDecimal: AI_STRING, daysDecimal: AI_STRING }, required: ['mode'] };
+const AI_SETTLEMENT = { type: 'object', additionalProperties: false, properties: { state: { type: 'string', enum: ['unknown', 'unpaid', 'partial', 'paid'] }, party: AI_STRING, dueDate: AI_STRING, paidCents: { type: 'integer', minimum: 0 }, initialPayments: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { id: AI_STRING, amountCents: { type: 'integer', minimum: 1 }, occurredOn: AI_STRING, occurredAt: AI_STRING, timePrecision: { type: 'string', enum: ['date', 'minute', 'second'] }, accountKey: AI_STRING, method: AI_STRING }, required: ['id', 'amountCents', 'occurredOn', 'timePrecision'] } } }, required: ['state'] };
+const AI_COST_PROPERTIES = {
+  id: AI_STRING, dir: { type: 'string', enum: ['in', 'out'] }, date: AI_STRING, category: AI_STRING, subtypeName: AI_STRING,
+  splitMode: { type: 'string', enum: ['current', 'area', 'even', 'manual'] }, totalCents: { type: 'integer', minimum: 1 }, allocationLedger: AI_ALLOCATIONS,
+  calc: AI_CALC, expr: { type: ['string', 'null'] }, settlement: AI_SETTLEMENT, accountKey: { type: ['string', 'null'] }, note: AI_STRING, logId: { type: ['string', 'null'] },
+  attachments: { type: 'array', items: { type: 'object' } }, soldQtyJinDecimal: { type: ['string', 'null'] },
+  grainAllocations: { type: ['array', 'null'], items: { type: 'object', additionalProperties: false, properties: { seasonId: AI_STRING, quantityJinDecimal: AI_STRING }, required: ['seasonId', 'quantityJinDecimal'] } },
+  harvestRefs: { type: 'array', items: { type: 'object' } }, recurringId: AI_STRING, recurringDate: AI_STRING, occurrenceKey: AI_STRING
+};
+const AI_COST_CREATE = Object.fromEntries(Object.entries(AI_COST_PROPERTIES).filter(([field]) => field !== 'id').concat([['id', AI_STRING]]));
+const AI_COST_PATCH = { type: 'object', additionalProperties: false, properties: Object.fromEntries(Object.entries(AI_COST_PROPERTIES).filter(([field]) => field !== 'id')) };
+const AI_RECORD_TARGET = { collection: { type: 'string', enum: ['costs', 'logs'] }, id: AI_STRING, deletionRef: AI_STRING };
+const AI_SEASON_FIELDS = { crop: { type: 'string', enum: ['wheat', 'corn'] }, sowDate: AI_STRING, variety: { type: 'string', maxLength: 60 }, seedRateDecimal: AI_STRING, tillage: AI_STRING };
+const AI_LOG_FIELDS = { seasonId: AI_STRING, date: AI_STRING, phase: { type: 'string', enum: ['preSowing', 'inSeason', 'postHarvest'] }, ops: { type: 'array', minItems: 1, items: AI_STRING }, text: { type: 'string', maxLength: 2000 }, machine: AI_STRING, areaMuDecimal: AI_STRING, growth: AI_STRING, pest: AI_STRING, moisture: AI_STRING, stockChoice: { type: 'string', enum: ['deduct', 'recordOnly'] }, taskId: AI_STRING, materials: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { type: AI_STRING, name: AI_STRING, quantityBasis: { type: 'string', enum: ['total', 'perMu'] }, quantityDecimal: { type: ['string', 'null'] }, baseUnit: AI_STRING, areaMuDecimal: AI_STRING }, required: ['name', 'quantityBasis', 'quantityDecimal', 'baseUnit'] } } };
 const AI_COMMAND_SCHEMAS = {
+  'plot.create': { id: AI_STRING, name: { type: 'string', maxLength: 60 }, areaDecimal: AI_STRING, address: AI_STRING },
+  'plot.update': { id: AI_STRING, patch: { type: 'object', additionalProperties: false, properties: { name: { type: 'string', maxLength: 60 }, areaDecimal: AI_STRING, address: AI_STRING } } },
+  'season.start': { id: AI_STRING, plotId: AI_STRING, ...AI_SEASON_FIELDS },
+  'season.update': { seasonId: AI_STRING, patch: { type: 'object', additionalProperties: false, properties: AI_SEASON_FIELDS } },
+  'season.remove': { seasonId: AI_STRING, reason: AI_STRING },
+  'stage.calibrate': { seasonId: AI_STRING, observedStage: AI_STRING, date: AI_STRING },
+  'cost.create': AI_COST_PROPERTIES,
+  'cost.remove': { costId: AI_STRING, reason: AI_STRING },
+  'debt.settle': { costId: AI_STRING, payment: AI_SETTLEMENT.properties.initialPayments.items },
+  'log.create': { id: AI_STRING, ...AI_LOG_FIELDS },
+  'log.update': { logId: AI_STRING, patch: { type: 'object', additionalProperties: false, properties: AI_LOG_FIELDS } },
+  'log.remove': { logId: AI_STRING, reason: AI_STRING },
+  'task.create': { id: AI_STRING, seasonId: AI_STRING, title: { type: 'string', maxLength: 60 }, dueStart: AI_STRING, dueEnd: AI_STRING, source: { type: 'string', enum: ['user', 'advice'] }, why: { type: 'array', items: AI_STRING }, steps: { type: 'array', items: AI_STRING } },
+  'task.update': { taskId: AI_STRING, patch: { type: 'object', additionalProperties: false, properties: { title: { type: 'string', maxLength: 60 }, dueStart: AI_STRING, dueEnd: AI_STRING, reason: AI_STRING } } },
+  'task.complete': { taskId: AI_STRING, date: AI_STRING, logId: AI_STRING },
+  'task.dismiss': { taskId: AI_STRING, reason: AI_STRING },
+  'memory.forget': { memoryId: AI_STRING },
+  'cost.update': { id: AI_STRING, costId: AI_STRING, patch: AI_COST_PATCH },
+  'grainSale.create': AI_COST_PROPERTIES,
+  'grainSale.update': { id: AI_STRING, costId: AI_STRING, patch: AI_COST_PATCH },
+  'harvest.upsert': { mode: { type: 'string', enum: ['single', 'batch'] }, seasonId: AI_STRING, date: AI_STRING, yieldJinDecimal: AI_STRING, rows: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { seasonId: AI_STRING, plotId: AI_STRING, date: AI_STRING, yieldJinDecimal: AI_STRING, note: AI_STRING }, required: ['seasonId', 'date'] } }, note: AI_STRING, saleIntent: { type: 'object', additionalProperties: false, properties: AI_COST_CREATE, required: ['id', 'dir', 'date', 'category', 'totalCents', 'allocationLedger', 'calc', 'settlement'] }, withdraw: { type: 'boolean' } },
+  'season.restore': { seasonId: AI_STRING, deletionInfoRef: AI_STRING },
+  'season.purge': { seasonId: AI_STRING, reason: AI_STRING },
+  'log.correctAppliedUsage': { logId: AI_STRING, oldAppliedRef: AI_STRING, desiredApplied: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { itemId: AI_STRING, baseUnit: AI_STRING, consumedDecimal: AI_STRING }, required: ['itemId', 'baseUnit', 'consumedDecimal'] } }, reason: AI_STRING },
+  'stock.item.create': { id: AI_STRING, name: AI_STRING, baseUnit: AI_STRING, warnAt: { type: 'number', minimum: 0 } },
+  'stock.item.remove': { itemId: AI_STRING },
+  'recurring.create': { id: AI_STRING, name: AI_STRING, dir: { type: 'string', enum: ['in', 'out'] }, category: AI_STRING, sub: AI_STRING, frequency: { type: 'string', enum: ['week', 'month', 'quarter', 'year'] }, day: { type: 'integer', minimum: 0, maximum: 31 }, anchorMonth: { type: 'integer', minimum: 1, maximum: 12 }, startAt: AI_STRING, endAt: AI_STRING, calc: { ...AI_CALC, properties: { ...AI_CALC.properties, amount: { type: 'number' } } }, enabled: { type: 'boolean' }, installTotalCents: { type: 'integer', minimum: 1 }, installPeriods: { type: 'integer', minimum: 2 } },
+  'recurring.recordOccurrence': { ruleId: AI_STRING, occurrenceKey: AI_STRING, date: AI_STRING, costPayload: { type: 'object', additionalProperties: false, properties: AI_COST_CREATE, required: ['id', 'dir', 'date', 'category', 'totalCents', 'allocationLedger', 'calc', 'settlement'] } },
+  'recurring.releaseOccurrence': { ruleId: AI_STRING, occurrenceKey: AI_STRING, deletedCostRef: { type: 'object', additionalProperties: false, properties: { costId: AI_STRING, commandId: AI_STRING }, required: ['costId'] }, reason: AI_STRING, explicitReRecord: { type: 'boolean', enum: [true] } },
+  'configuration.apply': { kind: { type: 'string', enum: ['template', 'incomeType', 'logType', 'keyboard', 'subtype', 'costType', 'variety', 'tillage', 'preference'] }, operation: { type: 'string', enum: ['create', 'update', 'rename', 'remove', 'reorder', 'reset'] }, targetId: AI_STRING, values: { type: 'object' }, order: { type: 'array', items: AI_STRING } },
+  'weather.correct': { plotId: AI_STRING, date: AI_STRING, fields: { type: 'object', additionalProperties: false, properties: { t: { type: ['number', 'null'], minimum: -80, maximum: 60 }, p: { type: ['number', 'null'], minimum: 0 }, wind: { type: ['number', 'null'], minimum: 0 } } } },
+  'recycle.restore': AI_RECORD_TARGET,
+  'recycle.purge': AI_RECORD_TARGET,
+  'recycle.empty': { targets: { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, properties: AI_RECORD_TARGET, required: ['collection', 'id'] } } },
+  'memory.create': { id: AI_STRING, userText: AI_STRING, scope: { type: 'object', additionalProperties: false, properties: { plotId: AI_STRING, seasonId: AI_STRING } }, sourceMessageId: AI_STRING, kind: AI_STRING, ruleKey: AI_STRING },
   'budget.set': { seasonId: { type: 'string' }, mode: { type: 'string', enum: ['none', 'total', 'perMu'] }, totalCents: { type: 'integer', minimum: 1 }, perMuPriceDecimal: { type: 'string' }, categories: { type: 'object', properties: { agri: { type: 'number', minimum: 0 }, mach: { type: 'number', minimum: 0 }, trans: { type: 'number', minimum: 0 }, labor: { type: 'number', minimum: 0 }, asset: { type: 'number', minimum: 0 } }, additionalProperties: false } },
   'accounts.update': { listPatch: { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, properties: { operation: { type: 'string', enum: ['create', 'update', 'remove', 'reorder'] }, accountKey: { type: 'string' }, order: { type: 'array', items: { type: 'string' } }, values: { type: 'object', additionalProperties: false, properties: { name: { type: 'string' }, openingCents: { type: 'integer' }, openingDate: { type: 'string' }, openingAsOfAt: { type: 'string' }, openingKnown: { type: 'boolean' } } } }, required: ['operation', 'accountKey'] } } },
   'recurring.update': { ruleId: { type: 'string' }, patch: { type: 'object', additionalProperties: false, properties: { name: { type: 'string' }, dir: { type: 'string', enum: ['in', 'out'] }, category: { type: 'string' }, sub: { type: 'string' }, day: { type: 'integer', minimum: 0, maximum: 31 }, endAt: { type: 'string' }, enabled: { type: 'boolean' }, calc: { type: 'object', additionalProperties: false, properties: { mode: { type: 'string', enum: ['fixed', 'perMu', 'perDay', 'perJin', 'perMuPrice'] }, amount: { type: 'number' }, unitPriceDecimal: { type: 'string' } }, required: ['mode'] } } } },
@@ -1246,12 +1491,21 @@ const AI_COMMAND_SCHEMAS = {
   'task.reopen': { taskId: { type: 'string' }, reason: { type: 'string' } },
   'stock.initialize': { itemId: { type: 'string' }, name: { type: 'string' }, baseUnit: { type: 'string' }, openingQtyDecimal: { type: 'string' }, openingOn: { type: 'string' }, unitCostDecimal: { type: ['string', 'null'] }, quantityOnly: { type: 'boolean' } },
   'stock.move': { itemId: { type: 'string' }, direction: { type: 'string', enum: ['in', 'out'] }, quantityDecimal: { type: 'string' }, baseUnit: { type: 'string' }, occurredOn: { type: 'string' }, occurredAt: { type: 'string' }, timePrecision: { type: 'string', enum: ['date', 'minute', 'second'] }, daySequence: { type: 'integer', minimum: 1 }, unitCostDecimal: { type: ['string', 'null'] }, recordOnly: { type: 'boolean' } },
-  'stock.item.update': { itemId: { type: 'string' }, patch: { type: 'object', additionalProperties: false, properties: { name: { type: 'string' }, baseUnit: { type: 'string' }, warnAtDecimal: { type: 'string' } } } },
+  'stock.item.update': { itemId: { type: 'string' }, patch: { type: 'object', additionalProperties: false, properties: { name: { type: 'string' }, baseUnit: { type: 'string' }, warnAt: { type: 'number', minimum: 0 } } } },
   'stock.movement.update': { itemId: { type: 'string' }, eventId: { type: 'string' }, reason: { type: 'string' }, patch: { type: 'object', additionalProperties: false, properties: { unitCostDecimal: { type: ['string', 'null'] }, occurredOn: { type: 'string' }, occurredAt: { type: 'string' }, timePrecision: { type: 'string', enum: ['date', 'minute', 'second'] }, daySequence: { type: 'integer', minimum: 1 } } } },
   'weather.reset': { plotId: { type: 'string' }, date: { type: 'string' }, resetFields: { type: 'array', minItems: 1, items: { type: 'string', enum: ['t', 'p', 'wind'] } } },
   'memory.update': { memoryId: { type: 'string' }, userText: { type: 'string' }, sourceMessageId: { type: 'string' } }
 };
 const AI_COMMAND_REQUIRED = {
+  'plot.create': ['id', 'name', 'areaDecimal'], 'plot.update': ['id', 'patch'], 'season.start': ['id', 'plotId', 'crop', 'sowDate'], 'season.update': ['seasonId', 'patch'], 'season.remove': ['seasonId'], 'stage.calibrate': ['seasonId', 'observedStage', 'date'],
+  'cost.remove': ['costId'], 'debt.settle': ['costId', 'payment'], 'log.create': ['id', 'seasonId', 'date', 'ops', 'stockChoice'], 'log.update': ['logId', 'patch'], 'log.remove': ['logId'],
+  'task.create': ['id', 'seasonId', 'title', 'dueStart', 'source'], 'task.update': ['taskId', 'patch'], 'task.complete': ['taskId', 'date'], 'task.dismiss': ['taskId', 'reason'], 'memory.forget': ['memoryId'],
+  'cost.create': ['id', 'dir', 'date', 'category', 'totalCents', 'allocationLedger', 'calc', 'settlement'], 'cost.update': ['costId', 'patch'],
+  'grainSale.create': ['id', 'dir', 'date', 'category', 'totalCents', 'allocationLedger', 'calc', 'settlement'], 'grainSale.update': ['costId', 'patch'],
+  'harvest.upsert': ['mode'], 'season.restore': ['seasonId'], 'season.purge': ['seasonId'], 'log.correctAppliedUsage': ['logId', 'oldAppliedRef', 'desiredApplied', 'reason'],
+  'stock.item.create': ['id', 'name', 'baseUnit'], 'stock.item.remove': ['itemId'],
+  'recurring.create': ['id', 'name', 'dir', 'category', 'frequency', 'startAt', 'calc', 'enabled'], 'recurring.recordOccurrence': ['ruleId', 'occurrenceKey', 'date', 'costPayload'], 'recurring.releaseOccurrence': ['ruleId', 'occurrenceKey', 'deletedCostRef', 'reason', 'explicitReRecord'],
+  'configuration.apply': ['kind', 'operation'], 'weather.correct': ['plotId', 'date', 'fields'], 'recycle.restore': ['collection', 'id'], 'recycle.purge': ['collection', 'id'], 'recycle.empty': ['targets'], 'memory.create': ['id', 'userText', 'scope', 'sourceMessageId'],
   'budget.set': ['seasonId', 'mode'], 'accounts.update': ['listPatch'], 'recurring.update': ['ruleId', 'patch'], 'recurring.toggle': ['ruleId', 'enabled'], 'recurring.remove': ['ruleId'], 'task.reopen': ['taskId'], 'stock.initialize': ['itemId', 'name', 'baseUnit', 'openingQtyDecimal', 'openingOn', 'quantityOnly'], 'stock.move': ['itemId', 'direction', 'quantityDecimal', 'baseUnit', 'occurredOn', 'recordOnly'], 'stock.item.update': ['itemId', 'patch'], 'stock.movement.update': ['itemId', 'eventId', 'patch', 'reason'], 'weather.reset': ['plotId', 'date', 'resetFields'], 'memory.update': ['memoryId', 'userText', 'sourceMessageId']
 };
 function schemaMatches(value, schema) {

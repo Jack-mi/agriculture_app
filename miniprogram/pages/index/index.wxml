@@ -5,8 +5,8 @@
       <view class="hero-drow">
         <text class="hero-day">{{lm.dayText}}</text>
         <view class="hero-meta">
-          <view class="hero-m1">{{todayText}} {{week}} · {{lm.monthText}}</view>
-          <view class="hero-chip"><image class="hero-chip-ic" src="/assets/icons/leaf_w.svg" />{{lm.term ? '今日' + lm.term + ' · ' + lm.hou : lm.next.name + ' · ' + lm.next.days + '天后'}}</view>
+          <view class="hero-m1">{{todayText}} {{week}}</view>
+          <view class="hero-chip"><image class="hero-chip-ic" src="/assets/icons/leaf_w.svg" />{{'农历' + lm.monthText + (lm.term ? ' · 今日' + lm.term + ' · ' + lm.hou : ' · ' + lm.next.name + ' · ' + lm.next.days + '天后')}}</view>
         </view>
       </view>
       <view class="hero-prov ellipsis">「{{lm.proverb}}」</view>
@@ -72,4 +72,5 @@
   <view wx:else class="muted recent-empty">还没有记录，记一笔账或今天的活会出现在这里。</view>
 </view>
 </scroll-view>
+<advisor-launcher id="advisor-launcher" source="index" />
 </view>

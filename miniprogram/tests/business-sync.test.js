@@ -37,6 +37,52 @@ async function setup() {
   return db;
 }
 function createPlot() { return store.executeBusiness('plot.create', { id: 'plot', name: '验证地', areaDecimal: '10' }, { commandId: 'create' }); }
+test('dedicated AI review uses the original cloud action binding and restores its receipt', async () => {
+  const db = await setup(); createPlot(); await sync.flush();
+  const domain = store.businessDomain, requestId = 'delete-request', actionId = requestId + ':0';
+  const draft = { type: 'plot.remove', actionId, reqId: requestId, plotId: 'plot' };
+  const key = require('../../cloudfunctions/userRecords/auth').digest('owner\0' + requestId);
+  await db.collection('advisorRequests').doc(key).set({ data: { _openid: 'owner', reqId: requestId, threadKey: 'fixture', status: 'succeeded', scopeRange: { filter: {}, q: '', version: 1 }, result: { actions: [draft] } } });
+  const card = domain.actionCard(draft, store.db(), '2026-11-05');
+  const entry = require('../utils/advisor-entry');
+  const token = await entry.prepareReview(card);
+  const review = entry.readReview(token, 'plot.remove');
+  const command = review.command;
+  assert.ok(command.impactReviewId && command.impactHash);
+  assert.equal(command.actionId, actionId);
+  assert.equal(review.changes.length, 1);
+  const result = await require('../utils/chat').executeReviewed(card, command);
+  assert.equal(result.status, 'cloudApplied'); assert.equal(db.dump('plots').length, 0);
+  assert.equal(db.dump('advisorActions')[0].status, 'cloudApplied');
+  assert.equal(db.dump('advisorActions')[0].confirmedCommand.commandId, command.commandId);
+  const duplicate = await require('../utils/chat').executeReviewed(card, command);
+  assert.equal(duplicate.duplicate, true); assert.equal(db.dump('config').filter(row => row.commandId === command.commandId).length, 1);
+});
+test('archived cloud-applied commands retain record status only while the readback version matches', async () => {
+  await setup(); createPlot(); await sync.flush();
+  store.executeBusiness('plot.create', { id: 'other', name: '另一块测试地', areaDecimal: '2' }); await sync.flush();
+  assert.equal(store.business.entry('create').command.archived, true);
+  assert.equal(store.business.recordState('plots', 'plot'), '本机已存 · 云端已同步');
+  store.updateSync(data => { data.plots.find(row => row.id === 'plot').name = '未经同步的新值'; return true; });
+  assert.equal(store.business.recordState('plots', 'plot'), '本机记录 · 云端状态待核对');
+});
+test('cloudApplied acknowledgement requires actual record readback and restores the original command after a read failure', async () => {
+  const db = await setup(); createPlot();
+  const original = service.dispatch;
+  let denyRead = true;
+  service.dispatch = async (owner, event) => {
+    if (denyRead && event.action === 'readBusiness' && event.collection === 'plots') return { ok: true, record: null };
+    return original(owner, event);
+  };
+  try {
+    await sync.flush();
+    assert.equal(db.dump('plots').length, 1);
+    assert.notEqual(store.business.entry('create').status, 'cloudApplied');
+    denyRead = false; await sync.flush();
+    assert.equal(db.dump('plots').length, 1);
+    assert.equal(store.business.entry('create').status, 'cloudApplied');
+  } finally { service.dispatch = original; }
+});
 function businessPage(name, query, effects) {
   const fs = require('node:fs'), vm = require('node:vm'), Module = require('node:module'), path = require('node:path');
   const filename = path.join(__dirname, '../pages', name, name + '.js');
@@ -124,6 +170,7 @@ test('最终页面链经新命令与同步闭环：建地开季、库存农事�
     assert.equal(store.stock.find('验证肥').onHand, 8);
     const trash = businessPage('trash', {}, effects);
     trash.restore({ currentTarget: { dataset: { col: 'seasons', id: season.id } } });
+    effects.modals.at(-1).success({ confirm: true });
     assert.ok(store.seasons.get(season.id), effects.messages.join(';'));
     assert.equal(store.seasons.current(plot.id).id, current.id);
     failed = true; await sync.flush();
@@ -191,6 +238,22 @@ test('legacy父记录先同步，新命令不被最新legacy镜像提前覆盖',
   assert.equal(db.dump('plots')[0].name, '新命令更名');
   assert.ok(calls.indexOf('writeBusiness') < calls.indexOf('applyBusinessCommand'));
   assert.equal(command.receipt.localStatus, 'saved');
+});
+test('无关legacy冲突不阻断AI新账入账，冲突原件仍保留待核对', async () => {
+  const db = await setup();
+  const card = await costCard(db, draftCost());
+  store.plots.save({ id: 'unrelated', name: '本机旧地块', area: 10 });
+  await db.collection('plots').doc('unrelated').set({ data: { _openid: 'owner', id: 'unrelated', name: '云端另一版本', area: 20 } });
+  afterCall = data => {
+    if (data.action === 'markBusinessLocalSaved') store.updateSync(current => {
+      current._commandJournal.at(-1).legacyDependencies = structuredClone(current._outbox);
+    });
+  };
+  const result = await require('../utils/chat').executeConfirmed(card);
+  assert.equal(result.status, 'cloudApplied');
+  assert.equal(db.dump('costs').length, 1);
+  assert.equal(sync.status().conflicts, 1);
+  assert.equal(store.plots.get('unrelated').name, '本机旧地块');
 });
 test('云端已提交后换账号的迟到回执不进入新账号，原命令重试查询幂等', async () => {
   const db = await setup();

@@ -8,7 +8,7 @@ const U = require('../../utils/util.js');
 Page({
   data: { seasons: [], seasonNames: [], seasonIdx: 0, seasonId: '', seasonName: '', b: {}, prog: null, cats: [], budgetMode: 'none', categoriesOpen: false },
 
-  onLoad(opt) { if (opt && opt.seasonId) this.data.seasonId = opt.seasonId; },
+  onLoad(opt) { opt = U.recordQuery(opt); if (opt.seasonId) this.data.seasonId = opt.seasonId; },
   onShow() { this.render(); },
 
   render() {
@@ -61,7 +61,7 @@ Page({
         if (payload.mode === 'perMu') payload.perMuPriceDecimal = String(b.perMuText);
         const outcome = store.executeBusiness('budget.set', payload);
         if (!outcome.ok) return U.toast('保存失败，请核对预算');
-      } else store.seasons.setBudget(this.data.seasonId, { mode: this.data.budgetMode, total: this.data.budgetMode === 'total' ? parseFloat(b.totalText) || 0 : 0, perMu: this.data.budgetMode === 'perMu' ? parseFloat(b.perMuText) || 0 : 0, cats: b.cats || {} });
+      }
     } catch (error) { return U.toast('保存失败，请核对预算'); }
     U.toast('预算已保存');
     this.render();

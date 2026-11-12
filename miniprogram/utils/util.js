@@ -58,4 +58,28 @@ function uid(prefix) {
 
 function toast(title, icon) { wx.showToast({ title, icon: icon || 'none', duration: 1600 }); }
 
-module.exports = { pad, fmtDate, today, parse, addDays, diffDays, range, cnDate, weekday, dt, money, round1, uid, toast };
+function recordQuery(query) {
+  const result = Object.assign({}, query || {});
+  for (const field of ['id', 'plotId', 'seasonId', 'taskId', 'ruleId', 'occurrenceKey', 'reviewToken']) {
+    if (typeof result[field] === 'string' && /%[0-9a-f]{2}/i.test(result[field])) {
+      try { result[field] = decodeURIComponent(result[field]); } catch (error) {}
+    }
+  }
+  return result;
+}
+
+function confirmIrreversible(options, validate) {
+  const auth = require('./auth.js'), session = auth.requireSession();
+  const guard = () => {
+    try { auth.check(session); if (validate) validate(); return true; }
+    catch (error) { toast('目标或账号已变化，请重新核对'); return false; }
+  };
+  wx.showModal(Object.assign({}, options, { confirmText: '继续核对', success: first => {
+    if (!first.confirm || !guard()) return;
+    wx.showModal(Object.assign({}, options, { title: '最后确认 · ' + options.title, content: options.content + '\n\n这是最后确认。仅处理本次核对的原对象，不可恢复。', success: second => {
+      if (second.confirm && guard()) return options.success(second);
+    } }));
+  } }));
+}
+
+module.exports = { pad, fmtDate, today, parse, addDays, diffDays, range, cnDate, weekday, dt, money, round1, uid, toast, recordQuery, confirmIrreversible };

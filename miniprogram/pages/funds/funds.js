@@ -91,15 +91,19 @@ Page({
 
   persist() {
     const previous = store.accounts.items();
-    const listPatch = this.data.edit.map(row => {
+    const listPatch = this.data.edit.flatMap(row => {
       const original = previous.find(item => item.key === row.key);
-      const values = { name: row.name.trim(), openingKnown: row.openingKnown };
+      const values = { name: row.name.trim() };
+      if (!original || (original.openingKnown === true) !== row.openingKnown) values.openingKnown = row.openingKnown;
       if (row.openingKnown) Object.assign(values, { openingCents: domain.moneyCents(row.openingText, true), openingDate: row.openingDate, openingAsOfAt: row.openingAsOfAt || null });
       else if (!original) Object.assign(values, { openingCents: 0, openingDate: null, openingAsOfAt: null });
-      return { operation: original ? 'update' : 'create', accountKey: row.key, values };
+      if (original) for (const field of Object.keys(values)) if (JSON.stringify(values[field]) === JSON.stringify(original[field])) delete values[field];
+      return Object.keys(values).length ? [{ operation: original ? 'update' : 'create', accountKey: row.key, values }] : [];
     });
     previous.filter(item => !this.data.edit.some(row => row.key === item.key)).forEach(item => listPatch.push({ operation: 'remove', accountKey: item.key }));
-    listPatch.push({ operation: 'reorder', accountKey: this.data.edit[0].key, order: this.data.edit.map(row => row.key) });
+    const order = this.data.edit.map(row => row.key);
+    if (JSON.stringify(order) !== JSON.stringify(previous.map(row => row.key))) listPatch.push({ operation: 'reorder', accountKey: order[0], order });
+    if (!listPatch.length) return;
     if (!store.executeBusiness) throw new Error('business_not_ready');
     const result = store.executeBusiness('accounts.update', { listPatch });
     if (!result.ok) throw new Error(result.message || 'account_conflict');

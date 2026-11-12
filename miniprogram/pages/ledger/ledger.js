@@ -7,6 +7,7 @@ const U = require('../../utils/util.js');
 const auth = require('../../utils/auth.js');
 const ledgerRange = require('../../utils/ledger-range.js');
 const pref = require('../../utils/pref.js');
+const advisorEntry = require('../../utils/advisor-entry.js');
 
 const VIEWS = [{ k: 'list', n: '列表' }, { k: 'cal', n: '月历' }, { k: 'week', n: '周历' }];
 const TIMES = [{ k: 'month', n: '本月' }, { k: 'year', n: '今年' }, { k: 'all', n: '全部时间' }, { k: 'custom', n: '自定义' }];
@@ -25,12 +26,11 @@ Page({
     costCats: C.COST_CATS, incomeCats: C.INCOME_CATS, subList: [], plots: [], scopeName: '全部地块',
     days: [], total: {}, chips: [], itemCount: 0,
     cal: null, calYm: '', wk: null, wkStart: '',
-    due: [], offline: false, unsynced: 0, hub: {}, sheet: '', scrollTop: 0,
-    advisorOpen: false, advisorContext: null
+    due: [], offline: false, unsynced: 0, hub: {}, sheet: '', scrollTop: 0
   },
 
   onLoad(q) {
-    if (q && q.seasonId) this.data.seasonId = q.seasonId;
+    if (q && q.seasonId) this.data.seasonId = U.recordQuery(q).seasonId;
     else {
       const saved = auth.isAuthenticated() ? wx.getStorageSync(pref.accountKey('tianzuji_ledger_view')) : null;
       if (saved && saved.f) this.setData({ f: Object.assign({}, EMPTY, saved.f), q: saved.q || '', view: saved.view || 'list', calYm: saved.calYm || '', wkStart: saved.wkStart || '', timeKey: saved.timeKey || 'all' });
@@ -69,14 +69,12 @@ Page({
     });
   },
   askLedger() {
-    const range = this.range();
     this.rememberPosition();
-    this.setData({ advisorOpen: true, advisorContext: {
-      sourcePage: 'ledger', ledgerRange: range, rangeSnapshot: ledgerRange.snapshot(range),
+    advisorEntry.open({
+      sourcePage: 'ledger', scopeType: 'ledger',
       returnState: { view: this.data.view, calYm: this.data.calYm, wkStart: this.data.wkStart, scrollTop: this._scrollTop || 0 }
-    } });
+    });
   },
-  closeAdvisor() { this.setData({ advisorOpen: false }); },
 
   // 行渲染
   row(c) {

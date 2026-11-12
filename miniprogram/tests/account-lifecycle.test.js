@@ -74,6 +74,19 @@ test('login supports closing, cancellation, tombstone and explicit reactivation'
   assert.equal(fresh.user.subs.weather, 0);
 });
 
+test('profile update reuses the touched session instead of rewriting it in the same transaction', async () => {
+  const db = createAccountDatabase();
+  const login = loadCloudFunction('login', 'one', db);
+  const created = await login({ deviceId: 'device' });
+  const updated = await login({ action: 'profile.update', profileVersion: created.version, nickname: '新昵称', expectedOpenid: 'one', sessionToken: created.sessionToken });
+  assert.equal(updated.ok, true);
+  assert.equal(updated.expiresAt, created.expiresAt);
+  assert.equal(updated.profileVersion, created.version + 1);
+  const session = db.dump('config').find(row => row.deviceId === 'device');
+  assert.equal(session.expiresAt, created.expiresAt);
+  assert.equal(session.fence, 1);
+});
+
 test('release client logs in against actual cloud handlers and keeps all business access session-authenticated', async () => {
   const fs = require('node:fs'), vm = require('node:vm');
   const db = createAccountDatabase(), owner = 'release-owner';
@@ -221,7 +234,7 @@ test('native confirmation callbacks cannot apply old intents after account or ge
   for (const nextOwner of ['B', 'A']) {
     const memory = {}, modals = []; let definition, deleted = 0, auth;
     const wx = { getStorageSync: key => memory[key], setStorageSync: (key, value) => { memory[key] = value; }, removeStorageSync: key => { delete memory[key]; }, showModal: options => { modals.push(options); }, showToast() {} };
-    const context = { module: { exports: {} }, wx, Date, Promise, setTimeout, clearTimeout, Page: value => { definition = value; }, require: name => name.includes('auth') ? auth : name.includes('store') ? { db: () => ({ costs: [{ id: 'fixture', deletedAt: 1 }], seasons: [], logs: [], tasks: [] }), executeBusiness: () => { deleted++; return { ok: true }; }, trash: { empty: () => { deleted++; }, all: () => [{ col: 'costs', id: 'fixture', dateText: '2026-11-05' }] } } : { toast() {}, cnDate: value => value } };
+    const context = { module: { exports: {} }, wx, Date, Promise, setTimeout, clearTimeout, Page: value => { definition = value; }, require: name => name.includes('auth') ? auth : name.includes('store') ? { db: () => ({ costs: [{ id: 'fixture', deletedAt: 1 }], seasons: [], logs: [], tasks: [] }), executeBusiness: () => { deleted++; return { ok: true }; }, trash: { empty: () => { deleted++; }, all: () => [{ col: 'costs', id: 'fixture', dateText: '2026-11-05' }] } } : { toast() {}, cnDate: value => value, recordQuery: value => value, confirmIrreversible: options => { const session = auth.requireSession(); wx.showModal({ ...options, success: first => { if (!first.confirm) return; try { auth.check(session); } catch (error) { return; } wx.showModal({ ...options, success: second => { if (second.confirm) { try { auth.check(session); } catch (error) { return; } options.success(second); } } }); } }); } } };
     vm.createContext(context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../utils/auth.js'), 'utf8') + '\nmodule.exports.acceptFixture = accept; module.exports.invalidateFixture = invalidate;', context);
     auth = context.module.exports;
@@ -235,6 +248,8 @@ test('native confirmation callbacks cannot apply old intents after account or ge
     assert.equal(deleted, 0, nextOwner);
     page._authSnapshot = null;
     page.empty(); modals[1].success({ confirm: true });
+    assert.equal(deleted, 0);
+    modals[2].success({ confirm: true });
     assert.equal(deleted, 1);
   }
 });

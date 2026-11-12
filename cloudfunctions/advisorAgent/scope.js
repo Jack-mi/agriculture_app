@@ -31,6 +31,21 @@ function scopedRemaining(cost, range, seasons) {
   });
   return sum;
 }
+function rangeSnapshot(context, owner) {
+  const snapshot = context && context.rangeSnapshot;
+  if (snapshot === undefined || snapshot === null) return null;
+  if (!snapshot || typeof snapshot !== 'object' || snapshot.version !== 1 || snapshot.owner !== owner || typeof snapshot.pending !== 'boolean' || !snapshot.range || !snapshot.range.filter || !Array.isArray(snapshot.records) || snapshot.records.length > 5000 || !Array.isArray(snapshot.seasons) || !Array.isArray(snapshot.plots) || !Number.isFinite(snapshot.capturedAt)) return { error: 'snapshot_invalid', message: '当前本机范围快照无效，未回退到云端旧账' };
+  const ids = new Set();
+  for (const record of snapshot.records) {
+    if (!record || typeof record.id !== 'string' || !record.id || ids.has(record.id) || record._openid && record._openid !== owner || !/^[a-f0-9]{16}$/.test(record.businessVersion || '')) return { error: 'snapshot_invalid', message: '本机原记录编号、账号或版本无效，未回退到云端旧账' };
+    const date = new Date(record.date + 'T00:00:00Z');
+    const ledger = record.allocationLedger;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(record.date || '') || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== record.date || !['in', 'out'].includes(record.dir) || !Number.isSafeInteger(record.totalCents) || record.totalCents < 0 || !Array.isArray(ledger) || !ledger.length) return { error: 'snapshot_invalid', message: '本机原记录日期或金额缺损，未回退到云端旧账' };
+    if (ledger.some(part => !part || !Number.isSafeInteger(part.amountCents) || part.amountCents < 0 || !['active', 'deletedSeason', 'unassigned'].includes(part.attributionState) || part.attributionState === 'active' && typeof part.seasonId !== 'string') || ledger.reduce((sum, part) => sum + part.amountCents, 0) !== record.totalCents) return { error: 'snapshot_invalid', message: '本机原记录分摊与原金额不一致，未回退到云端旧账' };
+    ids.add(record.id);
+  }
+  return snapshot;
+}
 function normalize(context) {
   const range = context.rangeSnapshot && context.rangeSnapshot.range || context.ledgerRange || {};
   const filter = Object.assign({}, range.filter || {});
@@ -121,10 +136,13 @@ async function readAll(db, collection, openid) {
     cursor = next;
   }
 }
-function summaryReply(result) {
-  const label = typeof result.scope === 'string' ? result.scope : result.scope && result.scope.filter && result.scope.filter.seasonId ? '指定种植季' : '当前查询范围';
+function summaryReply(result, recoveredFrom = 'model_timeout') {
+  const label = result.scopeLabel || (typeof result.scope === 'string' ? result.scope : result.scope && result.scope.filter && result.scope.filter.seasonId ? '指定种植季' : '当前查询范围');
   const money = value => Number(value || 0).toFixed(2);
   const source = result.source === 'cloud' ? '云端已读取记录' : result.source === 'local_pending_upload' ? '发送时的本机快照，部分记录待上传' : '发送时的本机快照';
-  return '参谋等待超时，以下是已查询并核对的账本汇总，不包含未完成的推断。\n' + label + '：收入 ' + money(result.income) + ' 元，支出 ' + money(result.expense) + ' 元，账面差额 ' + money(result.net) + ' 元；待收 ' + money(result.receivable) + ' 元，待付 ' + money(result.payable) + ' 元。\n来源：' + source + '，共 ' + result.count + ' 笔。';
+  const explanation = recoveredFrom === 'evidence_guard' ? '模型解释含未核准的面积或用量，已省略该解释。' : '参谋等待超时，';
+  const dates = result.scope && result.scope.filter || {};
+  const period = dates.from || dates.to ? '（' + (dates.from || '起始不限') + ' 至 ' + (dates.to || '结束不限') + '）' : '';
+  return explanation + '以下是本请求已查询并核对的账本汇总，不包含未完成的推断。\n' + label + period + '：收入 ' + money(result.income) + ' 元，支出 ' + money(result.expense) + ' 元，账面差额 ' + money(result.net) + ' 元；待收 ' + money(result.receivable) + ' 元，待付 ' + money(result.payable) + ' 元。\n来源：' + source + '，共 ' + result.count + ' 笔。';
 }
-module.exports = { freeze, seasonMatches, normalize, amount, matches, summary, summaryReply, allocations, readAll, totalCents, paidCents, debtOpen, scopedRemaining };
+module.exports = { freeze, seasonMatches, normalize, rangeSnapshot, amount, matches, summary, summaryReply, allocations, readAll, totalCents, paidCents, debtOpen, scopedRemaining };

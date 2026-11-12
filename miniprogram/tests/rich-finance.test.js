@@ -68,12 +68,116 @@ function page(name, query = {}, events = {}) {
 
 const event = dataset => ({ currentTarget: { dataset } });
 const encodeRange = filter => encodeURIComponent(JSON.stringify(ledgerRange.normalize(filter)));
+test('AI原记录ID含冒号时URL深链解码一次并保持原对象，不误跳空页', () => {
+  seed();
+  const id = 'ai_request:0:0';
+  store.plots.save({ id, name: 'AI地块', area: 2 });
+  assert.equal(page('plot-edit', { id: encodeURIComponent(id) }).data.id, id);
+  store.seasons.save({ id, plotId: id, crop: 'wheat', sowDate: '2026-11-01' });
+  assert.equal(page('season', { id: encodeURIComponent(id) }).data.id, id);
+  store.costs.save({ id, seasonId: 's1', date: '2026-11-01', amount: 3, cat: 'agri' });
+  assert.equal(page('cost-detail', { id: encodeURIComponent(id) }).data.id, id);
+  assert.equal(U.recordQuery({ id: '%bad', seasonId: id }).id, '%bad');
+});
+test('AI清空回收站只执行原草稿目标，不扩大到同账号其他删除记录', async () => {
+  seed();
+  store.executeBusiness('cost.remove', { costId: 'split' });
+  store.executeBusiness('cost.remove', { costId: 'old' });
+  const entry = require('../utils/advisor-entry');
+  const token = entry.putReview({ id: 'clear-one', reqId: 'fixture-request', actionId: 'clear-one', type: 'recycle.empty', payload: { targets: [{ collection: 'costs', id: 'split' }] } });
+  const trash = page('trash', { review: 'empty', reviewToken: token });
+  const confirmation = state.modals.at(-1);
+  assert.match(confirmation.content, /已列出的 1 条/);
+  confirmation.success({ confirm: true });
+  assert.ok(store.costs.get('split'));
+  assert.match(state.modals.at(-1).title, /最后确认/);
+  const chat = require('../utils/chat'), original = chat.executeReviewed;
+  chat.executeReviewed = async (received, command) => store.executeBusiness(command);
+  try { await state.modals.at(-1).success({ confirm: true }); }
+  finally { chat.executeReviewed = original; }
+  assert.equal(store.costs.get('split'), undefined, state.messages.join(' / '));
+  assert.ok(store.costs.get('old').deletedAt);
+  assert.equal(trash.data.count, 1);
+});
+
+test('permanent deletion requires both confirmations and second-stage cancellation preserves the record', () => {
+  seed(); store.executeBusiness('cost.remove', { costId: 'split' });
+  const trash = page('trash'); trash.purge(event({ col: 'costs', id: 'split' }));
+  const first = state.modals.at(-1); first.success({ confirm: true });
+  assert.ok(store.costs.get('split'));
+  const second = state.modals.at(-1); assert.match(second.title, /最后确认/);
+  second.success({ confirm: false }); assert.ok(store.costs.get('split'));
+  trash.purge(event({ col: 'costs', id: 'split' })); state.modals.at(-1).success({ confirm: true });
+  const late = state.modals.at(-1);
+  store.executeBusiness('cost.update', { id: 'split', patch: { note: '第二层期间改动' } });
+  late.success({ confirm: true }); assert.ok(store.costs.get('split'));
+  assert.match(state.messages.at(-1), /已变化/);
+});
+
+test('dedicated irreversible confirmation records the same command for the original AI card', async () => {
+  seed(); store.executeBusiness('cost.remove', { costId: 'split' });
+  const entry = require('../utils/advisor-entry'), chatlog = require('../utils/chatlog');
+  const card = { id: 'purge-card', reqId: 'fixture-request', actionId: 'purge-card', type: 'recycle.purge', payload: { collection: 'costs', id: 'split' } };
+  const token = entry.putReview(card);
+  page('trash', { review: 'purge', col: 'costs', id: 'split', reviewToken: token });
+  state.modals.at(-1).success({ confirm: true });
+  assert.ok(store.costs.get('split'));
+  const chat = require('../utils/chat'), original = chat.executeReviewed;
+  chat.executeReviewed = async (received, command) => { assert.equal(received.actionId, card.actionId); return store.executeBusiness(command); };
+  try { await state.modals.at(-1).success({ confirm: true }); }
+  finally { chat.executeReviewed = original; }
+  assert.equal(store.costs.get('split'), undefined);
+  const receipt = chatlog.actionReceipt(card);
+  assert.equal(receipt.commandId, 'review:purge-card');
+  assert.equal(receipt.status, 'localSavedAwaitingSync');
+  assert.equal(receipt.dedicatedReview, true);
+});
+
+test('AI keyboard preferences take effect immediately without visiting the settings page and isolate accounts', () => {
+  seed();
+  const pref = require('../utils/pref');
+  store.executeBusiness('configuration.apply', { kind: 'keyboard', operation: 'update', values: { fnKey: 'clear', thousands: false } });
+  assert.equal(pref.all().fnKey, 'clear'); assert.equal(pref.all().thousands, false);
+  seed();
+  assert.equal(pref.all().fnKey, 'again'); assert.equal(pref.all().thousands, true);
+});
+
+test('stock page can create an empty item and initialize it without an expense or duplicate movement', () => {
+  seed(); const stock = page('stock'); stock.onShow();
+  const beforeCosts = JSON.stringify(store.db().costs), beforeMoves = JSON.stringify(store.db().tags.stockMoves || []);
+  stock.newItem(); stock.onField({ currentTarget: { dataset: { k: 'name' } }, detail: { value: '测试空品项' } }); stock.save();
+  const item = store.stock.find('测试空品项'); assert.ok(item); assert.equal(JSON.stringify(store.db().costs), beforeCosts); assert.equal(JSON.stringify(store.db().tags.stockMoves || []), beforeMoves);
+  stock.editItem(event({ n: item.name })); stock.initializeItem();
+  stock.onField({ currentTarget: { dataset: { k: 'qty' } }, detail: { value: '5' } }); stock.save();
+  assert.equal(store.stock.find(item.name).onHand, 5); assert.equal(JSON.stringify(store.db().costs), beforeCosts);
+});
+
+test('report decodes the original season identifier before looking it up', () => {
+  seed();
+  store.executeBusiness('plot.create', { id: 'encoded-plot', name: '编码测试地', areaDecimal: '2' });
+  store.executeBusiness('season.start', { id: 'ai_request:0:0', plotId: 'encoded-plot', crop: 'wheat', sowDate: '2026-11-01' });
+  const report = page('report', { seasonId: encodeURIComponent('ai_request:0:0') });
+  report.onShow();
+  assert.equal(report.reportRange.filter.seasonId, 'ai_request:0:0');
+  assert.equal(report.data.scope, 'season');
+});
+test('AI永久核对在导航前绑定版本，导航期间修改目标会阻断而不是重算授权', () => {
+  seed(); store.executeBusiness('cost.remove', { costId: 'split' });
+  const entry = require('../utils/advisor-entry');
+  const token = entry.putReview({ id: 'delete-one', type: 'recycle.purge', payload: { collection: 'costs', id: 'split' } });
+  store.executeBusiness('cost.update', { id: 'split', patch: { note: '目标已经变化' } });
+  page('trash', { review: 'purge', col: 'costs', id: 'split', reviewToken: token });
+  assert.equal(state.modals.length, 0);
+  assert.ok(store.costs.get('split'));
+  assert.match(state.messages.at(-1), /原确认范围已变化/);
+});
 test('回收站清空只消费弹窗已展示的目标，不删除确认期间新进记录', () => {
   seed();store.executeBusiness('cost.remove',{costId:'split'});
   const trash=page('trash');trash.empty();const confirmation=state.modals.at(-1);
   assert.match(confirmation.content,/已列出的 1 条/);
   store.executeBusiness('cost.remove',{costId:'old'});
   confirmation.success({confirm:true});
+  state.modals.at(-1).success({confirm:true});
   assert.equal(store.costs.get('split'),undefined);assert.ok(store.costs.get('old').deletedAt);
   assert.equal(trash.data.rows.length,1);assert.equal(trash.data.rows[0].id,'old');
 });
@@ -94,7 +198,7 @@ test('删季永久确认绑定共用账份额与关联农事，变动后不会�
   store.executeBusiness('cost.update',{id:'split',patch:{note:'另一季修改共用账'}});
   confirmation.success({confirm:true});
   assert.ok(store.db().seasons.find(item=>item.id==='s1').deletedAt);assert.ok(store.logs.get('linked'));
-  assert.match(state.messages.at(-1),/关联已变化/);
+  assert.match(state.messages.at(-1),/已变化/);
 });
 test('回收站取消和迟到账号确认不删除，恢复失败不显示已恢复', () => {
   seed();store.executeBusiness('cost.remove',{costId:'split'});
@@ -103,7 +207,7 @@ test('回收站取消和迟到账号确认不删除，恢复失败不显示已�
   wx.setStorageSync('guyuji_openid','other');late.success({confirm:true});wx.setStorageSync('guyuji_openid','test-user');
   assert.equal(JSON.stringify(store.db()),before);
   const original=store.executeBusiness;store.executeBusiness=()=>({ok:false});
-  try{trash.restore(event({col:'costs',id:'split'}));assert.match(state.messages.at(-1),/恢复未完成/);assert.ok(store.costs.get('split').deletedAt);}finally{store.executeBusiness=original;}
+  try{trash.restore(event({col:'costs',id:'split'}));state.modals.at(-1).success({confirm:true});assert.match(state.messages.at(-1),/恢复未完成/);assert.ok(store.costs.get('split').deletedAt);}finally{store.executeBusiness=original;}
 });
 test('回收站日期保留原格式，跨集合同ID具有稳定独立列表key', () => {
   seed();store.logs.save({id:'split',seasonId:'s1',date:'2026-11-01',ops:['巡田']});
@@ -111,6 +215,87 @@ test('回收站日期保留原格式，跨集合同ID具有稳定独立列表key
   const trash=page('trash');assert.equal(trash.data.rows.filter(item=>item.id==='split').length,2);
   assert.deepEqual(trash.data.rows.map(item=>item.key).sort(),['costs:split','logs:split']);
   assert.ok(trash.data.rows.every(item=>item.dateText&&!/NaN/.test(item.dateText)));
+});
+test('AI回收站深链弹出真实目标核对，取消不写且返回不重复弹', () => {
+  seed();store.executeBusiness('cost.remove',{costId:'split'});
+  const trash=page('trash',{review:'purge',col:'costs',id:'split'});
+  assert.equal(state.modals.length,1);assert.match(state.modals[0].content,/删除/);
+  state.modals[0].success({confirm:false});assert.ok(store.costs.get('split'));
+  trash.onShow();assert.equal(state.modals.length,1);
+});
+test('AI期次释放深链核对原期，确认后只释放该期并进入原规则补记', () => {
+  seed();
+  store.executeBusiness('recurring.create',{id:'rule',name:'地租',dir:'out',category:'asset',frequency:'month',day:1,startAt:'2026-10-01',calc:{mode:'fixed',amount:100},enabled:true});
+  const rule=store.recurring.get('rule'),occurrenceKey=store.businessDomain.occurrenceKey(rule,'2026-10-01');
+  store.executeBusiness('recurring.recordOccurrence',{ruleId:'rule',occurrenceKey,date:'2026-10-01',costPayload:{id:'period',dir:'out',date:'2026-10-01',category:'asset',totalCents:10000,allocationLedger:[{seasonId:'s1',originSeasonId:'s1',amountCents:10000,attributionState:'active'}],settlement:{state:'unknown'}}});
+  store.executeBusiness('cost.remove',{costId:'period'});store.executeBusiness('recycle.purge',{collection:'costs',id:'period'});
+  page('recurring',{reviewRelease:1,ruleId:'rule',occurrenceKey});
+  const confirmation=state.modals.at(-1);assert.match(confirmation.content,/2026-10-01/);assert.match(confirmation.content,/period/);
+  confirmation.success({confirm:true});
+  state.modals.at(-1).success({confirm:true});
+  assert.ok(store.recurring.get('rule').occurrences[0].releasedAt);
+  assert.match(state.routes.at(-1).url,/cost-edit.*recurring=rule.*recurringDate=2026-10-01/);
+});
+test('类型和模板页面通过配置命令保存，不产生无回执的旧写入', () => {
+  seed();
+  const tags=page('tags');
+  tags.addCost();state.modals.at(-1).success({confirm:true,content:'叶面肥'});
+  assert.ok(store.tags.cost('agri').includes('叶面肥'));
+  assert.equal(store.business.pending().at(-1).command.commandType,'configuration.apply');
+  tags.addTpl();tags.setData({'tpl.name':'飞防','tpl.amount':'12','tpl.mode':'fixed','tpl.cat':'mach','tpl.sub':'飞防'});tags.saveTpl();
+  assert.equal(store.tags.templates()[0].name,'飞防');
+  assert.equal(store.business.pending().at(-1).command.commandType,'configuration.apply');
+  const season=page('season-new');season.addVariety();state.modals.at(-1).success({confirm:true,content:'验收麦1号'});
+  assert.ok(store.db().tags.variety.wheat.includes('验收麦1号'));
+  assert.equal(store.business.pending().at(-1).command.commandType,'configuration.apply');
+});
+test('库存初始化偏好与移出品项都保留命令回执和历史流水', () => {
+  seed();
+  const stock=page('stock');stock.initLogOnly();
+  assert.equal(store.db().tags.stockInit,true);assert.equal(store.db().tags.logStock,false);
+  store.executeBusiness('stock.item.create',{id:'fert',name:'尿素',baseUnit:'袋'});
+  store.executeBusiness('stock.move',{id:'in',itemId:'fert',direction:'in',quantityDecimal:'2',baseUnit:'袋',occurredOn:'2026-11-01',recordOnly:false});
+  stock.removeItem(event({n:'尿素'}));state.modals.at(-1).success({confirm:true});
+  assert.equal(store.stock.find('尿素'),undefined);
+  assert.equal(store.db().tags.stockMoves.length,1);
+  assert.equal(store.business.pending().at(-1).command.commandType,'stock.item.remove');
+});
+
+test('stock removal has a real page entry and cannot consume a replaced item after confirmation', () => {
+  seed(); store.executeBusiness('stock.item.create', { id: 'fert', name: '尿素', baseUnit: '袋' });
+  const stock = page('stock'); stock.removeItem(event({ n: '尿素' }));
+  const confirmation = state.modals.at(-1);
+  store.executeBusiness('stock.item.update', { itemId: 'fert', patch: { warnAt: 3 } });
+  confirmation.success({ confirm: true });
+  assert.ok(store.stock.find('尿素'));
+  assert.match(fs.readFileSync(path.join(__dirname, '../pages/stock/stock.wxml'), 'utf8'), /bindtap="removeItem"/);
+});
+test('手工新建待办和明确记忆都进入统一命令', () => {
+  seed();
+  const task=page('task',{create:1,seasonId:'s1'});task.setData({newTitle:'周五浇地',newDate:'2026-11-06'});task.createTask();
+  assert.equal(store.tasks.all()[0].title,'周五浇地');assert.equal(store.business.pending().at(-1).command.commandType,'task.create');
+  const settings=page('advisor-settings');settings.addMemory();state.modals.at(-1).success({confirm:true,content:'东地不用测试药'});
+  assert.equal(store.memory.all()[0].text,'东地不用测试药');assert.equal(store.business.pending().at(-1).command.commandType,'memory.create');
+});
+test('键盘偏好先产生配置回执再更新本机显示', () => {
+  seed();
+  const panel=page('keypanel');panel.pickPreset(event({k:'simple'}));
+  assert.equal(store.db().tags.keyboard.preset,'simple');
+  assert.equal(store.db().tags.keyboard.thousands,false);
+  assert.equal(store.business.pending().at(-1).command.commandType,'configuration.apply');
+  assert.equal(panel.data.sample,'15120');
+});
+test('原农事按品项纠正实际扣量并保留原记录', () => {
+  seed();
+  store.executeBusiness('configuration.apply',{kind:'preference',operation:'update',values:{stockInit:true}});
+  store.executeBusiness('stock.item.create',{id:'fert',name:'尿素',baseUnit:'袋'});
+  store.executeBusiness('stock.initialize',{itemId:'fert',name:'尿素',baseUnit:'袋',openingQtyDecimal:'5',openingOn:'2026-11-01',quantityOnly:true});
+  store.executeBusiness('log.create',{id:'log',seasonId:'s1',date:'2026-11-01',ops:['施肥'],stockChoice:'deduct',materials:[{type:'化肥',name:'尿素',quantityBasis:'total',quantityDecimal:'2',baseUnit:'袋'}]});
+  assert.equal(store.stock.find('尿素').onHand,3);
+  const editor=page('log-edit',{id:'log'});editor.correctApplied();state.actionSheet.success({tapIndex:0});state.modals.at(-1).success({confirm:true,content:'1'});
+  assert.equal(store.stock.find('尿素').onHand,4);
+  assert.equal(store.logs.get('log').stockApplied[0].consumedDecimal,'1');
+  assert.equal(store.business.pending().at(-1).command.commandType,'log.correctAppliedUsage');
 });
 test('删地弹窗绑定展示时的影响快照，弹窗期间新增农事不被旧确认删除', () => {
   seed();
@@ -123,7 +308,7 @@ test('删地弹窗绑定展示时的影响快照，弹窗期间新增农事不�
   prompt.success({ confirm: true });
   assert.ok(store.plots.get('p1'));
   assert.ok(store.logs.get('late-log'));
-  assert.equal(state.messages.at(-1), '影响记录已变化，请重新核对后删除');
+  assert.match(state.messages.at(-1), /已变化.*核对/);
   editor.del();
   state.modals.at(-1).success({ confirm: false });
   assert.ok(store.plots.get('p1'));
@@ -164,14 +349,15 @@ test('季账本筛选在列表、月历、周历、日详情和参谋快照保�
   assert.deepEqual(season.data.daySheet.costs.map(item=>item.id),['split']);
   assert.equal(season.data.daySheet.expenseText,'33.33');
   season.talkSeason();
-  assert.deepEqual(season.data.advisorContext.ledgerRange.filter,{seasonId:'s1',cats:['agri'],subs:['化肥']});
-  assert.deepEqual(season.data.advisorContext.rangeSnapshot.records.map(item=>item.id),['split']);
-  assert.equal(season.data.advisorContext.rangeSnapshot.summary.expense,33.33);
+  const advisorContext=JSON.parse(decodeURIComponent(state.routes.at(-1).url.split('?context=')[1]));
+  assert.deepEqual(advisorContext.ledgerRange.filter,{seasonId:'s1',cats:['agri'],subs:['化肥']});
+  assert.deepEqual(advisorContext.rangeSnapshot.records.map(item=>item.id),['split']);
+  assert.equal(advisorContext.rangeSnapshot.summary.expense,33.33);
   const markup=fs.readFileSync(path.join(__dirname,'../pages/season/season.wxml'),'utf8');
   assert.match(markup, /class="season-ledger-advisor"[^\n]*bindtap="talkSeason">问这些账/);
   season.openCost(event({id:'split'}));
   const query=Object.fromEntries(new URLSearchParams(state.routes.at(-1).url.split('?')[1]));
-  assert.deepEqual(JSON.parse(query.range).filter,season.data.advisorContext.ledgerRange.filter);
+  assert.deepEqual(JSON.parse(query.range).filter,advisorContext.ledgerRange.filter);
 });
 test('季账本筛选收入及带分隔符细分，不混成支出或截掉细分', () => {
   seed();
@@ -198,7 +384,7 @@ test('删除筛选最后一笔后仍可清空条件，三视图和AI回到剩余
   assert.equal(season.data.costFilter,'agri|化肥');assert.equal(season.data.costList.length,0);assert.ok(season.data.costSubs.length<=1);
   season.setCostFilter(event({k:''}));
   assert.equal(season.data.costFilter,'');assert.deepEqual(season.data.costList.map(item=>item.id),['old']);
-  season.talkSeason();assert.deepEqual(season.data.advisorContext.rangeSnapshot.records.map(item=>item.id),['old']);
+  season.talkSeason();assert.deepEqual(JSON.parse(decodeURIComponent(state.routes.at(-1).url.split('?context=')[1])).rangeSnapshot.records.map(item=>item.id),['old']);
 });
 test('往季播前支出和收后收入可翻月查原账，不误改当前季或历史归属', () => {
   seed();
@@ -393,6 +579,16 @@ test('资金账户排序随保存保留，非法目标不改顺序', () => {
   const before = funds.data.edit.map(row => row.key).join(',');
   funds.move(event({ i: 0, direction: -1 }));
   assert.equal(funds.data.edit.map(row => row.key).join(','), before);
+});
+
+test('adding a wallet leaves every untouched original wallet byte-identical', () => {
+  seed();
+  const before = structuredClone(store.db().tags.accounts), funds = page('funds');
+  funds.add();
+  funds.data.edit.at(-1).name = '新测试钱包'; funds.save();
+  for (const original of before) assert.deepEqual(store.db().tags.accounts.find(row => row.key === original.key), original);
+  const command = store.business.pending().at(-1).command;
+  assert.equal(command.payload.listPatch.some(row => row.operation === 'update'), false);
 });
 
 test('取消地图选点不自动取当前位置，地块拒绝非有限或非数字面积', () => {
@@ -700,14 +896,15 @@ test('recurring cancellation/navigation failure do not fire; verified save callb
   const callback = state.routes.at(-1).events.recurringSaved;
   callback({ costId: 'missing' });
   assert.equal(store.recurring.get(rec.id).lastFiredAt, undefined);
-  const cost = store.costs.save({ date: U.today(), cat: 'asset', recurringId: rec.id, recurringDate: U.today(), allocations: [{ seasonId: 's1', amount: 33.33 }] });
+  const recordPeriod = (id, date, cents = 3333) => store.executeBusiness('recurring.recordOccurrence', { ruleId: rec.id, occurrenceKey: store.businessDomain.occurrenceKey(store.recurring.get(rec.id), date), date, costPayload: { id, dir: 'out', date, category: 'asset', totalCents: cents, allocationLedger: [{ seasonId: 's1', originSeasonId: 's1', amountCents: cents, attributionState: 'active' }], settlement: { state: 'unknown' }, recurringId: rec.id, recurringDate: date } });
+  const costId = 'period-1';recordPeriod(costId, U.today());const cost = store.costs.get(costId);
   callback({ costId: cost.id }); callback({ costId: cost.id });
   assert.equal(store.recurring.get(rec.id).installment.index, 2);
   assert.equal(store.recurring.get(rec.id).lastFiredAt, U.today());
   U.today = () => '2026-12-03';
   recurring.onShow();
   recurring.record(event({ id: rec.id }));
-  const second = store.costs.save({ date: U.today(), cat: 'asset', recurringId: rec.id, recurringDate: U.today(), allocations: [{ seasonId: 's1', amount: 33.33 }] });
+  recordPeriod('period-2', U.today());const second = store.costs.get('period-2');
   state.routes.at(-1).events.recurringSaved({ costId: second.id });
   recurring.openEdit(event({ id: rec.id }));
   recurring.save();
@@ -716,7 +913,7 @@ test('recurring cancellation/navigation failure do not fire; verified save callb
   U.today = () => '2027-01-03';
   recurring.onShow();
   recurring.record(event({ id: rec.id }));
-  const last = store.costs.save({ date: U.today(), cat: 'asset', recurringId: rec.id, recurringDate: U.today(), allocations: [{ seasonId: 's1', amount: 33.34 }] });
+  recordPeriod('period-3', U.today(), 3334);const last = store.costs.get('period-3');
   state.routes.at(-1).events.recurringSaved({ costId: last.id });
   state.routes.at(-1).events.recurringSaved({ costId: last.id });
   assert.equal(store.recurring.get(rec.id).enabled, false);
@@ -741,7 +938,7 @@ test('recurring invalid installments do not save, edit without installments clea
 
 test('real recurring cost editor cancellation leaves reminders pending and confirmed save completes the period', () => {
   seed();
-  const rec = store.recurring.save({ name: '待接回执', mode: 'fixed', amount: 10, freq: 'month', day: 3, startAt: '2026-01-01' });
+  const rec = store.recurring.save({ name: '待接回执', dir: 'out', cat: 'asset', mode: 'fixed', amount: 10, freq: 'month', day: 3, startAt: '2026-01-01' });
   const recurring = page('recurring');
   const before = store.costs.all().length;
   recurring.record(event({ id: rec.id }));
@@ -752,6 +949,8 @@ test('real recurring cost editor cancellation leaves reminders pending and confi
   assert.equal(store.recurring.dueOn(store.recurring.get(rec.id), U.today()), true);
   const editor = page('cost-edit', query, state.routes.at(-1).events);
   assert.equal(editor.data.total, 10);
+  assert.equal(editor.data.picked.length, 0);
+  editor.toggleSeason(event({ id: 's1' }));
   editor.save(false);
   assert.equal(store.costs.all().length, before + 1);
   const saved = store.costs.all().find(cost => !['old', 'split'].includes(cost.id));

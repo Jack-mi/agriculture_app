@@ -19,6 +19,7 @@ const DEFAULT = {
 function all() {
   let v = {};
   try { v = wx.getStorageSync(KEY) || {}; } catch (e) { v = {}; }
+  try { if (auth.isAuthenticated()) return Object.assign({}, DEFAULT, require('./store.js').db().tags.keyboard || {}); } catch (e) {}
   return Object.assign({}, DEFAULT, v);
 }
 function set(patch) {

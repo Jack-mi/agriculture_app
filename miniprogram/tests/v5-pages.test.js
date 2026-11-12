@@ -70,9 +70,9 @@ function cost(overrides = {}) {
   return store.costs.get(payload.id);
 }
 
-test('v5 keeps all 26 native routes, four tabs and six tool order', () => {
+test('v5 keeps all 27 native routes, four tabs and six tool order', () => {
   const app = require('../app.json');
-  assert.equal(app.pages.length, 26);
+  assert.equal(app.pages.length, 27);
   assert.deepEqual(app.tabBar.list.map(item => item.text), ['今天', '账本', '地块', '我的']);
   const source = fs.readFileSync(path.join(__dirname, '../pages/ledger/ledger.wxml'), 'utf8');
   const order = ['goReport', 'goDebt', 'goStock', 'goBudget', 'goFunds', 'goBalance'].map(handler => source.indexOf('bindtap="' + handler + '"'));
@@ -642,15 +642,20 @@ test('installment form preserves incorrect input and leaves the period available
   assert.equal(store.recurring.get('installment').installment.index, 2);
 });
 
-test('period occurrence identity uses selected period while cost uses true transaction date', async () => {
+test('period occurrence rejects transaction date drift and preserves the selected period date', async () => {
   seed();
   const rule = store.recurring.save({ id: 'rule', name: '租金', dir: 'out', cat: 'asset', mode: 'fixed', amount: 20, freq: 'month', day: 1, startAt: '2026-01-01' });
   const editor = page('cost-edit', { seasonId: 's1', recurring: rule.id, recurringDate: '2026-10-01' });
+  assert.equal(editor.data.date, '2026-10-01');
   editor.setData({ date: '2026-11-02', settlementState: 'unknown' }); editor.recalc();
+  await editor.save(false);
+  assert.equal(store.costs.all().length, 0);
+  assert.match(state.messages.at(-1), /期次日期已变化/);
+  editor.setData({ date: '2026-10-01' }); editor.recalc();
   await editor.save(false);
   const saved = store.costs.all()[0];
   assert.ok(saved, state.messages.join(' / '));
-  assert.equal(saved.date, '2026-11-02');
+  assert.equal(saved.date, '2026-10-01');
   assert.equal(saved.occurrenceKey, 'rule:M:2026-10');
   assert.equal(saved.recurringDate, '2026-10-01');
 });
