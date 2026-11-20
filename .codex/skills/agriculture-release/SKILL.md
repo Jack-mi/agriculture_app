@@ -48,13 +48,21 @@ withdraw unrelated reviews, change ownership, or publish an unrequested version.
 ## 1. Establish the release candidate
 
 1. Read current project instructions and `git status --short`. Preserve the dirty
-   working tree; uploading does not mean uploading only committed files. Agree on
-   the candidate through the user's request and existing changes, not a guessed
-   version increment. Do not commit, push, reset, or clean data as a release step.
+   working tree; uploading does not mean uploading only committed files. A release
+   does not itself require a commit, but current task-scoped authorization may
+   allow automatic commit/push. Never include unrelated dirty changes or replace
+   the current deployed baseline with an older `HEAD`. Do not reset or clean data
+   as a release step. Any change to packaged content after an upload, including
+   image-only fixes, requires a new version before another upload; documentation-
+   only changes do not require a new package.
 2. Read the authenticated platform's development, review, and online sections
    when platform access is allowed. Keep all three states separate. A pending
    task or matching review must be inspected before issuing another submission.
-3. Run from the project root for a new or changed candidate:
+3. For every changed candidate, run focused tests covering the changed behavior
+   plus `node scripts/check-miniprogram.js` and `node scripts/check-kb-sync.js`.
+   Reuse exact-candidate evidence when its inputs have not changed. Do not rerun
+   the full business suite for image-only or narrowly scoped fixes. Run the full
+   suite for a major/full candidate or when the blast radius is unclear:
 
 ```bash
 node --test miniprogram/tests/*.test.js
@@ -83,6 +91,9 @@ node scripts/check-kb-sync.js
    `acceptance.complete` additionally requires all C01-C25 / Q01-Q09 real AI and
    page paths, cloud readback, cancellation/negative checks and targeted cleanup.
    `releaseAllowed:false` never authorizes upload, review or publication.
+   A scoped candidate may use `AGRICULTURE_UPLOAD_GATE=0` only with complete
+   task-scoped evidence and user authorization for that scope, never to bypass a
+   failing relevant check.
 6. Deploy changed cloud functions only within the requested scope, via the
    cloudbase-operator scene or the relevant existing project deploy helper.
    Verify Active state, the changed dependency files, and the actual timeouts.
@@ -109,9 +120,9 @@ bash "$PROJECT/scripts/wxrun.sh" upload --project "$PROJECT" --upload-version "$
 ```
 
 Set `RELEASE_DESCRIPTION` to the actual verified changes before the command.
-Use the wrapper's automatic IDE confirmation only when the user authorized
-automatic confirmation for this operation and the installed tool policy permits
-it. Otherwise retain the pending task and use the previewer confirmation flow.
+Use the wrapper's automatic IDE confirmation only within current task-scoped
+authorization and the installed tool policy. Otherwise retain the pending task
+and use the previewer confirmation flow.
 The wrapper's historical geometry-based fallback is not permission to click an
 unidentified dialog or weaken a tool policy. No app patching is needed.
 
@@ -134,6 +145,17 @@ session-token URLs. Navigate through the visible authenticated platform:
 The observed version-management path was `/wxamp/wacodepage/getcodepage`; the
 submission form was under `/wxamp/wadevelopcode/get_class`. These are navigation
 landmarks, not stable API contracts or token-bearing URLs to replay.
+
+After clicking `Submit for review`, inspect the filtered
+`/wxamp/cgi/category/selfCheck` response. `success:true` is required before
+continuing. `success:false` is a hard stop: do not repeat the click, reopen the
+same dialogs, or bypass the failed check through a direct form route. Check the
+current certification, filing, service categories, interface permissions, and
+sanitized response body to identify the actual blocker.
+
+Network diagnostics may retain only filtered URLs, methods, status codes, and
+redacted response bodies. Never print or persist `requestHeaders`, Cookie,
+Session, Token, or token-bearing URLs. Stop capture after the relevant response.
 
 ## 4. Check compliance and complete the form
 
@@ -167,11 +189,19 @@ landmarks, not stable API contracts or token-bearing URLs to replay.
    `requiredPrivateInfos` uses `chooseLocation` and `getLocation`, not fuzzy
    location. If the platform warns of an unconfigured/unavailable API, investigate
    the named API and real impact; do not blindly accept loss of location capability
-   to get through the wizard. Do not copy the historical empty warning workaround.
+   to get through the wizard. Read `Development management -> Interface settings`
+   and compare the observed `chooseLocation` / `getLocation` status. If both are
+   already enabled, treat the warning as a precheck/navigation issue rather than
+   proof of missing permission; do not reapply blindly. Apply for missing
+   permission only with current authorization. Do not copy the historical empty
+   warning workaround.
 6. Read and acknowledge the review rules, then the server security-test notice
    if present. Locate controls in the currently visible dialog; the page may keep
    old hidden dialogs in its DOM, so global text matches/first-button clicks can
-   confirm the wrong action. Refresh observations after each navigation.
+   confirm the wrong action. Refresh observations after each navigation and assert
+   the expected next state: security notice, review form, or review section. If
+   the flow returns to version management instead, treat it as a failed attempt
+   and inspect `selfCheck`; do not click the same sequence again.
 7. Fill the release description within the current form limit (previously 200
    characters). For test-account options, inspect the candidate's actual access:
    WeChat identity does not imply a separate username/password account. Select
@@ -190,7 +220,8 @@ landmarks, not stable API contracts or token-bearing URLs to replay.
 - Submit once, then confirm both the success notice and the target version in the
   version-management review section. Record review status, submitted time, speed,
   and quota consumption when applicable. An uncertain response is a state-read
-  problem, not grounds for an immediate duplicate submission.
+  problem, not grounds for an immediate duplicate submission. A failed precheck
+  is not a submitted review and must not be logged as one.
 - If the target is already under review, report/resume that review. A change from
   normal to expedited may require withdrawal and resubmission, as it did for
   0.11.3. Do this only when requested, after verifying the existing target and that
@@ -214,6 +245,8 @@ landmarks, not stable API contracts or token-bearing URLs to replay.
 For an executed release, update the existing `docs/releases.md` with newly verified
 version, source/candidate identity (including dirty changes), validation results,
 upload task/bytes, and separate trial/review/online states with Shanghai timestamps.
+Record precheck failures and blocked stages explicitly instead of keeping only
+success evidence.
 Do not fabricate missing states or create another release README/checklist. Preserve
 historical evidence. This workflow does not authorize updates to user memory.
 
