@@ -4,11 +4,11 @@
     <view class="big" style="margin-top:16rpx">{{sample.plot}} · {{sample.area}} 亩 · {{sample.crop}}</view>
     <view class="muted">播种后第 {{sample.dayN}} 天</view>
     <view class="muted" style="margin-top:16rpx">{{sample.later}}</view>
-    <view class="btn" style="margin-top:32rpx" hover-class="btn-hover" bindtap="addPlot">＋ 添加</view>
+    <view id="tutorial-add-plot" class="btn" style="margin-top:32rpx" hover-class="btn-hover" bindtap="addPlot">＋ 添加</view>
   </view>
   <view wx:if="{{!guest}}" class="row between" style="margin:8rpx 8rpx 24rpx">
     <view><text class="num big-n">{{list.length}}</text><text class="muted"> 块地 · 共 </text><text class="num big-n">{{totalArea}}</text><text class="muted"> 亩</text></view>
-    <view class="btn small" hover-class="btn-hover" bindtap="addPlot">＋ 添加</view>
+    <view id="tutorial-add-plot" class="btn small" hover-class="btn-hover" bindtap="addPlot">＋ 添加</view>
   </view>
 
   <view class="card stock-entry" bindtap="goStock" hover-class="btn-hover">
@@ -66,3 +66,4 @@
   </view>
 </view>
 <advisor-launcher id="advisor-launcher" source="plots" />
+<coach-guide model="{{tutorialModel}}" bind:next="onTutorialNext" bind:skip="onTutorialSkip" />

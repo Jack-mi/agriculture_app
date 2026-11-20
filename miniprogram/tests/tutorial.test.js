@@ -20,7 +20,8 @@ function homeHarness(saved = {}, authenticated = false) {
     setStorageSync: (key, value) => { memory[key] = JSON.parse(JSON.stringify(value)); },
     getWindowInfo: () => ({ windowHeight: 640 })
   };
-  const tutorial = loadTutorial(wx), app = { globalData: {} }, calls = [];
+  const tutorial = loadTutorial(wx), app = { globalData: {} }, calls = [], routes = [];
+  wx.switchTab = options => routes.push(options.url);
   const auth = {
     isAuthenticated: () => authenticated,
     canRestore: () => false,
@@ -37,7 +38,8 @@ function homeHarness(saved = {}, authenticated = false) {
     '../../utils/startup-trace.js': startupTrace,
     '../../utils/tutorial.js': tutorial,
     '../../utils/auth.js': auth,
-    '../../utils/guest-sample.js': sample
+    '../../utils/guest-sample.js': sample,
+    '../../utils/sync.js': { syncTutorial: () => Promise.resolve() }
   };
   const filename = path.join(__dirname, '../pages/index/index.js');
   const module = { exports: {} };
@@ -54,7 +56,7 @@ function homeHarness(saved = {}, authenticated = false) {
       return query;
     }
   });
-  return { page, tutorial, memory, calls, app, auth };
+  return { page, tutorial, memory, calls, routes, app, auth };
 }
 
 function loadLogin(openid, db) {
@@ -79,41 +81,57 @@ test('tutorial state defaults to unseen and accepts newer account state without 
   assert.deepEqual(JSON.parse(JSON.stringify(tutorial.read())), { tutorialVersionSeen: 0, tutorialShownAt: 0 });
   tutorial.markSeen();
   const shownAt = tutorial.read().tutorialShownAt;
-  assert.equal(tutorial.read().tutorialVersionSeen, 1);
-  assert.ok(shownAt > 0);
-  tutorial.syncFromAccount({ user: { tutorialVersionSeen: 2, tutorialShownAt: shownAt + 1000 } });
-  tutorial.markSeen();
   assert.equal(tutorial.read().tutorialVersionSeen, 2);
+  assert.ok(shownAt > 0);
+  tutorial.syncFromAccount({ user: { tutorialVersionSeen: 3, tutorialShownAt: shownAt + 1000 } });
+  tutorial.markSeen();
+  assert.equal(tutorial.read().tutorialVersionSeen, 3);
   assert.equal(tutorial.read().tutorialShownAt, shownAt + 1000);
 });
 
-test('four tutorial steps finish into the existing add-plot login route and skip does not force login', () => {
+test('four mandatory steps finish into login; only an explicit replay can be skipped', () => {
   const finished = homeHarness();
   finished.page.maybeStartTutorial();
   const titles = [finished.page.data.tutorialModel.title];
-  finished.page.onTutorialNext(); titles.push(finished.page.data.tutorialModel.title);
-  finished.page.onTutorialNext(); titles.push(finished.page.data.tutorialModel.title);
+  finished.page.onTutorialNext(); titles.push(finished.app.globalData.tutorialTour.steps[1].title);
+  assert.deepEqual(finished.routes, ['/pages/plots/plots']);
+  finished.app.globalData.tutorialTour.index = 2;
+  finished.page.maybeStartTutorial(); titles.push(finished.page.data.tutorialModel.title);
   finished.page.onTutorialNext(); titles.push(finished.page.data.tutorialModel.title);
   assert.equal(titles.length, 4);
   assert.equal(finished.page.data.tutorialModel.last, true);
+  assert.equal(finished.page.data.tutorialModel.allowSkip, false);
   finished.page.onTutorialNext();
   assert.deepEqual(finished.calls, ['pages/plot-edit/plot-edit']);
   assert.equal(finished.tutorial.shouldShow(), false);
 
-  const skipped = homeHarness();
-  skipped.page.maybeStartTutorial();
-  skipped.page.onTutorialSkip();
-  assert.deepEqual(skipped.calls, []);
-  assert.equal(skipped.tutorial.shouldShow(), false);
+  const forced = homeHarness();
+  forced.page.maybeStartTutorial();
+  forced.page.onTutorialSkip();
+  assert.equal(forced.page.data.tutorialModel.visible, true);
+  assert.equal(forced.tutorial.shouldShow(), true);
+
+  const replay = homeHarness();
+  replay.app.globalData.tutorialReplay = true;
+  replay.page.maybeStartTutorial();
+  replay.page.onTutorialSkip();
+  assert.deepEqual(replay.calls, []);
+  assert.equal(replay.tutorial.shouldShow(), false);
 });
 
-test('authenticated replay closes without another login request', () => {
+test('authenticated accounts must complete version 2 once without another login request', () => {
   const harness = homeHarness({}, true);
-  harness.app.globalData.tutorialReplay = true;
   harness.page.maybeStartTutorial();
-  for (let index = 0; index < 4; index++) harness.page.onTutorialNext();
+  assert.equal(harness.page.data.tutorialModel.allowSkip, false);
+  harness.page.onTutorialNext();
+  assert.deepEqual(harness.routes, ['/pages/plots/plots']);
+  harness.app.globalData.tutorialTour.index = 2;
+  harness.page.maybeStartTutorial();
+  harness.page.onTutorialNext();
+  harness.page.onTutorialNext();
   assert.deepEqual(harness.calls, []);
   assert.equal(harness.page.data.tutorialPreview, false);
+  assert.equal(harness.tutorial.read().tutorialVersionSeen, 2);
 });
 
 test('login stores tutorial version and timestamp idempotently', async () => {
@@ -122,10 +140,10 @@ test('login stores tutorial version and timestamp idempotently', async () => {
   assert.equal(created.user.tutorialVersionSeen, 0);
   assert.equal(created.user.tutorialShownAt, 0);
   const session = { sessionToken: created.sessionToken, expectedOpenid: 'tutorial-owner', deviceId: 'device' };
-  const completed = await login({ ...session, action: 'tutorial.complete', tutorialVersion: 1 });
-  assert.equal(completed.user.tutorialVersionSeen, 1);
+  const completed = await login({ ...session, action: 'tutorial.complete', tutorialVersion: 2 });
+  assert.equal(completed.user.tutorialVersionSeen, 2);
   assert.ok(completed.user.tutorialShownAt > 0);
-  const repeated = await login({ ...session, action: 'tutorial.complete', tutorialVersion: 1 });
+  const repeated = await login({ ...session, action: 'tutorial.complete', tutorialVersion: 2 });
   assert.equal(repeated.user.tutorialShownAt, completed.user.tutorialShownAt);
   assert.equal(repeated.version, completed.version);
   assert.equal((await login({ ...session, action: 'tutorial.complete', tutorialVersion: 0 })).reason, 'badargs');

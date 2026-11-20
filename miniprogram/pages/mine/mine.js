@@ -85,6 +85,7 @@ Page({
   goAdvisorSettings() { wx.navigateTo({ url: '/pages/advisor-settings/advisor-settings' }); },
   goProfile() { wx.navigateTo({ url: '/pages/profile-setup/profile-setup' }); },
   goTrash() { wx.navigateTo({ url: '/pages/trash/trash' }); },
+  goGuide() { wx.navigateTo({ url: '/pages/guide/guide' }); },
   showTutorial() {
     getApp().globalData.tutorialReplay = true;
     wx.switchTab({ url: '/pages/index/index' });

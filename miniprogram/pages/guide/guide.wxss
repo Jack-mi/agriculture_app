@@ -1,0 +1,13 @@
+page { background: #F2F4F5; }
+.guide-page { padding: 32rpx 28rpx calc(40rpx + env(safe-area-inset-bottom)); }
+.guide-intro { padding: 18rpx 8rpx 30rpx; }
+.guide-kicker { color: #607383; font-size: 24rpx; font-weight: 600; letter-spacing: 2rpx; }
+.guide-title { margin-top: 14rpx; color: #29363F; font-size: 42rpx; font-weight: 700; line-height: 1.35; }
+.guide-subtitle { margin-top: 14rpx; color: #687780; font-size: 27rpx; line-height: 1.6; }
+.guide-step { margin-bottom: 28rpx; padding: 26rpx; border: 1rpx solid #D7DEE2; border-radius: 22rpx; background: #fff; }
+.guide-step-heading { display: flex; align-items: center; gap: 16rpx; }
+.guide-number { display: inline-flex; align-items: center; justify-content: center; width: 44rpx; height: 44rpx; border-radius: 50%; background: #607383; color: #fff; font-size: 25rpx; }
+.guide-step-title { color: #29363F; font-size: 32rpx; font-weight: 650; }
+.guide-desc { margin: 16rpx 0 20rpx; color: #5E6C75; font-size: 27rpx; line-height: 1.65; }
+.guide-image { display: block; width: 100%; border: 1rpx solid #D7DEE2; border-radius: 14rpx; background: #E9EDEF; }
+.guide-done { margin-top: 34rpx; background: #607383; color: #fff; font-size: 29rpx; border-radius: 16rpx; }

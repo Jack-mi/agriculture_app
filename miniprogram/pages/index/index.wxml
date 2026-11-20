@@ -1,5 +1,6 @@
 <view class="home-shell">
 <view class="hero">
+  <view class="tutorial-help" bindtap="openGuide" hover-class="tutorial-help-hover" role="button" aria-label="应用使用教程">?</view>
   <view class="row between" style="align-items:flex-start">
     <view class="flex1" style="min-width:0">
       <view class="hero-drow">

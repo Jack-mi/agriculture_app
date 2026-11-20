@@ -60,6 +60,11 @@ function init(env) {
 async function login(options) {
   const openid = await auth.login(options);
   if (!openid || !auth.isAuthenticated()) return openid;
+  await syncTutorial();
+  return openid;
+}
+async function syncTutorial() {
+  if (!auth.isAuthenticated()) return;
   const local = tutorial.read();
   const remote = (auth.userCache().tutorial || {}).tutorialVersionSeen || 0;
   if (local.tutorialVersionSeen > remote) {
@@ -74,7 +79,6 @@ async function login(options) {
       // Login and saved records remain usable when this optional state cannot sync.
     }
   }
-  return openid;
 }
 function logout() { auth.logout(); }
 async function accountAction(action) {
@@ -695,4 +699,4 @@ function resolveConflict(key, choice) {
   });
 }
 
-module.exports = { init, login, logout, requestDeletion, cancelDeletion, reactivate, accountState, manuallyLoggedOut, flush, pull, status, retryDead, reconcile, profile, updateProfile, subs, registerSubscriptions, flushSubscriptions, subscriptionStatus, uploadFile, fileURLs, syncAll, authState: auth.state, requireSession: auth.requireSession, conflicts, resolveConflict };
+module.exports = { init, login, logout, requestDeletion, cancelDeletion, reactivate, accountState, manuallyLoggedOut, flush, pull, status, retryDead, reconcile, profile, updateProfile, subs, registerSubscriptions, flushSubscriptions, subscriptionStatus, uploadFile, fileURLs, syncAll, syncTutorial, authState: auth.state, requireSession: auth.requireSession, conflicts, resolveConflict };

@@ -214,7 +214,7 @@ function installInteractions() {
 function installPages() {
   installInteractions();
   const register = Page;
-  const publicMine = ['onLoad', 'onShow', 'onHide', 'onUnload', 'relogin', 'continueBrowsing', 'logout', 'about', 'dataPrivacy', 'cancelDeletion', 'reactivateAccount', 'onShareAppMessage', 'goLedgerSettings', 'goAdvisorSettings', 'toggleCapabilities', 'toggleDataStatus', 'showTutorial'];
+  const publicMine = ['onLoad', 'onShow', 'onHide', 'onUnload', 'relogin', 'continueBrowsing', 'logout', 'about', 'dataPrivacy', 'cancelDeletion', 'reactivateAccount', 'onShareAppMessage', 'goLedgerSettings', 'goAdvisorSettings', 'toggleCapabilities', 'toggleDataStatus', 'showTutorial', 'goGuide'];
   Page = definition => {
     const initial = JSON.parse(JSON.stringify(definition.data || {}));
     ['onLoad', 'onShow', 'onReady'].forEach(name => { if (typeof definition[name] !== 'function') definition[name] = function () {}; });
@@ -275,9 +275,9 @@ function installPages() {
   };
 }
 const BROWSE_METHODS = {
-  index: ['weatherPosition', 'toggleLater', 'toggleWeek', 'toggleHomeTasks', 'talk', 'goTpl', 'goStock', 'goReport', 'goBudget', 'goDue', 'peekSample', 'startMine', 'maybeStartTutorial', 'measureTutorialStep', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial'],
+  index: ['weatherPosition', 'toggleLater', 'toggleWeek', 'toggleHomeTasks', 'talk', 'goTpl', 'goStock', 'goReport', 'goBudget', 'goDue', 'openGuide', 'peekSample', 'startMine', 'maybeStartTutorial', 'measureTutorialStep', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial'],
   ledger: ['predicate', 'row', 'calOpt', 'onQ', 'onSearch', 'setView', 'goReport', 'goDebt', 'goStock', 'goBudget', 'goFunds', 'goBalance', 'goTags', 'goRecurring', 'goKeypanel', 'goTrash', 'goDue', 'goAll', 'pickScope', 'calPrev', 'calNext', 'weekPrev', 'weekNext', 'openDay', 'closeDay', 'openFilter', 'closeSheet', 'fPickDir', 'fPickCat', 'fToggleCat', 'fToggleSub', 'fAmt', 'fAmtPreset', 'fTime', 'fDate', 'fPlot', 'fFlag', 'fClear', 'pickAcct', 'fApply', 'dropChip'],
-  plots: ['askPlot', 'goStock', 'closeAdvisor'],
+  plots: ['askPlot', 'goStock', 'closeAdvisor', 'maybeStartTutorial', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial'],
   chat: ['setHello', 'toggleType', 'onInput', 'toggleThink', 'toggleReason', 'toggleSteps'],
   report: ['setScope', 'goLedger', 'goDebt', 'goBudget', 'goFunds', 'goBalance'],
   debt: ['setTab', 'closeSheet'],

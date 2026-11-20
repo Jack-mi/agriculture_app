@@ -20,6 +20,17 @@
     </view>
   </view>
 
+  <view class="card list">
+    <view class="item" bindtap="goGuide">
+      <view class="it-ic"><image class="it-img" src="/assets/icons/kb_green.svg" /></view>
+      <view class="flex1">
+        <view class="it">应用使用教程</view>
+        <view class="muted" style="font-size:26rpx">看图了解地块、参谋和记录入口</view>
+      </view>
+      <text class="muted">›</text>
+    </view>
+  </view>
+
 
   <view wx:if="{{!login.ok && accountLifecycle.status === 'active'}}" class="card">
     <view class="it">先看看，想记录时再登录</view>

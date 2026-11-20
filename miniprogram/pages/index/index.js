@@ -148,21 +148,25 @@ Page({
   goReport() { wx.navigateTo({ url: '/pages/report/report' }); },
   goBudget() { wx.navigateTo({ url: '/pages/budget/budget' }); },
   goDue() { wx.navigateTo({ url: '/pages/recurring/recurring?due=1' }); },
+  openGuide() { wx.navigateTo({ url: '/pages/guide/guide' }); },
   addPlot() { wx.navigateTo({ url: '/pages/plot-edit/plot-edit' }); },
   peekSample() { this.setData({ sampleOpen: !this.data.sampleOpen }); },
   startMine() { auth.requestLogin('pages/plot-edit/plot-edit'); },
   maybeStartTutorial() {
     const app = getApp() || {}, globalData = app.globalData || {};
-    const force = !!globalData.tutorialReplay;
-    if (force) delete globalData.tutorialReplay;
+    const tour = globalData.tutorialTour;
+    const force = !!globalData.tutorialReplay || !!tour;
+    if (globalData.tutorialReplay) delete globalData.tutorialReplay;
     if (this.data.tutorialModel.visible || this.data.tutorialPreview) return;
-    if (!force && (auth.isAuthenticated() || auth.canRestore() || !tutorial.shouldShow())) return;
+    if (!force && !tutorial.shouldShow()) return;
+    if (!force && !auth.isAuthenticated() && auth.canRestore()) return;
     if (typeof this.createSelectorQuery !== 'function') return;
-    this._tutorialReturnScroll = this._homeScrollTop || 0;
+    this._tutorialReturnScroll = tour ? tour.returnScroll : this._homeScrollTop || 0;
+    this._tutorialReplay = tour ? tour.replay : force;
     this._tutorialRun = (this._tutorialRun || 0) + 1;
-    this._tutorialSteps = tutorial.steps().filter(step => step.selector !== '#tutorial-advisor' || this.data.showAI);
+    this._tutorialSteps = tour ? tour.steps : tutorial.steps().filter(step => step.selector !== '#tutorial-advisor' || this.data.showAI);
     this._homeScrollTop = 0;
-    this.setData({ tutorialPreview: true, homeScrollTop: 0, sampleOpen: false }, () => this.measureTutorialStep(0, true));
+    this.setData({ tutorialPreview: true, homeScrollTop: 0, sampleOpen: false }, () => this.measureTutorialStep(tour ? tour.index : 0, true));
   },
   measureTutorialStep(index, adjustScroll) {
     const run = this._tutorialRun, step = (this._tutorialSteps || [])[index];
@@ -189,8 +193,9 @@ Page({
         ? below
         : Math.max(16, Math.min(rect.top - popoverHeight - 14, windowHeight - popoverHeight - 16));
       this.setData({ tutorialModel: {
-        visible: true, title: step.title, desc: step.desc, index, total: this._tutorialSteps.length,
+        visible: true, title: step.title, desc: step.selector === '#tutorial-manual' && auth.isAuthenticated() ? '账和农活分开记，之后可在本季和账本里查看。点完成即可返回。' : step.desc, index, total: this._tutorialSteps.length,
         last: index === this._tutorialSteps.length - 1, finalText: auth.isAuthenticated() ? '完成' : '微信登录并开始',
+        allowSkip: this._tutorialReplay, nextText: step.nextText || '下一步',
         rectStyle: 'left:' + (rect.left - pad) + 'px;top:' + (rect.top - pad) + 'px;width:' + (rect.width + pad * 2) + 'px;height:' + (rect.height + pad * 2) + 'px;',
         popoverStyle: 'top:' + popoverTop + 'px;'
       } });
@@ -199,14 +204,24 @@ Page({
   onTutorialNext() {
     const model = this.data.tutorialModel;
     if (!model.visible) return;
+    if (model.index === 0) {
+      getApp().globalData.tutorialTour = { index: 1, replay: this._tutorialReplay, steps: this._tutorialSteps, returnScroll: this._tutorialReturnScroll };
+      this.closeTutorial();
+      return wx.switchTab({ url: '/pages/plots/plots' });
+    }
     if (!model.last) return this.measureTutorialStep(model.index + 1, true);
     const login = !auth.isAuthenticated();
+    delete getApp().globalData.tutorialTour;
     tutorial.markSeen();
+    if (!login) sync.syncTutorial().catch(() => null);
     this.closeTutorial();
     if (login) this.startMine();
   },
   onTutorialSkip() {
-    if (!auth.isAuthenticated()) tutorial.markSeen();
+    if (!this.data.tutorialModel.allowSkip) return;
+    delete getApp().globalData.tutorialTour;
+    tutorial.markSeen();
+    if (auth.isAuthenticated()) sync.syncTutorial().catch(() => null);
     this.closeTutorial();
   },
   closeTutorial() {

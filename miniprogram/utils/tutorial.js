@@ -1,9 +1,9 @@
-const VERSION = 1;
+const VERSION = 2;
 const KEY = 'guyuji_tutorial_state_v1';
 
 const STEPS = [
-  { selector: '#tutorial-sample', title: '先看看田里的一天', desc: '用一块示例地，看看田祖记怎样把地块、农活、账目和参谋建议放在一起。' },
-  { selector: '#tutorial-season', title: '先建地，再开一季', desc: '登录后添加地块和作物，后续农事、天气与账目都会归到这一季。' },
+  { selector: '#tutorial-sample', title: '先看看田里的一天', desc: '用一块示例地，看看田祖记怎样把地块、农活、账目和参谋建议放在一起。', nextText: '去地块看看' },
+  { selector: '#tutorial-add-plot', title: '添加地块，再开一季', desc: '在「地块」页点「＋ 添加」，填名称和亩数；建好后再开始新一季。', nextText: '回到今天' },
   { selector: '#tutorial-advisor', title: '不会点，就直接说', desc: '问建议、记一笔、改任务都可以先告诉参谋，保存前由你确认。' },
   { selector: '#tutorial-manual', title: '也可以手动记', desc: '账和农活分开记，之后可在本季和账本里查看。最后一步登录后，就能添加你的第一块地。' }
 ];

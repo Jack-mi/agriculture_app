@@ -1,4 +1,7 @@
-.hero { background: var(--green); color: #fff; padding: 32rpx 32rpx 32rpx; }
+.hero { position: relative; background: var(--green); color: #fff; padding: 32rpx 32rpx 32rpx; }
+.tutorial-help { position: absolute; top: 24rpx; right: 26rpx; z-index: 2; display: flex; align-items: center; justify-content: center; width: 56rpx; height: 56rpx; border: 2rpx solid rgba(255,255,255,.82); border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; font-size: 36rpx; font-weight: 700; line-height: 1; }
+.tutorial-help-hover { background: rgba(255,255,255,.28); }
+.hero-m { margin-right: 68rpx; }
 page { height: 100%; }
 .home-shell { position: relative; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; }
 .home-shell > .hero { flex-shrink: 0; }
