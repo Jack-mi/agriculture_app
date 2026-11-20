@@ -31,6 +31,32 @@ test('范围按季金额和部分结款比例一致，搜索涵盖地名', () =>
   assert.equal(range.snapshot(scoped).records[0].amount, 33.33);
 });
 
+test('地块范围包含未归季支出，指定季不会猜测纳入', () => {
+  seed();
+  store.executeBusiness('cost.create', { id: 'plot-only', dir: 'out', date: '2026-11-05', category: 'agri', totalCents: 6000, allocationKind: 'plot', allocationLedger: [{ plotId: 'p1', originPlotId: 'p1', amountCents: 6000, attributionState: 'active' }], settlement: { state: 'unpaid', party: '供货商' } });
+  const record = store.costs.get('plot-only');
+  assert.equal(record.allocationLedger[0].seasonId, 's1');
+  record.allocationLedger[0].seasonId = null;
+  const plotRange = range.normalize({ plotId: 'p1' });
+  assert.equal(range.amountFor(record, plotRange), 60);
+  assert.equal(range.summary(plotRange).expense, 93.33);
+  assert.equal(range.summary(plotRange).payable, 79.99);
+  assert.equal(range.amountFor(record, range.normalize({ seasonId: 's1' })), 0);
+});
+
+test('报表按地块合并同地多季，指定季单列未归季金额', () => {
+  seed();
+  store.plots.save({ id: 'p3', name: '未开季地', area: 12 });
+  store.executeBusiness('cost.create', { id: 'no-season', dir: 'out', date: '2026-11-05', category: 'agri', totalCents: 12000, allocationKind: 'plot', allocationLedger: [{ plotId: 'p3', originPlotId: 'p3', amountCents: 12000, attributionState: 'active' }], settlement: { state: 'unknown' } });
+  const filter = stats.scopeFilter('all', {});
+  const rows = stats.byPlotRows(filter);
+  assert.equal(rows.length, 3);
+  assert.equal(rows.find(row => row.plotId === 'p1').expense, 33.33);
+  assert.equal(rows.find(row => row.plotId === 'p3').expense, 120);
+  const selected = stats.scopeFilter('season', { season: store.seasons.get('s1') });
+  assert.equal(stats.unassignedSeasonSummary(selected).amount, 120);
+});
+
 function snapshotSeed() {
   seed();
   store.replaceAll({ ...store.db(), costs: [], _outbox: [], _commandJournal: [] });

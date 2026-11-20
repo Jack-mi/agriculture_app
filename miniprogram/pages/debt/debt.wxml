@@ -5,7 +5,8 @@
     <view wx:for="{{tabs}}" wx:key="k" class="tab {{tab === item.k ? 'on' : ''}}" bindtap="setTab" data-k="{{item.k}}">{{item.n}}</view>
   </view>
 
-  <view class="card flat" style="margin-top:24rpx">
+  <view wx:if="{{guest}}" class="card" style="margin-top:24rpx"><view class="muted">{{sample.later}}</view></view>
+  <view wx:if="{{!guest}}" class="card flat" style="margin-top:24rpx">
     <view class="row between"><text class="muted">未结清合计</text><text class="muted">{{sum.count}} 笔</text></view>
     <view class="num" style="font-size:64rpx;font-weight:800;color:var(--debt)">¥{{sum.total}}</view>
     <view wx:if="{{sum.overdue}}" class="row between" style="margin-top:8rpx">
@@ -14,8 +15,8 @@
     </view>
   </view>
 
-  <view class="sec-title">未结</view>
-  <view class="card" style="padding:0 28rpx">
+  <view wx:if="{{!guest}}" class="sec-title">未结</view>
+  <view wx:if="{{!guest}}" class="card" style="padding:0 28rpx">
     <view wx:if="{{!open.length}}" class="empty">没有未结的{{sum.dirName}}</view>
     <view wx:for="{{open}}" wx:key="id" class="flow" bindtap="openDetail" data-id="{{item.id}}" hover-class="btn-hover">
       <view class="fic debt">欠</view>
@@ -44,7 +45,7 @@
     </view>
   </block>
 
-  <view class="muted" style="font-size:24rpx;margin:8rpx">赊账的那笔账本身仍计入成本/收入，这里只管「钱收没收到 / 付没付出」。</view>
+  <view wx:if="{{!guest}}" class="muted" style="font-size:24rpx;margin:8rpx">赊账的那笔账本身仍计入成本/收入，这里只管「钱收没收到 / 付没付出」。</view>
 </view>
 
 <view class="fixed-bar">

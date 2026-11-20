@@ -13,6 +13,7 @@ const activity = require('./activity.js');
 const auth = require('./auth.js');
 const entry = require('./advisor-entry.js');
 const sync = require('./sync.js');
+const sample = require('./guest-sample.js');
 
 let si = null;
 try { si = requirePlugin('WechatSI'); } catch (e) { si = null; }
@@ -42,7 +43,10 @@ const definition = {
       this._guestGeneration = generation;
       this.setHello();
       const text = guestDrafts[chatlog.threadKey(this.ctx)] || '';
-      this.setData({ guest: true, text, typing: !!text, chips: chat.chipsFor(this.ctx) });
+      this.setData({
+        guest: true, text, typing: !!text, chips: chat.chipsFor(this.ctx),
+        msgs: [{ id: 'sample-q', role: 'me', text: sample.ask, sample: true }, { id: 'sample-a', role: 'ai', text: sample.answer, sample: true }]
+      });
       return;
     }
     activity.record('ai_chat_opened', { source: 'manual', status: 'opened', entityType: 'request', entityId: String(this.ctx.sourcePage || 'standalone').replace(/[^a-zA-Z0-9_@#.:/-]/g, '_').slice(0, 80) });
@@ -72,7 +76,7 @@ const definition = {
     this.saveDraft();
     this.stopThinkTimer();
     this.stopProgressPoll();
-    if ((this.data.msgs || []).some(m => m.role === 'me')) this.persist();
+    if (!this.data.guest && (this.data.msgs || []).some(m => m.role === 'me' && !m.sample)) this.persist();
   },
 
   onShow() {
@@ -109,6 +113,7 @@ const definition = {
     this.setData({ msgs, hasMore: !!pack.hasMore, scrollTo: this._following === false ? '' : msgs.length ? msgs[msgs.length - 1].id : '' });
   },
   persist() {
+    if (this.data.guest || !auth.isAuthenticated()) return false;
     if (wx.getStorageSync('guyuji_openid') !== this._account) return false;
     try {
       chatlog.save(this.ctx, { msgs: this.data.msgs, history: this.history, cards: this.cards });
@@ -313,7 +318,13 @@ const definition = {
 
   // ---------- 语音 ----------
   initVoice() {
-    this.rec = si.getRecordRecognitionManager();
+    try { this.rec = si.getRecordRecognitionManager(); }
+    catch (error) {
+      this.rec = null;
+      this.setData({ hasVoice: false, recording: false, typing: true });
+      require('./diagnostics.js').report('voice.recognize', error);
+      return false;
+    }
     const generation = this._sessionGeneration, thread = chatlog.threadKey(this.ctx);
     this.rec.onStop = r => {
       if (generation !== this._sessionGeneration || chatlog.threadKey(this.ctx) !== thread || this._closed || !auth.isAuthenticated() || wx.getStorageSync('guyuji_openid') !== this._account) return;
@@ -324,13 +335,14 @@ const definition = {
       }
     };
     this.rec.onError = r => { if (this._closed || !auth.isAuthenticated() || wx.getStorageSync('guyuji_openid') !== this._account) return; require('./diagnostics.js').report('voice.recognize', r); this.setData({ recording: false, typing: true }); wx.showToast({ title: '语音未完成，可改用文字', icon: 'none' }); };
+    return true;
   },
   holdStart() {
     if (!this.requireLogin()) return this.setData({ typing: true });
     if (!this.rec || this.data.sending || !auth.isAuthenticated()) return this.setData({ typing: true });
     const start = () => {
       if (this._closed || !this._voiceHeld || !auth.isAuthenticated() || wx.getStorageSync('guyuji_openid') !== this._account) return;
-      this.initVoice();
+      if (!this.initVoice()) { this._voiceHeld = false; return wx.showToast({ title: '语音不可用，请用文字', icon: 'none' }); }
       this.setData({ recording: true });
       try { this.rec.start({ lang: 'zh_CN', duration: 30000 }); }
       catch (error) { this.setData({ recording: false, typing: true }); }
@@ -501,6 +513,10 @@ const definition = {
       activity.record('ai_requested', { source: 'ai', reqId, status: 'requested' });
       chat.askImage('查看图片', b64, this.ctx, reqId).then(res => { if (generation === this._sessionGeneration && chatlog.threadKey(this.ctx) === requestThread) this.reply(res, thinking, reqId); })
         .catch(() => { if (generation === this._sessionGeneration && chatlog.threadKey(this.ctx) === requestThread) this.reply({ reply: '连接中断，请查询结果。', cards: [], status: 'running' }, thinking, reqId); });
+    }, fail: error => {
+      if (/cancel/i.test(error && (error.errMsg || error.message) || '')) return;
+      this.setData({ typing: true });
+      wx.showToast({ title: '图片未打开，请改用文字或重试', icon: 'none' });
     } });
   },
 

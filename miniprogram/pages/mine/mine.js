@@ -1,5 +1,5 @@
 // 我的：只放「账号 / 数据同步 / 分享 / 关于」。
-// 记账相关的入口（报表/欠款/库存/预算/账户/资产负债/类型/周期账/键盘/回收站）都在「账本」页。
+// 报表/欠款在「账本」，库存在「地块」；预算、账户等复杂能力留在独立页面与 AI。
 const store = require('../../utils/store.js');
 const U = require('../../utils/util.js');
 const sync = require('../../utils/sync.js');
@@ -85,6 +85,10 @@ Page({
   goAdvisorSettings() { wx.navigateTo({ url: '/pages/advisor-settings/advisor-settings' }); },
   goProfile() { wx.navigateTo({ url: '/pages/profile-setup/profile-setup' }); },
   goTrash() { wx.navigateTo({ url: '/pages/trash/trash' }); },
+  showTutorial() {
+    getApp().globalData.tutorialReplay = true;
+    wx.switchTab({ url: '/pages/index/index' });
+  },
   relogin() {
     if (this.data.login.ok || this._loggingIn) return;
     this._loggingIn = true;

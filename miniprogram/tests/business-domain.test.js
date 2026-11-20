@@ -83,6 +83,102 @@ test('收获和季外实际销售独立，批量各季落本季', () => {
   assert.equal(state.seasons[0].harvestDate, '2026-06-01');
   assert.equal(state.costs[0].date, '2026-11-05');
 });
+
+test('支出按地块保存，日期唯一时自动归季，未开季不丢地块金额', () => {
+  const state = fixture();
+  state.seasons[0].status = 'done';
+  state.seasons[0].harvestDate = '2026-06-01';
+  state.seasons.push({ id: 's1-current', plotId: 'p1', crop: 'corn', sowDate: '2026-10-01', status: 'growing' });
+  state.seasons = state.seasons.filter(season => season.plotId !== 'p2');
+  const created = run(state, 'cost.create', {
+    ...cost('plot-expense'), allocationKind: 'plot',
+    allocationLedger: [
+      { plotId: 'p1', originPlotId: 'p1', amountCents: 6000, attributionState: 'active' },
+      { plotId: 'p2', originPlotId: 'p2', amountCents: 4000, attributionState: 'active' }
+    ]
+  }).snapshot.costs[0];
+  assert.equal(created.allocationLedger[0].seasonId, 's1-current');
+  assert.equal(created.allocationLedger[1].seasonId, null);
+  assert.equal(created.plotId, 'p1');
+  assert.equal(created.seasonId, 's1-current');
+  assert.deepEqual(domain.activeAllocations(created), [{ seasonId: 's1-current', plotId: 'p1', amount: 60 }, { seasonId: null, plotId: 'p2', amount: 40 }]);
+  assert.equal(domain.totalCents(created), 10000);
+});
+
+test('同地多季重叠时不猜归属，日期修改可重新派生且总额不变', () => {
+  let state = fixture();
+  state.seasons.push({ id: 's1-old', plotId: 'p1', crop: 'wheat', sowDate: '2026-01-01', status: 'growing' });
+  state = run(state, 'cost.create', { ...cost('overlap'), allocationKind: 'plot', allocationLedger: [{ plotId: 'p1', originPlotId: 'p1', amountCents: 10000, attributionState: 'active' }] }).snapshot;
+  const created = state.costs[0];
+  assert.equal(created.allocationLedger[0].seasonId, null);
+  state.seasons.find(season => season.id === 's1').sowDate = '2026-10-01';
+  const changed = run(state, 'cost.update', { id: created.id, patch: { date: '2026-05-01', allocationLedger: [{ plotId: 'p1', originPlotId: 'p1', amountCents: 10000, attributionState: 'active' }] } }).snapshot.costs[0];
+  assert.equal(changed.allocationLedger[0].seasonId, 's1-old');
+  assert.equal(domain.totalCents(changed), 10000);
+});
+
+test('地块分摊删季只取消季归属，恢复才回填，其他地块不变', () => {
+  let state = run(fixture(), 'cost.create', {
+    ...cost('plot-shared'), allocationKind: 'plot',
+    allocationLedger: [
+      { plotId: 'p1', originPlotId: 'p1', seasonId: 's1', originSeasonId: 's1', amountCents: 6000, attributionState: 'active' },
+      { plotId: 'p2', originPlotId: 'p2', seasonId: 's2', originSeasonId: 's2', amountCents: 4000, attributionState: 'active' }
+    ]
+  }).snapshot;
+  state = run(state, 'season.remove', { seasonId: 's1' }).snapshot;
+  let record = state.costs[0];
+  assert.equal(record.allocationLedger[0].seasonId, null);
+  assert.equal(record.allocationLedger[0].plotId, 'p1');
+  assert.equal(record.allocationLedger[0].attributionState, 'deletedSeason');
+  assert.equal(domain.activeAllocations(record).length, 2);
+  assert.equal(domain.totalCents(record), 10000);
+  state = run(state, 'season.restore', { seasonId: 's1' }).snapshot;
+  record = state.costs[0];
+  assert.equal(record.allocationLedger[0].seasonId, 's1');
+  assert.equal(record.allocationLedger[1].amountCents, 4000);
+});
+
+test('永久删地只让该地块未归属，其他地块和原总额保持', () => {
+  const state = fixture();
+  state.costs = [{ ...cost('plot-remove'), allocationKind: 'plot', allocationLedger: [
+    { plotId: 'p1', originPlotId: 'p1', seasonId: 's1', originSeasonId: 's1', amountCents: 6000, attributionState: 'active' },
+    { plotId: 'p2', originPlotId: 'p2', seasonId: 's2', originSeasonId: 's2', amountCents: 4000, attributionState: 'active' }
+  ] }];
+  const impact = domain.plotRemovalImpact(state, 'p1');
+  const result = run(state, 'plot.remove', { plotId: 'p1', impactReceiptId: 'confirmed', affectedRecordIds: impact.affectedRecordIds }).snapshot.costs[0];
+  assert.equal(result.allocationLedger[0].attributionState, 'unassigned');
+  assert.equal(result.allocationLedger[0].plotId, null);
+  assert.equal(result.allocationLedger[1].plotId, 'p2');
+  assert.equal(domain.totalCents(result), 10000);
+});
+
+test('AI旧草稿新地块参数生成同一地块账册并可执行', () => {
+  const state = fixture();
+  const card = domain.actionCard({ type: 'cost.create', actionId: 'plot-draft', cost: { plotIds: ['p1', 'p2'], dir: 'out', cat: 'agri', sub: '化肥', date: '2026-11-05', money: { mode: 'fixed', amount: 100 } } }, state, '2026-11-05');
+  assert.equal(card.payload.allocationKind, 'plot');
+  assert.equal(card.payload.allocationLedger.length, 2);
+  assert.ok(card.payload.allocationLedger.every(item => item.plotId && !item.seasonId));
+  const operations = domain.actionOperations(card, state, '2026-11-05');
+  const result = run(state, operations[0].commandType, operations[0].payload);
+  assert.equal(result.snapshot.costs.length, 1);
+  assert.equal(result.snapshot.costs[0].allocationKind, 'plot');
+  assert.equal(result.snapshot.costs[0].totalCents, 10000);
+});
+
+test('地块面积全为零时AI按亩均摊回退为平分', () => {
+  const state = fixture();
+  state.plots.forEach(plot => { plot.area = 0; });
+  const card = domain.actionCard({ type: 'cost.create', actionId: 'zero-area', cost: { plotIds: ['p1', 'p2'], dir: 'out', cat: 'agri', date: '2026-11-05', money: { mode: 'fixed', amount: 100 } } }, state, '2026-11-05');
+  assert.deepEqual(card.payload.allocationLedger.map(item => item.amountCents), [5000, 5000]);
+});
+
+test('AI跨种植季草稿保留原分摊模式', () => {
+  const state = fixture();
+  const card = domain.actionCard({ type: 'cost.create', actionId: 'cross-season', cost: { allocationMode: 'season', seasonIds: ['s1', 's2'], dir: 'out', cat: 'agri', date: '2026-11-05', money: { mode: 'fixed', amount: 100 } } }, state, '2026-11-05');
+  assert.equal(card.payload.allocationKind, 'season');
+  assert.deepEqual(card.payload.allocationLedger.map(item => item.seasonId), ['s1', 's2']);
+  assert.equal(card.payload.allocationLedger[0].plotId, undefined);
+});
 test('库存乱序补录重算225，原事件改价后300而数量不重复', () => {
   let state = fixture();
   state.tags.stock = [{ id: 'stock1', name: '肥料', unit: '袋', onHand: 0 }];

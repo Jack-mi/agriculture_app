@@ -1,4 +1,4 @@
-// 账本（一级 tab）：全部地块统一流水 + 月/周日历 + 多条件筛选 + 待记周期账
+// 账本（一级 tab）：看账、搜索、简单筛选和记账；复杂财务能力由独立页面与 AI 承接
 // 数据全部本地派生（stats/store 纯函数），不新增云端集合
 const store = require('../../utils/store.js');
 const stats = require('../../utils/stats.js');
@@ -8,9 +8,10 @@ const auth = require('../../utils/auth.js');
 const ledgerRange = require('../../utils/ledger-range.js');
 const pref = require('../../utils/pref.js');
 const advisorEntry = require('../../utils/advisor-entry.js');
+const sample = require('../../utils/guest-sample.js');
 
 const VIEWS = [{ k: 'list', n: '列表' }, { k: 'cal', n: '月历' }, { k: 'week', n: '周历' }];
-const TIMES = [{ k: 'month', n: '本月' }, { k: 'year', n: '今年' }, { k: 'all', n: '全部时间' }, { k: 'custom', n: '自定义' }];
+const TIMES = [{ k: 'month', n: '本月' }, { k: 'year', n: '今年' }, { k: 'all', n: '全部时间' }];
 const AMT_PRESETS = [
   { n: '¥100 以下', min: '', max: '100' },
   { n: '¥100–1,000', min: '100', max: '1000' },
@@ -18,22 +19,28 @@ const AMT_PRESETS = [
   { n: '¥1 万以上', min: '10000', max: '' }
 ];
 const EMPTY = { dir: 'all', cats: [], subs: [], amtMin: '', amtMax: '', from: '', to: '', onlyDebt: false, onlyAttach: false, onlyLinked: false, plotId: '', account: '' };
+const SIMPLE_CATS = [
+  { key: 'agri', name: '农资', dir: 'out' }, { key: 'mach', name: '农机', dir: 'out' },
+  { key: 'labor', name: '雇工', dir: 'out' }, { key: 'grain', name: '卖粮', dir: 'in' },
+  { key: 'subsidy', name: '补贴', dir: 'in' }
+];
+function simpleCatsFor(dir) { return SIMPLE_CATS.filter(item => dir === 'all' || item.dir === dir); }
 
 Page({
   data: {
-    q: '', f: Object.assign({}, EMPTY),
+    q: '', searchText: '', f: Object.assign({}, EMPTY),
     views: VIEWS, view: 'list', times: TIMES, timeKey: 'all', amtPresets: AMT_PRESETS,
-    costCats: C.COST_CATS, incomeCats: C.INCOME_CATS, subList: [], plots: [], scopeName: '全部地块',
+    filterCats: simpleCatsFor('all'), subList: [], plots: [], scopeName: '全部地块',
     days: [], total: {}, chips: [], itemCount: 0,
     cal: null, calYm: '', wk: null, wkStart: '',
-    due: [], offline: false, unsynced: 0, hub: {}, sheet: '', scrollTop: 0
+    due: [], offline: false, unsynced: 0, hub: {}, sheet: '', scrollTop: 0, sample
   },
 
   onLoad(q) {
     if (q && q.seasonId) this.data.seasonId = U.recordQuery(q).seasonId;
     else {
       const saved = auth.isAuthenticated() ? wx.getStorageSync(pref.accountKey('tianzuji_ledger_view')) : null;
-      if (saved && saved.f) this.setData({ f: Object.assign({}, EMPTY, saved.f), q: saved.q || '', view: saved.view || 'list', calYm: saved.calYm || '', wkStart: saved.wkStart || '', timeKey: saved.timeKey || 'all' });
+      if (saved && saved.f) this.setData({ f: Object.assign({}, EMPTY, saved.f), q: saved.q || '', searchText: saved.q || '', view: saved.view || 'list', calYm: saved.calYm || '', wkStart: saved.wkStart || '', timeKey: saved.timeKey || 'all' });
       else this.setData({ f: Object.assign({}, EMPTY, { currentGrowing: true }) });
     }
   },
@@ -82,8 +89,7 @@ Page({
     const allocs = store.costs.allocOf(c);
     const plots = [];
     allocs.forEach(a => {
-      const s = store.seasons.get(a.seasonId);
-      const p = s && store.plots.get(s.plotId);
+      const p = store.plots.get(store.costs.allocationPlotId(a));
       if (p && p.name && plots.indexOf(p.name) < 0) plots.push(p.name);
     });
     const d = c.debt || {};
@@ -148,28 +154,12 @@ Page({
     const due = stats.recurringDue(today);
     const app = getApp() || {};
     const gd = app.globalData || {};
-    // 入口卡实时结论
-    const ds = stats.debtSummary(), ss = stats.stockSummary();
-    const ov = stats.overview(stats.scopeFilter('year', { today }), {});
+    const ds = stats.debtSummary();
     const hub = {
-      report: { n: '报表', s: '收入、花费与差额' },
-      debt: ds.hasAny ? { n: '欠款', s: (ds.receivable.count ? '待收 ' + ds.receivable.totalText : '') + (ds.payable.count ? (ds.receivable.count ? ' · ' : '') + '待付 ' + ds.payable.totalText : ''), warn: ds.receivable.overdueCount + ds.payable.overdueCount > 0 }
-        : { n: '欠款', s: '没有欠款' },
-      stock: ss.lowCount ? { n: '库存', s: ss.items.find(item => item.low).name + '低于预警', warn: true }
-        : { n: '库存', s: ss.count ? '在库 ' + ss.count + ' 种' : '还没入库' },
-      budget: (bp => (bp && bp.hasBudget)
-        ? { n: '预算', s: '本季已用 ' + bp.pct + '%', warn: bp.over }
-        : { n: '预算', s: '按季设成本目标' })(stats.budgetProgress((store.seasons.growing()[0] || store.seasons.all()[0] || {}).id)),
-      funds: { n: '资金账户', s: '¥' + stats.accountRows(null).totalBalanceText },
-      balance: (bs => ({ n: '资产负债', s: '净资产 ' + (bs.net < 0 ? '−' : '') + '¥' + bs.netText, warn: bs.net < 0 }))(stats.balanceSheet())
+      report: { n: '收支报表', s: '看收入、花费和差额' },
+      debt: ds.hasAny ? { n: '欠款', s: (ds.receivable.count ? '待收 ¥' + ds.receivable.totalText : '') + (ds.payable.count ? (ds.receivable.count ? ' · ' : '') + '待付 ¥' + ds.payable.totalText : ''), warn: ds.receivable.overdueCount + ds.payable.overdueCount > 0 }
+        : { n: '欠款', s: '没有欠款' }
     };
-    // 周期账：单独一张状态卡——有几个、下次哪天，一眼能看见（不再是个小 chip）
-    const recs = store.recurring.items().filter(r => r.enabled !== false);
-    const recOn = recs.map(r => ({ r, d: store.recurring.nextOn(r, today) }))
-      .filter(x => x.d).sort((a, b) => (a.d < b.d ? -1 : 1));
-    const rec = recs.length
-      ? { title: '周期账 ' + recs.length + ' 个', sub: recOn.length ? '下次 ' + U.cnDate(recOn[0].d) + ' · ' + recOn[0].r.name : '还没到日子' }
-      : { title: '周期账', sub: '土地流转、贷款这类固定支出，到日子提醒你去记' };
     // 生效筛选 chip
     const chips = [];
     const f = this.data.f;
@@ -188,10 +178,10 @@ Page({
     const plots = store.plots.all().map(p => ({ id: p.id, name: p.name }));
     const scopeName = ledgerRange.title(range);
     this.setData({
-      days, total, hub, due, chips, subList: subs, plots, scopeName, acctList: store.accounts.items(),
+      days, total, hub, due, chips, subList: subs, plots, scopeName, acctList: store.accounts.items(), filterCats: simpleCatsFor(f.dir),
       cal, calYm, wk, wkStart,
       offline: gd.online === false, unsynced: store.outbox().length,
-      itemCount: list.length, rec, guest: !auth.isAuthenticated(), unsettled: ledgerRange.summary(range), noGrowing: !!range.filter.currentGrowing && !store.seasons.growing().length
+      itemCount: list.length, guest: !auth.isAuthenticated(), unsettled: ledgerRange.summary(range), noGrowing: !!range.filter.currentGrowing && !store.seasons.growing().length
     }, () => this.rememberPosition(position));
   },
 
@@ -208,7 +198,8 @@ Page({
   },
 
   // ---------- 搜索 / 导航 ----------
-  onQ(e) { this.setData({ q: e.detail.value }); this.render(); },
+  onQ(e) { this.setData({ searchText: e.detail.value }); },
+  onSearch() { this.setData({ q: this.data.searchText.trim() }); this.render(); },
   setView(e) { const position = this._scrollTop || 0; this.setData({ view: e.currentTarget.dataset.v }, () => this.rememberPosition(position)); },
   openCost(e) { this.rememberPosition(); wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + e.currentTarget.dataset.id + '&range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
   editCost(e) { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + e.currentTarget.dataset.id }); },
@@ -227,7 +218,7 @@ Page({
   // 连续补账 = 记一笔的「补账模式」：同一套录入能力，日期跟着进度条走
   goCatchup() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?batch=1' + (this.data.seasonId ? '&seasonId=' + encodeURIComponent(this.data.seasonId) : '') }); },
   goDue() { wx.navigateTo({ url: '/pages/recurring/recurring?due=1' }); },
-  goAll() { this.data.seasonId = ''; this.setData({ q: '', f: Object.assign({}, EMPTY), timeKey: 'all' }); this.render(); },
+  goAll() { this.data.seasonId = ''; this.setData({ q: '', searchText: '', f: Object.assign({}, EMPTY), timeKey: 'all' }); this.render(); },
 
   pickScope() {
     const seasons = store.seasons.all();
@@ -274,7 +265,14 @@ Page({
     this.setData(patch);
   },
   noop() {},
-  fPickDir(e) { const dir = e.currentTarget.dataset.k; const f = Object.assign({}, this.data.f, { dir }); this.setData({ f }); },
+  fPickDir(e) {
+    const dir = e.currentTarget.dataset.k;
+    this.setData({ f: Object.assign({}, this.data.f, { dir, cats: [] }), filterCats: simpleCatsFor(dir) });
+  },
+  fPickCat(e) {
+    const key = e.currentTarget.dataset.k;
+    this.setData({ f: Object.assign({}, this.data.f, { cats: this.data.f.cats[0] === key ? [] : [key] }) });
+  },
   fToggleCat(e) {
     const k = e.currentTarget.dataset.k;
     const cats = this.data.f.cats.slice();
@@ -310,7 +308,7 @@ Page({
     const k = e.currentTarget.dataset.k;
     this.setData({ f: Object.assign({}, this.data.f, { [k]: !this.data.f[k] }) });
   },
-  fClear() { this.setData({ f: Object.assign({}, EMPTY), timeKey: 'all' }); },
+  fClear() { this.setData({ f: Object.assign({}, EMPTY), timeKey: 'all', filterCats: simpleCatsFor('all') }); },
   pickAcct(e) { this.setData({ f: Object.assign({}, this.data.f, { account: e.currentTarget.dataset.k }) }); },
   fApply() {
     const filter = this.data.f;

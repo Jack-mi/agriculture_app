@@ -107,11 +107,16 @@ function createCommands(db) {
     const allowedPlots = new Set(snapshot.seasons.filter(season => allowed.has(season.id)).map(season => season.plotId));
     if (filter.plotId) allowedPlots.add(filter.plotId);
     const costSeasons = cost => [...new Set(domain.ledgerOf(cost).flatMap(item => [item.seasonId, item.originSeasonId]).filter(Boolean))];
+    const costPlots = cost => [...new Set(domain.ledgerOf(cost).flatMap(item => [item.plotId, item.originPlotId]).filter(Boolean))];
     const checkTarget = (collection, id, allShares = false) => {
       const target = domain.collectionRecord(snapshot, collection, id);
       if (!target) auth.fail('SCOPE_VIOLATION');
       const ids = collection === 'costs' ? costSeasons(target) : collection === 'seasons' ? [target.id] : [target.seasonId, target.deletedWithSeason].filter(Boolean);
-      if (restricted && (!ids.length || (allShares ? ids.some(id => !allowed.has(id)) : !ids.some(id => allowed.has(id))))) auth.fail('SCOPE_VIOLATION');
+      const plots = collection === 'costs' ? costPlots(target) : [];
+      const byPlot = collection === 'costs' && target.allocationKind === 'plot' && filter.plotId;
+      const candidates = byPlot ? plots : ids;
+      const allowedIds = byPlot ? allowedPlots : allowed;
+      if (restricted && (!candidates.length || (allShares ? candidates.some(id => !allowedIds.has(id)) : !candidates.some(id => allowedIds.has(id))))) auth.fail('SCOPE_VIOLATION');
       return target;
     };
     for (const operation of operations) {
@@ -152,7 +157,9 @@ function createCommands(db) {
       }
       if (!restricted) continue;
       const ids = (value.allocationLedger || []).flatMap(item => [item.seasonId, item.originSeasonId]).concat(value.seasonId || payload.seasonId || []);
+      const plotIds = (value.allocationLedger || []).flatMap(item => [item.plotId, item.originPlotId]).concat(value.plotId || payload.plotId || [], value.plotIds || []);
       if (ids.some(id => id && !allowed.has(id)) || (value.plotId || payload.plotId) && !allowedPlots.has(value.plotId || payload.plotId)) auth.fail('SCOPE_VIOLATION');
+      if (plotIds.some(id => id && !allowedPlots.has(id))) auth.fail('SCOPE_VIOLATION');
       if (operation.commandType.startsWith('memory.')) {
         const prior = payload.memoryId && snapshot.memory.find(item => item.id === payload.memoryId);
         if (payload.memoryId && !prior) auth.fail('SCOPE_VIOLATION');
@@ -323,7 +330,7 @@ function createCommands(db) {
         const targets = canonicalOperations ? operationTargets(canonicalOperations) : record.actionType === 'configuration.apply' && !(record.expectedTargets || []).length ? [{ entityType: 'tags', entityId: 'tags' }] : record.expectedTargets || [];
         const primary = dedicated ? null : targets.find(target => !['tags', 'recurring'].includes(target.entityType));
         if (primary) {
-          const target = canonical ? operationTargets([{ commandType: command.commandType, payload }])[0] : { entityType: primary.entityType, entityId: payload[primary.entityType + 'Id'] || payload[primary.entityType === 'season' ? 'seasonId' : primary.entityType === 'memory' ? 'memoryId' : 'id'] || payload.id };
+          const target = canonical ? operationTargets([{ commandType: command.commandType, payload }])[0] : record.actionType === 'weather.set' ? { entityType: 'plot', entityId: payload.plotId } : { entityType: primary.entityType, entityId: payload[primary.entityType + 'Id'] || payload[primary.entityType === 'season' ? 'seasonId' : primary.entityType === 'memory' ? 'memoryId' : 'id'] || payload.id };
           if (target.entityType !== primary.entityType || target.entityId !== primary.entityId) auth.fail('target_mismatch');
         }
         if (record.actionType === 'log.create' && !canonical) {

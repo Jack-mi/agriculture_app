@@ -96,3 +96,15 @@ test('old generation deletion and upload failure cannot affect a new same-owner 
   assert.equal(deleted, 0);
   assert.equal(memory.guyuji_activity_status_v2_accountA, undefined);
 });
+
+test('启动性能事件保留原始启动标识和时间，不夹带其他业务字段', () => {
+  memory.guyuji_openid = 'performance-owner'; authenticate('performance-owner');
+  const at = Date.now() - 1000;
+  const performance = { native: {}, custom: {}, context: { platform: 'android', model: 'Pixel 8' } };
+  const id = activity.record('startup_perf', { eventId: 'sp_original', eventAt: at, status: 'complete', performance, source: 'system', note: '不应采集' });
+  const event = memory[activity.KEY + 'performance-owner'][0];
+  assert.equal(id, 'sp_original');
+  assert.equal(event.at, at);
+  assert.equal(event.performance.context.model, 'Pixel 8');
+  assert.equal(event.note, undefined);
+});

@@ -14,8 +14,7 @@ function selectedAllocations(cost, range) {
   return store.costs.allocOf(cost).filter(allocation => {
     if (filter.seasonId && allocation.seasonId !== filter.seasonId) return false;
     if (Array.isArray(filter.seasonIds) && !filter.seasonIds.includes(allocation.seasonId)) return false;
-    const season = store.seasons.get(allocation.seasonId);
-    return !filter.plotId || season && season.plotId === filter.plotId;
+    return !filter.plotId || store.costs.allocationPlotId(allocation) === filter.plotId;
   });
 }
 
@@ -43,8 +42,7 @@ function matches(cost, range) {
   if (filter.account && cost.account !== filter.account) return false;
   if (normalized.q) {
     const plots = store.costs.allocOf(cost).map(allocation => {
-      const season = store.seasons.get(allocation.seasonId);
-      const plot = season && store.plots.get(season.plotId);
+      const plot = store.plots.get(store.costs.allocationPlotId(allocation));
       return plot ? plot.name : '';
     });
     const text = [cost.cat, C.catOf(cost.cat).name, cost.sub, cost.note, cost.settlement && cost.settlement.party, cost.debt && cost.debt.party, cost.date].concat(plots).join(' ').toLowerCase();
@@ -65,9 +63,16 @@ function summary(range, records) {
     if (store.isDebtOpen(cost)) {
       const total = store.allocTotal(cost);
       const paid = Math.min(total, Math.max(0, store.businessDomain.paidCents(cost) / 100));
-      const selected = new Set(selectedAllocations(cost, range).map(item => item.seasonId));
+      const selectedSeasons = new Set(selectedAllocations(cost, range).map(item => item.seasonId));
+      const selectedPlots = new Set(selectedAllocations(cost, range).map(item => store.costs.allocationPlotId(item)));
       const filter = normalize(range).filter;
-      const remaining = store.businessDomain.remainingAllocations(cost).filter(item => !filter.seasonId && !filter.plotId && !Array.isArray(filter.seasonIds) || item.attributionState === 'active' && selected.has(item.seasonId)).reduce((sum, item) => sum + item.amountCents, 0);
+      const unscoped = !filter.seasonId && !filter.plotId && !Array.isArray(filter.seasonIds);
+      const remaining = store.businessDomain.remainingAllocations(cost).filter(item => {
+        if (unscoped) return true;
+        if (item.attributionState === 'unassigned') return false;
+        if (cost.allocationKind === 'plot') return selectedPlots.has(item.plotId);
+        return item.attributionState === 'active' && selectedSeasons.has(item.seasonId);
+      }).reduce((sum, item) => sum + item.amountCents, 0);
       result[store.isIncome(cost) ? 'receivable' : 'payable'] += remaining;
     }
   });
@@ -108,7 +113,7 @@ function snapshot(range) {
     pendingCommands: commands.map(entry => ({ commandId: entry.command.commandId, status: entry.status, error: entry.error || '' })).concat(legacy.map(entry => ({ col: entry.col, id: entry.id, op: entry.op, version: entry.version, status: 'local_pending_upload' }))),
     seasons: store.seasons.all().map(season => ({ id: season.id, plotId: season.plotId, status: season.status })),
     plots: store.plots.all().map(plot => ({ id: plot.id, name: plot.name })),
-    records: records.map(cost => ({ id: cost.id, date: cost.date, dir: store.dirOf(cost), cat: cost.cat, catName: C.catOf(cost.cat).name, sub: cost.sub || '', note: cost.note || '', account: cost.account || '', debt: cost.debt || null, settlement: store.businessDomain.settlementOf(cost), settlements: cost.settlements, legacyPaidCents: cost.legacyPaidCents, totalCents: store.businessDomain.totalCents(cost), allocationLedger: store.businessDomain.ledgerOf(cost), calc: cost.calc ? JSON.parse(JSON.stringify(cost.calc)) : null, businessVersion: store.businessDomain.version(cost), logId: cost.logId || '', attachments: (cost.attachments || []).map(attachment => ({ name: attachment.name || '', fileID: attachment.fileID || '' })), allocations: store.costs.allocOf(cost), total: store.allocTotal(cost), amount: amountFor(cost, normalized), updatedAt: cost.updatedAt || 0 }))
+    records: records.map(cost => ({ id: cost.id, date: cost.date, dir: store.dirOf(cost), cat: cost.cat, catName: C.catOf(cost.cat).name, sub: cost.sub || '', note: cost.note || '', account: cost.account || '', debt: cost.debt || null, settlement: store.businessDomain.settlementOf(cost), settlements: cost.settlements, legacyPaidCents: cost.legacyPaidCents, totalCents: store.businessDomain.totalCents(cost), allocationKind: cost.allocationKind, allocationLedger: store.businessDomain.ledgerOf(cost), calc: cost.calc ? JSON.parse(JSON.stringify(cost.calc)) : null, businessVersion: store.businessDomain.version(cost), logId: cost.logId || '', attachments: (cost.attachments || []).map(attachment => ({ name: attachment.name || '', fileID: attachment.fileID || '' })), allocations: store.costs.allocOf(cost), total: store.allocTotal(cost), amount: amountFor(cost, normalized), updatedAt: cost.updatedAt || 0 }))
   };
 }
 

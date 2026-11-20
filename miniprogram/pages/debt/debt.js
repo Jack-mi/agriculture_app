@@ -5,11 +5,13 @@ const C = require('../../utils/const.js');
 const U = require('../../utils/util.js');
 const ledgerRange = require('../../utils/ledger-range.js');
 const domain = require('../../utils/business-domain.js');
+const auth = require('../../utils/auth.js');
+const sample = require('../../utils/guest-sample.js');
 
 const METHODS = ['微信', '现金', '银行转账'];
 
 Page({
-  data: { tabs: [{ k: 'in', n: '还没收到' }, { k: 'out', n: '还没付' }], tab: 'in', sum: {}, open: [], closed: [], sheet: '', detail: null, methods: METHODS, acctList: [], settle: { amount: '', date: '', method: '微信', account: '' } },
+  data: { tabs: [{ k: 'in', n: '还没收到' }, { k: 'out', n: '还没付' }], tab: 'in', sum: {}, open: [], closed: [], sheet: '', detail: null, methods: METHODS, acctList: [], settle: { amount: '', date: '', method: '微信', account: '' }, sample },
 
   onLoad(q) {
     if (q && ['in', 'out'].includes(q.dir)) this.setData({ tab: q.dir });
@@ -20,6 +22,7 @@ Page({
   remainingInScope(cost) {
     if (!this.range) return domain.remainingCents(cost) / 100;
     const filter = this.range.filter;
+    if (cost.allocationKind === 'plot') return domain.remainingAllocations(cost).filter(allocation => allocation.attributionState !== 'unassigned' && (!filter.seasonId || allocation.seasonId === filter.seasonId) && (!filter.seasonIds || filter.seasonIds.includes(allocation.seasonId)) && (!filter.plotId || allocation.plotId === filter.plotId)).reduce((sum, allocation) => sum + allocation.amountCents, 0) / 100;
     return domain.remainingAllocations(cost).filter(allocation => allocation.attributionState === 'active' && (!filter.seasonId || allocation.seasonId === filter.seasonId) && (!filter.seasonIds || filter.seasonIds.includes(allocation.seasonId)) && (!filter.plotId || (store.seasons.get(allocation.seasonId) || {}).plotId === filter.plotId)).reduce((sum, allocation) => sum + allocation.amountCents, 0) / 100;
   },
 
@@ -41,7 +44,8 @@ Page({
         dirName: this.data.tab === 'in' ? '应收' : '应付'
       },
       open: rows.filter(r => !r.settled),
-      closed: rows.filter(r => r.settled)
+      closed: rows.filter(r => r.settled),
+      guest: !auth.isAuthenticated()
     });
   },
 

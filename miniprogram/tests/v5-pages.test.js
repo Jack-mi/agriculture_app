@@ -70,26 +70,150 @@ function cost(overrides = {}) {
   return store.costs.get(payload.id);
 }
 
-test('v5 keeps all 27 native routes, four tabs and six tool order', () => {
+test('v5 keeps finance routes while the ledger exposes only core farmer tasks', () => {
   const app = require('../app.json');
   assert.equal(app.pages.length, 27);
-  assert.deepEqual(app.tabBar.list.map(item => item.text), ['今天', '账本', '地块', '我的']);
+  assert.deepEqual(app.tabBar.list.map(item => item.text), ['今天', '地块', '账本', '我的']);
+  for (const name of ['report', 'debt', 'stock', 'budget', 'funds', 'balance', 'recurring']) assert.ok(app.pages.includes(`pages/${name}/${name}`));
   const source = fs.readFileSync(path.join(__dirname, '../pages/ledger/ledger.wxml'), 'utf8');
-  const order = ['goReport', 'goDebt', 'goStock', 'goBudget', 'goFunds', 'goBalance'].map(handler => source.indexOf('bindtap="' + handler + '"'));
-  assert.ok(order.every((position, index) => position >= 0 && (!index || position > order[index - 1])));
+  assert.match(source, /id="ledger-report"/);
+  assert.match(source, /id="ledger-debt"/);
+  assert.doesNotMatch(source, /id="ledger-(?:stock|budget|funds|balance)"|class="reccard"/);
+  assert.doesNotMatch(source, /农资与粮食/);
+  assert.doesNotMatch(source, /范围内原账计一次|细分（可多选）|金额区间|只看带附件|只看关联记事/);
+  assert.match(source, /bindtap="askLedger"/);
+  assert.match(source, /bindconfirm="onSearch"/);
+  assert.match(source, /class="srch-submit" bindtap="onSearch">搜索/);
 });
 
-test('一分钱三季分摊保留零份额合法归属和完整编辑预填', async () => {
+test('plots opens the shared inventory while the ledger keeps only money tools', () => {
+  seed();
+  const plotsSource = fs.readFileSync(path.join(__dirname, '../pages/plots/plots.wxml'), 'utf8');
+  assert.match(plotsSource, /class="card stock-entry" bindtap="goStock"/);
+  assert.match(plotsSource, /农资与粮食/);
+  assert.match(plotsSource, /查看全部库存和出入库记录/);
+  const plots = page('plots');
+  plots.goStock();
+  assert.equal(state.routes.at(-1).url, '/pages/stock/stock');
+});
+
+test('ledger search runs only on confirmation and simple filters stay relevant', () => {
+  seed();
+  cost();
+  const ledger = page('ledger');
+  ledger.onQ(event({}, '卖粮'));
+  assert.equal(ledger.data.q, '');
+  ledger.onSearch();
+  assert.equal(ledger.data.q, '卖粮');
+  assert.equal(ledger.data.total.count, 1);
+  ledger.onQ(event({}, '不存在的账'));
+  assert.equal(ledger.data.q, '卖粮');
+  assert.equal(ledger.data.total.count, 1);
+  ledger.onSearch();
+  assert.equal(ledger.data.total.count, 0);
+  ledger.fPickDir(event({ k: 'out' }));
+  assert.equal(JSON.stringify(ledger.data.filterCats.map(item => item.key)), JSON.stringify(['agri', 'mach', 'labor']));
+  ledger.fPickCat(event({ k: 'agri' }));
+  assert.equal(JSON.stringify(ledger.data.f.cats), JSON.stringify(['agri']));
+  ledger.fPickCat(event({ k: 'mach' }));
+  assert.equal(JSON.stringify(ledger.data.f.cats), JSON.stringify(['mach']));
+  ledger.fPickDir(event({ k: 'in' }));
+  assert.equal(JSON.stringify(ledger.data.f.cats), JSON.stringify([]));
+  assert.equal(JSON.stringify(ledger.data.filterCats.map(item => item.key)), JSON.stringify(['grain', 'subsidy']));
+});
+
+test('一分钱三块地分摊保留零份额合法归属和完整编辑预填', async () => {
   seed();
   store.plots.save({ id: 'p3', name: '第三块', area: 12 });
   store.seasons.save({ id: 's3', plotId: 'p3', crop: 'wheat', sowDate: '2026-01-01' });
   const editor = page('cost-edit', { seasonId: 's1' });
-  editor.setData({ amountExpr: '0.01', picked: ['s1', 's2', 's3'], split: 'even', settlementState: 'unknown' });
+  editor.setData({ amountExpr: '0.01', picked: ['p1', 'p2', 'p3'], split: 'even', settlementState: 'unknown' });
   editor.recalc();
   await editor.save(false);
   const saved = store.costs.all()[0];
   assert.deepEqual(saved.allocationLedger.map(item => item.amountCents), [0, 0, 1]);
-  assert.deepEqual(saved.allocationLedger.map(item => item.seasonId), ['s1', 's2', 's3']);
+  assert.deepEqual(saved.allocationLedger.map(item => item.plotId), ['p1', 'p2', 'p3']);
+});
+
+test('未开季地块也能记支出并保留地块归属', async () => {
+  seed();
+  store.plots.save({ id: 'p3', name: '新地块', area: 12 });
+  const editor = page('cost-edit');
+  editor.setData({ amountExpr: '100', picked: ['p3'], settlementState: 'unknown' });
+  editor.recalc();
+  await editor.save(false);
+  const saved = store.costs.all()[0];
+  assert.equal(saved.allocationKind, 'plot');
+  assert.equal(saved.allocationLedger[0].plotId, 'p3');
+  assert.equal(saved.allocationLedger[0].seasonId, null);
+  assert.equal(saved.totalCents, 10000, state.messages.join(' / '));
+});
+
+test('收支切换时重置为对应地块或种植季，不混用编号', () => {
+  seed();
+  const editor = page('cost-edit');
+  editor.setData({ picked: ['p1', 'p2'] });
+  editor.pickDir(event({ k: 'in' }));
+  assert.equal(JSON.stringify(editor.data.picked), JSON.stringify(['s1']));
+  editor.pickDir(event({ k: 'out' }));
+  assert.equal(JSON.stringify(editor.data.picked), JSON.stringify(['p1']));
+});
+
+test('同一地块多季旧账只改备注时保留原始分季明细', async () => {
+  seed();
+  store.seasons.save({ id: 's1-old', plotId: 'p1', crop: 'wheat', sowDate: '2025-01-01', status: 'done', harvestDate: '2025-06-01' });
+  const original = [{ seasonId: 's1-old', originSeasonId: 's1-old', amountCents: 4000, attributionState: 'active' }, { seasonId: 's1', originSeasonId: 's1', amountCents: 6000, attributionState: 'active' }];
+  store.executeBusiness('cost.create', { id: 'legacy-same-plot', dir: 'out', date: '2026-11-05', category: 'mach', subtypeName: '飞防', totalCents: 10000, allocationLedger: original, settlement: { state: 'unknown' } });
+  store.executeBusiness('cost.create', { id: 'legacy-one', dir: 'out', date: '2026-11-05', category: 'agri', subtypeName: '化肥', totalCents: 9000, allocationLedger: [{ seasonId: 's2', originSeasonId: 's2', amountCents: 9000, attributionState: 'active' }], settlement: { state: 'unknown' } });
+  store.executeBusiness('cost.create', { id: 'legacy-cross', dir: 'out', date: '2026-11-05', category: 'mach', subtypeName: '飞防', totalCents: 9000, allocationLedger: [{ seasonId: 's1', originSeasonId: 's1', amountCents: 3000, attributionState: 'active' }, { seasonId: 's2', originSeasonId: 's2', amountCents: 6000, attributionState: 'active' }], settlement: { state: 'unknown' } });
+  const selected = editor => editor.data.allocView.filter(item => item.on).map(item => item.id).sort();
+  const one = page('cost-edit', { id: 'legacy-one' });
+  assert.deepEqual(one.data.picked, ['s2']);
+  assert.deepEqual(selected(one), ['s2']);
+  assert.equal(one.data.headLabel, '西地 · 玉米');
+  const cross = page('cost-edit', { id: 'legacy-cross' });
+  assert.deepEqual(cross.data.picked, ['s1', 's2']);
+  assert.deepEqual(selected(cross), ['s1', 's2']);
+  assert.equal(cross.data.headLabel, '2 个种植季');
+  const editor = page('cost-edit', { id: 'legacy-same-plot' });
+  assert.deepEqual(editor.data.picked, ['s1-old', 's1']);
+  assert.equal(editor.data.manual['s1-old'], '40');
+  assert.equal(editor.data.manual.s1, '60');
+  assert.deepEqual(selected(editor), ['s1', 's1-old']);
+  assert.equal(editor.data.headLabel, '2 个种植季');
+  editor.setData({ note: '只更正备注' });
+  await editor.save(false);
+  assert.deepEqual(store.costs.get('legacy-same-plot').allocationLedger, original);
+  assert.equal(store.costs.get('legacy-same-plot').note, '只更正备注');
+  const dated = page('cost-edit', { id: 'legacy-same-plot' });
+  state.messages.length = 0;
+  dated.onDate({ detail: { value: '2026-11-04' } });
+  await dated.save(false);
+  const saved = store.costs.get('legacy-same-plot');
+  assert.equal(saved.date, '2026-11-04');
+  assert.deepEqual(saved.allocationLedger.map(item => [item.seasonId, item.amountCents]), [['s1-old', 4000], ['s1', 6000]]);
+  assert.equal(state.messages.at(-1), '记好了');
+});
+
+test('跨种植季新建保留每季金额，模式切换不丢各地选择', async () => {
+  seed();
+  store.seasons.save({ id: 's1-old', plotId: 'p1', crop: 'wheat', sowDate: '2025-01-01', status: 'done', harvestDate: '2025-06-01' });
+  const editor = page('cost-edit');
+  const initialPicked = editor.data.picked.slice();
+  editor.switchAllocationMode(event({ k: 'season' }));
+  assert.equal(JSON.stringify(editor.data.picked.slice().sort()), JSON.stringify(['s1', 's2']));
+  editor.setData({ picked: ['s1-old', 's1'], split: 'manual', manual: { 's1-old': '40', s1: '60' }, amountExpr: '100', settlementState: 'unknown' });
+  editor.recalc();
+  await editor.save(false);
+  const saved = store.costs.all()[0];
+  assert.equal(saved.allocationKind, 'season');
+  assert.deepEqual(saved.allocationLedger.map(item => [item.seasonId, item.amountCents]), [['s1-old', 4000], ['s1', 6000]]);
+  const detail = page('cost-detail', { id: saved.id });
+  detail.render();
+  assert.equal(detail.data.c.plotMode, false);
+  assert.equal(detail.data.allocs.length, 2);
+  editor.switchAllocationMode(event({ k: 'plot' }));
+  assert.equal(JSON.stringify(editor.data.picked), JSON.stringify(initialPicked));
 });
 
 test('共用账被删季份额保留，原账仍可更正备注和当前季金额', async () => {
@@ -266,6 +390,20 @@ test('cancel settlement editor restores entered values without changing original
   editor.openDebt(); editor.setData({ party: '误填', settlementState: 'paid' }); editor.closeSheet();
   assert.equal(editor.data.party, '原买方'); assert.equal(editor.data.settlementState, 'unpaid');
 });
+test('附件选择失败保留已填内容，用户取消不重复提示', () => {
+  seed();
+  const editor = page('cost-edit', { seasonId: 's1' });
+  editor.setData({ note: '已填备注', amountExpr: '12' });
+  wx.chooseMedia = options => options.fail({ errMsg: 'chooseMedia:fail auth deny' });
+  editor.addAtt();
+  assert.equal(editor.data.note, '已填备注');
+  assert.equal(editor.data.amountExpr, '12');
+  assert.equal(state.messages.at(-1), '图片未选中，请重试');
+  const count = state.messages.length;
+  wx.chooseMedia = options => options.fail({ errMsg: 'chooseMedia:fail cancel' });
+  editor.addAtt();
+  assert.equal(state.messages.length, count);
+});
 test('catchup opens the first missing date and preserves each date draft when date picker changes', () => {
   seed();
   store.seasons.save({ id: 's1', sowDate: '2026-11-01' });
@@ -349,7 +487,7 @@ test('catchup manual and even splits survive unload and save the original cents'
   for (const split of ['manual', 'even']) {
     seed();store.seasons.save({id:'s1',sowDate:'2026-11-05'});
     const query={seasonId:'s1',batch:'1'},editor=page('cost-edit',query);
-    editor.setData({amountExpr:'100',picked:['s1','s2'],split,manual:{s1:'90',s2:'10'},settlementState:'unknown'});
+    editor.setData({amountExpr:'100',picked:['p1','p2'],split,manual:{p1:'90',p2:'10'},settlementState:'unknown'});
     editor.recalc();editor.onUnload();
     const restored=page('cost-edit',query);
     assert.equal(restored.data.split,split);
@@ -360,11 +498,11 @@ test('catchup manual and even splits survive unload and save the original cents'
 test('catchup split mode stays with its own date when switching between manual and even', () => {
   seed();store.seasons.save({id:'s1',sowDate:'2026-11-04'});
   const query={seasonId:'s1',batch:'1'},editor=page('cost-edit',query);
-  editor.setData({amountExpr:'100',picked:['s1','s2'],split:'manual',manual:{s1:'90',s2:'10'}});editor.recalc();
+  editor.setData({amountExpr:'100',picked:['p1','p2'],split:'manual',manual:{p1:'90',p2:'10'}});editor.recalc();
   editor.batchNext();editor.setData({amountExpr:'100',split:'even'});editor.recalc();editor.onUnload();
   const restored=page('cost-edit',query);
   assert.equal(restored.data.split,'even');
-  restored.batchPrev();assert.equal(restored.data.split,'manual');assert.deepEqual(restored.data.manual,{s1:'90',s2:'10'});
+  restored.batchPrev();assert.equal(restored.data.split,'manual');assert.deepEqual(restored.data.manual,{p1:'90',p2:'10'});
   restored.batchNext();assert.equal(restored.data.split,'even');
 });
 test('catchup explicitly chosen recorded-day draft survives restart and another day save without duplicate writes', async () => {
@@ -756,10 +894,12 @@ test('ledger result resizing clamps the captured position after rendering, not t
   };
   ledger.onScroll({ detail: { scrollTop: 750 } });
   ledger.onQ({ detail: { value: '没有这笔账' } });
+  ledger.onSearch();
   assert.equal(ledger.data.scrollTop, 444.09375);
   assert.equal(ledger._scrollTop, 444.09375);
   contentHeight = 1500;
   ledger.onQ({ detail: { value: '' } });
+  ledger.onSearch();
   assert.equal(ledger.data.scrollTop, 444.09375);
   ledger.onScroll({ detail: { scrollTop: 250 } });
   ledger.setView(event({ v: 'week' }));

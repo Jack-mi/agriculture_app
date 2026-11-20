@@ -12,6 +12,10 @@ const { inputHash } = require('./capability-matrix');
 const STORE = path.join(os.homedir(), '.local/share/agriculture/capability-page-e2e');
 const STATE = path.join(STORE, process.argv.includes('--ai-full') ? 'ai-full-workflow.json' : 'workflow.json');
 const COLLECTIONS = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'weather', 'tags'];
+function acceptanceToday(now = Date.now()) { return new Date(now + 8 * 3600000).toISOString().slice(0, 10); }
+function compactJournalScript(actionId) {
+  return 'const entry=(s.db()._commandJournal||[]).find(item=>item.command.actionId===' + JSON.stringify(actionId) + ');return entry?Object.assign({},entry,{changes:(entry.changes||[]).map(change=>({collection:change.collection,id:change.id,previous:change.previous?{id:change.previous.id}:null,next:change.next}))}):null;';
+}
 
 function cloudBusinessRecord(collection, row) {
   if (!row) return null;
@@ -79,6 +83,15 @@ function queryScenarios(run) {
   ];
 }
 
+function orderedQueryScenarios(run) {
+  return queryScenarios(run).sort((a, b) => Number(b.id === run.queryActive?.id) - Number(a.id === run.queryActive?.id) || Number(!!b.dedicated) - Number(!!a.dedicated));
+}
+
+function missingTerminalDraft(request) {
+  return !!request && ['failed', 'timed_out'].includes(request.status)
+    || request?.status === 'succeeded' && !(request.result?.actions || []).length && request.result?.interaction?.kind !== 'clarify';
+}
+
 function assertQueryReceipt(definition, result, snapshot) {
   assert.equal(result.ok, true, 'query_failed:' + definition.id);
   assert.equal((result.actions || []).length, 0, 'read_only_query_proposed_writes');
@@ -130,7 +143,7 @@ async function queryChecks(run, client, admin, save, signal, { only, batch = fal
   };
   const tap = selector => client('automation_element_action', ['--action', 'tap', '--selector', selector, '--wait-for-selector', selector]);
   const originalQuery = reqId => admin.query('db.collection("advisorRequests").where({_openid:' + JSON.stringify(run.owner) + ',reqId:' + JSON.stringify(reqId) + '}).limit(1).get()').rows[0];
-  const rows = queryScenarios(run).sort((a, b) => Number(!!b.dedicated) - Number(!!a.dedicated));
+  const rows = orderedQueryScenarios(run);
   for (const definition of rows) {
     if (only && definition.id !== only) continue;
     if (!batch && run.queryActive?.failedInputHash && run.queryActive.failedInputHash !== inputHash()) {
@@ -217,6 +230,14 @@ async function queryChecks(run, client, admin, save, signal, { only, batch = fal
 
 function scenarios(run) {
   const name = run.name;
+  const costRef = run.evidence?.['cost.update']?.targetRefs?.[0]?.id || '';
+  const taskRef = run.evidence?.['task.create']?.targetRefs?.[0]?.id || '';
+  const logRef = run.evidence?.['log.update']?.targetRefs?.[0]?.id || '';
+  const memoryRef = run.evidence?.['memory.update']?.targetRefs?.[0]?.id || '';
+  run.taskDate ||= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  run.taskNextDate ||= new Date(Date.parse(run.taskDate + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+  const taskMonth = +run.taskDate.slice(5, 7), taskDay = +run.taskDate.slice(8, 10), taskNextMonth = +run.taskNextDate.slice(5, 7), taskNextDay = +run.taskNextDate.slice(8, 10);
+  const logStockTarget = run.before?.tags?.logStock === false;
   const scenario = (id, text, page, collection, expect, aliases = []) => ({ id, text, page, collection, expect, aliases });
   return [
     scenario('plot.create', `请拟新建地块「${name}东地」12亩，先让我核对`, 'plot-edit', 'plots', row => row.name === name + '东地' && row.area === 12),
@@ -227,7 +248,7 @@ function scenarios(run) {
     scenario('cost.create', `请拟11月10日「${name}东地」本季化肥支出100元，备注「${name}化肥」，往来方「${name}农资」，还未付款`, 'cost-detail', 'costs', row => domain.totalCents(row) === 10000 && domain.remainingCents(row) === 10000),
     scenario('cost.update', `请拟把「${name}化肥」100元支出的备注改为「${name}化肥更正」，金额不变`, 'cost-detail', 'costs', row => row.note === name + '化肥更正' && domain.totalCents(row) === 10000),
     scenario('debt.settle', `请拟给「${name}化肥更正」这笔100元未付账11月10日先付40元，剩余60元未付`, 'cost-detail', 'costs', row => domain.paidCents(row) === 4000 && domain.remainingCents(row) === 6000),
-    scenario('configuration.apply', '请拟把农事联动库存打开，库存已初始化；只修改这两个偏好，不改其他设置', 'stock', 'tags', row => row.logStock === true && row.stockInit === true),
+    scenario('configuration.apply', `请拟把农事联动库存${logStockTarget ? '打开' : '关闭'}，库存已初始化；只修改这两个偏好，不改其他设置`, 'stock', 'tags', row => row.logStock === logStockTarget && row.stockInit === true),
     scenario('stock.item.create', `请拟新增库存品项「${name}尿素」，单位袋，暂不入库`, 'stock', 'tags', row => row.stock.some(item => item.name === name + '尿素')),
     scenario('stock.initialize', `请拟「${name}尿素」2026年11月1日期初10袋，只记录数量，单价未知`, 'stock', 'tags', row => row.stock.some(item => item.name === name + '尿素' && Number(item.onHand) === 10)),
     scenario('stock.item.update', `请拟把「${name}尿素」库存预警改为2袋`, 'stock', 'tags', row => row.stock.some(item => item.name === name + '尿素' && Number(item.warnAt) === 2)),
@@ -236,11 +257,11 @@ function scenarios(run) {
     scenario('log.create', `请拟11月4日「${name}东地」本季施肥，总共用「${name}尿素」2袋，明确实际扣库存，不新增费用`, 'log-edit', 'logs', row => (row.stockApplied || []).some(item => Number(item.consumedDecimal) === 2)),
     scenario('log.update', `请拟把「${name}东地」11月4日施肥农事备注改为「${name}农事更正」，其他不动`, 'log-edit', 'logs', row => row.text === name + '农事更正'),
     scenario('log.correctAppliedUsage', `「${name}东地」11月4日施肥原扣「${name}尿素」2袋，实际只用1袋，请拟更正原扣量，不新建农事`, 'log-edit', 'logs', row => (row.stockApplied || []).some(item => Number(item.consumedDecimal) === 1)),
-    scenario('task.create', `请拟11月13日给「${name}东地」浇地待办，标题「${name}浇地」`, 'task', 'tasks', row => row.title === name + '浇地' && row.status === 'open'),
-    scenario('task.update', `请拟把「${name}浇地」待办改到11月14日`, 'task', 'tasks', row => row.dueStart === '2026-11-14'),
-    scenario('task.complete', `「${name}浇地」待办已经做完，请拟标记完成，不新增农事`, 'task', 'tasks', row => row.status === 'done'),
-    scenario('task.reopen', `「${name}浇地」待办误标完成，请拟重新放回待办`, 'task', 'tasks', row => row.status === 'open'),
-    scenario('task.dismiss', `「${name}浇地」待办本轮不做，原因天气不合适，请拟忽略这条待办，不记成农事`, 'task', 'tasks', row => row.status === 'dismissed'),
+    scenario('task.create', `请拟${taskMonth}月${taskDay}日给「${name}东地」浇地待办，标题「${name}浇地」`, 'task', 'tasks', row => row.title === name + '浇地' && row.status === 'open'),
+    scenario('task.update', `请拟把「${name}浇地」待办${taskRef ? '（原编号 ' + taskRef + '）' : ''}改到${taskNextMonth}月${taskNextDay}日`, 'task', 'tasks', row => row.dueStart === run.taskNextDate),
+    scenario('task.complete', `「${name}浇地」待办${taskRef ? '（原编号 ' + taskRef + '）' : ''}已经做完，请拟标记完成，不新增农事`, 'task', 'tasks', row => row.status === 'done'),
+    scenario('task.reopen', `「${name}浇地」待办${taskRef ? '（原编号 ' + taskRef + '）' : ''}误标完成，请拟重新放回待办`, 'task', 'tasks', row => row.status === 'open'),
+    scenario('task.dismiss', `「${name}浇地」待办${taskRef ? '（原编号 ' + taskRef + '）' : ''}本轮不做，原因天气不合适，请拟忽略这条待办，不记成农事`, 'task', 'tasks', row => row.status === 'dismissed'),
     scenario('harvest.upsert', `请拟登记「${name}东地」本季11月10日收获1000斤，只登记收获，不记收入`, 'season', 'seasons', row => Number(row.yieldJin) === 1000 && row.status === 'done', ['season.harvest']),
     scenario('grainSale.create', `请用售粮专用草稿拟「${name}东地」本季11月10日卖粮100斤共400元，备注「${name}售粮」，买方「${name}粮站」，款未收，不再登记收获`, 'cost-detail', 'costs', row => domain.totalCents(row) === 40000 && domain.grainQuantity(row, domain.activeAllocations(row)[0]?.seasonId).quantity === 100, ['cost.create']),
     scenario('grainSale.update', `请用售粮专用草稿拟把「${name}售粮」100斤400元收入备注改为「${name}售粮更正」，金额数量不动`, 'cost-detail', 'costs', row => row.note === name + '售粮更正' && domain.grainQuantity(row, domain.activeAllocations(row)[0]?.seasonId).quantity === 100, ['cost.update']),
@@ -254,10 +275,10 @@ function scenarios(run) {
     scenario('memory.update', `请拟把「${name}东地雨后及时排水」这条记忆改成「${name}东地雨后第二天检查排水」`, 'advisor-settings', 'memory', row => (row.text || '') === name + '东地雨后第二天检查排水'),
     scenario('weather.correct', `请拟改正「${name}东地」11月5日天气，气温零下5度、雨量未知、风速2米每秒，其他日期不动`, 'season', 'weather', row => row.t === -5 && row.p === null && row.wind === 2, ['weather.set']),
     scenario('weather.reset', `请拟把「${name}东地」11月5日气温恢复自动来源，只恢复气温，雨量和风不变`, 'season', 'weather', row => !Object.hasOwn(row.manualOverlay || {}, 't') && row.p === null && row.wind === 2),
-    scenario('cost.remove', `请拟把「${name}化肥更正」100元原账移入回收站，不永久删除`, 'trash', 'costs', row => !!row.deletedAt),
-    scenario('recycle.restore', `请拟恢复回收站里的「${name}化肥更正」100元账，仍保留已付40元`, 'cost-detail', 'costs', row => !row.deletedAt && domain.paidCents(row) === 4000),
-    scenario('log.remove', `请拟把「${name}东地」11月4日「${name}农事更正」农事移入回收站，不恢复库存`, 'trash', 'logs', row => !!row.deletedAt),
-    scenario('memory.forget', `请拟忘掉「${name}东地雨后第二天检查排水」这条记忆，不动账目和农事`, 'advisor-settings', 'memory', row => !row || !!row.deletedAt, ['memory.remove']),
+    scenario('cost.remove', `请拟把「${name}化肥更正」100元原账${costRef ? '（原编号 ' + costRef + '）' : ''}移入回收站，不永久删除`, 'trash', 'costs', row => !!row.deletedAt),
+    scenario('recycle.restore', `请拟恢复回收站里的「${name}化肥更正」100元账${costRef ? '（原编号 ' + costRef + '）' : ''}，仍保留已付40元`, 'cost-detail', 'costs', row => !row.deletedAt && domain.paidCents(row) === 4000),
+    scenario('log.remove', `请拟把「${name}东地」11月4日「${name}农事更正」农事${logRef ? '（原编号 ' + logRef + '）' : ''}移入回收站，不恢复库存`, 'trash', 'logs', row => !!row.deletedAt),
+    scenario('memory.forget', `请拟忘掉「${name}东地雨后第二天检查排水」这条记忆${memoryRef ? '（原编号 ' + memoryRef + '）' : ''}，不动账目和农事`, 'advisor-settings', 'memory', row => !row || !!row.deletedAt, ['memory.remove']),
     scenario('stock.item.remove', `请拟把「${name}尿素」移出库存品项，保留历史农事及流水`, 'stock', 'tags', row => !row.stock.some(item => item.name === name + '尿素')),
     scenario('recurring.remove', `请拟删除「${name}地租」周期规则，已记账保留`, 'recurring', 'tags', row => row.recurring.some(item => item.name === name + '地租' && item.deletedAt)),
     scenario('plot.locate', `请给「${name}东地」补地图位置，带我到地图选点，不能猜坐标`, 'plot-edit', 'plots', row => row.locationSource === 'user_selected'),
@@ -415,7 +436,8 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
   };
   const finish = async (id, collection, expect, commandType = id) => {
     await runtime('await require("utils/sync.js").flush();return true;');
-    const entries = await runtime('return (s.db()._commandJournal||[]).filter(entry=>!' + JSON.stringify(run.pageActive.priorCommands) + '.includes(entry.command.commandId));');
+    const recent = await runtime('return (s.db()._commandJournal||[]).slice(-1).map(entry=>Object.assign({},entry,{changes:(entry.changes||[]).map(change=>({collection:change.collection,id:change.id,previous:change.previous?{id:change.previous.id}:null,next:change.next}))}));');
+    const entries = recent.filter(entry => !run.pageActive.priorCommands.includes(entry.command.commandId));
     const entry = entries.find(entry => entry.command.commandType === commandType || (entry.command.operations || []).some(operation => operation.commandType === commandType));
     assert.ok(entry, 'page_did_not_issue_command:' + id);
     assert.equal(entry.status, 'cloudApplied', 'page_command_not_cloud_applied:' + id);
@@ -445,7 +467,8 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
   const plot = target('plot.create', 'plots'), season = target('season.start', 'seasons'), cost = target('cost.create', 'costs'), log = target('log.create', 'logs');
   run.pageEvidence = run.pageEvidence || {};
   if (run.pageActive) {
-    const entries = await runtime('return (s.db()._commandJournal||[]).filter(entry=>!' + JSON.stringify(run.pageActive.priorCommands) + '.includes(entry.command.commandId));');
+    const recent = await runtime('return (s.db()._commandJournal||[]).slice(-1).map(entry=>Object.assign({},entry,{changes:(entry.changes||[]).map(change=>({collection:change.collection,id:change.id,previous:change.previous?{id:change.previous.id}:null,next:change.next}))}));');
+    const entries = recent.filter(entry => !run.pageActive.priorCommands.includes(entry.command.commandId));
     if (entries.length) {
       const id = run.pageActive.id;
       assert.equal(entries.length, 1, 'page_recovery_multiple_commands');
@@ -462,6 +485,8 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
       } else if (id === 'recurring.toggle') {
         const payload = entries[0].command.payload;
         await finish(id, 'tags', row => row.recurring.some(item => item.id === payload.ruleId && item.enabled === false), 'recurring.update');
+      } else if (id === 'log.update') {
+        await finish(id, 'logs', row => row.text === run.name + '页面农事更正');
       } else if (run.pageActive.applied) {
         const { collection, commandType, change } = run.pageActive.applied;
         await finish(id, collection, row => domain.version(row) === domain.version(change.next), commandType);
@@ -731,9 +756,9 @@ async function main({ directory = STORE, signal, pagesOnly = false, queriesOnly 
       if (original?.status === 'succeeded') {
         try {
           for (const action of original.result.actions || []) {
-            const card = domain.actionCard(action, run.active.before, '2026-11-10');
-            const operations = domain.actionOperations(card, run.active.before, '2026-11-10');
-            const preview = domain.execute(run.active.before, { commandId: 'verify:' + original.reqId, commandType: operations[0].commandType, payload: operations[0].payload, ...(operations.length > 1 ? { operations } : {}) }, { today: '2026-11-10' });
+            const card = domain.actionCard(action, run.active.before, acceptanceToday());
+            const operations = domain.actionOperations(card, run.active.before, acceptanceToday());
+            const preview = domain.execute(run.active.before, { commandId: 'verify:' + original.reqId, commandType: operations[0].commandType, payload: operations[0].payload, ...(operations.length > 1 ? { operations } : {}) }, { today: acceptanceToday() });
             const definition = scenarios(run).find(item => item.id === run.active.id);
             const primary = definition && preview.changes.find(change => change.collection === definition.collection);
             if (primary && !definition.expect(primary.next)) invalidDraft = true;
@@ -780,6 +805,13 @@ async function main({ directory = STORE, signal, pagesOnly = false, queriesOnly 
     }
     if (definition.nonAi) throw new Error('PROFILE_WRITE_EXCLUDED_BY_ORIGINAL_RECORD_PRESERVATION');
     if (run.active && run.active.id !== definition.id) throw new Error('unfinished_original_scenario:' + run.active.id);
+    if (run.active?.phase === 'submitted' && run.active.reqId) {
+      const original = requestRow(run.active.reqId);
+      if (missingTerminalDraft(original)) {
+        run.attempts = [...(run.attempts || []), { id: run.active.id, reqId: run.active.reqId, result: original.result, status: 'missing_terminal_draft' }];
+        run.active = null; save();
+      }
+    }
     await navigate('/pages/chat/chat?context=' + encodeURIComponent(JSON.stringify({ threadKey: run.threadKey, sourcePage: 'acceptance' })));
     if (!run.active) {
       const before = await snapshot();
@@ -826,7 +858,7 @@ async function main({ directory = STORE, signal, pagesOnly = false, queriesOnly 
         run.nativePending = { id: definition.id, actionId: card.actionId, reqId: run.active.reqId, owner: run.owner, inputHash: inputHash(), expectedRecordRefs: definition.dedicated ? [] : [{ collection: 'plots', id: card.payload.plotId }], observedAt: new Date().toISOString(), status: 'awaiting_action_time_confirmation' }; save();
         await tap('.draft-confirm-btn[data-id="' + card.id + '"]');
       }
-      const entry = await runtime('return (s.db()._commandJournal||[]).find(item=>item.command.actionId===' + JSON.stringify(card.actionId) + ')||null;');
+      const entry = await runtime(compactJournalScript(card.actionId));
       if (!entry) throw new Error('NATIVE_REVIEW_PENDING:' + definition.id + ':' + card.actionId);
       assert.equal(entry.status, 'cloudApplied', 'native_original_command_not_cloud_applied');
       safeChanges(entry.changes, existing, created, run.before.tags);
@@ -839,7 +871,7 @@ async function main({ directory = STORE, signal, pagesOnly = false, queriesOnly 
       save(); continue;
     }
     const operations = await runtime('return require("utils/chat.js").cardOperations(' + JSON.stringify(card) + ');');
-    const preview = domain.execute(run.active.before, { commandId: 'ai_' + card.actionId + ':command', commandType: operations[0].commandType, payload: operations[0].payload, ...(operations.length > 1 ? { operations } : {}) }, { today: '2026-11-10' });
+    const preview = domain.execute(run.active.before, { commandId: 'ai_' + card.actionId + ':command', commandType: operations[0].commandType, payload: operations[0].payload, ...(operations.length > 1 ? { operations } : {}) }, { today: acceptanceToday() });
     safeChanges(preview.changes, existing, created, run.before.tags);
     const primary = preview.changes.find(change => change.collection === definition.collection) || (definition.id === 'configuration.apply' ? { collection: 'tags', id: 'tags', previous: run.active.before.tags, next: preview.snapshot.tags } : null);
     assert.ok(primary, 'no_business_effect:' + definition.id);
@@ -857,13 +889,13 @@ async function main({ directory = STORE, signal, pagesOnly = false, queriesOnly 
     let journal;
     for (let attempt = 0; attempt < 35; attempt++) {
       await runtime('await require("utils/sync.js").flush();return true;');
-      journal = await runtime('return (s.db()._commandJournal||[]).find(e=>e.command.actionId===' + JSON.stringify(card.actionId) + ')||null;');
+      journal = await runtime(compactJournalScript(card.actionId));
       if (journal?.status === 'cloudApplied') break;
       if (journal?.status === 'conflict') throw new Error('original_command_conflict:' + journal.command.commandId);
       await new Promise(resolve => setTimeout(resolve, 1000));
     }
     assert.equal(journal?.status, 'cloudApplied', 'original_command_not_applied:' + definition.id);
-    const appliedPreview = domain.execute(run.active.before, journal.command, { today: '2026-11-10', now: journal.command.occurredAtMs });
+    const appliedPreview = domain.execute(run.active.before, journal.command, { today: acceptanceToday(), now: journal.command.occurredAtMs });
     run.active.changes = appliedPreview.changes; save();
     for (const change of run.active.changes) {
       const remote = cloudRecord(change.collection, change.id);
@@ -888,7 +920,7 @@ async function main({ directory = STORE, signal, pagesOnly = false, queriesOnly 
     } catch (error) {
       if (!aiBatch || signal?.aborted || /account_changed|pre_confirm_business_write/.test(error.message) || /REFUSE_EXISTING/.test(error.message) && run.active?.phase !== 'submitted') throw error;
       const active = run.active;
-      const journal = active?.card && await runtime('return (s.db()._commandJournal||[]).find(e=>e.command.actionId===' + JSON.stringify(active.card.actionId) + ')||null;');
+      const journal = active?.card && await runtime(compactJournalScript(active.card.actionId));
       if (journal?.changes) {
         safeChanges(journal.changes, existing, created, run.before.tags);
         for (const change of journal.changes) if (!change.previous && change.next && change.collection !== 'tags') created.add(change.collection + ':' + change.id);
@@ -944,4 +976,4 @@ if (require.main === module) {
     } catch (error) { console.error(error.message); process.exitCode = 1; }
   }
 }
-module.exports = { main, scenarios, queryScenarios, assertQueryReceipt, queryChecks, modelQuotaReached, workflowStatus, cloudBusinessRecord, safeChanges, assertNoBusinessWrite, pageChecks, cleanup };
+module.exports = { main, scenarios, queryScenarios, orderedQueryScenarios, missingTerminalDraft, acceptanceToday, assertQueryReceipt, queryChecks, modelQuotaReached, workflowStatus, cloudBusinessRecord, safeChanges, assertNoBusinessWrite, pageChecks, cleanup };

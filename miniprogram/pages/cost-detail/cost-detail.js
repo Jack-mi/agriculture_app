@@ -21,11 +21,20 @@ Page({
     const c = store.costs.get(this.data.id);
     if (!c || c.deletedAt) { wx.navigateBack(); return; }
     const inc = store.isIncome(c);
-    const allocs = store.costs.allocOf(c).map(a => {
+    const plotMode = c.allocationKind === 'plot';
+    const grouped = {};
+    store.costs.allocOf(c).forEach(a => {
+      if (inc || !plotMode) return;
+      const id = store.costs.allocationPlotId(a);
+      if (!id) return;
+      if (!grouped[id]) grouped[id] = Object.assign({}, a, { amount: 0 });
+      grouped[id].amount += a.amount;
+    });
+    const allocs = (inc || !plotMode ? store.costs.allocOf(c) : Object.keys(grouped).map(id => grouped[id])).map(a => {
       const s = store.seasons.get(a.seasonId);
-      const p = s && store.plots.get(s.plotId);
+      const p = inc || !plotMode ? s && store.plots.get(s.plotId) : store.plots.get(store.costs.allocationPlotId(a));
       return {
-        seasonId: a.seasonId, amount: U.money(a.amount),
+        key: inc || !plotMode ? a.seasonId : store.costs.allocationPlotId(a), seasonId: a.seasonId, amount: U.money(a.amount),
         name: p ? p.name : '（季已删除）', crop: s ? C.cropOf(s.crop).name : '', year: s ? stats.seasonYearLabel(s) : ''
       };
     });
@@ -41,7 +50,7 @@ Page({
     const atts = (c.attachments || []).map(a => ({ name: a.name || '照片', fileID: a.fileID || '', src: a.localPath || '', uploaded: !!a.fileID, pending: !a.fileID && !!a.localPath, loading: !!a.fileID, error: false }));
     this.setData({
       c: {
-        id: c.id, inc, dateText: U.cnDate(c.date) + ' ' + U.weekday(c.date),
+        id: c.id, inc, plotMode, dateText: U.cnDate(c.date) + ' ' + U.weekday(c.date),
         catName: C.catOf(c.cat).name, sub: c.sub || '', note: c.note || '',
         icon: C.iconOf(c.sub, c.cat, 'w'),
         amount: U.money(store.allocTotal(c)), calc: stats.calcText(c),

@@ -11,7 +11,8 @@ set -uo pipefail
 CLIENT="${WECHATIDE_CLIENT:-codex}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-AGRICULTURE_UPLOAD_GATE=1 node "$HERE/check-release-version.js" "$@" || exit 2
+# Default to full acceptance; an explicit scoped release may supply its own verified gate setting.
+AGRICULTURE_UPLOAD_GATE="${AGRICULTURE_UPLOAD_GATE:-1}" node "$HERE/check-release-version.js" "$@" || exit 2
 
 TOKEN="${WECHATIDE_TOKEN:-}"
 if [ -z "$TOKEN" ] && [ -f "$HOME/.wechatide-token" ]; then

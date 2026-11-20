@@ -23,6 +23,19 @@ test('T74云范围a/b/c/a+b按完整向量分配剩款，组合合计5332分', (
   }
 });
 
+test('云范围按地块包含未归季份额，指定季仍只算明确归属', () => {
+  const seasons = [{ id: 's1', plotId: 'p1' }, { id: 's2', plotId: 'p2' }];
+  const plots = [{ id: 'p1', name: '东地' }, { id: 'p2', name: '西地' }];
+  const cost = { id: 'plot-cost', dir: 'out', date: '2026-11-05', totalCents: 10000, allocationKind: 'plot', allocationLedger: [
+    { plotId: 'p1', originPlotId: 'p1', seasonId: 's1', originSeasonId: 's1', amountCents: 6000, attributionState: 'active' },
+    { plotId: 'p2', originPlotId: 'p2', seasonId: null, originSeasonId: null, amountCents: 4000, attributionState: 'active' }
+  ], settlement: { state: 'unpaid', party: '供货方' } };
+  const plotRange = scope.normalize({ ledgerRange: { filter: { plotId: 'p2' } } });
+  assert.equal(scope.amount(cost, plotRange, seasons), 40);
+  assert.equal(scope.summary([cost], plotRange, seasons, () => '农资').payable, 40);
+  assert.equal(scope.amount(cost, scope.normalize({ ledgerRange: { filter: { seasonId: 's2' } } }), seasons), 0);
+});
+
 test('AI收支工具明确账面差额不是现金或最终经营利润，不把负差额当净亏', () => {
   const result = scope.summary([{ id: 'expense', dir: 'out', totalCents: 9800 }], scope.normalize({}), [], () => '农资');
   assert.equal(result.net, -98);

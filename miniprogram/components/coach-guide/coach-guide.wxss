@@ -1,0 +1,11 @@
+.coach-mask { position: fixed; inset: 0; z-index: 9999; }
+.coach-spotlight { position: fixed; border-radius: 16rpx; box-shadow: 0 0 0 9999px rgba(20, 24, 18, .76); pointer-events: none; transition: all .24s ease; }
+.coach-popover { position: fixed; left: 32rpx; right: 32rpx; box-sizing: border-box; padding: 30rpx; border-radius: 24rpx; background: #FFFDF7; color: #263323; box-shadow: 0 16rpx 48rpx rgba(0, 0, 0, .2); }
+.coach-progress { color: #78816F; font-size: 24rpx; line-height: 1.4; }
+.coach-title { margin-top: 8rpx; font-size: 36rpx; font-weight: 700; line-height: 1.35; }
+.coach-desc { margin-top: 14rpx; color: #5E6656; font-size: 28rpx; line-height: 1.65; }
+.coach-actions { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; margin-top: 26rpx; }
+.coach-button { margin: 0; border-radius: 16rpx; font-size: 28rpx; line-height: 80rpx; }
+.coach-button::after { border: 0; }
+.coach-skip { width: 144rpx; background: transparent; color: #78816F; }
+.coach-next { flex: 1; background: #2E5B34; color: #fff; font-weight: 600; }

@@ -34,6 +34,24 @@ test('记收入：按斤×价卖粮，dir=in 落库', () => {
   assert.strictEqual(store.allocTotal(c), 15120);
 });
 
+test('AI支出按地块生成确认卡并保存自动归季', () => {
+  reset();
+  store.plots.save({ id: 'p2', name: '西地', area: 8 });
+  store.seasons.save({ id: 's2', plotId: 'p2', crop: 'corn', sowDate: '2026-10-01' });
+  const card = oneCard({ reply: '', actions: [{ type: 'cost.create', cost: { plotIds: ['p1', 'p2'], dir: 'out', cat: 'agri', sub: '化肥', date: '2026-10-06', money: { mode: 'fixed', amount: 100 } } }] });
+  assert.equal(card.payload.allocationKind, 'plot');
+  assert.equal(card.payload.allocations.length, 2);
+  assert.ok(card.rows.some(row => String(row).includes('按亩均摊')));
+  const executed = chat.execute(card);
+  assert.equal(executed.ok, true);
+  const saved = store.costs.get(executed.costId);
+  assert.equal(saved.allocationKind, 'plot');
+  assert.equal(saved.allocationLedger.length, 2);
+  assert.equal(saved.allocationLedger[0].seasonId, 's1');
+  assert.equal(saved.allocationLedger[1].seasonId, 's2');
+  assert.equal(saved.totalCents, 10000);
+});
+
 test('挂赊账 → 部分销账 → 全部结清', () => {
   reset();
   const card = oneCard({ reply: '', actions: [{ type: 'cost.create', cost: { seasonIds: ['s1'], dir: 'out', cat: 'agri', sub: '农药', date: '2026-10-06', money: { mode: 'fixed', amount: 500 }, debt: { party: '老张农资店' } } }] });

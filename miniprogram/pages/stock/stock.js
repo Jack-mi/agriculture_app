@@ -5,13 +5,14 @@ const C = require('../../utils/const.js');
 const U = require('../../utils/util.js');
 const domain = require('../../utils/business-domain.js');
 const auth = require('../../utils/auth.js');
+const sample = require('../../utils/guest-sample.js');
 
 const AGRI_UNITS = ['袋', '斤', '瓶', '件', '吨', '公斤', 'ml', 'g', '株'];
 
 Page({
   data: {
     tabs: [{ k: 'agri', n: '农资' }, { k: 'grain', n: '粮食' }], tab: 'agri',
-    inited: false, sum: {}, items: [], grain: [], units: AGRI_UNITS,
+    inited: false, sum: {}, items: [], grain: [], units: AGRI_UNITS, sample,
     sheet: '', move: { dir: 'in', name: '', unit: '袋', qty: '', price: '', date: '', warnAt: '', makeCost: true },
     names: [], cats: C.COST_CATS, pickCat: 'agri', pickSub: '化肥', today: '', movements: [], movementEdit: null, itemDetail: null
   },
@@ -45,7 +46,8 @@ Page({
       inited: store.stock.inited(),
       sum: { total: s.totalValueText, count: s.count, low: s.lowCount },
       items: s.items, grain, names: agriNames,
-      movements: auth.isAuthenticated() && store.stock.movements ? store.stock.movements().slice().reverse().map(movement => Object.assign({}, movement, { name: (store.stock.items().find(item => item.id === movement.itemId) || {}).name || '农资', quantityText: movement.quantityDeltaDecimal, priceText: movement.unitCostDecimal === null || movement.unitCostDecimal === undefined ? '价格未填' : '¥' + movement.unitCostDecimal, dateText: movement.occurredOn })) : []
+      movements: auth.isAuthenticated() && store.stock.movements ? store.stock.movements().slice().reverse().map(movement => Object.assign({}, movement, { name: (store.stock.items().find(item => item.id === movement.itemId) || {}).name || '农资', quantityText: movement.quantityDeltaDecimal, priceText: movement.unitCostDecimal === null || movement.unitCostDecimal === undefined ? '价格未填' : '¥' + movement.unitCostDecimal, dateText: movement.occurredOn })) : [],
+      guest: !auth.isAuthenticated()
     });
   },
 

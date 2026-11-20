@@ -1,5 +1,7 @@
 // 今天：农历卷首（称呼问候 + 大农历日 + 节气/物候/农谚）· 节气轴 · 天气与预警 · 待办 · 生育期小卡 · 记录入口
 // 有事是待办清单；没事写明「今天地里没有要紧的事」+ 下一件预告 + 最近记的
+const startupTrace = require('../../utils/startup-trace.js');
+startupTrace.mark('index.module_start');
 const store = require('../../utils/store.js');
 const stats = require('../../utils/stats.js');
 const weather = require('../../utils/weather.js');
@@ -11,12 +13,15 @@ const auth = require('../../utils/auth.js');
 const LM = require('../../utils/lunar.js');
 const U = require('../../utils/util.js');
 const C = require('../../utils/const.js');
+const sample = require('../../utils/guest-sample.js');
+const tutorial = require('../../utils/tutorial.js');
+startupTrace.mark('index.module_ready');
 
 Page({
   // showAI：参谋入口前端总开关（true=正常展示跟参谋说卡片；曾按 2026-10-08 要求临时隐藏）
   data: { showAI: true, todayText: '', week: '', hasPlots: false, growing: 0, online: true, wxLine: '', month: '0', v: null, showLater: false, tpls: [], loading: false,
-    nick: '', lm: null, advisorContext: { sourcePage: 'index' }, homeScrollTop: 0, recent: [], homeTaskRows: [], homeTaskCount: 0, homeTaskExpanded: false,
-    money: {}, stock: {}, dueCount: 0, showWeek: false, weekShow: [], weekRest: 0 },
+    nick: '', lm: null, advisorContext: { sourcePage: 'index' }, homeScrollTop: 0, recent: [], homeTaskRows: [], homeTaskCount: 0, homeTaskExpanded: false, sample, sampleOpen: false,
+    money: {}, stock: {}, dueCount: 0, showWeek: false, weekShow: [], weekRest: 0, tutorialPreview: false, tutorialModel: { visible: false } },
 
   onShareAppMessage() {
     return { title: '田祖记 · 种粮大户的农田电子账本', path: '/pages/index/index' };
@@ -43,9 +48,10 @@ Page({
   },
 
   render() {
+    const renderTiming = startupTrace.span('home.render_cpu');
     const t = U.today();
     const growing = store.seasons.growing();
-    const v = advisor.today();
+    const v = startupTrace.measure('home.advisor', () => advisor.today());
     const homeTasks = v.now.concat(v.week, v.later).map(task => {
       const record = store.tasks.get(task.id) || {}, date = record.dueStart || record.dueEnd || '';
       const dateLabel = record.dueEnd && record.dueEnd < t ? '已过期' : date === t ? '今天' : date === U.addDays(t, 1) ? '明天' : date ? U.cnDate(date) : '未定日期';
@@ -53,41 +59,31 @@ Page({
       return Object.assign({}, task, { sourceLabel, dateLabel, isToday: date === t });
     });
     // 农历卷首：大农历日 + 节气倒计时/物候 + 农谚
-    const lm = LM.info(t);
+    const lm = startupTrace.measure('home.lunar', () => LM.info(t));
     const nick = (sync.profile().nickName || '').trim();
     const wxLine = homeWeather.state().line;
-    const tpls = store.tags.templates().slice(0, 6).map(x => ({ id: x.id, name: x.name, icon: C.iconOf(x.sub, x.cat), color: C.catOf(x.cat).color, desc: stats.tplDesc(x) }));
-    // 本月收支与净收
-    const ms = stats.monthSpend(t.slice(0, 7));
-    const money = {
-      income: ms.incomeText, expense: ms.totalText, net: ms.netText, netPos: ms.net >= 0,
-      hasIncome: ms.income > 0, hasAny: ms.income > 0 || ms.total > 0
-    };
-    // 库存预警（只提醒最低的一项）
-    const ss = stats.stockSummary();
-    const lowItem = ss.items.filter(x => x.low)[0];
-    const stock = lowItem ? { warn: true, text: lowItem.name + '只剩 ' + lowItem.onHandText + lowItem.unit + '，低于预警' } : { warn: false, count: ss.count };
-    const dueCount = stats.recurringDue(t).length;
-    // 预算提醒（在种季里已超支 / 快超支的，只提醒最紧张的一季）
-    const bAlerts = stats.budgetAlerts();
-    const budget = bAlerts.length ? {
-      n: bAlerts.length, plotName: bAlerts[0].plotName, pct: bAlerts[0].pct,
-      over: bAlerts[0].over, remainText: bAlerts[0].remainText
-    } : null;
-    // 在种季卡：总投入 / 已收 / 净收益（一眼看到这一季怎么样）
-    const briefs = growing.map(s => {
-      const b = stats.seasonBrief(s);
-      return {
-        id: s.id, plotName: b.plotName, crop: b.crop, dayN: b.dayN, area: b.area,
-        cost: b.costText, income: b.incomeText, net: b.netText, netPos: b.net >= 0, hasIncome: b.hasIncome,
-        perMu: b.perMuText, cls: b.cropCls, icon: b.cropIcon
-      };
+    const summary = startupTrace.measure('home.statistics', () => {
+      const tpls = store.tags.templates().slice(0, 6).map(x => ({ id: x.id, name: x.name, icon: C.iconOf(x.sub, x.cat), color: C.catOf(x.cat).color, desc: stats.tplDesc(x) }));
+      const ms = stats.monthSpend(t.slice(0, 7));
+      const money = { income: ms.incomeText, expense: ms.totalText, net: ms.netText, netPos: ms.net >= 0, hasIncome: ms.income > 0, hasAny: ms.income > 0 || ms.total > 0 };
+      const ss = stats.stockSummary();
+      const lowItem = ss.items.filter(x => x.low)[0];
+      const stock = lowItem ? { warn: true, text: lowItem.name + '只剩 ' + lowItem.onHandText + lowItem.unit + '，低于预警' } : { warn: false, count: ss.count };
+      const bAlerts = stats.budgetAlerts();
+      const budget = bAlerts.length ? { n: bAlerts.length, plotName: bAlerts[0].plotName, pct: bAlerts[0].pct, over: bAlerts[0].over, remainText: bAlerts[0].remainText } : null;
+      const briefs = growing.map(s => {
+        const b = stats.seasonBrief(s);
+        return { id: s.id, plotName: b.plotName, crop: b.crop, dayN: b.dayN, area: b.area, cost: b.costText, income: b.incomeText, net: b.netText, netPos: b.net >= 0, hasIncome: b.hasIncome, perMu: b.perMuText, cls: b.cropCls, icon: b.cropIcon };
+      });
+      return { tpls, ms, money, stock, dueCount: stats.recurringDue(t).length, budget, briefs };
     });
+    const { tpls, ms, money, stock, dueCount, budget, briefs } = summary;
     const pendingRecords = store.outbox();
-    const recent = store.db().costs.filter(record => !record.deletedAt).map(record => ({ kind: 'cost', key: 'cost_' + record.id, id: record.id, date: record.date, title: record.sub || C.catOf(record.cat).name, amount: (store.dirOf(record) === 'in' ? '＋' : '−') + '¥' + store.allocTotal(record), updatedAt: record.updatedAt || record.createdAt || 0 }))
+    const recent = startupTrace.measure('home.recent', () => store.db().costs.filter(record => !record.deletedAt).map(record => ({ kind: 'cost', key: 'cost_' + record.id, id: record.id, date: record.date, title: record.sub || C.catOf(record.cat).name, amount: (store.dirOf(record) === 'in' ? '＋' : '−') + '¥' + store.allocTotal(record), updatedAt: record.updatedAt || record.createdAt || 0 }))
       .concat(store.db().logs.filter(record => !record.deletedAt).map(record => ({ kind: 'log', key: 'log_' + record.id, id: record.id, date: record.date, title: record.text || (record.ops || []).join('、') || '农事记录', amount: '', updatedAt: record.updatedAt || record.createdAt || 0 })))
       .sort((first, second) => String(second.date).localeCompare(String(first.date)) || second.updatedAt - first.updatedAt).slice(0, 5)
-      .map(record => Object.assign(record, { saveState: store.business.recordState(record.kind === 'cost' ? 'costs' : 'logs', record.id) }));
+      .map(record => Object.assign(record, { saveState: store.business.recordState(record.kind === 'cost' ? 'costs' : 'logs', record.id) })));
+    startupTrace.mark('home.data_ready');
     this.setData({
       todayText: U.cnDate(t), week: U.weekday(t), hasPlots: store.plots.all().length > 0, growing: growing.length,
       online: getApp().globalData.online, wxLine, month: ms.totalText,
@@ -98,7 +94,8 @@ Page({
       weekShow: v.week.slice(0, this.data.showWeek ? 99 : 3), weekRest: Math.max(0, v.week.length - 3),
       nextText: v.nextTask ? v.nextTask.plot + ' ' + v.nextTask.title : '',
       nextDue: v.nextTask ? v.nextTask.due : ''
-    });
+    }, () => { startupTrace.mark('home.setData_callback'); this.maybeStartTutorial(); });
+    renderTiming.end();
     wx.setTabBarBadge && (v.count ? wx.setTabBarBadge({ index: 0, text: String(v.count) }) : wx.removeTabBarBadge({ index: 0 }));
   },
 
@@ -138,8 +135,8 @@ Page({
   },
   onHomeScroll(e) { this._homeScrollTop = e.detail.scrollTop; },
   weatherPosition() { homeWeather.options(); },
-  onUnload() { if (this._weatherSubscription) this._weatherSubscription(); },
-  onHide() { this.setData({ homeScrollTop: this._homeScrollTop || 0 }); },
+  onUnload() { this.closeTutorial(); if (this._weatherSubscription) this._weatherSubscription(); },
+  onHide() { this.closeTutorial(); this.setData({ homeScrollTop: this._homeScrollTop || 0 }); },
   goRecent(e) { const kind = e.currentTarget.dataset.kind; const route = kind === 'cost' ? 'cost-detail' : 'log-edit'; wx.navigateTo({ url: '/pages/' + route + '/' + route + '?id=' + encodeURIComponent(e.currentTarget.dataset.id) }); },
   useTpl(e) {
     const g = store.seasons.growing();
@@ -152,5 +149,73 @@ Page({
   goBudget() { wx.navigateTo({ url: '/pages/budget/budget' }); },
   goDue() { wx.navigateTo({ url: '/pages/recurring/recurring?due=1' }); },
   addPlot() { wx.navigateTo({ url: '/pages/plot-edit/plot-edit' }); },
+  peekSample() { this.setData({ sampleOpen: !this.data.sampleOpen }); },
+  startMine() { auth.requestLogin('pages/plot-edit/plot-edit'); },
+  maybeStartTutorial() {
+    const app = getApp() || {}, globalData = app.globalData || {};
+    const force = !!globalData.tutorialReplay;
+    if (force) delete globalData.tutorialReplay;
+    if (this.data.tutorialModel.visible || this.data.tutorialPreview) return;
+    if (!force && (auth.isAuthenticated() || auth.canRestore() || !tutorial.shouldShow())) return;
+    if (typeof this.createSelectorQuery !== 'function') return;
+    this._tutorialReturnScroll = this._homeScrollTop || 0;
+    this._tutorialRun = (this._tutorialRun || 0) + 1;
+    this._tutorialSteps = tutorial.steps().filter(step => step.selector !== '#tutorial-advisor' || this.data.showAI);
+    this._homeScrollTop = 0;
+    this.setData({ tutorialPreview: true, homeScrollTop: 0, sampleOpen: false }, () => this.measureTutorialStep(0, true));
+  },
+  measureTutorialStep(index, adjustScroll) {
+    const run = this._tutorialRun, step = (this._tutorialSteps || [])[index];
+    if (!step) return this.closeTutorial();
+    this.createSelectorQuery().select(step.selector).boundingClientRect(rect => {
+      if (run !== this._tutorialRun) return;
+      if (!rect || !(rect.width > 0) || !(rect.height > 0)) return this.measureTutorialStep(index + 1, true);
+      const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
+      const windowHeight = info.windowHeight;
+      if (adjustScroll && (rect.top < 12 || rect.bottom > windowHeight - 16)) {
+        const current = this._homeScrollTop || 0;
+        const next = Math.max(0, current + rect.top - Math.max(72, windowHeight * .16));
+        if (next !== current) {
+          this._homeScrollTop = next;
+          this.setData({ homeScrollTop: next }, () => {
+            this._tutorialTimer = setTimeout(() => this.measureTutorialStep(index, false), 80);
+          });
+          return;
+        }
+      }
+      const pad = 6, popoverHeight = 202;
+      const below = rect.bottom + 14;
+      const popoverTop = below + popoverHeight <= windowHeight
+        ? below
+        : Math.max(16, Math.min(rect.top - popoverHeight - 14, windowHeight - popoverHeight - 16));
+      this.setData({ tutorialModel: {
+        visible: true, title: step.title, desc: step.desc, index, total: this._tutorialSteps.length,
+        last: index === this._tutorialSteps.length - 1, finalText: auth.isAuthenticated() ? '完成' : '微信登录并开始',
+        rectStyle: 'left:' + (rect.left - pad) + 'px;top:' + (rect.top - pad) + 'px;width:' + (rect.width + pad * 2) + 'px;height:' + (rect.height + pad * 2) + 'px;',
+        popoverStyle: 'top:' + popoverTop + 'px;'
+      } });
+    }).exec();
+  },
+  onTutorialNext() {
+    const model = this.data.tutorialModel;
+    if (!model.visible) return;
+    if (!model.last) return this.measureTutorialStep(model.index + 1, true);
+    const login = !auth.isAuthenticated();
+    tutorial.markSeen();
+    this.closeTutorial();
+    if (login) this.startMine();
+  },
+  onTutorialSkip() {
+    if (!auth.isAuthenticated()) tutorial.markSeen();
+    this.closeTutorial();
+  },
+  closeTutorial() {
+    this._tutorialRun = (this._tutorialRun || 0) + 1;
+    clearTimeout(this._tutorialTimer);
+    if (!this.data.tutorialPreview && !this.data.tutorialModel.visible) return;
+    const scrollTop = this._tutorialReturnScroll || 0;
+    this._homeScrollTop = scrollTop;
+    this.setData({ tutorialPreview: false, tutorialModel: { visible: false }, homeScrollTop: scrollTop });
+  },
   newSeason() { wx.navigateTo({ url: '/pages/season-new/season-new' }); }
 });

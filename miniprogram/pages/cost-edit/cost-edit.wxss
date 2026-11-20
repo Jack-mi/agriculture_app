@@ -39,6 +39,7 @@ page { height: 100%; overflow: hidden; }
 .hic-img { width: 36rpx; height: 36rpx; }
 .hsub { max-width: 240rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 归到哪个种植季（点开 = 分摊） */
+.allocation-kind { margin-bottom: 16rpx; }
 .hseason { flex-shrink: 0; margin-left: 12rpx; height: 58rpx; line-height: 54rpx; padding: 0 20rpx; border-radius: 29rpx; border: 2rpx solid var(--line); background: #FBF8EF; color: var(--sub); font-size: 24rpx; max-width: 320rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hseason.hl { background: var(--wheat-l); border-color: #E8CC8E; color: #7A5210; font-weight: 600; }
 .hseason.err { background: #F8E1D6; border-color: #E5B3A4; color: var(--danger); }

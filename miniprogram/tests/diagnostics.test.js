@@ -288,7 +288,8 @@ test('activity summaries do not count diagnostics or old unverified system event
     userEvents: [
       { _id: 'e1', _openid: 'one', name: 'app_open', at: Date.now(), source: 'system' },
       { _id: 'e2', _openid: 'one', name: 'app_open', at: Date.now(), source: 'system', envVersion: 'trial' },
-      { _id: 'e3', _openid: 'one', name: 'runtime_error', at: Date.now(), source: 'system' }
+      { _id: 'e3', _openid: 'one', name: 'runtime_error', at: Date.now(), source: 'system' },
+      { _id: 'e4', _openid: 'one', name: 'startup_perf', at: Date.now(), source: 'system', envVersion: 'trial' }
     ],
     advisorRequests: []
   };
@@ -297,4 +298,5 @@ test('activity summaries do not count diagnostics or old unverified system event
   assert.equal(value.activeDays.length, 1);
   assert.equal(value.unverifiedSourceEvents, 1);
   assert.equal(value.actions.runtime_error, undefined);
+  assert.equal(value.actions.startup_perf, undefined);
 });

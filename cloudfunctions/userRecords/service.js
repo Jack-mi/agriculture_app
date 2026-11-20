@@ -5,21 +5,22 @@ const { createBusiness } = require('./business');
 const { createCommands, operationTargets, runTransaction } = require('./business-command');
 const errorInfo = require('./error-info');
 const DIAGNOSTIC_RETENTION_MS = 14 * 86400000;
+const STARTUP_RETENTION_MS = 30 * 86400000;
 
-const EVENT_NAMES = ['app_open', 'plot_created', 'plot_updated', 'season_created', 'season_updated', 'cost_saved', 'cost_updated', 'cost_deleted', 'cost_restored', 'log_saved', 'log_updated', 'log_deleted', 'log_restored', 'sync_failed', 'sync_recovered', 'restore_completed', 'ai_requested', 'ai_succeeded', 'ai_failed', 'ai_action_confirmed', 'ai_action_rejected', 'ai_chat_opened', 'ai_clarification_shown', 'ai_draft_created', 'ai_action_completed', 'ai_answer_feedback'];
+const EVENT_NAMES = ['app_open', 'plot_created', 'plot_updated', 'season_created', 'season_updated', 'cost_saved', 'cost_updated', 'cost_deleted', 'cost_restored', 'log_saved', 'log_updated', 'log_deleted', 'log_restored', 'sync_failed', 'sync_recovered', 'restore_completed', 'ai_requested', 'ai_succeeded', 'ai_failed', 'ai_action_confirmed', 'ai_action_rejected', 'ai_chat_opened', 'ai_clarification_shown', 'ai_draft_created', 'ai_action_completed', 'ai_answer_feedback', 'startup_perf'];
 EVENT_NAMES.push('runtime_error');
 const SOURCES = ['manual', 'ai', 'test', 'system'];
-const EVENT_STATUSES = ['', 'opened', 'created', 'updated', 'deleted', 'restored', 'saved_local', 'saved', 'synced', 'pending', 'failed', 'recovered', 'completed', 'requested', 'running', 'succeeded', 'timed_out', 'confirmed', 'rejected', 'uncertain', 'success', 'error', 'local_storage', 'upload_failed', 'offline', 'conflict', 'pull_failed', 'helpful', 'unhelpful', 'adopted'];
-const EVENT_FIELDS = ['id', 'name', 'at', 'entityType', 'entityId', 'reqId', 'status', 'source', 'version', 'diagnostic', 'envVersion', 'appVersion'];
+const EVENT_STATUSES = ['', 'opened', 'created', 'updated', 'deleted', 'restored', 'saved_local', 'saved', 'synced', 'pending', 'failed', 'recovered', 'completed', 'requested', 'running', 'succeeded', 'timed_out', 'confirmed', 'rejected', 'uncertain', 'success', 'error', 'local_storage', 'upload_failed', 'offline', 'conflict', 'pull_failed', 'helpful', 'unhelpful', 'adopted', 'complete', 'partial_timeout', 'partial_background', 'unsupported'];
+const EVENT_FIELDS = ['id', 'name', 'at', 'entityType', 'entityId', 'reqId', 'status', 'source', 'version', 'diagnostic', 'performance', 'envVersion', 'appVersion'];
 const TYPES = ['', 'plot', 'plots', 'season', 'seasons', 'cost', 'costs', 'log', 'logs', 'task', 'tasks', 'memory', 'weather', 'tags', 'account', 'stock', 'recurring', 'thread', 'request', 'action'];
 const ACTION_TYPES = ['plot.create', 'plot.update', 'plot.remove', 'plot.locate', 'season.create', 'season.harvest', 'season.remove', 'season.variety', 'season.update', 'task.create', 'task.update', 'task.dismiss', 'task.complete', 'log.create', 'log.update', 'log.remove', 'cost.create', 'cost.remove', 'debt.settle', 'recurring.create', 'stock.adjust', 'tag.cost', 'tag.income', 'tag.log', 'weather.set', 'stage.calibrate', 'memory.add', 'memory.remove'];
 ACTION_TYPES.push('cost.update');
 ACTION_TYPES.push(...Object.keys(require('./business-domain').AI_COMMAND_SCHEMAS));
 const CARD_KEYS = ['id', 'type', 'canonicalCommand', 'tag', 'tagCls', 'title', 'rows', 'warn', 'ok', 'state', 'reqId', 'actionId', 'payload', 'draftVersion', 'draftHash', 'scopeDigest'];
-const PAYLOAD_KEYS = ['plotId', 'seasonId', 'seasonIds', 'taskId', 'logId', 'costId', 'id', 'name', 'area', 'address', 'crop', 'sowDate', 'variety', 'seedRate', 'tillage', 'date', 'yieldJin', 'note', 'dir', 'cat', 'sub', 'allocations', 'calc', 'split', 'account', 'debt', 'title', 'dueStart', 'dueEnd', 'ops', 'source', 'why', 'steps', 'ref', 'matType', 'target', 'key', 'reason', 'remember', 'text', 'machine', 'materials', 'areaMu', 'amount', 'freq', 'day', 'month', 'unit', 'qty', 'price', 't', 'p', 'wind', 'stage', 'actionId', 'reqId'];
+const PAYLOAD_KEYS = ['plotId', 'plotIds', 'seasonId', 'seasonIds', 'allocationMode', 'taskId', 'logId', 'costId', 'id', 'name', 'area', 'address', 'crop', 'sowDate', 'variety', 'seedRate', 'tillage', 'date', 'yieldJin', 'note', 'dir', 'cat', 'sub', 'allocations', 'calc', 'split', 'account', 'debt', 'title', 'dueStart', 'dueEnd', 'ops', 'source', 'why', 'steps', 'ref', 'matType', 'target', 'key', 'reason', 'remember', 'text', 'machine', 'materials', 'areaMu', 'amount', 'freq', 'day', 'month', 'unit', 'qty', 'price', 't', 'p', 'wind', 'stage', 'actionId', 'reqId'];
 const SAFE_NESTED_KEYS = new Set(PAYLOAD_KEYS.concat(['type', 'mode', 'unitPrice', 'mu', 'people', 'rate', 'party', 'dueDate', 'settled', 'paidAmount', 'old', 'now']));
 ['phase', 'stockChoice', 'baseUnit'].forEach(field => SAFE_NESTED_KEYS.add(field));
-['patch', 'settlement', 'state', 'paidCents', 'totalCents', 'category', 'subtypeName', 'splitMode', 'allocationLedger', 'originSeasonId', 'attributionState', 'amountCents', 'accountKey', 'grainAllocations', 'quantityJinDecimal', 'soldQtyJinDecimal', 'unitPriceDecimal', 'areaMuDecimal', 'quantityDecimal', 'quantityBasis', 'initialPayments', 'occurredOn', 'timePrecision'].forEach(field => SAFE_NESTED_KEYS.add(field));
+['patch', 'settlement', 'state', 'paidCents', 'totalCents', 'category', 'subtypeName', 'splitMode', 'allocationKind', 'allocationLedger', 'originSeasonId', 'originPlotId', 'attributionState', 'amountCents', 'accountKey', 'grainAllocations', 'quantityJinDecimal', 'soldQtyJinDecimal', 'unitPriceDecimal', 'areaMuDecimal', 'quantityDecimal', 'quantityBasis', 'initialPayments', 'occurredOn', 'timePrecision'].forEach(field => SAFE_NESTED_KEYS.add(field));
 ['attachments', 'fileID', 'size', 'expr', 'occurredAt', 'method', 'openingInclusion', 'openingRevision', 'included'].forEach(field => SAFE_NESTED_KEYS.add(field));
 
 function fail(code) { const error = new Error(code); error.code = code; throw error; }
@@ -43,6 +44,7 @@ function expectedTargets(draft, actionId, snapshot, today) {
     if (type === 'task.reopen') return [{ entityType: 'task', entityId: payload.taskId }];
     if (type === 'memory.update') return [{ entityType: 'memory', entityId: payload.memoryId }];
   }
+  if (type === 'weather.set') return [{ entityType: 'plot', entityId: payload.plotId }, { entityType: 'tags', entityId: 'tags' }];
   const entityType = type.split('.')[0];
   if (type === 'log.create') return null;
   if (['plot.create', 'season.create', 'cost.create', 'task.create', 'recurring.create', 'memory.add'].includes(type)) return [{ entityType, entityId: 'ai_' + actionId + ':0' }];
@@ -87,6 +89,51 @@ function card(value) {
   });
   return result;
 }
+const PERFORMANCE_ENTRY = { entryType: 'string', name: 'string', path: 'string', navigationType: 'string', moduleName: 'string', packageName: 'string', startTime: 'number', duration: 'number', pageId: 'number', packageSize: 'number', fileCount: 'number', viewLayerReadyTime: 'number', initDataSendTime: 'number', initDataRecvTime: 'number', viewLayerRenderStartTime: 'number', viewLayerRenderEndTime: 'number' };
+const PERFORMANCE_SCHEMA = {
+  native: {
+    appLaunch: 'entry', renders: ['entry'], scripts: ['entry'], packages: ['entry'], routes: ['entry'], paints: ['entry'],
+    resources: { count: 'number', totalDuration: 'number', maxDuration: 'number' }
+  },
+  custom: {
+    marks: [{ name: 'string', at: 'number' }],
+    spans: [{ name: 'string', start: 'number', duration: 'number', status: 'string' }],
+    firstReady: { route: 'string', at: 'number', authenticated: 'boolean' },
+    usableReady: { route: 'string', at: 'number', authenticated: 'boolean' }
+  },
+  context: {
+    platform: 'string', model: 'string', system: 'string', SDKVersion: 'string', wechatVersion: 'string', deviceLevel: 'string', deviceScore: 'number',
+    entryPath: 'string', scene: 'number', networkType: 'string', authStatus: 'string', restoreIntended: 'boolean', relaunched: 'boolean', performanceSupported: 'boolean',
+    counts: { plots: 'number', seasons: 'number', costs: 'number', logs: 'number', tasks: 'number' }
+  }
+};
+function performanceValue(value, schema) {
+  if (schema === 'string') return text(value, 160);
+  if (schema === 'number') { if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1e15) fail('badargs'); return value; }
+  if (schema === 'boolean') { if (typeof value !== 'boolean') fail('badargs'); return value; }
+  if (schema === 'entry') return performanceObject(value, PERFORMANCE_ENTRY);
+  if (Array.isArray(schema)) {
+    if (!Array.isArray(value) || value.length > 64) fail('badargs');
+    return value.map(item => performanceValue(item, schema[0]));
+  }
+  return performanceObject(value, schema);
+}
+function performanceObject(value, schema) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail('badargs');
+  const result = {};
+  Object.keys(value).forEach(key => {
+    if (!Object.prototype.hasOwnProperty.call(schema, key) || value[key] === undefined) fail('badargs');
+    result[key] = performanceValue(value[key], schema[key]);
+  });
+  return result;
+}
+function performanceRecord(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail('badargs');
+  if (JSON.stringify(value).length > 30000) fail('badargs');
+  const result = performanceObject(value, PERFORMANCE_SCHEMA);
+  if (!result.native || !result.custom || !result.context) fail('badargs');
+  return result;
+}
 function eventRecord(value) {
   if (!value || Object.keys(value).some(field => !EVENT_FIELDS.includes(field)) || !EVENT_NAMES.includes(value.name) || !SOURCES.includes(value.source) || !TYPES.includes(value.entityType || '') || !EVENT_STATUSES.includes(value.status || '') || value.version !== '1') fail('badargs');
   const result = { id: id(value.id), name: value.name, at: at(value.at), entityType: value.entityType || '', entityId: id(value.entityId, ''), reqId: id(value.reqId, ''), status: id(value.status, ''), source: value.source, version: '1' };
@@ -94,6 +141,8 @@ function eventRecord(value) {
     if (!errorInfo.valid(value.diagnostic)) fail('badargs');
     result.diagnostic = Object.assign({}, value.diagnostic);
   } else if (value.diagnostic !== undefined) fail('badargs');
+  if (value.name === 'startup_perf') result.performance = performanceRecord(value.performance);
+  else if (value.performance !== undefined) fail('badargs');
   if (value.envVersion !== undefined) {
     if (!['develop', 'trial', 'release'].includes(value.envVersion)) fail('badargs');
     result.envVersion = value.envVersion;
@@ -267,13 +316,17 @@ function createService(db, clock, storage) {
   async function putEvents(openid, list) {
     if (!Array.isArray(list) || list.length > 100) fail('badargs');
     const values = list.map(eventRecord);
-    try {
-      const expired = await db.collection('userEvents').where({ _openid: openid, name: 'runtime_error', expiresAt: db.command.lte(now()) }).limit(100).get();
-      for (const value of expired.data) await db.collection('userEvents').doc(value._id).remove();
-    } catch (ignored) {}
+    const expiring = values.some(value => value.name === 'startup_perf') ? ['runtime_error', 'startup_perf'] : ['runtime_error'];
+    for (const name of expiring) {
+      try {
+        const expired = await db.collection('userEvents').where({ _openid: openid, name, expiresAt: db.command.lte(now()) }).limit(100).get();
+        for (const value of expired.data) await db.collection('userEvents').doc(value._id).remove();
+      } catch (ignored) {}
+    }
     const acceptedIds = [];
     for (const value of values) {
       if (value.name === 'runtime_error' && value.at < now() - DIAGNOSTIC_RETENTION_MS) { acceptedIds.push(value.id); continue; }
+      if (value.name === 'startup_perf' && value.at < now() - STARTUP_RETENTION_MS) { acceptedIds.push(value.id); continue; }
       const docId = key(openid, value.id);
       await transaction(async txn => {
         const existing = await read('userEvents', docId, txn);
@@ -283,6 +336,7 @@ function createService(db, clock, storage) {
         if (!existing) {
           const record = Object.assign({}, value, { _openid: openid, orderKey: order(value.at, docId) });
           if (value.name === 'runtime_error') { record.receivedAt = now(); record.expiresAt = now() + DIAGNOSTIC_RETENTION_MS; }
+          if (value.name === 'startup_perf') { record.receivedAt = now(); record.expiresAt = now() + STARTUP_RETENTION_MS; }
           await txn.collection('userEvents').doc(docId).set({ data: record });
         }
       });

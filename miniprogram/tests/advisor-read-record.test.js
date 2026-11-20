@@ -298,7 +298,10 @@ test('简化期次和偏好工具由云函数生成完整规范草稿', async ()
   assert.equal(command.type, 'recurring.recordOccurrence');
   assert.equal(command.payload.occurrenceKey, 'rule:M:2026-11');
   assert.equal(command.payload.costPayload.totalCents, 10000);
-  assert.equal(command.payload.costPayload.allocationLedger[0].seasonId, 's1');
+  assert.equal(command.payload.costPayload.allocationLedger[0].plotId, 'p1');
+  const crossSeason = await sandbox.exports.draft('draft_recurring_occurrence', { ruleId: 'rule', date: '2026-11-01', allocationMode: 'season', seasonId: 's1' });
+  assert.equal(crossSeason.drafts[0].payload.costPayload.allocationKind, 'season');
+  assert.equal(crossSeason.drafts[0].payload.costPayload.allocationLedger[0].seasonId, 's1');
   const release = await sandbox.exports.draft('draft_recurring_release', { ruleId: 'rule', date: '2026-10-01', reason: '原期账已删' });
   assert.equal(release.drafts[0].payload.deletedCostRef.costId, 'old');
   const preference = await sandbox.exports.draft('draft_preference', { logStock: false });

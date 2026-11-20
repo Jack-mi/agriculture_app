@@ -4,7 +4,8 @@
   </view>
 
   <!-- 期初引导 -->
-  <view wx:if="{{!inited && tab === 'agri'}}" class="card" style="background:#FBF3DE;border-color:#E7CF9A;margin-top:24rpx">
+  <view wx:if="{{guest}}" class="card" style="margin-top:24rpx"><view class="muted">{{sample.later}}</view></view>
+  <view wx:if="{{!guest && !inited && tab === 'agri'}}" class="card" style="background:#FBF3DE;border-color:#E7CF9A;margin-top:24rpx">
     <view style="font-weight:800;color:#7A5210">先定个起点</view>
     <view class="muted" style="margin-top:8rpx">老账没有库存起点，直接自动扣减会扣成负数。你可以先按现在家里剩的填一次期初，或者只记录不扣减。</view>
     <view class="row" style="margin-top:20rpx">
@@ -15,7 +16,7 @@
 
   <!-- 农资 -->
   <block wx:if="{{tab === 'agri'}}">
-    <view class="card flat" style="margin-top:24rpx">
+    <view wx:if="{{!guest}}" class="card flat" style="margin-top:24rpx">
       <view class="row between"><text class="muted">农资在库</text><text class="muted">{{sum.count}} 种 · 已知成本估值 ¥{{sum.total}}</text></view>
       <view wx:if="{{sum.low}}" class="tag warn" style="margin:12rpx 0 0">有 {{sum.low}} 项低于预警，该补货了</view>
     </view>
@@ -48,7 +49,7 @@
 
   <!-- 粮食 -->
   <block wx:else>
-    <view class="card flat" style="margin-top:24rpx">
+    <view wx:if="{{!guest}}" class="card flat" style="margin-top:24rpx">
       <view class="muted">粮食在库（由收获量与卖粮记录派生）</view>
       <view class="muted" style="font-size:24rpx;margin-top:8rpx">已卖只合计明确的斤数；只填金额或多季未明确分配斤数时，库存待核对，不按金额比例猜。</view>
     </view>

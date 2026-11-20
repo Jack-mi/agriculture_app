@@ -1,5 +1,6 @@
 const auth = require('./auth.js');
 const U = require('./util.js');
+const startupTrace = require('./startup-trace.js');
 let view = { status: 'idle', line: '正在获取当前位置天气', position: null, fetchedAt: 0 };
 let task, sequence = 0;
 const listeners = new Set();
@@ -43,6 +44,7 @@ function start(options = {}) {
   if (!options.force && view.status === 'ready' && Date.now() - view.fetchedAt < 30 * 60 * 1000) return Promise.resolve(state());
   const manual = !options.force && view.position?.mode === 'manual' ? view.position : null;
   const current = ++sequence;
+  const timing = typeof startupTrace.span === 'function' ? startupTrace.span('home.weather') : { end() {} };
   update(manual ? { status: 'weather', line: '正在刷新所选位置天气' } : { status: 'locating', position: null, line: '正在定位，获取当地天气' });
   const running = (async () => {
     try {
@@ -57,7 +59,7 @@ function start(options = {}) {
     }
   })();
   task = running;
-  running.finally(() => { if (task === running) task = null; });
+  running.finally(() => { timing.end(); if (task === running) task = null; });
   return running;
 }
 function choose() {

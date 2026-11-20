@@ -502,8 +502,9 @@ test('stop waiting leaves a queryable request and never invokes cancellation', (
 test('voice recognition fills a reviewable draft and denied permission returns to text', () => {
   reset();
   const filename = path.join(__dirname, '../utils/advisor-runtime.js');
+  let failInit = false;
   const recorder = { start() { throw new Error('must not start'); } };
-  const sandbox = { module: { exports: {} }, require: name => require(path.resolve(path.dirname(filename), name)), requirePlugin: () => ({ getRecordRecognitionManager: () => recorder }), wx, setInterval, clearInterval };
+  const sandbox = { module: { exports: {} }, require: name => require(path.resolve(path.dirname(filename), name)), requirePlugin: () => ({ getRecordRecognitionManager: () => { if (failInit) throw new Error('device recorder unavailable'); return recorder; } }), wx, setInterval, clearInterval };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename });
   const page = instance(sandbox.module.exports);
   page.send = () => assert.fail('voice must not send automatically');
@@ -516,6 +517,13 @@ test('voice recognition fills a reviewable draft and denied permission returns t
   page.holdStart();
   assert.equal(page.data.typing, true);
   assert.equal(page.data.recording, false);
+  failInit = true;
+  wx.authorize = options => options.success();
+  page.holdStart();
+  assert.equal(page.data.hasVoice, false);
+  assert.equal(page.data.recording, false);
+  assert.equal(page.data.typing, true);
+  assert.equal(page._voiceHeld, false);
 });
 
 test('editing a card passes only token in URL and leaves the card confirmable', () => {
@@ -542,6 +550,15 @@ test('oversized and unsupported photos are rejected before any inference or enco
     wx.chooseMedia = options => options.success({ tempFiles: [file] });
     page.photo();
   }
+  const toasts = [];
+  wx.showToast = options => toasts.push(options.title);
+  wx.chooseMedia = options => options.fail({ errMsg: 'chooseMedia:fail auth deny' });
+  page.photo();
+  assert.equal(page.data.typing, true);
+  assert.match(toasts.at(-1), /文字/);
+  wx.chooseMedia = options => options.fail({ errMsg: 'chooseMedia:fail cancel' });
+  page.photo();
+  assert.equal(toasts.length, 1);
 });
 
 test('request forwards the selected season snapshot without unrelated season metadata', async () => {

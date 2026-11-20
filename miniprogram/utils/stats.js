@@ -83,7 +83,7 @@ function scopeFilter(scope, opt) {
   const s = opt.season;
   const predicate = c => {
     if (s && !store.costs.allocOf(c).some(a => a.seasonId === s.id)) return false;
-    if (opt.plotId && !store.costs.allocOf(c).some(a => { const se = store.seasons.get(a.seasonId); return se && se.plotId === opt.plotId; })) return false;
+    if (opt.plotId && !store.costs.allocOf(c).some(a => store.costs.allocationPlotId(a) === opt.plotId)) return false;
     if (scope === 'year') return c.date.slice(0, 4) === y;
     if (scope === 'month') return c.date.slice(0, 7) === m;
     if (scope === 'season') return !!(s && store.costs.amountFor(c, s.id));
@@ -103,7 +103,7 @@ function overview(filterFn, opt) {
   const sum = list => list.reduce((total, cost) => total + Math.round(amountInFilter(cost, filterFn) * 100), 0) / 100;
   // 面积与产量：按命中的季去重
   const sids = {};
-  inc.concat(exp).forEach(c => (filterFn && filterFn.range ? require('./ledger-range.js').selectedAllocations(c, filterFn.range) : store.costs.allocOf(c)).forEach(a => { sids[a.seasonId] = true; }));
+  inc.concat(exp).forEach(c => (filterFn && filterFn.range ? require('./ledger-range.js').selectedAllocations(c, filterFn.range) : store.costs.allocOf(c)).forEach(a => { if (a.seasonId) sids[a.seasonId] = true; }));
   if (opt.season) sids[opt.season.id] = true;
   let area = 0, yieldJin = 0, yieldMissing = 0;
   Object.keys(sids).forEach(id => {
@@ -162,7 +162,7 @@ function monthlyTrend(n, filterFn, today) {
 // 按种植季（≈按作物/地块）收支
 function bySeasonRows(filterFn) {
   const sids = {};
-  store.costs.all(filterFn).forEach(c => (filterFn && filterFn.range ? require('./ledger-range.js').selectedAllocations(c, filterFn.range) : store.costs.allocOf(c)).forEach(a => { sids[a.seasonId] = true; }));
+  store.costs.all(filterFn).forEach(c => (filterFn && filterFn.range ? require('./ledger-range.js').selectedAllocations(c, filterFn.range) : store.costs.allocOf(c)).forEach(a => { if (a.seasonId) sids[a.seasonId] = true; }));
   return Object.keys(sids).map(id => {
     const s = store.seasons.get(id);
     const p = s ? store.plots.get(s.plotId) || {} : {};
@@ -174,6 +174,48 @@ function bySeasonRows(filterFn) {
     return Object.assign({ id, plotName: p.name || '—', area: +p.area || 0, crop: s ? C.cropOf(s.crop).name : '—', yearLabel: s ? seasonYearLabel(s) : '' },
       n, { perMuNet: p.area ? Math.round(n.net / p.area) : 0, sold: n.hasIncome });
   }).sort((a, b) => b.net - a.net);
+}
+
+function byPlotRows(filterFn) {
+  const grouped = {};
+  store.costs.all(filterFn).forEach(cost => {
+    const income = store.isIncome(cost);
+    const allocations = filterFn && filterFn.range ? require('./ledger-range.js').selectedAllocations(cost, filterFn.range) : store.costs.allocOf(cost);
+    allocations.forEach(allocation => {
+      const plotId = store.costs.allocationPlotId(allocation);
+      if (!plotId) return;
+      const row = grouped[plotId] || (grouped[plotId] = { income: 0, expense: 0 });
+      row[income ? 'income' : 'expense'] += allocation.amount;
+    });
+  });
+  return Object.keys(grouped).map(plotId => {
+    const plot = store.plots.get(plotId) || {}, current = store.seasons.current(plotId), first = store.seasons.byPlot(plotId)[0];
+    const values = grouped[plotId], income = Math.round(values.income * 100) / 100, expense = Math.round(values.expense * 100) / 100;
+    const net = Math.round((income - expense) * 100) / 100;
+    return {
+      id: plotId, plotId, seasonId: (current || first || {}).id || '', plotName: plot.name || '—', area: +plot.area || 0,
+      crop: current || first ? C.cropOf((current || first).crop).name : '未开季',
+      yearLabel: current || first ? seasonYearLabel(current || first) : '',
+      income, expense, net, incomeText: U.money(income), expenseText: U.money(expense), netText: U.money(Math.abs(net)),
+      hasIncome: income > 0, perMuNet: plot.area ? Math.round(net / plot.area) : 0, sold: income > 0
+    };
+  }).sort((left, right) => right.net - left.net);
+}
+
+function unassignedSeasonSummary(filterFn) {
+  if (!filterFn || !filterFn.range || !filterFn.range.filter.seasonId) return { amount: 0, amountText: '0' };
+  const filter = Object.assign({}, filterFn.range.filter);
+  delete filter.seasonId;
+  delete filter.seasonIds;
+  delete filter.currentGrowing;
+  const rows = require('./ledger-range.js').rows({ filter, q: filterFn.range.q });
+  let cents = 0;
+  rows.forEach(cost => {
+    if (cost.allocationKind !== 'plot') return;
+    store.costs.allocOf(cost).forEach(allocation => { if (allocation.plotId && !allocation.seasonId) cents += Math.round(allocation.amount * 100); });
+  });
+  const amount = cents / 100;
+  return { amount, amountText: U.money(amount) };
 }
 
 // 气象：逐日（当日值 + 累计）；积温 = 逐日平均气温累计总和（PRD 定义）；风力取当日最大值，不累计
@@ -618,7 +660,7 @@ function balanceSheet(filterFn) {
 }
 
 module.exports = {
-  costSummary, incomeSummary, netOf, scopeFilter, overview, structureOf, monthlyTrend, bySeasonRows,
+  costSummary, incomeSummary, netOf, scopeFilter, overview, structureOf, monthlyTrend, bySeasonRows, byPlotRows, unassignedSeasonSummary,
   matchesFilter, missingDays,
   debtSummary, stockSummary, recurringDue,
   budgetProgress, budgetAlerts, accountRows, balanceSheet,

@@ -5,11 +5,13 @@
     <view class="flex1 ledger-scope-copy"><view class="ledger-scope-label">账本范围</view><view class="ledger-scope-value">{{scopeName}}</view></view>
     <view class="ledger-scope-action">切换 ›</view>
   </view>
-  <view wx:if="{{noGrowing}}" class="card"><view class="label">没有在种季</view><view class="muted">当前范围未扩大到往季；可主动看全部历史。</view><view class="btn ghost" bindtap="goAll">全部历史</view></view>
+  <view wx:if="{{noGrowing && !guest}}" class="card"><view class="label">没有在种季</view><view class="muted">当前范围未扩大到往季；可主动看全部历史。</view><view class="btn ghost" bindtap="goAll">全部历史</view></view>
   <view wx:if="{{unsynced && !offline}}" class="muted">本机已保存 · {{unsynced}} 项待上传</view>
   <view wx:if="{{guest}}" class="card">
-    <view style="font-weight:700">账本功能预览</view>
-    <view class="muted">可浏览报表、欠款、库存、预算和资金账户。当前未加载个人账目，点击记账时再登录。</view>
+    <view class="tag" style="margin-left:0">{{sample.badge}}</view>
+    <view style="margin-top:16rpx;font-weight:700">{{sample.cost}} · ¥{{sample.amount}}</view>
+    <view class="muted">{{sample.plot}} · {{sample.crop}}季</view>
+    <view class="muted" style="margin-top:16rpx">{{sample.later}}</view>
   </view>
 
   <!-- 离线 / 待同步 -->
@@ -23,49 +25,40 @@
     <text class="go">去记 ›</text>
   </view>
 
-  <!-- 记账的一切都在这页：报表 / 欠款 / 库存 / 预算 / 账户 / 资产负债 -->
-  <view class="hub">
-    <view id="ledger-report" class="h" bindtap="goReport" hover-class="btn-hover"><view class="h-ic"><image src="/assets/icons/chart_green.svg" class="h-img" /></view><view class="n">{{hub.report.n}}</view><view class="s">{{hub.report.s}}</view></view>
-    <view id="ledger-debt" class="h" bindtap="goDebt" hover-class="btn-hover"><view class="h-ic"><image src="/assets/icons/note_green.svg" class="h-img" /></view><view class="n">{{hub.debt.n}}</view><view class="s {{hub.debt.warn ? 'warn' : 'debt'}}">{{hub.debt.s}}</view></view>
-    <view id="ledger-stock" class="h" bindtap="goStock" hover-class="btn-hover"><view class="h-ic"><image src="/assets/icons/box_green.svg" class="h-img" /></view><view class="n">{{hub.stock.n}}</view><view class="s {{hub.stock.warn ? 'warn' : ''}}">{{hub.stock.s}}</view></view>
-  </view>
-  <view class="hub">
-    <view id="ledger-budget" class="h" bindtap="goBudget" hover-class="btn-hover"><view class="h-ic"><image src="/assets/icons/target_green.svg" class="h-img" /></view><view class="n">{{hub.budget.n}}</view><view class="s {{hub.budget.warn ? 'warn' : ''}}">{{hub.budget.s}}</view></view>
-    <view id="ledger-funds" class="h" bindtap="goFunds" hover-class="btn-hover"><view class="h-ic"><image src="/assets/icons/wallet_green.svg" class="h-img" /></view><view class="n">{{hub.funds.n}}</view><view class="s">{{hub.funds.s}}</view></view>
-    <view id="ledger-balance" class="h" bindtap="goBalance" hover-class="btn-hover"><view class="h-ic"><image src="/assets/icons/scale_green.svg" class="h-img" /></view><view class="n">{{hub.balance.n}}</view><view class="s {{hub.balance.warn ? 'warn' : ''}}">{{hub.balance.s}}</view></view>
-  </view>
-
-  <!-- 周期账：一张状态卡（不是小 chip）。到期的橙色提醒在上面那条 bar 里先说 -->
-  <view class="reccard" bindtap="goRecurring" hover-class="btn-hover">
-    <view class="h-ic"><image src="/assets/icons/clock_green.svg" class="h-img" /></view>
-    <view class="flex1" style="min-width:0">
-      <view class="rc-t">{{rec.title}}</view>
-      <view class="rc-s">{{rec.sub}}</view>
+  <view class="money-links">
+    <view id="ledger-report" class="money-link" bindtap="goReport" hover-class="money-link-pressed">
+      <view class="money-link-icon report"><image src="/assets/icons/chart_green.svg" mode="aspectFit" /></view>
+      <view class="money-link-copy"><view class="money-link-title">{{hub.report.n}}</view><view class="money-link-desc">{{hub.report.s}}</view></view>
+      <text class="money-link-arrow">›</text>
     </view>
-    <text class="muted">›</text>
+    <view id="ledger-debt" class="money-link" bindtap="goDebt" hover-class="money-link-pressed">
+      <view class="money-link-icon debt"><image src="/assets/icons/note_green.svg" mode="aspectFit" /></view>
+      <view class="money-link-copy"><view class="money-link-title">{{hub.debt.n}}</view><view class="money-link-desc {{hub.debt.warn ? 'warn' : ''}}">{{hub.debt.s}}</view></view>
+      <text class="money-link-arrow">›</text>
+    </view>
   </view>
 
   <view class="ai-hero" bindtap="askLedger" hover-class="btn-hover">
     <view class="ai-ribbon">✨ AI</view>
     <view class="ai-mic ai-mic-glow"><image src="/assets/icons/mic_w.svg" class="ai-mic-img" mode="aspectFit" /></view>
-    <view class="flex1"><view class="ai-t">问 AI 账本参谋</view><view class="ai-s"><text class="ai-spark">✨ </text><text class="ai-s-ai">整个账本</text> · 查收支 · 问欠款 · 帮你记一笔</view></view>
+    <view class="flex1"><view class="ai-t">问 AI 账本参谋</view><view class="ai-s"><text class="ai-spark">✨ </text>查收支 · 问欠款 · 帮你记一笔</view></view>
     <text class="ai-go">›</text>
   </view>
 
   <!-- 搜索 + 筛选 -->
   <view class="srch-box">
-    <input class="srch" value="{{q}}" bindinput="onQ" placeholder="搜备注 / 对方 / 品名" placeholder-class="ph" confirm-type="search" />
+    <view class="srch-field">
+      <input class="srch" value="{{searchText}}" bindinput="onQ" bindconfirm="onSearch" placeholder="输入品名、备注或对方" placeholder-class="ph" confirm-type="search" />
+      <view class="srch-submit" bindtap="onSearch">搜索</view>
+    </view>
     <view class="chip" bindtap="openFilter"><text style="font-weight:700">筛选</text>{{chips.length ? ' · ' + chips.length : ''}}</view>
   </view>
-  <view class="row between" style="margin:0 8rpx 16rpx">
-    <text class="muted">范围内原账计一次，指定季仅计分摊份额</text>
-    <text class="muted">{{total.count}} 笔</text>
-  </view>
+  <view wx:if="{{!guest}}" class="result-count">共 {{total.count}} 笔</view>
   <scroll-view wx:if="{{chips.length}}" scroll-x class="fscroll">
     <view wx:for="{{chips}}" wx:key="k" class="fchip on" bindtap="dropChip" data-k="{{item.k}}">{{item.n}} ✕</view>
   </scroll-view>
 
-  <view class="tot">
+  <view wx:if="{{!guest}}" class="tot">
     <view>已记收入<view class="in num">¥{{total.incomeText}}</view></view>
     <view>已记花费<view class="out num">¥{{total.expenseText}}</view></view>
     <view>收入减花费<view class="num" style="color:{{total.net >= 0 ? 'var(--green)' : 'var(--heat)'}}">{{total.net >= 0 ? '＋' : '−'}}¥{{total.netText}}</view></view>
@@ -80,7 +73,7 @@
 
   <!-- ===== 列表 ===== -->
   <block wx:if="{{view === 'list'}}">
-    <view wx:if="{{!days.length}}" class="card empty">
+    <view wx:if="{{!days.length && !guest}}" class="card empty">
       <view class="big" style="font-size:40rpx;font-weight:700;color:var(--ink);margin-bottom:16rpx">{{chips.length || q ? '没有符合条件的账' : '还没有记账'}}</view>
       <view class="muted">{{chips.length || q ? '换个条件，或点下面「记一笔」' : '点下面「记一笔」，或先去库存把买到手的化肥入库'}}</view>
       <view class="row" style="margin-top:32rpx">
@@ -140,7 +133,7 @@
         <text><text class="dot" style="background:var(--rain)"></text>下雨</text>
         <text><text class="dot" style="background:var(--green);opacity:.5"></text>有记事</text>
       </view>
-      <view class="row between" style="margin-top:20rpx;border-top:2rpx solid var(--line);padding-top:20rpx">
+      <view wx:if="{{!guest}}" class="row between" style="margin-top:20rpx;border-top:2rpx solid var(--line);padding-top:20rpx">
         <text style="font-weight:700">本月合计</text>
         <text class="muted">收 ¥{{cal.monthIncomeText}} · 支 ¥{{cal.monthTotalText}} · 净 {{cal.monthNet >= 0 ? '＋' : '−'}}¥{{cal.monthNetText}}</text>
       </view>
@@ -164,7 +157,7 @@
           <text wx:elif="{{item.unrecorded}}" style="font-size:22rpx;color:#A9A292">未记</text>
         </view>
       </view>
-      <view class="row between" style="margin-top:20rpx">
+      <view wx:if="{{!guest}}" class="row between" style="margin-top:20rpx">
         <text class="muted">本周 收 ¥{{wk.incomeText}} · 支 ¥{{wk.expenseText}}</text>
         <text class="muted">净 {{wk.net >= 0 ? '＋' : '−'}}¥{{wk.netText}}</text>
       </view>
@@ -225,29 +218,9 @@
     </view>
 
     <view class="sheet-row">
-      <view class="sheet-lb">类型（可多选）</view>
+      <view class="sheet-lb">常用类型</view>
       <view class="chips">
-        <view wx:for="{{costCats}}" wx:key="key" class="chip {{f.cats.indexOf(item.key) >= 0 ? 'on' : ''}}" bindtap="fToggleCat" data-k="{{item.key}}"><text class="cdot" style="background:{{item.color}}"></text>{{item.name}}</view>
-        <view wx:for="{{incomeCats}}" wx:for-item="ic" wx:key="key" class="chip {{f.cats.indexOf(ic.key) >= 0 ? 'on' : ''}}" bindtap="fToggleCat" data-k="{{ic.key}}">{{ic.name}}</view>
-      </view>
-    </view>
-
-    <view wx:if="{{subList.length}}" class="sheet-row">
-      <view class="sheet-lb">细分（可多选）</view>
-      <view class="chips">
-        <view wx:for="{{subList}}" wx:key="*this" class="chip {{f.subs.indexOf(item) >= 0 ? 'on' : ''}}" bindtap="fToggleSub" data-n="{{item}}">{{item}}</view>
-      </view>
-    </view>
-
-    <view class="sheet-row">
-      <view class="sheet-lb">金额区间</view>
-      <view class="amt-in">
-        <input class="input num" type="digit" value="{{f.amtMin}}" bindinput="fAmt" data-k="amtMin" placeholder="最低" placeholder-class="ph" />
-        <text class="dash">—</text>
-        <input class="input num" type="digit" value="{{f.amtMax}}" bindinput="fAmt" data-k="amtMax" placeholder="最高" placeholder-class="ph" />
-      </view>
-      <view class="chips" style="margin-top:16rpx">
-        <view wx:for="{{amtPresets}}" wx:key="n" class="chip" bindtap="fAmtPreset" data-i="{{index}}">{{item.n}}</view>
+        <view wx:for="{{filterCats}}" wx:key="key" class="chip {{f.cats.indexOf(item.key) >= 0 ? 'on' : ''}}" bindtap="fPickCat" data-k="{{item.key}}">{{item.name}}</view>
       </view>
     </view>
 
@@ -256,34 +229,12 @@
       <view class="chips">
         <view wx:for="{{times}}" wx:key="k" class="chip {{timeKey === item.k ? 'on' : ''}}" bindtap="fTime" data-k="{{item.k}}">{{item.n}}</view>
       </view>
-      <view class="row" style="margin-top:16rpx">
-        <picker mode="date" value="{{f.from}}" bindchange="fDate" data-k="from"><view class="picker">{{f.from || '开始日期'}}</view></picker>
-        <text class="muted" style="margin:0 12rpx">至</text>
-        <picker mode="date" value="{{f.to}}" bindchange="fDate" data-k="to"><view class="picker">{{f.to || '结束日期'}}</view></picker>
-      </view>
-    </view>
-
-    <view wx:if="{{plots.length}}" class="sheet-row">
-      <view class="sheet-lb">地块</view>
-      <view class="chips">
-        <view wx:for="{{plots}}" wx:key="id" class="chip {{f.plotId === item.id ? 'on' : ''}}" bindtap="fPlot" data-id="{{item.id}}">{{item.name}}</view>
-      </view>
-    </view>
-
-    <view class="sheet-row">
-      <view class="sheet-lb">其他</view>
-      <view class="chips">
-        <view wx:for="{{acctList}}" wx:key="key" class="chip {{f.account === item.key ? 'on' : ''}}" bindtap="pickAcct" data-k="{{item.key}}">{{item.name}}</view>
-        <view class="chip {{f.onlyDebt ? 'on' : ''}}" bindtap="fFlag" data-k="onlyDebt">只看赊账</view>
-        <view class="chip {{f.onlyAttach ? 'on' : ''}}" bindtap="fFlag" data-k="onlyAttach">只看带附件</view>
-        <view class="chip {{f.onlyLinked ? 'on' : ''}}" bindtap="fFlag" data-k="onlyLinked">只看关联记事</view>
-      </view>
     </view>
 
     <view class="row">
       <view class="btn ghost" style="flex:1;margin-right:16rpx" bindtap="fClear">清空</view>
       <view class="btn ghost" style="flex:1;margin-right:16rpx" bindtap="closeSheet">取消</view>
-      <view class="btn wheat" style="flex:1.6" bindtap="fApply">看这 {{itemCount}} 笔</view>
+      <view class="btn wheat" style="flex:1.6" bindtap="fApply">查看结果</view>
     </view>
   </view>
 </view>

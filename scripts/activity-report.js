@@ -23,7 +23,7 @@ function report(options) {
     }
   }
   const users = projected('users', { _openid: true, lastLoginAt: true });
-  const events = projected('userEvents', { _openid: true, name: true, at: true, status: true, source: true, envVersion: true, appVersion: true }).filter(event => event.name && event.name !== 'runtime_error' && event.source !== 'test');
+  const events = projected('userEvents', { _openid: true, name: true, at: true, status: true, source: true, envVersion: true, appVersion: true }).filter(event => event.name && !['runtime_error', 'startup_perf'].includes(event.name) && event.source !== 'test');
   const requests = projected('advisorRequests', { _openid: true, status: true, source: true, deadlineAt: true, deletedAt: true }).filter(request => !request.deletedAt && request.source !== 'test');
   const alias = openid => crypto.createHash('sha256').update(admin.env + ':' + openid).digest('hex').slice(0, 10);
   const day = timestamp => new Date(timestamp).toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });

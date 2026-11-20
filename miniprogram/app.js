@@ -2,6 +2,8 @@
 // 云开发环境 ID：留空 = 纯本地模式（数据只存在手机里，天气自动获取不可用）；
 // 填入云开发环境 ID 后：用户主动登录建档，数据分集合逐条同步（按 openid 隔离），
 // 天气由云函数统一拉取。部署步骤见 docs/deploy.md。
+const startupTrace = require('./utils/startup-trace.js');
+startupTrace.start();
 const CLOUD_ENV = 'cloud1-d5gzevmwkdff99eb5';
 
 const sync = require('./utils/sync.js');
@@ -13,6 +15,7 @@ const store = require('./utils/store.js');
 const diagnostics = require('./utils/diagnostics.js');
 const auth = require('./utils/auth.js');
 auth.installPages();
+startupTrace.mark('app.module_ready');
 
 App({
   // aiModel：配置后「跟参谋说」先走云开发 AI 大模型理解（结果仍经白名单 + 确认卡片）；留空 = 纯本地规则解析
@@ -20,46 +23,55 @@ App({
   globalData: { cloudEnv: CLOUD_ENV, online: true, aiModel: null },
 
   onLaunch() {
-    activity.install(store);
-    sync.init(CLOUD_ENV);
-    homeWeather.start();
-    wx.getNetworkType({
-      success: (r) => { this.globalData.online = r.networkType !== 'none'; auth.setOnline(this.globalData.online); }
-    });
-    // 弱网兜底：网络恢复时自动同步
-    wx.onNetworkStatusChange((r) => {
-      this.globalData.online = r.isConnected;
-      auth.setOnline(r.isConnected);
-      if (r.isConnected) auth.revocations().catch(() => null);
-      if (r.isConnected && auth.canRestore()) sync.login().then(() => { if (auth.isAuthenticated()) return sync.syncAll(); }).catch(() => null);
-    });
-    auth.subscribe(state => {
-      if (state.status === 'authenticated') {
-        const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
-        const page = pages[pages.length - 1];
-        if (page && page.route !== 'pages/mine/mine' && page._authSnapshot && page._authReloadGeneration !== state.generation && (!page._authSnapshot.token || page._authSnapshot.generation !== state.generation)) {
-          page._authReloadGeneration = state.generation;
-          if (page.clearAccountView) page.clearAccountView();
-          wx.reLaunch({ url: auth.pageURL(page.route, page._authQuery || {}) });
+    const timing = startupTrace.span('app.on_launch');
+    try {
+      const restoreIntended = auth.canRestore();
+      startupTrace.context({ restoreIntended });
+      activity.install(store);
+      sync.init(CLOUD_ENV);
+      homeWeather.start();
+      wx.getNetworkType({
+        success: (r) => { this.globalData.online = r.networkType !== 'none'; auth.setOnline(this.globalData.online); startupTrace.context({ networkType: r.networkType }); }
+      });
+      // 弱网兜底：网络恢复时自动同步
+      wx.onNetworkStatusChange((r) => {
+        this.globalData.online = r.isConnected;
+        auth.setOnline(r.isConnected);
+        startupTrace.context({ networkType: r.networkType || '' });
+        if (r.isConnected) auth.revocations().catch(() => null);
+        if (r.isConnected && auth.canRestore()) sync.login().then(() => { if (auth.isAuthenticated()) return sync.syncAll(); }).catch(() => null);
+      });
+      auth.subscribe(state => {
+        if (state.status === 'authenticated') {
+          startupTrace.flushPending();
+          const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+          const page = pages[pages.length - 1];
+          if (page && page.route !== 'pages/mine/mine' && page._authSnapshot && page._authReloadGeneration !== state.generation && (!page._authSnapshot.token || page._authSnapshot.generation !== state.generation)) {
+            page._authReloadGeneration = state.generation;
+            if (page.clearAccountView) page.clearAccountView();
+            startupTrace.relaunch();
+            wx.reLaunch({ url: auth.pageURL(page.route, page._authQuery || {}) });
+          }
         }
-      }
-      if (state.status !== 'authenticated') {
-        clearTimeout(this._syncTimer);
-        const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
-        pages.forEach(page => { if (page.route !== 'pages/mine/mine' && page.clearAccountView) page.clearAccountView(); });
-        const page = pages[pages.length - 1];
-        if (page && page.route !== 'pages/mine/mine') {
-          const route = auth.canBrowse(page.route, 'onShow') ? page.route : 'pages/index/index';
-          wx.reLaunch({ url: '/' + route });
+        if (state.status !== 'authenticated') {
+          clearTimeout(this._syncTimer);
+          const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+          pages.forEach(page => { if (page.route !== 'pages/mine/mine' && page.clearAccountView) page.clearAccountView(); });
+          const page = pages[pages.length - 1];
+          if (page && page.route !== 'pages/mine/mine') {
+            const route = auth.canBrowse(page.route, 'onShow') ? page.route : 'pages/index/index';
+            startupTrace.relaunch();
+            wx.reLaunch({ url: '/' + route });
+          }
         }
-      }
-    });
-    if (!auth.canRestore()) return;
-    sync.login().then(() => {
-      if (!auth.isAuthenticated()) return;
-      this._recordOpen();
-      return sync.syncAll();
-    }).catch(() => null);
+      });
+      if (!restoreIntended) return;
+      sync.login().then(() => {
+        if (!auth.isAuthenticated()) return;
+        this._recordOpen();
+        return sync.syncAll();
+      }).catch(() => null);
+    } finally { timing.end(); }
   },
 
   _newAccountNotice() {
@@ -109,6 +121,7 @@ App({
   },
 
   onShow() {
+    startupTrace.mark('app.onShow');
     if (!auth.canRestore()) return;
     sync.login().then(async () => {
       if (!auth.isAuthenticated()) return;
@@ -137,6 +150,7 @@ App({
 
   onError(error) { diagnostics.report('app.error', error); },
   onUnhandledRejection(event) { diagnostics.report('app.unhandled', event && event.reason); },
+  onHide() { startupTrace.finish('background', true); },
 
   // store 每次写入后调用，做节流同步
   onDataChanged() {

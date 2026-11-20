@@ -1,6 +1,11 @@
 function allocations(cost) {
-  if (Array.isArray(cost.allocationLedger)) return cost.allocationLedger.filter(item => item.attributionState === 'active').map(item => ({ seasonId: item.seasonId, amount: item.amountCents / 100 }));
+  if (Array.isArray(cost.allocationLedger)) return cost.allocationLedger.filter(item => cost.allocationKind === 'plot' ? item.attributionState !== 'unassigned' && item.plotId : item.attributionState === 'active').map(item => ({ seasonId: item.seasonId, plotId: item.plotId, amount: item.amountCents / 100 }));
   return Array.isArray(cost.allocations) && cost.allocations.length ? cost.allocations.filter(item => item && item.seasonId && Number.isFinite(+item.amount)) : cost.seasonId ? [{ seasonId: cost.seasonId, amount: +cost.amount || 0 }] : [];
+}
+function allocationPlotId(item, seasons) {
+  if (item && item.plotId) return item.plotId;
+  const season = (seasons || []).find(record => (record.id || record._id) === item.seasonId);
+  return season && season.plotId || '';
 }
 function totalCents(cost) {
   if (Number.isSafeInteger(cost.totalCents)) return cost.totalCents;
@@ -18,16 +23,24 @@ function debtOpen(cost) {
 }
 function scopedRemaining(cost, range, seasons) {
   const total = totalCents(cost), remaining = Math.max(0, total - paidCents(cost));
-  const selected = new Set(allocations(cost).filter(item => amount({ allocations: [item] }, range, seasons) > 0).map(item => item.seasonId));
+  const selectedItems = allocations(cost).filter(item => {
+    if (range.filter.seasonId && item.seasonId !== range.filter.seasonId) return false;
+    if (Array.isArray(range.filter.seasonIds) && !range.filter.seasonIds.includes(item.seasonId)) return false;
+    return !range.filter.plotId || allocationPlotId(item, seasons) === range.filter.plotId;
+  });
+  const selected = new Set(selectedItems.map(item => item.seasonId));
+  const selectedPlots = new Set(selectedItems.map(item => allocationPlotId(item, seasons)));
   const ledger = cost.allocationLedger || allocations(cost).map(item => ({ seasonId: item.seasonId, originSeasonId: item.seasonId, amountCents: Math.round(item.amount * 100), attributionState: 'active' }));
-  const parts = ledger.slice().sort((left, right) => (left.originSeasonId || left.seasonId).localeCompare(right.originSeasonId || right.seasonId));
+  const plot = cost.allocationKind === 'plot';
+  const keyOf = item => plot ? item.originPlotId || item.plotId : item.originSeasonId || item.seasonId;
+  const parts = ledger.slice().sort((left, right) => keyOf(left).localeCompare(keyOf(right)));
   const last = parts.filter(item => item.amountCents > 0).at(-1);
   const unscoped = !range.filter.seasonId && !range.filter.plotId && !Array.isArray(range.filter.seasonIds);
   let assigned = 0, sum = 0;
   parts.forEach(item => {
     const cents = !item.amountCents ? 0 : item === last ? remaining - assigned : Math.floor(remaining * item.amountCents / total);
     assigned += cents;
-    if (unscoped || item.attributionState === 'active' && selected.has(item.seasonId)) sum += cents;
+    if (unscoped || (plot ? item.attributionState !== 'unassigned' && selectedPlots.has(item.plotId) : item.attributionState === 'active' && selected.has(item.seasonId))) sum += cents;
   });
   return sum;
 }
@@ -41,7 +54,7 @@ function rangeSnapshot(context, owner) {
     const date = new Date(record.date + 'T00:00:00Z');
     const ledger = record.allocationLedger;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(record.date || '') || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== record.date || !['in', 'out'].includes(record.dir) || !Number.isSafeInteger(record.totalCents) || record.totalCents < 0 || !Array.isArray(ledger) || !ledger.length) return { error: 'snapshot_invalid', message: '本机原记录日期或金额缺损，未回退到云端旧账' };
-    if (ledger.some(part => !part || !Number.isSafeInteger(part.amountCents) || part.amountCents < 0 || !['active', 'deletedSeason', 'unassigned'].includes(part.attributionState) || part.attributionState === 'active' && typeof part.seasonId !== 'string') || ledger.reduce((sum, part) => sum + part.amountCents, 0) !== record.totalCents) return { error: 'snapshot_invalid', message: '本机原记录分摊与原金额不一致，未回退到云端旧账' };
+    if (ledger.some(part => !part || !Number.isSafeInteger(part.amountCents) || part.amountCents < 0 || !['active', 'deletedSeason', 'unassigned'].includes(part.attributionState) || part.attributionState === 'active' && (record.allocationKind === 'plot' ? typeof part.plotId !== 'string' : typeof part.seasonId !== 'string')) || ledger.reduce((sum, part) => sum + part.amountCents, 0) !== record.totalCents) return { error: 'snapshot_invalid', message: '本机原记录分摊与原金额不一致，未回退到云端旧账' };
     ids.add(record.id);
   }
   return snapshot;
@@ -70,15 +83,14 @@ function amount(cost, range, seasons) {
   return allocations(cost).filter(item => {
     if (filter.seasonId && item.seasonId !== filter.seasonId) return false;
     if (Array.isArray(filter.seasonIds) && !filter.seasonIds.includes(item.seasonId)) return false;
-    const season = seasons.find(record => (record.id || record._id) === item.seasonId);
-    return !filter.plotId || season && season.plotId === filter.plotId;
+    return !filter.plotId || allocationPlotId(item, seasons) === filter.plotId;
   }).reduce((total, item) => total + Math.round(+item.amount * 100), 0) / 100;
 }
 function matches(cost, range, seasons, plots) {
   const filter = range.filter;
   const scoped = amount(cost, range, seasons);
   if (cost.deletedAt || cost.deletedWithSeason) return false;
-  if ((filter.seasonId || filter.plotId || Array.isArray(filter.seasonIds)) && !allocations(cost).some(item => (!filter.seasonId || item.seasonId === filter.seasonId) && (!Array.isArray(filter.seasonIds) || filter.seasonIds.includes(item.seasonId)) && (!filter.plotId || seasons.some(season => (season.id || season._id) === item.seasonId && season.plotId === filter.plotId)))) return false;
+  if ((filter.seasonId || filter.plotId || Array.isArray(filter.seasonIds)) && !allocations(cost).some(item => (!filter.seasonId || item.seasonId === filter.seasonId) && (!Array.isArray(filter.seasonIds) || filter.seasonIds.includes(item.seasonId)) && (!filter.plotId || allocationPlotId(item, seasons) === filter.plotId))) return false;
   const direction = cost.dir === 'in' ? 'in' : 'out';
   if (filter.dir && filter.dir !== 'all' && direction !== filter.dir) return false;
   if (filter.cats && filter.cats.length && !filter.cats.includes(cost.cat)) return false;
@@ -94,7 +106,7 @@ function matches(cost, range, seasons, plots) {
     const names = allocations(cost).map(item => {
       const season = seasons.find(record => (record.id || record._id) === item.seasonId);
       const plot = season && plots.find(record => (record.id || record._id) === season.plotId);
-      return plot && plot.name || '';
+      return plot && plot.name || (plots.find(record => (record.id || record._id) === item.plotId) || {}).name || '';
     });
     const text = [cost.cat, cost.catName, cost.sub, cost.note, cost.settlement && cost.settlement.party, cost.debt && cost.debt.party, cost.date].concat(names).join(' ').toLowerCase();
     if (!text.includes(String(range.q).toLowerCase())) return false;

@@ -147,7 +147,15 @@ function ledgerOf(cost) {
   const list = cost.allocations && cost.allocations.length ? cost.allocations : cost.seasonId ? [{ seasonId: cost.seasonId, amount: cost.amount }] : [];
   return list.map(item => ({ seasonId: item.seasonId, originSeasonId: item.seasonId, amountCents: moneyCents(item.amount), attributionState: 'active' }));
 }
-function activeAllocations(cost) { return ledgerOf(cost).filter(item => item.attributionState === 'active').map(item => ({ seasonId: item.seasonId, amount: item.amountCents / 100 })); }
+function allocationKindOf(cost) { return cost && cost.allocationKind === 'plot' ? 'plot' : 'season'; }
+function seasonForPlotDate(plotId, date, seasons) {
+  const candidates = (seasons || []).filter(season => !season.deletedAt && season.plotId === plotId && season.sowDate <= date && (!season.harvestDate || date <= season.harvestDate));
+  return candidates.length === 1 ? candidates[0].id : null;
+}
+function activeAllocations(cost) {
+  const plot = allocationKindOf(cost) === 'plot';
+  return ledgerOf(cost).filter(item => plot ? item.attributionState !== 'unassigned' && item.plotId : item.attributionState === 'active').map(item => plot ? { seasonId: item.seasonId, plotId: item.plotId, amount: item.amountCents / 100 } : { seasonId: item.seasonId, amount: item.amountCents / 100 });
+}
 function settlementOf(cost) {
   if (cost.settlement && STATES.includes(cost.settlement.state)) return clone(cost.settlement);
   if (!cost.debt) return { state: 'paid', party: '', source: 'legacy' };
@@ -178,9 +186,11 @@ function remainingAllocations(cost) {
   const remaining = remainingCents(cost);
   if (remaining === null) return [];
   const ledger = ledgerOf(cost);
-  if (!remaining) return ledger.map(item => ({ seasonId: item.seasonId, originSeasonId: item.originSeasonId, attributionState: item.attributionState, amountCents: 0 }));
-  const split = splitCents(remaining, ledger.map(item => ({ key: item.originSeasonId || item.seasonId, weight: item.amountCents })));
-  return ledger.map(item => Object.assign({}, item, { amountCents: split.find(part => part.key === (item.originSeasonId || item.seasonId)).amountCents }));
+  const plot = allocationKindOf(cost) === 'plot';
+  const keyOf = item => plot ? item.originPlotId || item.plotId : item.originSeasonId || item.seasonId;
+  if (!remaining) return ledger.map(item => Object.assign({}, item, { amountCents: 0 }));
+  const split = splitCents(remaining, ledger.map(item => ({ key: keyOf(item), weight: item.amountCents })));
+  return ledger.map(item => Object.assign({}, item, { amountCents: split.find(part => part.key === keyOf(item)).amountCents }));
 }
 function grainQuantity(cost, seasonId) {
   if ((cost.category || cost.cat) !== 'grain' || cost.dir !== 'in') return { quantity: 0, known: true };
@@ -300,6 +310,7 @@ function materialUsage(material, area) {
 }
 function normalizeCost(record, snapshot, previous, today) {
   const result = clone(record);
+  const allocationKind = allocationKindOf(result);
   result.cat = result.category || result.cat;
   result.category = result.cat;
   if (result.subtypeName !== undefined) result.sub = result.subtypeName;
@@ -311,13 +322,26 @@ function normalizeCost(record, snapshot, previous, today) {
   if ((!previous || result.category !== (previous.category || previous.cat) || result.dir !== (previous.dir || 'out')) && !(result.dir === 'out' ? Object.hasOwn(DEFAULT_TAGS.cost, result.category) : ['grain', 'subsidy', 'rent', 'service', 'insure', 'inother'].includes(result.category))) fail('VALIDATION', 'category');
   validDate(result.date, today);
   const ledger = ledgerOf(result);
-  if (!ledger.length || new Set(ledger.map(item => item.originSeasonId || item.seasonId)).size !== ledger.length) fail('ALLOCATION_MISMATCH');
+  if (allocationKind === 'plot' && result.dir !== 'out') fail('VALIDATION', 'allocationKind');
+  if (!ledger.length || new Set(ledger.map(item => allocationKind === 'plot' ? item.originPlotId || item.plotId : item.originSeasonId || item.seasonId)).size !== ledger.length) fail('ALLOCATION_MISMATCH');
   ledger.forEach(item => {
-    keysAllowed(item, ['seasonId', 'originSeasonId', 'amountCents', 'attributionState']);
-    validId(item.originSeasonId || item.seasonId);
+    keysAllowed(item, ['seasonId', 'originSeasonId', 'plotId', 'originPlotId', 'amountCents', 'attributionState']);
+    if (allocationKind === 'plot') {
+      item.plotId = item.plotId || item.originPlotId || null;
+      item.originPlotId = item.originPlotId || item.plotId;
+      validId(item.originPlotId);
+      if (item.seasonId === undefined) item.seasonId = seasonForPlotDate(item.plotId, result.date, snapshot.seasons);
+      if (item.originSeasonId === undefined) item.originSeasonId = item.seasonId;
+      if (item.originSeasonId) validId(item.originSeasonId);
+      if (item.attributionState === 'active' && !(snapshot.plots || []).some(plot => plot.id === item.plotId && !plot.deletedAt)) fail('RECORD_NOT_FOUND', 'plotId');
+      if (item.seasonId && !(snapshot.seasons || []).some(season => season.id === item.seasonId && !season.deletedAt && season.plotId === item.plotId)) fail('RECORD_NOT_FOUND', 'seasonId');
+      if (item.attributionState === 'unassigned' && (item.seasonId !== null || item.plotId !== null)) fail('ALLOCATION_MISMATCH');
+    } else {
+      validId(item.originSeasonId || item.seasonId);
+    }
     if (item.attributionState === 'unassigned' && item.seasonId !== null) fail('ALLOCATION_MISMATCH');
     if (!Number.isSafeInteger(item.amountCents) || item.amountCents < 0 || !['active', 'deletedSeason', 'unassigned'].includes(item.attributionState)) fail('ALLOCATION_MISMATCH');
-    if (item.attributionState === 'active' && !(snapshot.seasons || []).some(season => season.id === item.seasonId && !season.deletedAt)) fail('RECORD_NOT_FOUND', 'seasonId');
+    if (allocationKind === 'season' && item.attributionState === 'active' && !(snapshot.seasons || []).some(season => season.id === item.seasonId && !season.deletedAt)) fail('RECORD_NOT_FOUND', 'seasonId');
   });
   result.allocationLedger = ledger;
   const sum = ledger.reduce((total, item) => total + item.amountCents, 0);
@@ -326,7 +350,8 @@ function normalizeCost(record, snapshot, previous, today) {
   result.totalCents = sum;
   result.amount = sum / 100;
   result.allocations = activeAllocations(result);
-  result.seasonId = result.allocations[0] && result.allocations[0].seasonId || '';
+  result.seasonId = result.allocations.find(item => item.seasonId) && result.allocations.find(item => item.seasonId).seasonId || '';
+  if (allocationKind === 'plot') result.plotId = result.allocations[0] && result.allocations[0].plotId || '';
   result.settlement = result.settlement || settlementOf(result);
   if (!STATES.includes(result.settlement.state)) fail('VALIDATION', 'settlement.state');
   if (['unpaid', 'partial'].includes(result.settlement.state) && !String(result.settlement.party || result.debt && result.debt.party || '').trim()) fail('MISSING_REQUIRED', 'party');
@@ -587,8 +612,13 @@ function executeSingle(input, command, options) {
       let changed = false;
       ledger.forEach(item => {
         if (seasonIds.includes(item.seasonId)) {
-          item.attributionState = attributionState;
-          if (attributionState === 'unassigned') item.seasonId = null;
+          if (allocationKindOf(cost) === 'plot') {
+            item.attributionState = 'deletedSeason';
+            item.seasonId = null;
+          } else {
+            item.attributionState = attributionState;
+            if (attributionState === 'unassigned') item.seasonId = null;
+          }
           changed = true;
         }
       });
@@ -604,7 +634,8 @@ function executeSingle(input, command, options) {
     });
   };
   const costWrite = (record, previous) => {
-    ledgerOf(record).filter(item => item.attributionState === 'active').forEach(item => read('seasons', item.seasonId));
+    ledgerOf(record).filter(item => item.attributionState === 'active' && item.seasonId).forEach(item => read('seasons', item.seasonId));
+    if (allocationKindOf(record) === 'plot') ledgerOf(record).filter(item => item.attributionState === 'active').forEach(item => read('plots', item.plotId));
     if (record.accountKey || record.account || (record.settlements || []).some(payment => payment.accountKey) || (record.settlement && record.settlement.initialPayments || []).some(payment => payment.accountKey)) read('tags', 'tags');
     if (record.logId) read('logs', record.logId);
     return put('costs', normalizeCost(record, snapshot, previous, today));
@@ -631,6 +662,18 @@ function executeSingle(input, command, options) {
     impact.references.forEach(reference => read(reference.collection, reference.id));
     read('plots', payload.plotId);
     const seasons = snapshot.seasons.filter(item => item.plotId === payload.plotId).map(item => item.id);
+    snapshot.costs.filter(cost => allocationKindOf(cost) === 'plot').forEach(cost => {
+      const ledger = ledgerOf(cost);
+      let changed = false;
+      ledger.forEach(item => {
+        if (item.plotId !== payload.plotId) return;
+        item.attributionState = 'unassigned';
+        item.plotId = null;
+        item.seasonId = null;
+        changed = true;
+      });
+      if (changed) { cost.allocationLedger = ledger; cost.allocations = activeAllocations(cost); cost.seasonId = ''; cost.plotId = ''; }
+    });
     markLedger(seasons, 'unassigned', true);
     ['logs', 'tasks'].forEach(col => snapshot[col].filter(item => seasons.includes(item.seasonId)).forEach(item => remove(col, item.id, false)));
     seasons.forEach(id => remove('seasons', id, false));
@@ -674,7 +717,7 @@ function executeSingle(input, command, options) {
     const old = update ? read('costs', payload.id || payload.costId) : null;
     if (!update && snapshot.costs.some(item => item.id === payload.id)) fail('VERSION_CONFLICT');
     const patch = update ? payload.patch : payload;
-    const allowed = ['id', 'dir', 'date', 'category', 'subtypeName', 'splitMode', 'totalCents', 'allocationLedger', 'allocations', 'calc', 'expr', 'settlement', 'settlements', 'legacyPaidCents', 'accountKey', 'note', 'logId', 'attachments', 'grainAllocations', 'soldQtyJinDecimal', 'harvestRefs', 'harvestSeasonId', 'grainQuantityStatus', 'recurringId', 'recurringDate', 'occurrenceKey'];
+    const allowed = ['id', 'dir', 'date', 'category', 'subtypeName', 'splitMode', 'totalCents', 'allocationKind', 'allocationLedger', 'allocations', 'calc', 'expr', 'settlement', 'settlements', 'legacyPaidCents', 'accountKey', 'note', 'logId', 'attachments', 'grainAllocations', 'soldQtyJinDecimal', 'harvestRefs', 'harvestSeasonId', 'grainQuantityStatus', 'recurringId', 'recurringDate', 'occurrenceKey', 'plotId'];
     keysAllowed(patch, allowed);
     const record = Object.assign({}, old, patch);
     if (old && patch.id !== undefined && patch.id !== old.id) fail('SCOPE_VIOLATION', 'id');
@@ -821,9 +864,11 @@ function executeSingle(input, command, options) {
         const present = ledger.find(item => item.originSeasonId === original.originSeasonId);
         if (!present || present.attributionState !== 'deletedSeason' || present.amountCents !== original.amountCents) fail('RESTORE_CONFLICT');
         present.attributionState = 'active';
+        if (allocationKindOf(cost) === 'plot') present.seasonId = original.originSeasonId;
       });
       cost.allocationLedger = ledger;
       cost.allocations = activeAllocations(cost);
+      cost.seasonId = cost.allocations.find(item => item.seasonId) && cost.allocations.find(item => item.seasonId).seasonId || '';
       put('costs', cost);
     });
     delete season.deletedAt;
@@ -1074,7 +1119,7 @@ function executeSingle(input, command, options) {
         only(['targetId', 'values']);
         if (!['create', 'update', 'rename'].includes(operation)) fail('VALIDATION', 'operation');
         const values = payload.values || {};
-        keysAllowed(values, ['id', 'name', 'dir', 'cat', 'sub', 'mode', 'unitPrice', 'amount', 'people', 'split', 'note', 'subtypeName', 'splitMode', 'qty', 'mu', 'days', 'quantityBasis', 'account', 'debt', 'allocationLedger', 'allocations', 'calc']);
+        keysAllowed(values, ['id', 'name', 'dir', 'cat', 'sub', 'mode', 'unitPrice', 'amount', 'people', 'split', 'note', 'subtypeName', 'splitMode', 'qty', 'mu', 'days', 'quantityBasis', 'account', 'debt', 'allocationKind', 'allocationLedger', 'allocations', 'calc']);
         if (operation === 'rename') keysAllowed(values, ['name']);
         if (operation !== 'update' && values.name === undefined || operation === 'update' && !Object.keys(values).length) fail('MISSING_REQUIRED', 'values');
         if (operation !== 'create' && values.id !== undefined) fail('VALIDATION', 'id');
@@ -1216,7 +1261,10 @@ function executeSingle(input, command, options) {
       if (!item.deletedAt) fail('VALIDATION', 'deletedAt');
       if (type === 'recycle.restore') {
         if (timestamp - item.deletedAt >= 30 * 86400000 || item.deletedWithSeason) fail('RESTORE_EXPIRED');
-        if (target.collection === 'costs') ledgerOf(item).filter(allocation => allocation.attributionState === 'active').forEach(allocation => verifySeason(allocation.seasonId));
+        if (target.collection === 'costs') {
+          ledgerOf(item).filter(allocation => allocation.attributionState === 'active' && allocation.seasonId).forEach(allocation => verifySeason(allocation.seasonId));
+          if (allocationKindOf(item) === 'plot') ledgerOf(item).filter(allocation => allocation.attributionState === 'active').forEach(allocation => { if (!snapshot.plots.some(plot => plot.id === allocation.plotId && !plot.deletedAt)) fail('RESTORE_CONFLICT'); });
+        }
         if (target.collection === 'logs') verifySeason(item.seasonId);
         delete item.deletedAt;
         put(target.collection, item);
@@ -1271,25 +1319,31 @@ function actionCard(draft, snapshot, today) {
   if (card.canonicalCommand) return card;
   const source = card.payload;
   if (draft.type === 'cost.create' && draft.cost) {
-    const value = draft.cost, ids = value.seasonIds || [value.seasonId], money = value.money || { mode: 'fixed', amount: 0 };
+    const value = draft.cost, plotExpense = (value.dir || 'out') === 'out' && value.allocationMode !== 'season' && !!value.plotIds, ids = plotExpense ? value.plotIds : value.seasonIds || [value.seasonId], money = value.money || { mode: 'fixed', amount: 0 };
     let calc = { mode: money.mode || 'fixed' }, cents;
     if (calc.mode === 'fixed') cents = moneyCents(money.amount);
     else {
       calc.unitPriceDecimal = String(money.unitPrice);
-      if (['perMu', 'perMuPrice'].includes(calc.mode)) calc.areaMuDecimal = String(money.mu > 0 ? money.mu : ids.reduce((sum, seasonId) => {
-        const season = snapshot.seasons.find(item => item.id === seasonId);
+      if (['perMu', 'perMuPrice'].includes(calc.mode)) calc.areaMuDecimal = String(money.mu > 0 ? money.mu : ids.reduce((sum, id) => {
+        if (plotExpense) return sum + Number((snapshot.plots.find(item => item.id === id) || {}).area || 0);
+        const season = snapshot.seasons.find(item => item.id === id);
         return sum + Number((snapshot.plots.find(item => season && item.id === season.plotId) || {}).area || 0);
       }, 0));
       else calc.quantityDecimal = String(calc.mode === 'perDay' ? money.people : money.qty);
       if (calc.mode === 'perDay') calc.quantityBasis = 'personDays';
       cents = calculatedCents(calc);
     }
-    const parts = splitCents(cents, ids.map(seasonId => {
-      const season = snapshot.seasons.find(item => item.id === seasonId);
-      return { key: seasonId, weight: ids.length === 1 ? 1 : Number((snapshot.plots.find(item => season && item.id === season.plotId) || {}).area || 0) };
-    }));
+    const weights = ids.map(id => {
+      if (plotExpense) return { key: id, weight: ids.length === 1 ? 1 : Number((snapshot.plots.find(item => item.id === id) || {}).area || 0) };
+      const season = snapshot.seasons.find(item => item.id === id);
+      return { key: id, weight: ids.length === 1 ? 1 : Number((snapshot.plots.find(item => season && item.id === season.plotId) || {}).area || 0) };
+    });
+    const totalWeight = weights.reduce((sum, item) => sum + item.weight, 0);
+    const parts = splitCents(cents, weights.map(item => Object.assign({}, item, { weight: totalWeight ? item.weight : 1 })));
     const account = snapshot.tags.accounts.find(item => item.key === value.account || item.name === value.account);
-    card.payload = { date: value.date || today, dir: value.dir || 'out', category: value.category || value.cat, subtypeName: value.subtypeName || value.sub || '', totalCents: cents, allocationLedger: parts.map(item => ({ seasonId: item.key, originSeasonId: item.key, amountCents: item.amountCents, attributionState: 'active' })), splitMode: ids.length > 1 ? 'area' : 'current', calc, note: value.note || '', accountKey: account ? account.key : null, settlement: value.settlement || (value.debt ? { state: 'unpaid', party: value.debt.party, dueDate: value.debt.dueDate || '' } : { state: 'unknown' }), ...(value.logId ? { logId: value.logId } : {}) };
+    card.payload = { date: value.date || today, dir: value.dir || 'out', category: value.category || value.cat, subtypeName: value.subtypeName || value.sub || '', totalCents: cents, allocationLedger: parts.map(item => plotExpense ? { plotId: item.key, originPlotId: item.key, amountCents: item.amountCents, attributionState: 'active' } : { seasonId: item.key, originSeasonId: item.key, amountCents: item.amountCents, attributionState: 'active' }), splitMode: ids.length > 1 ? 'area' : 'current', calc, note: value.note || '', accountKey: account ? account.key : null, settlement: value.settlement || (value.debt ? { state: 'unpaid', party: value.debt.party, dueDate: value.debt.dueDate || '' } : { state: 'unknown' }), ...(value.logId ? { logId: value.logId } : {}) };
+    if ((value.dir || 'out') === 'out') card.payload.allocationKind = plotExpense ? 'plot' : 'season';
+    if (plotExpense) card.payload.plotId = ids[0];
     if (card.payload.settlement.state === 'partial' && !card.payload.settlement.initialPayments) card.payload.settlement.initialPayments = [{ id: 'ai_' + (card.actionId || 'legacy:' + card.id) + ':0:payment', amountCents: card.payload.settlement.paidCents, occurredOn: card.payload.date, timePrecision: 'date', ...(account ? { accountKey: account.key } : {}) }];
     if (value.soldQtyJinDecimal !== undefined) card.payload.soldQtyJinDecimal = value.soldQtyJinDecimal;
     if (value.grainAllocations) card.payload.grainAllocations = value.grainAllocations;
@@ -1416,7 +1470,10 @@ function costPayload(card, today) {
     if (calc.mode === 'perDay') calc.quantityBasis = 'personDays';
     ['unitPrice', 'mu', 'people', 'qty', 'unit'].forEach(field => delete calc[field]);
   }
-  const payload = { id, dir: source.dir || 'out', date: source.date, category: source.category || source.cat, subtypeName: source.subtypeName || source.sub || '', splitMode: source.splitMode || source.split || 'current', totalCents: total, allocationLedger: source.allocationLedger || source.allocations.map(item => ({ seasonId: item.seasonId, originSeasonId: item.seasonId, amountCents: moneyCents(item.amount), attributionState: 'active' })), calc, note: source.note || '', settlement: source.settlement || (source.debt ? { state: 'unpaid', party: source.debt.party, dueDate: source.debt.dueDate || '' } : { state: 'unknown' }) };
+  const plot = source.allocationKind === 'plot' || (source.allocations || []).some(item => item.plotId);
+  const payload = { id, dir: source.dir || 'out', date: source.date, category: source.category || source.cat, subtypeName: source.subtypeName || source.sub || '', splitMode: source.splitMode || source.split || 'current', totalCents: total, allocationLedger: source.allocationLedger || source.allocations.map(item => plot ? { plotId: item.plotId, originPlotId: item.plotId, amountCents: moneyCents(item.amount), attributionState: 'active' } : { seasonId: item.seasonId, originSeasonId: item.seasonId, amountCents: moneyCents(item.amount), attributionState: 'active' }), calc, note: source.note || '', settlement: source.settlement || (source.debt ? { state: 'unpaid', party: source.debt.party, dueDate: source.debt.dueDate || '' } : { state: 'unknown' }) };
+  if (source.allocationKind) payload.allocationKind = source.allocationKind;
+  if (plot) payload.plotId = source.plotId || source.allocations && source.allocations[0] && source.allocations[0].plotId || null;
   if (source.accountKey !== undefined || source.account) payload.accountKey = source.accountKey === undefined ? source.account : source.accountKey;
   if (source.logId) payload.logId = source.logId;
   if (source.attachments) payload.attachments = source.attachments;
@@ -1431,12 +1488,12 @@ function costPayload(card, today) {
   return payload;
 }
 const AI_STRING = { type: 'string' };
-const AI_ALLOCATIONS = { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, properties: { seasonId: { type: ['string', 'null'] }, originSeasonId: AI_STRING, amountCents: { type: 'integer', minimum: 0 }, attributionState: { type: 'string', enum: ['active', 'deletedSeason', 'unassigned'] } }, required: ['seasonId', 'originSeasonId', 'amountCents', 'attributionState'] } };
+const AI_ALLOCATIONS = { type: 'array', minItems: 1, items: { type: 'object', additionalProperties: false, properties: { seasonId: { type: ['string', 'null'] }, originSeasonId: { type: ['string', 'null'] }, plotId: { type: ['string', 'null'] }, originPlotId: { type: ['string', 'null'] }, amountCents: { type: 'integer', minimum: 0 }, attributionState: { type: 'string', enum: ['active', 'deletedSeason', 'unassigned'] } }, required: ['amountCents', 'attributionState'] } };
 const AI_CALC = { type: 'object', additionalProperties: false, properties: { mode: { type: 'string', enum: ['fixed', 'perMu', 'perDay', 'perJin', 'perMuPrice'] }, unitPriceDecimal: AI_STRING, quantityDecimal: AI_STRING, quantityBasis: AI_STRING, areaMuDecimal: AI_STRING, peopleDecimal: AI_STRING, daysDecimal: AI_STRING }, required: ['mode'] };
 const AI_SETTLEMENT = { type: 'object', additionalProperties: false, properties: { state: { type: 'string', enum: ['unknown', 'unpaid', 'partial', 'paid'] }, party: AI_STRING, dueDate: AI_STRING, paidCents: { type: 'integer', minimum: 0 }, initialPayments: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { id: AI_STRING, amountCents: { type: 'integer', minimum: 1 }, occurredOn: AI_STRING, occurredAt: AI_STRING, timePrecision: { type: 'string', enum: ['date', 'minute', 'second'] }, accountKey: AI_STRING, method: AI_STRING }, required: ['id', 'amountCents', 'occurredOn', 'timePrecision'] } } }, required: ['state'] };
 const AI_COST_PROPERTIES = {
   id: AI_STRING, dir: { type: 'string', enum: ['in', 'out'] }, date: AI_STRING, category: AI_STRING, subtypeName: AI_STRING,
-  splitMode: { type: 'string', enum: ['current', 'area', 'even', 'manual'] }, totalCents: { type: 'integer', minimum: 1 }, allocationLedger: AI_ALLOCATIONS,
+  splitMode: { type: 'string', enum: ['current', 'area', 'even', 'manual'] }, allocationKind: { type: 'string', enum: ['season', 'plot'] }, plotId: { type: ['string', 'null'] }, totalCents: { type: 'integer', minimum: 1 }, allocationLedger: AI_ALLOCATIONS,
   calc: AI_CALC, expr: { type: ['string', 'null'] }, settlement: AI_SETTLEMENT, accountKey: { type: ['string', 'null'] }, note: AI_STRING, logId: { type: ['string', 'null'] },
   attachments: { type: 'array', items: { type: 'object' } }, soldQtyJinDecimal: { type: ['string', 'null'] },
   grainAllocations: { type: ['array', 'null'], items: { type: 'object', additionalProperties: false, properties: { seasonId: AI_STRING, quantityJinDecimal: AI_STRING }, required: ['seasonId', 'quantityJinDecimal'] } },
@@ -1542,4 +1599,4 @@ function draftMetadata(card, snapshot, today, previousCard) {
   });
   return { schemaVersion: 2, draftVersion: card.draftVersion || 1, groupId: card.actionId || card.id, payloadHash: actionBinding(operations), targetRefs: operations.map(operation => ({ commandType: operation.commandType, recordId: operation.payload.id || operation.payload.costId || operation.payload.logId || operation.payload.taskId || operation.payload.seasonId || operation.payload.plotId || operation.payload.ruleId || operation.payload.memoryId || 'tags' })), fieldSources, status: 'draft' };
 }
-module.exports = { draftMetadata, AI_COMMAND_SCHEMAS, AI_COMMAND_REQUIRED, schemaMatches, actionBinding, actionCard, actionOperations, COMMANDS, COLLECTIONS, moneyCents, decimal, expressionCents, calculatedCents, version, fingerprint, stable, normalizeTags, ledgerOf, activeAllocations, totalCents, settlementOf, paidCents, remainingCents, remainingAllocations, splitCents, grainQuantity, materialUsage, accountSummary, revalueStock, occurrenceKey, effectiveRecurring, recurringDueDate, recurringFields, advanceRecurring, collectionRecord, plotRemovalImpact, changesBetween, normalizeCost, execute, fail };
+module.exports = { draftMetadata, AI_COMMAND_SCHEMAS, AI_COMMAND_REQUIRED, schemaMatches, actionBinding, actionCard, actionOperations, COMMANDS, COLLECTIONS, moneyCents, decimal, expressionCents, calculatedCents, version, fingerprint, stable, normalizeTags, ledgerOf, activeAllocations, allocationKindOf, seasonForPlotDate, totalCents, settlementOf, paidCents, remainingCents, remainingAllocations, splitCents, grainQuantity, materialUsage, accountSummary, revalueStock, occurrenceKey, effectiveRecurring, recurringDueDate, recurringFields, advanceRecurring, collectionRecord, plotRemovalImpact, changesBetween, normalizeCost, execute, fail };

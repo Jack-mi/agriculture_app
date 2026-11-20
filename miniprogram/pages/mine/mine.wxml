@@ -73,6 +73,14 @@
 
   <view class="sec-title">分享与关于</view>
   <view class="card list">
+    <view class="item" bindtap="showTutorial">
+      <view class="it-ic"><image class="it-img" src="/assets/icons/kb_green.svg" /></view>
+      <view class="flex1">
+        <view class="it">功能介绍</view>
+        <view class="muted" style="font-size:26rpx">重新看看地块、种植季、参谋和记录入口</view>
+      </view>
+      <text class="muted">›</text>
+    </view>
     <!-- 分享行：整行跟上下两行同一套布局，按钮只做一层透明点击层（不然 `›` 会被 button 的默认居中挤到中间） -->
     <view wx:if="{{canUse}}" class="item share-row">
       <view class="it-ic"><image class="it-img" src="/assets/icons/users_green.svg" /></view>

@@ -5,11 +5,13 @@ const stats = require('../../utils/stats.js');
 const C = require('../../utils/const.js');
 const U = require('../../utils/util.js');
 const ledgerRange = require('../../utils/ledger-range.js');
+const auth = require('../../utils/auth.js');
+const sample = require('../../utils/guest-sample.js');
 
 const SCOPES = [{ k: 'year', n: '今年' }, { k: 'season', n: '指定季' }, { k: 'month', n: '本月' }, { k: 'all', n: '全部' }];
 
 Page({
-  data: { scopes: SCOPES, scope: 'year', scopeName: '今年', ov: {}, rows: [], st: {}, trend: [], debt: {}, periodText: '', trendTitle: '', financeOpen: false },
+  data: { scopes: SCOPES, scope: 'year', scopeName: '今年', ov: {}, rows: [], st: {}, trend: [], debt: {}, periodText: '', trendTitle: '', financeOpen: false, breakdown: 'plot', sample },
 
   onShow() { this.render(); },
   onLoad(query = {}) {
@@ -35,7 +37,7 @@ Page({
     const ov = stats.overview(filter, opt);
     const st = stats.structureOf(filter);
     const trend = stats.monthlyTrend(6, filter, today);
-    const rows = stats.bySeasonRows(filter).map(r => Object.assign(r, {
+    const rows = (this.data.breakdown === 'season' ? stats.bySeasonRows(filter) : stats.byPlotRows(filter)).map(r => Object.assign(r, {
       netText: (r.net >= 0 ? '＋¥' : '−¥') + U.money(Math.abs(r.net)),
       incomeText: '¥' + r.incomeText, expenseText: '¥' + r.expenseText,
       perMuText: r.area ? '¥' + r.perMuNet + '/亩' : ''
@@ -59,7 +61,8 @@ Page({
         payable: ds.payable, receivable: ds.receivable, count: ds.count
       },
       budget: bud ? Object.assign(bud, { barW: Math.min(100, bud.pct), totalText2: U.money(bud.total) }) : null,
-      acc, bs
+      acc, bs, unassigned: stats.unassignedSeasonSummary(filter),
+      guest: !auth.isAuthenticated()
     });
   },
 
@@ -77,6 +80,7 @@ Page({
     } });
     pick(0);
   },
+  setBreakdown(e) { this.setData({ breakdown: e.currentTarget.dataset.k === 'season' ? 'season' : 'plot' }); this.render(); },
   toggleFinance() { this.setData({ financeOpen: !this.data.financeOpen }); },
   openCategory(e) {
     const category = e.currentTarget.dataset.k;
@@ -95,6 +99,7 @@ Page({
   goBalance() { wx.navigateTo({ url: '/pages/balance/balance' }); },
   goSeason(e) {
     if (e.currentTarget.dataset.id) return wx.navigateTo({ url: '/pages/season/season?id=' + e.currentTarget.dataset.id + '&tab=cost' });
+    if (e.currentTarget.dataset.plot) return wx.navigateTo({ url: '/pages/plot-edit/plot-edit?id=' + e.currentTarget.dataset.plot });
     const g = store.seasons.growing()[0] || store.seasons.all()[0];
     if (!g) return U.toast('还没有种植季');
     wx.navigateTo({ url: '/pages/season/season?id=' + g.id + '&tab=cost' });

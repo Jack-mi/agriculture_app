@@ -15,7 +15,7 @@ const auth = require('../../utils/auth.js');
 const LAST_KEY = 'guyuji_last_cat';
 const PARTY_KEY = 'guyuji_debt_parties';
 const BATCH_DRAFT_KEY = 'tianzuji_batch_draft_v1';
-const BATCH_FIELDS = ['dir', 'amountExpr', 'exprMemo', 'priceExpr', 'muExpr', 'peopleExpr', 'qtyExpr', 'note', 'attachments', 'debt', 'picked', 'split', 'manual', 'cat', 'sub', 'mode', 'field', 'account', 'acctName', 'party', 'dueTag', 'dueDate', 'unit', 'muTouched', 'saleQty', 'soldQty', 'settlementState', 'paidAmountText', 'paymentDate', 'logId', 'rec'];
+const BATCH_FIELDS = ['dir', 'amountExpr', 'exprMemo', 'priceExpr', 'muExpr', 'peopleExpr', 'qtyExpr', 'note', 'attachments', 'debt', 'picked', 'split', 'manual', 'allocationMode', 'selectionDrafts', 'cat', 'sub', 'mode', 'field', 'account', 'acctName', 'party', 'dueTag', 'dueDate', 'unit', 'muTouched', 'saleQty', 'soldQty', 'settlementState', 'paidAmountText', 'paymentDate', 'logId', 'rec'];
 // 三种计算方式对应的键盘字段
 function fieldOf(mode) {
   if (mode === 'perMu') return 'price';
@@ -23,6 +23,19 @@ function fieldOf(mode) {
   if (mode === 'perJin') return 'price';
   if (mode === 'perMuPrice') return 'price';
   return 'amount';
+}
+function expenseSelection(allocations) {
+  const picked = [], manual = {};
+  allocations.forEach(allocation => {
+    const id = store.costs.allocationPlotId(allocation);
+    if (!id) return;
+    if (picked.indexOf(id) < 0) picked.push(id);
+    manual[id] = String(Number(manual[id] || 0) + allocation.amount);
+  });
+  return { picked, manual };
+}
+function selectedArea(data) {
+  return data.dir === 'out' && data.allocationMode === 'plot' ? store.costs.plotAreaOf(data.picked) : store.costs.areaOf(data.picked);
 }
 
 function parties() {
@@ -50,7 +63,7 @@ Page({
     weekText: '',
     // 连续补账模式：日期由进度条驱动，其余录入能力和「记一笔」完全一样
     batch: false, batchFrom: '', batchTo: '', batchSeasonId: '', batchDays: [], batchIdx: 0, batchTotal: 0, batchScope: '',
-    seasonOpts: [], picked: [], split: 'area', manual: {}, allocView: [], allocText: '', allocErr: '',
+    seasonOpts: [], plotOpts: [], picked: [], split: 'area', manual: {}, allocationMode: 'plot', selectionDrafts: {}, allocView: [], allocText: '', allocErr: '',
     headLabel: '', subIcon: '', iconOn: '',
     sheet: '', noteDraft: '', templates: [], recents: [],
     attachments: [], attSheet: false,
@@ -73,8 +86,12 @@ Page({
       const p = store.plots.get(s.plotId) || {};
       return { id: s.id, name: (p.name || '未命名地块') + ' · ' + C.cropOf(s.crop).name, sub: stats.seasonYearLabel(s) + (s.variety ? ' · ' + s.variety : '') + (s.status === 'done' ? ' · 已收获' : ''), area: +p.area || 0, cls: C.cropOf(s.crop).cls, icon: C.cropOf(s.crop).icon, growing: s.status === 'growing' };
     });
+    const plotOpts = store.plots.all().map(p => {
+      const current = store.seasons.current(p.id), crop = current ? C.cropOf(current.crop) : null;
+      return { id: p.id, name: p.name, sub: current ? stats.seasonYearLabel(current) + (current.variety ? ' · ' + current.variety : '') : '未开季', area: +p.area || 0, cls: crop ? crop.cls : 'other', icon: crop ? crop.icon : '/assets/icons/sprout_green.svg' };
+    });
     const kpPref = pref.all();
-    this.setData({ seasonOpts, today, kpPref, acctList: store.accounts.items() });
+    this.setData({ seasonOpts, plotOpts, today, kpPref, acctList: store.accounts.items() });
     this.setData({ paymentDate: today });
 
     // 连续补账模式：算出这段里有哪几天没记，日期跟着进度条走
@@ -85,7 +102,7 @@ Page({
       if (!c) { wx.navigateBack(); return; }
       this._originalCost = JSON.parse(JSON.stringify(c));
       const domain = require('../../utils/business-domain.js');
-      const inactiveAllocations = domain.ledgerOf(c).filter(allocation => allocation.attributionState !== 'active');
+      const inactiveAllocations = domain.ledgerOf(c).filter(allocation => c.allocationKind === 'plot' ? allocation.attributionState === 'unassigned' : allocation.attributionState !== 'active');
       this._inactiveLedger = inactiveAllocations;
       this.setData({ inactiveAllocations: inactiveAllocations.map(allocation => ({ key: allocation.originSeasonId, name: allocation.attributionState === 'deletedSeason' ? '已删除种植季 ' + allocation.originSeasonId : '未归属（原季 ' + allocation.originSeasonId + '）', amountText: U.money(allocation.amountCents / 100) })) });
       const settlement = domain.settlementOf(c);
@@ -96,6 +113,8 @@ Page({
       const calc = c.calc || (c.cat === 'labor' && c.people && c.unitPrice ? { mode: 'perDay', unitPrice: c.unitPrice, people: c.people } : null);
       const manual = {}; allocs.forEach(a => { manual[a.seasonId] = String(a.amount); });
       const dir = c.dir === 'in' ? 'in' : 'out';
+      const allocationMode = dir === 'out' && c.allocationKind === 'plot' ? 'plot' : 'season';
+      const selection = allocationMode === 'plot' ? expenseSelection(allocs) : { picked: allocs.map(a => a.seasonId), manual };
       if (dir === 'in') this._incomeIdentity = { cat: c.cat, sub: c.sub || C.catOf(c.cat).name };
       this.setData({
         id: c.id, isEdit: true, dir, logId: c.logId || '', cat: c.cat, sub: c.sub, date: c.date, note: c.note || '',
@@ -108,12 +127,12 @@ Page({
         peopleExpr: calc && (calc.people || calc.mode === 'perDay' && calc.quantityDecimal) ? K.fromNumber(calc.quantityDecimal || calc.people) : '',
         muTouched: !!(calc && calc.mu),
         field: fieldOf(calc ? calc.mode : 'fixed'),
-        picked: allocs.map(a => a.seasonId),
+        picked: selection.picked, allocationMode,
         split: allocs.length > 1 ? (c.split || 'manual') : 'area',
         attachments: (c.attachments || []).slice(),
         debt: c.debt || null, party: settlement.party || (c.debt && c.debt.party) || '', dueTag: (c.debt && c.debt.dueTag) || '不约定', dueDate: settlement.dueDate || (c.debt && c.debt.dueDate) || '',
         account: c.account || '', acctName: store.accounts.name(c.account),
-        manual, saleQty
+        manual: selection.manual, saleQty
       });
       wx.setNavigationBarTitle({ title: '修改账目' });
     } else {
@@ -122,13 +141,14 @@ Page({
       const sameDir = (last.dir || 'out') === dir;
       const cat = q.cat || (sameDir ? last.cat : '') || C.catsFor(dir)[0].key;
       const sub = q.sub ? decodeURIComponent(q.sub) : (q.cat ? '' : (sameDir && last.cat === cat ? last.sub : ''));
-      const picked = q.seasonId ? [q.seasonId] : q.chooseSeason || q.recurring ? [] : (store.seasons.growing()[0] ? [store.seasons.growing()[0].id] : []);
+      const firstGrowing = store.seasons.growing()[0];
+      const picked = q.seasonId ? (dir === 'out' ? [(store.seasons.get(q.seasonId) || {}).plotId].filter(Boolean) : [q.seasonId]) : q.chooseSeason || q.recurring ? [] : (dir === 'out' && firstGrowing ? [firstGrowing.plotId] : firstGrowing ? [firstGrowing.id] : []);
       // 收入类型自带默认算法（卖粮=按斤×价）；支出：雇工默认按人天，带亩数则按亩
       const mode = C.catOf(cat).mode || (dir === 'out' && cat === 'labor' ? 'perDay' : (q.mu ? 'perMu' : 'fixed'));
       this.setData({
         dir, logId: q.logId || '', cat, sub: dir === 'in' ? (sub || store.tags.income()[0] || '卖粮') : sub,
         date: q.date || (this.data.batch ? this.data.date : today), note: q.note ? decodeURIComponent(q.note) : '',
-        picked, mode, field: fieldOf(mode),
+        picked, allocationMode: dir === 'out' ? 'plot' : 'season', mode, field: fieldOf(mode),
         muExpr: q.mu ? K.fromNumber(q.mu) : '', muTouched: !!q.mu,
         amountExpr: q.amount ? K.fromNumber(q.amount) : ''
       });
@@ -153,9 +173,11 @@ Page({
       if (payload.dir === 'in') this._incomeIdentity = { cat: payload.category || payload.cat, sub: payload.subtypeName || payload.sub || C.catOf(payload.cat).name };
       if (payload.dir === 'in') this._incomeIdentity = { cat: payload.cat, sub: payload.sub || C.catOf(payload.cat).name };
       const calc = payload.calc || {};
-      const allocations = payload.allocationLedger ? require('../../utils/business-domain.js').activeAllocations(payload) : payload.allocations || store.costs.allocEven(payload.amount || 0, payload.seasonIds || []);
+      const allocations = payload.allocationLedger ? require('../../utils/business-domain.js').activeAllocations(payload) : payload.allocations || (payload.dir === 'out' && payload.plotIds ? store.costs.allocPlotEven(payload.amount || 0, payload.plotIds) : store.costs.allocEven(payload.amount || 0, payload.seasonIds || []));
       const manual = {}; allocations.forEach(allocation => { manual[allocation.seasonId] = String(allocation.amount); });
-      this.setData({ id: payload.costId || '', isEdit: !!payload.costId, dir: payload.dir || 'out', cat: payload.cat || 'agri', sub: payload.sub || '', date: payload.date || today, note: payload.note || '', logId: payload.logId || '', account: payload.account || '', debt: payload.debt || null, party: payload.debt && payload.debt.party || '', dueDate: payload.debt && payload.debt.dueDate || '', attachments: payload.attachments || [], picked: allocations.map(allocation => allocation.seasonId), manual, split: payload.split || 'manual', mode: calc.mode || 'fixed', amountExpr: K.fromNumber(payload.total || payload.amount || allocations.reduce((sum, allocation) => sum + allocation.amount, 0)), priceExpr: K.fromNumber(calc.unitPrice || 0), muExpr: K.fromNumber(calc.mu || 0), peopleExpr: K.fromNumber(calc.people || 0), qtyExpr: K.fromNumber(calc.qty || 0), unit: calc.unit || '斤', field: fieldOf(calc.mode || 'fixed') });
+      const allocationMode = payload.dir === 'out' && payload.allocationKind === 'plot' ? 'plot' : 'season';
+      const selection = allocationMode === 'plot' ? expenseSelection(allocations) : { picked: allocations.map(allocation => allocation.seasonId), manual };
+      this.setData({ id: payload.costId || '', isEdit: !!payload.costId, dir: payload.dir || 'out', cat: payload.cat || 'agri', sub: payload.sub || '', date: payload.date || today, note: payload.note || '', logId: payload.logId || '', account: payload.account || '', debt: payload.debt || null, party: payload.debt && payload.debt.party || '', dueDate: payload.debt && payload.debt.dueDate || '', attachments: payload.attachments || [], picked: selection.picked, manual: selection.manual, allocationMode, split: payload.split || 'manual', mode: calc.mode || 'fixed', amountExpr: K.fromNumber(payload.total || payload.amount || allocations.reduce((sum, allocation) => sum + allocation.amount, 0)), priceExpr: K.fromNumber(calc.unitPrice || 0), muExpr: K.fromNumber(calc.mu || 0), peopleExpr: K.fromNumber(calc.people || 0), qtyExpr: K.fromNumber(calc.qty || 0), unit: calc.unit || '斤', field: fieldOf(calc.mode || 'fixed') });
       const patch = {};
       if (payload.id) { patch.id = payload.id; patch.isEdit = !!store.costs.get(payload.id); }
       if (payload.category) patch.cat = payload.category;
@@ -202,7 +224,7 @@ Page({
       batch: true, batchFrom: from, batchTo: to, batchSeasonId: sid, batchScope: scope,
       batchDays: days, batchIdx: 0, batchTotal: days.length, date
     });
-    if (sid) this.setData({ picked: [sid] });
+    if (sid) this.setData({ picked: this.data.dir === 'out' ? [(store.seasons.get(sid) || {}).plotId].filter(Boolean) : [sid] });
     wx.setNavigationBarTitle({ title: '连续补账' });
   },
   batchMissing() { return [...new Set(stats.missingDays(this.data.batchFrom, this.data.batchTo, this.data.batchSeasonId).concat(Object.keys(this._batchDrafts || {}).filter(date => date >= this.data.batchFrom && date <= this.data.batchTo)))].sort(); },
@@ -296,8 +318,11 @@ Page({
     const dir = e.currentTarget.dataset.k;
     if (dir === this.data.dir) return;
     const cat = dir === 'in' ? C.incomeKeyOf(store.tags.income()[0] || '卖粮') : C.COST_CATS[0].key;
+    const current = store.seasons.current(this.data.picked[0]) || store.seasons.get(this.data.picked[0]) || store.seasons.growing()[0];
+    const picked = current ? [dir === 'in' ? current.id : current.plotId] : [];
+    this._allocationDirty = true;
     this.setData({
-      dir, cat, sub: dir === 'in' ? (store.tags.income()[0] || '卖粮') : '', mode: C.catOf(cat).mode || 'fixed', field: 'amount',
+      dir, cat, picked, manual: {}, split: 'area', sub: dir === 'in' ? (store.tags.income()[0] || '卖粮') : '', mode: C.catOf(cat).mode || 'fixed', field: 'amount',
       amountExpr: this.data.amountExpr, priceExpr: '', peopleExpr: '', qtyExpr: '', modes: C.modesFor(dir)
     });
     this.setData({ recents: pref.recentFor(dir, this.data.kpPref.recentCount, this.data.kpPref.recentSub) });
@@ -398,8 +423,8 @@ Page({
     const mode = e.currentTarget.dataset.m;
     if (mode === this.data.mode) return;
     const patch = { mode, field: fieldOf(mode) };
-    if (mode === 'perMu' && !this.data.muTouched) patch.muExpr = K.fromNumber(store.costs.areaOf(this.data.picked));
-    if (mode === 'perMuPrice' && !this.data.muTouched) patch.muExpr = K.fromNumber(store.costs.areaOf(this.data.picked));
+    if (mode === 'perMu' && !this.data.muTouched) patch.muExpr = K.fromNumber(selectedArea(this.data));
+    if (mode === 'perMuPrice' && !this.data.muTouched) patch.muExpr = K.fromNumber(selectedArea(this.data));
     this.setData(patch); this.recalc();
   },
   pickField(e) { this.setData({ field: e.currentTarget.dataset.f }); this.recalc(); },
@@ -410,6 +435,7 @@ Page({
     if (f === 'mu') patch.muTouched = true;
     if (f === 'amount') patch.exprMemo = e.detail.evaluated ? e.detail.from : (K.hasOp(e.detail.expr) ? '' : this.data.exprMemo);
     if (f === 'qty' && this.data.cat === 'grain') patch.soldQty = String(K.evalExpr(e.detail.expr));
+    if (this.data.dir === 'out') this._allocationDirty = true;
     this.setData(patch); this.recalc(); this.saveBatchDraft();
   },
   onKeyDone() { this.save(false); },
@@ -453,48 +479,67 @@ Page({
   // ---------- 分摊 ----------
   recalcAlloc() {
     const d = this.data;
-    const opt = id => d.seasonOpts.find(o => o.id === id) || { name: '未知种植季', area: 0 };
+    const plotMode = d.dir === 'out' && d.allocationMode === 'plot';
+    const opt = id => (plotMode ? d.plotOpts : d.seasonOpts).find(o => o.id === id) || { name: plotMode ? '未知地块' : '未知种植季', area: 0 };
     let allocs;
     const preserved = (this._inactiveLedger || []).reduce((sum, allocation) => sum + allocation.amountCents, 0) / 100;
     const allocatable = Math.max(0, Math.round((d.total - preserved) * 100) / 100);
-    if (d.picked.length <= 1) allocs = d.picked.map(id => ({ seasonId: id, amount: allocatable }));
-    else if (d.split === 'area') allocs = store.costs.allocByArea(allocatable, d.picked);
-    else if (d.split === 'even') allocs = store.costs.allocEven(allocatable, d.picked);
-    else allocs = d.picked.map(id => ({ seasonId: id, amount: parseFloat(d.manual[id]) || 0 }));
+    if (d.picked.length <= 1) allocs = d.picked.map(id => ({ [plotMode ? 'plotId' : 'seasonId']: id, amount: allocatable }));
+    else if (d.split === 'area') allocs = plotMode ? store.costs.allocByPlotArea(allocatable, d.picked) : store.costs.allocByArea(allocatable, d.picked);
+    else if (d.split === 'even') allocs = plotMode ? store.costs.allocPlotEven(allocatable, d.picked) : store.costs.allocEven(allocatable, d.picked);
+    else allocs = d.picked.map(id => ({ [plotMode ? 'plotId' : 'seasonId']: id, amount: parseFloat(d.manual[id]) || 0 }));
     const sum = Math.round((allocs.reduce((a, x) => a + x.amount, 0) + preserved) * 100) / 100;
     const err = d.total < preserved ? '原被删或未归属份额超过新总额，须先核对归属' : (d.picked.length > 1 && d.split === 'manual' || preserved > 0) && d.total > 0 && Math.abs(sum - d.total) > 0.005
       ? (sum < d.total ? '还差 ¥' + U.money(d.total - sum) : '多了 ¥' + U.money(sum - d.total)) : '';
     const splitName = (C.SPLIT_MODES.find(m => m.key === d.split) || {}).name;
-    const allocText = !d.picked.length ? '选种植季' : d.picked.length === 1 ? opt(d.picked[0]).name.split(' · ')[0] : d.picked.length + ' 季 · ' + splitName;
+    const allocText = !d.picked.length ? (plotMode ? '选地块' : '选种植季') : d.picked.length === 1 ? opt(d.picked[0]).name.split(' · ')[0] : d.picked.length + (plotMode ? ' 块地 · ' : ' 季 · ') + splitName;
     this.setData({
       allocs, allocErr: err, allocText,
-      allocView: d.seasonOpts.map(o => {
-        const a = allocs.find(x => x.seasonId === o.id);
+      allocView: (plotMode ? d.plotOpts : d.seasonOpts).map(o => {
+        const a = allocs.find(x => plotMode ? x.plotId === o.id : x.seasonId === o.id);
         return Object.assign({}, o, { on: d.picked.indexOf(o.id) >= 0, amountText: a ? U.money(a.amount) : '', manual: d.manual[o.id] || '' });
       }),
-      headLabel: d.picked.length === 1 ? opt(d.picked[0]).name : (d.picked.length ? d.picked.length + ' 个种植季' : '未选种植季'),
+      headLabel: d.picked.length === 1 ? opt(d.picked[0]).name : (d.picked.length ? d.picked.length + (plotMode ? ' 个地块' : ' 个种植季') : (plotMode ? '未选地块' : '未选种植季')),
       dateText: d.date === d.today ? '今天' : U.cnDate(d.date),
       weekText: U.weekday(d.date)
     });
   },
   openAlloc() { this.setData({ sheet: 'alloc' }); },
+  switchAllocationMode(e) {
+    const mode = e.currentTarget.dataset.k;
+    if (!['plot', 'season'].includes(mode) || mode === this.data.allocationMode || this.data.dir !== 'out') return;
+    const drafts = Object.assign({}, this.data.selectionDrafts);
+    drafts[this.data.allocationMode] = { picked: this.data.picked.slice(), manual: Object.assign({}, this.data.manual) };
+    let next = drafts[mode];
+    if (!next || !next.picked.length) {
+      const growing = store.seasons.growing();
+      next = mode === 'plot'
+        ? { picked: growing.map(season => season.plotId), manual: {} }
+        : { picked: growing.map(season => season.id), manual: {} };
+    }
+    this._allocationDirty = true;
+    this.setData({ allocationMode: mode, picked: next.picked.slice(), manual: Object.assign({}, next.manual), selectionDrafts: drafts });
+    this.recalc();
+  },
   toggleSeason(e) {
     const id = e.currentTarget.dataset.id;
+    this._allocationDirty = true;
     const picked = this.data.picked.slice();
     const i = picked.indexOf(id);
-    if (i >= 0) { if (picked.length === 1) return U.toast('至少选一个种植季'); picked.splice(i, 1); }
+    if (i >= 0) { if (picked.length === 1) return U.toast(this.data.dir === 'out' && this.data.allocationMode === 'plot' ? '至少选一块地' : '至少选一个种植季'); picked.splice(i, 1); }
     else picked.push(id);
     const patch = { picked };
-    if (this.data.mode === 'perMu' && !this.data.muTouched) patch.muExpr = K.fromNumber(store.costs.areaOf(picked));
+    if (this.data.mode === 'perMu' && !this.data.muTouched) patch.muExpr = K.fromNumber(selectedArea(Object.assign({}, this.data, patch)));
     this.setData(patch); this.recalc();
   },
   pickSplit(e) {
+    this._allocationDirty = true;
     const split = e.currentTarget.dataset.k;
     const patch = { split };
-    if (split === 'manual') { const m = {}; this.data.allocs.forEach(a => { m[a.seasonId] = String(a.amount); }); patch.manual = m; }
+    if (split === 'manual') { const m = {}; this.data.allocs.forEach(a => { m[this.data.dir === 'out' && this.data.allocationMode === 'plot' ? a.plotId : a.seasonId] = String(a.amount); }); patch.manual = m; }
     this.setData(patch); this.recalcAlloc();
   },
-  onManual(e) { this.setData({ ['manual.' + e.currentTarget.dataset.id]: e.detail.value }); this.recalcAlloc(); },
+  onManual(e) { this._allocationDirty = true; this.setData({ ['manual.' + e.currentTarget.dataset.id]: e.detail.value }); this.recalcAlloc(); },
   closeSheet() {
     // 关闭就是关闭：不再拦着校验（✕ / 取消 / 点遮罩 都必须能退出）
     this.setData(Object.assign({ sheet: '', debtPending: null }, this.data.sheet === 'debt' && this._settlementBefore || {}));
@@ -506,6 +551,7 @@ Page({
   // 连续补账里手选日期：不在缺记列表里也允许补（把它插进列表，进度条才对得上）
   onDate(e) {
     const date = e.detail.value;
+    if (this.data.dir === 'out') this._allocationDirty = true;
     const patch = { date };
     if (this.data.batch) {
       const days = this.data.batchDays.slice();
@@ -531,7 +577,8 @@ Page({
       success: r => {
         const list = this.data.attachments.concat((r.tempFiles || []).map(f => ({ name: '照片', localPath: f.tempFilePath, size: f.size })));
         this.setData({ attachments: list.slice(0, 9) });
-      }
+      },
+      fail: error => { if (!/cancel/i.test(error && (error.errMsg || error.message) || '')) U.toast('图片未选中，请重试'); }
     });
   },
   delAtt(e) {
@@ -624,7 +671,7 @@ Page({
     this._recurringTarget = { session: auth.requireSession(), id, date, version: store.businessDomain.version(original) };
     const r = store.recurring.get(id, date);
     const mode = r.mode || r.calc && r.calc.mode || 'fixed';
-    const patch = { recurringId: id, recurringDate: date, date, dir: r.dir, cat: r.category || r.cat, sub: r.sub || '', mode, field: fieldOf(mode), note: this.data.note || '', recSaved: r.name || '周期账', recLabel: '已成周期账' };
+    const patch = { recurringId: id, recurringDate: date, date, dir: r.dir, cat: r.category || r.cat, sub: r.sub || '', mode, field: fieldOf(mode), allocationMode: r.dir === 'out' ? (r.allocationKind || 'plot') : 'season', note: this.data.note || '', recSaved: r.name || '周期账', recLabel: '已成周期账' };
     if (r.dir === 'in') this._incomeIdentity = { cat: patch.cat, sub: patch.sub || C.catOf(patch.cat).name };
     if (mode === 'fixed') patch.amountExpr = K.fromNumber(r.amount || r.calc && r.calc.amount || 0);
     else patch.priceExpr = K.fromNumber(r.unitPrice || r.calc && r.calc.unitPriceDecimal || 0);
@@ -661,7 +708,8 @@ Page({
     if (t.calc) t = Object.assign({}, t, { unitPrice: t.calc.unitPriceDecimal || t.unitPrice, qty: t.calc.quantityDecimal || t.qty, people: t.calc.peopleDecimal || (t.calc.mode === 'perDay' ? t.calc.quantityDecimal : '') || t.people, mu: t.calc.areaMuDecimal || t.mu });
     if (t.totalCents !== undefined) t.amount = t.totalCents / 100;
     const dir = t.dir === 'in' ? 'in' : 'out';
-    const patch = { dir, cat: t.cat, sub: t.sub, mode: t.mode, field: fieldOf(t.mode), note: this.data.note || t.note || '' };
+    const allocationMode = dir === 'out' ? (t.allocationKind || (t.allocationLedger ? 'season' : 'plot')) : 'season';
+    const patch = { dir, cat: t.cat, sub: t.sub, mode: t.mode, field: fieldOf(t.mode), allocationMode, note: this.data.note || t.note || '' };
     if (t.mode === 'fixed') Object.assign(patch, { amountExpr: K.fromNumber(t.amount) });
     else Object.assign(patch, { priceExpr: K.fromNumber(t.unitPrice) });
     if (t.mode === 'perDay' && t.people) patch.peopleExpr = K.fromNumber(t.people);
@@ -671,16 +719,22 @@ Page({
     if (t.accountKey) { patch.account = t.accountKey; patch.acctName = store.accounts.name(t.accountKey); }
     if (t.allocationLedger) {
       const allocations = require('../../utils/business-domain.js').activeAllocations(t);
-      const available = allocations.filter(allocation => store.seasons.get(allocation.seasonId));
-      if (available.length !== allocations.length) return U.toast('模板中的原季不可用，请核对后选季');
-      patch.picked = available.map(allocation => allocation.seasonId);
-      patch.manual = {}; available.forEach(allocation => { patch.manual[allocation.seasonId] = String(allocation.amount); });
+      if (allocationMode === 'plot') {
+        const selection = expenseSelection(allocations);
+        patch.picked = selection.picked;
+        patch.manual = selection.manual;
+      } else {
+        const available = allocations.filter(allocation => store.seasons.get(allocation.seasonId));
+        if (available.length !== allocations.length) return U.toast('模板中的原季不可用，请核对后选季');
+        patch.picked = available.map(allocation => allocation.seasonId);
+        patch.manual = {}; available.forEach(allocation => { patch.manual[allocation.seasonId] = String(allocation.amount); });
+      }
     }
     if (t.split !== 'current') {
-      const growing = store.seasons.growing().map(s => s.id);
+      const growing = allocationMode === 'plot' ? store.seasons.growing().map(s => s.plotId) : store.seasons.growing().map(s => s.id);
       if (growing.length > 1) { patch.picked = growing; patch.split = t.split; }
     }
-    if ((t.mode === 'perMu' || t.mode === 'perMuPrice') && !this.data.muTouched) patch.muExpr = K.fromNumber(store.costs.areaOf(patch.picked || this.data.picked));
+    if ((t.mode === 'perMu' || t.mode === 'perMuPrice') && !this.data.muTouched) patch.muExpr = K.fromNumber(selectedArea(Object.assign({}, this.data, patch)));
     this.setData(patch);
   },
   saveAsTpl() {
@@ -696,7 +750,7 @@ Page({
             id, name: r.content, dir: d.dir, cat: d.cat, sub: d.sub, mode: d.mode,
             unitPrice: K.evalExpr(d.priceExpr), amount: d.mode === 'fixed' ? d.total : 0, people: K.evalExpr(d.peopleExpr),
             qty: K.evalExpr(d.qtyExpr), mu: K.evalExpr(d.muExpr), account: d.account,
-            split: d.picked.length > 1 ? d.split : 'current', note: d.note
+            split: d.picked.length > 1 ? d.split : 'current', allocationKind: d.dir === 'out' ? d.allocationMode : undefined, note: d.note
           } });
           if (result.ok) rec = store.tags.template(id);
         } catch (error) {}
@@ -718,9 +772,11 @@ Page({
       catch (error) { return U.toast('原周期规则、账号或期次日期已变化，输入保留，请返回核对'); }
     }
     if (!(d.total > 0)) return U.toast('先输入金额');
-    if (!d.picked.length && !(this._inactiveLedger || []).length) return U.toast('请选择种植季');
+    if (!d.picked.length && !(this._inactiveLedger || []).length) return U.toast(d.dir === 'out' ? '请选择地块' : '请选择种植季');
     if (d.allocErr) { this.setData({ sheet: 'alloc' }); return U.toast('分摊合计要等于总额'); }
-    const allocations = d.allocs.filter(a => d.picked.includes(a.seasonId));
+    const plotExpense = d.dir === 'out' && d.allocationMode === 'plot';
+    const allocationKey = plotExpense ? 'plotId' : 'seasonId';
+    const allocations = d.allocs.filter(a => d.picked.includes(a[allocationKey]));
     if ((!allocations.length || !allocations.some(allocation => allocation.amount > 0)) && !(this._inactiveLedger || []).some(allocation => allocation.amountCents > 0)) return U.toast('整笔金额要大于 0');
     const previous = d.id && store.costs.get(d.id);
     if (d.isEdit && this._originalCost && require('../../utils/business-domain.js').version(previous) !== require('../../utils/business-domain.js').version(this._originalCost)) return U.toast('原账已变化，输入保留，请返回核对新版本');
@@ -740,7 +796,7 @@ Page({
     }
     store.setAuditSrc(d.batch ? 'catchup' : (d.attachments.length ? 'attach' : 'local'));
     const record = {
-      id: d.id || undefined, dir: d.dir, seasonId: d.picked[0], logId: d.logId, date: d.date, cat: d.cat, sub: d.sub, allocations,
+      id: d.id || undefined, dir: d.dir, seasonId: d.dir === 'in' ? d.picked[0] : undefined, logId: d.logId, date: d.date, cat: d.cat, sub: d.sub, allocations,
       recurringId: d.recurringId || undefined, recurringDate: d.recurringDate || undefined,
       saleQtyAllocations,
       calc,
@@ -769,8 +825,13 @@ Page({
         if (['perMu', 'perMuPrice'].includes(d.mode)) canonicalCalc.areaMuDecimal = String(v(d.muExpr));
         if (d.mode === 'perDay') { canonicalCalc.quantityDecimal = String(v(d.peopleExpr)); canonicalCalc.quantityBasis = 'personDays'; }
         if (d.mode === 'perJin') canonicalCalc.quantityDecimal = String(v(d.qtyExpr));
-        const payload = { dir: d.dir, date: d.date, category: d.cat, subtypeName: d.sub, totalCents, allocationLedger: allocations.map(allocation => ({ seasonId: allocation.seasonId, originSeasonId: allocation.seasonId, amountCents: domain.moneyCents(String(allocation.amount)), attributionState: 'active' })), splitMode: d.picked.length > 1 ? d.split : 'current', calc: canonicalCalc, expr: record.expr, settlement, accountKey: d.account || null, note: d.note.trim(), logId: d.logId || null, attachments: d.attachments };
-        payload.allocationLedger = payload.allocationLedger.concat(this._inactiveLedger || []);
+        const preserveOriginalAllocations = d.dir === 'out' && d.isEdit && this._originalCost && !this._allocationDirty && (this._originalCost.allocationKind || 'season') === d.allocationMode;
+        const allocationLedger = preserveOriginalAllocations ? domain.ledgerOf(this._originalCost) : plotExpense
+          ? allocations.map(allocation => ({ plotId: allocation.plotId, originPlotId: allocation.plotId, amountCents: domain.moneyCents(String(allocation.amount)), attributionState: 'active' }))
+          : allocations.map(allocation => ({ seasonId: allocation.seasonId, originSeasonId: allocation.seasonId, amountCents: domain.moneyCents(String(allocation.amount)), attributionState: 'active' }));
+        const payload = { dir: d.dir, date: d.date, category: d.cat, subtypeName: d.sub, totalCents, allocationLedger, splitMode: d.picked.length > 1 ? d.split : 'current', calc: canonicalCalc, expr: record.expr, settlement, accountKey: d.account || null, note: d.note.trim(), logId: d.logId || null, attachments: d.attachments };
+        if (d.dir === 'out') { payload.allocationKind = preserveOriginalAllocations ? this._originalCost.allocationKind : d.allocationMode; payload.plotId = preserveOriginalAllocations ? this._originalCost.plotId : plotExpense ? d.picked[0] : undefined; }
+        if (!preserveOriginalAllocations) payload.allocationLedger = payload.allocationLedger.concat(this._inactiveLedger || []);
         if (d.cat === 'grain' && d.dir === 'in') {
           payload.soldQtyJinDecimal = d.soldQty || null;
           payload.grainAllocations = d.soldQty ? d.picked.length === 1 ? [{ seasonId: d.picked[0], quantityJinDecimal: d.soldQty }] : d.picked.map(seasonId => ({ seasonId, quantityJinDecimal: String(d.saleQty[seasonId] || '') })) : null;

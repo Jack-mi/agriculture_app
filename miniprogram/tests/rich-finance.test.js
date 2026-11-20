@@ -591,6 +591,16 @@ test('adding a wallet leaves every untouched original wallet byte-identical', ()
   assert.equal(command.payload.listPatch.some(row => row.operation === 'update'), false);
 });
 
+test('新增钱包不把缺少时间戳的旧钱包改写成null更新', () => {
+  seed();
+  store.executeBusiness('accounts.update', { listPatch: [{ operation: 'create', accountKey: 'legacy-custom', values: { name: '旧钱包', openingKnown: true, openingCents: 10000, openingDate: '2026-01-01' } }] });
+  const before = structuredClone(store.accounts.get('legacy-custom')), funds = page('funds');
+  funds.add(); funds.data.edit.at(-1).name = '新钱包'; funds.save();
+  assert.deepEqual(store.accounts.get('legacy-custom'), before);
+  const command = store.business.pending().at(-1).command;
+  assert.equal(command.payload.listPatch.some(row => row.operation === 'update' && row.accountKey === 'legacy-custom'), false);
+});
+
 test('取消地图选点不自动取当前位置，地块拒绝非有限或非数字面积', () => {
   seed();
   const editor = page('plot-edit');
@@ -626,7 +636,7 @@ test('report opens a selected season using its complete records without a fifth 
   assert.equal(report.data.st.total, 123.33);
   assert.equal(report.data.trend.at(-1).expense, 33.33);
   assert.equal(report.data.rows.length, 1);
-  assert.equal(report.data.rows[0].id, 's1');
+  assert.equal(report.data.rows[0].id, 'p1');
   assert.equal(report.data.rows[0].expense, 123.33);
   assert.equal(report.data.debt.payable, 19.99);
   report.goDebt(event({ dir: 'out' }));
@@ -636,6 +646,10 @@ test('report opens a selected season using its complete records without a fifth 
   assert.equal(debt.data.tab, 'out');
   assert.equal(debt.data.open.length, 1);
   assert.equal(debt.data.sum.total, '19.99');
+  report.setBreakdown(event({ k: 'season' }));
+  assert.equal(report.data.rows[0].id, 's1');
+  report.setBreakdown(event({ k: 'plot' }));
+  assert.equal(report.data.rows[0].id, 'p1');
 });
 
 test('report exposes four meaningful scopes and has no CSV export, preview, copy or share path', () => {
@@ -728,7 +742,7 @@ test('report year/month/all and selected-season navigation retain the actual row
   const pick = state.actionSheet.itemList.findIndex(label => label.includes('西地'));
   state.actionSheet.success({ tapIndex: pick });
   assert.equal(report.data.rows.length, 1);
-  assert.equal(report.data.rows[0].id, 's2');
+  assert.equal(report.data.rows[0].id, 'p2');
   assert.equal(report.data.ov.expense, 66.67);
   report.goBudget();
   assert.match(state.routes.at(-1).url, /seasonId=s2/);
@@ -950,7 +964,7 @@ test('real recurring cost editor cancellation leaves reminders pending and confi
   const editor = page('cost-edit', query, state.routes.at(-1).events);
   assert.equal(editor.data.total, 10);
   assert.equal(editor.data.picked.length, 0);
-  editor.toggleSeason(event({ id: 's1' }));
+  editor.toggleSeason(event({ id: 'p1' }));
   editor.save(false);
   assert.equal(store.costs.all().length, before + 1);
   const saved = store.costs.all().find(cost => !['old', 'split'].includes(cost.id));

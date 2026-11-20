@@ -97,7 +97,7 @@ Page({
       if (!original || (original.openingKnown === true) !== row.openingKnown) values.openingKnown = row.openingKnown;
       if (row.openingKnown) Object.assign(values, { openingCents: domain.moneyCents(row.openingText, true), openingDate: row.openingDate, openingAsOfAt: row.openingAsOfAt || null });
       else if (!original) Object.assign(values, { openingCents: 0, openingDate: null, openingAsOfAt: null });
-      if (original) for (const field of Object.keys(values)) if (JSON.stringify(values[field]) === JSON.stringify(original[field])) delete values[field];
+      if (original) for (const field of Object.keys(values)) if (JSON.stringify(values[field] ?? null) === JSON.stringify(original[field] ?? null)) delete values[field];
       return Object.keys(values).length ? [{ operation: original ? 'update' : 'create', accountKey: row.key, values }] : [];
     });
     previous.filter(item => !this.data.edit.some(row => row.key === item.key)).forEach(item => listPatch.push({ operation: 'remove', accountKey: item.key }));

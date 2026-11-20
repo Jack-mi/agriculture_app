@@ -138,11 +138,40 @@ test('all browsing pages load real empty views without login, cloud calls or loc
   }
 });
 
+test('guest sees one labeled sample day without writing it, then login opens add plot', async () => {
+  const harness = setup();
+  const sample = harness.load('utils/guest-sample.js');
+  const home = harness.page('index');
+  assert.equal(home.data.guest, true);
+  assert.equal(home.data.sample.plot, sample.plot);
+  assert.equal(home.data.sampleOpen, false);
+  home.peekSample();
+  assert.equal(home.data.sampleOpen, true);
+  const chat = harness.page('chat');
+  assert.equal(chat.data.msgs[0].text, sample.ask);
+  assert.equal(chat.data.msgs[1].text, sample.answer);
+  assert.equal(chat.data.msgs.every(message => message.sample), true);
+  chat.onUnload();
+  assert.equal(harness.load('utils/store.js').db().plots.length, 0);
+  assert.equal(JSON.stringify(harness.memory).includes(sample.plot), false);
+  home.startMine();
+  const mine = harness.page('mine');
+  assert.equal(harness.state.modals.at(-1).confirmText, '同意登录');
+  harness.state.modals.at(-1).success({ confirm: true });
+  await tick();
+  assert.equal(harness.auth.isAuthenticated(), true);
+  harness.state.routes.length = 0;
+  harness.auth.restoreRoute();
+  assert.equal(harness.state.routes.at(-1).url, '/pages/plot-edit/plot-edit');
+  assert.equal(harness.load('utils/store.js').db().plots.length, 0);
+});
+
 test('guest list filters, calendars and AI composer remain browseable', () => {
   const harness = setup();
   const ledger = harness.page('ledger');
   ledger.setView({ currentTarget: { dataset: { v: 'cal' } } });
   ledger.onQ({ detail: { value: '化肥' } });
+  ledger.onSearch();
   ledger.openFilter(); ledger.fClear(); ledger.fApply(); ledger.weekNext();
   assert.equal(ledger.data.view, 'cal');
   const chat = harness.page('chat');
@@ -150,6 +179,14 @@ test('guest list filters, calendars and AI composer remain browseable', () => {
   chat.toggleType();
   assert.equal(chat.data.text, '帮我记一笔');
   assert.equal(harness.state.routes.length, 0);
+  assert.equal(harness.state.cloudCalls.length, 0);
+});
+
+test('guest can open the shared inventory from plots without logging in', () => {
+  const harness = setup();
+  const plots = harness.page('plots');
+  plots.goStock();
+  assert.equal(harness.state.routes.at(-1).url, '/pages/stock/stock');
   assert.equal(harness.state.cloudCalls.length, 0);
 });
 

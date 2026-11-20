@@ -31,6 +31,7 @@ const U = require('./util.js');
 const C = require('./const.js');
 const auth = require('./auth.js');
 const businessDomain = require('./business-domain.js');
+const startupTrace = require('./startup-trace.js');
 const KEY = 'guyuji_db_v1';
 const OUTBOX_KEY = 'guyuji_outbox';
 
@@ -341,12 +342,15 @@ function db() {
   if (!['authenticated', 'closing', 'deleted'].includes(auth.state().status)) return prepare(empty(), '');
   const owner = auth.requireView().openid;
   if (cache && cacheOwner === owner) return cache;
-  const ledger = ledgerState();
+  const timing = startupTrace.span('store.db_init');
+  const ledger = startupTrace.measure('store.ledger_read', () => ledgerState());
   const data = owner ? ledger.accounts[owner] : ledger.guest;
   if (data && data._owner !== owner) throw accountError();
-  cache = prepare(data, owner);
+  cache = startupTrace.measure('store.prepare', () => prepare(data, owner));
   cacheOwner = owner;
-  persisted = copy(cache);
+  persisted = startupTrace.measure('store.persisted_copy', () => copy(cache));
+  startupTrace.dataCounts(cache);
+  timing.end();
   return cache;
 }
 
@@ -569,6 +573,11 @@ function allocOf(c) {
   }
   if (c.seasonId && (+c.amount || 0) > 0) return [{ seasonId: c.seasonId, amount: +c.amount }];
   return [];
+}
+function allocationPlotId(allocation) {
+  if (allocation && allocation.plotId) return allocation.plotId;
+  const season = allocation && get('seasons', allocation.seasonId);
+  return season && season.plotId || '';
 }
 // 按权重分摊 total（元，两位小数）：按"分"计算，最后一项吸收尾差，保证 Σ = total
 function splitBy(total, weights) {
@@ -835,6 +844,16 @@ const costs = {
     const areas = seasonIds.map(id => { const s = get('seasons', id); const p = s && get('plots', s.plotId); return p ? +p.area || 0 : 0; });
     return splitBy(total, areas).map((amount, i) => ({ seasonId: seasonIds[i], amount }));
   },
+  allocByPlotArea(total, plotIds) {
+    return splitBy(total, plotIds.map(id => { const plot = get('plots', id); return plot ? +plot.area || 0 : 0; })).map((amount, index) => ({ plotId: plotIds[index], amount }));
+  },
+  allocPlotEven(total, plotIds) {
+    return splitBy(total, plotIds.map(() => 1)).map((amount, index) => ({ plotId: plotIds[index], amount }));
+  },
+  plotAreaOf(plotIds) {
+    return Math.round(plotIds.reduce((sum, id) => { const plot = get('plots', id); return sum + (plot ? +plot.area || 0 : 0); }, 0) * 10) / 10;
+  },
+  allocationPlotId,
   allocEven(total, seasonIds) {
     return splitBy(total, seasonIds.map(() => 1)).map((amount, i) => ({ seasonId: seasonIds[i], amount }));
   },
@@ -1366,7 +1385,7 @@ const tags = {
       subtypeName: tp.subtypeName === undefined ? tp.sub || '' : tp.subtypeName,
       splitMode: tp.splitMode || tp.split || 'current'
     };
-    ['qty', 'mu', 'days', 'quantityBasis', 'account', 'debt', 'allocationLedger', 'allocations', 'calc'].forEach(field => { if (tp[field] !== undefined) rec[field] = copy(tp[field]); });
+    ['qty', 'mu', 'days', 'quantityBasis', 'account', 'debt', 'allocationKind', 'allocationLedger', 'allocations', 'calc'].forEach(field => { if (tp[field] !== undefined) rec[field] = copy(tp[field]); });
     const i = list.findIndex(x => x.id === rec.id);
     if (i >= 0) list[i] = rec; else list.push(rec);
     save(); return rec;

@@ -22,7 +22,7 @@
 
 <scroll-view scroll-y class="home-scroll" scroll-top="{{homeScrollTop}}" bindscroll="onHomeScroll">
 <view class="home-content">
-  <view wx:if="{{showAI}}" class="ai-hero" bindtap="talk" hover-class="btn-hover">
+  <view wx:if="{{showAI}}" id="tutorial-advisor" class="ai-hero" bindtap="talk" hover-class="btn-hover">
     <view class="ai-ribbon">✨ AI</view>
     <view class="ai-mic ai-mic-glow"><image src="/assets/icons/mic_w.svg" class="ai-mic-img" mode="aspectFit" /></view>
     <view class="flex1">
@@ -31,7 +31,21 @@
     </view>
     <text class="ai-go">›</text>
   </view>
-<view wx:if="{{guest}}" class="muted" style="margin-bottom:16rpx">可以先浏览；发送参谋消息或保存记录时再登录。</view>
+<view wx:if="{{guest || tutorialPreview}}" id="tutorial-sample" class="card">
+    <view class="tag" style="margin-left:0">{{sample.badge}}</view>
+    <view id="tutorial-season">
+    <view class="big" style="margin-top:16rpx">{{sample.plot}} · {{sample.area}} 亩 · {{sample.crop}}</view>
+    <view class="muted">播种后第 {{sample.dayN}} 天</view>
+    </view>
+    <block wx:if="{{sampleOpen}}">
+      <view style="margin-top:20rpx">记账 · {{sample.cost}} ¥{{sample.amount}}</view>
+      <view style="margin-top:12rpx">农事 · {{sample.log}}</view>
+      <view class="muted" style="margin-top:12rpx">参谋 · {{sample.answer}}</view>
+    </block>
+    <view class="btn" style="margin-top:32rpx" hover-class="btn-hover" bindtap="startMine">用我的地开始</view>
+    <view class="btn ghost" style="margin-top:20rpx" hover-class="btn-hover" bindtap="peekSample">{{sampleOpen ? '收起' : '先看这天'}}</view>
+  </view>
+  <block wx:if="{{!guest && !tutorialPreview}}">
   <!-- 空状态 -->
   <view wx:if="{{!hasPlots}}" class="card empty">
     <view class="big">{{nick ? nick + '，' : ''}}先添加第一块地</view>
@@ -44,10 +58,6 @@
     <view class="btn" hover-class="btn-hover" bindtap="newSeason">＋ 开始新一季</view>
   </view>
 
-  <view class="manual-actions">
-    <view class="btn wheat dk" bindtap="addCost">记一笔账</view>
-    <view class="btn dk" bindtap="addLog">记今天的活</view>
-  </view>
   <view wx:if="{{homeTaskCount}}" class="home-todos">
     <view class="home-todos-heading"><text class="home-todos-title">待办</text><text class="home-todos-count">{{homeTaskCount}} 件</text></view>
     <view class="home-todo-list">
@@ -70,7 +80,13 @@
     </view>
   </view>
   <view wx:else class="muted recent-empty">还没有记录，记一笔账或今天的活会出现在这里。</view>
+  </block>
+  <view id="tutorial-manual" class="manual-actions">
+    <view class="btn wheat dk" bindtap="addCost">记一笔账</view>
+    <view class="btn dk" bindtap="addLog">记今天的活</view>
+  </view>
 </view>
 </scroll-view>
 <advisor-launcher id="advisor-launcher" source="index" />
+<coach-guide model="{{tutorialModel}}" bind:next="onTutorialNext" bind:skip="onTutorialSkip" />
 </view>

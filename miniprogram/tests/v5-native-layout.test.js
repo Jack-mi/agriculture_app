@@ -66,14 +66,16 @@ test('ledger advisor uses the complete ledger rather than the current filter', (
   assert.doesNotMatch(method, /ledgerRange|rangeSnapshot|this\.range\(/);
 });
 
-test('ledger scope uses the approved full-width card without changing the picker', () => {
+test('ledger scope stays ahead of the simplified core actions without changing the picker', () => {
   const markup = read('pages/ledger/ledger.wxml');
   assert.match(markup, /class="ledger-scope" bindtap="pickScope"/);
   assert.match(markup, /账本范围/);
   assert.match(markup, /切换 ›/);
   assert.doesNotMatch(markup, /class="chip" bindtap="pickScope"/);
-  assert.match(read('pages/ledger/ledger.wxss'), /\.ledger-scope \{[^}]*min-height:\s*112rpx/);
-  assert.ok(markup.indexOf('class="ledger-scope"') < markup.indexOf('class="hub"'));
+  assert.match(read('pages/ledger/ledger.wxss'), /\.ledger-scope \{[^}]*min-height:\s*88rpx/);
+  assert.match(markup, /class="money-links"/);
+  assert.doesNotMatch(markup, /class="hub ledger-tools"/);
+  assert.ok(markup.indexOf('class="ledger-scope"') < markup.indexOf('class="ai-hero"'));
 });
 
 test('standalone scope changes update the home reentry scope without resetting scroll', () => {
@@ -155,4 +157,10 @@ test('bookkeeping reserves keypad space and scrolls the complete form on small s
 test('keypad exposes its actual save control and disabled state to accessibility', () => {
   const template = read('components/keypad/keypad.wxml');
   assert.match(template, /role="button"[^>]*aria-label="\{\{hasOp \? '计算结果' : okText\}\}"[^>]*aria-disabled=/);
+});
+
+test('keypad exposes every number and operator as a named button', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../components/keypad/keypad.wxml'), 'utf8');
+  for (const label of ['数字0', '数字1', '数字2', '数字3', '数字4', '数字5', '数字6', '数字7', '数字8', '数字9', '小数点', '加号', '减号', '删除，长按清空', '清空']) assert.ok(source.includes(`aria-label="${label}"`), label);
+  assert.equal((source.match(/role="button"/g) || []).length >= 16, true);
 });

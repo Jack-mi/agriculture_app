@@ -90,11 +90,12 @@ function cardCost(seasons, money, draft) {
   const date = draft.date || U.today();
   const ids = seasons.map(s => s.id);
   const dir = draft.dir === 'in' ? 'in' : 'out';
+  const plotExpense = dir === 'out' && draft.allocationMode !== 'season' && Array.isArray(draft.plotIds) && draft.plotIds.length > 0;
   const sub = draft.sub || (dir === 'in' ? C.catOf(draft.cat).name : '其他');
   let total = money.amount || 0, calc = null;
   let formula = '';
   if (money.mode === 'perMu' || money.mode === 'perMuPrice') {
-    const mu = money.mu > 0 ? money.mu : store.costs.areaOf(ids);
+    const mu = money.mu > 0 ? money.mu : plotExpense ? store.costs.plotAreaOf(draft.plotIds) : store.costs.areaOf(ids);
     total = Math.round(money.unitPrice * mu * 100) / 100;
     calc = { mode: money.mode, unitPrice: money.unitPrice, mu };
     formula = '¥' + U.money(calc.unitPrice) + '/亩 × ' + mu + '亩 = ¥' + U.money(total);
@@ -108,9 +109,9 @@ function cardCost(seasons, money, draft) {
     formula = '¥' + U.money(money.unitPrice) + '/斤 × ' + money.qty + '斤 = ¥' + U.money(total);
   }
   if (calc) total = domain.calculatedCents(calc) / 100;
-  const allocs = ids.length > 1 ? store.costs.allocByArea(total, ids) : [{ seasonId: ids[0], amount: total }];
+  const allocs = plotExpense ? store.costs.allocByPlotArea(total, draft.plotIds) : ids.length > 1 ? store.costs.allocByArea(total, ids) : [{ seasonId: ids[0], amount: total }];
   const rows = [(dir === 'in' ? '＋' : '') + (formula || '¥' + U.money(total))];
-  if (allocs.length > 1) rows.push('按亩均摊：' + allocs.map(a => plotName(store.seasons.get(a.seasonId)).slice(0, 4) + ' ¥' + U.money(a.amount)).join(' · '));
+  if (allocs.length > 1) rows.push('按亩均摊：' + allocs.map(a => (plotExpense ? (store.plots.get(a.plotId) || {}).name : plotName(store.seasons.get(a.seasonId))).slice(0, 4) + ' ¥' + U.money(a.amount)).join(' · '));
   // 账户：模型可能给名称（微信/现金），也可能给 key，统一落到 key
   let account = '';
   if (draft.account) {
@@ -128,7 +129,7 @@ function cardCost(seasons, money, draft) {
   rows.push(settlement.state === 'unknown' ? '结款情况没确定，确认后仍标待核对' : settlement.state === 'paid' ? '已给 / 已到账：按你确认的实际金额记录' : settlement.state === 'partial' ? '只记已给 / 已到部分，剩余仍待结' : '还没给 / 还没到账');
   return { id: cid(), type: 'cost.create', tag: dir === 'in' ? '记收入' : '记账', tagCls: dir === 'in' ? 'blu' : 'org',
     title: C.catOf(draft.cat).name + (sub && sub !== C.catOf(draft.cat).name ? ' · ' + sub : ''), rows, ok: '记上',
-    payload: { date, dir, cat: draft.cat, sub, allocations: allocs, calc, split: allocs.length > 1 ? 'area' : '', note: draft.note || '', account, debt, settlement } };
+    payload: { date, dir, cat: draft.cat, sub, allocations: allocs, allocationKind: dir === 'out' ? (plotExpense ? 'plot' : 'season') : undefined, plotId: plotExpense ? draft.plotIds[0] : undefined, calc, split: allocs.length > 1 ? 'area' : '', note: draft.note || '', account, debt, settlement } };
 }
 function cardDebtSettle(cost, amount, date) {
   const total = store.allocTotal(cost);
@@ -380,7 +381,9 @@ function fromLLM(json, ctx) {
         const cst = a.cost;
         const ids = (cst.seasonIds || []).length ? cst.seasonIds : (rc.season ? [rc.season.id] : []);
         const seasons = ids.map(id => store.seasons.get(id)).filter(Boolean);
-        if (!seasons.length || !valid(cst.date)) return;
+        const plotExpense = cst.dir !== 'in' && cst.allocationMode !== 'season' && Array.isArray(cst.plotIds) && cst.plotIds.length > 0;
+        const plots = plotExpense ? cst.plotIds.map(id => store.plots.get(id)).filter(Boolean) : [];
+        if (plotExpense && plots.length !== cst.plotIds.length || !plotExpense && !seasons.length || !valid(cst.date)) return;
         const money = cst.money || { mode: 'fixed', amount: 0 };
         const modeOk = money.mode === 'fixed' ? +money.amount > 0
           : (money.mode === 'perMu' || money.mode === 'perMuPrice') ? +money.unitPrice > 0
@@ -740,6 +743,18 @@ function executeRaw(card) {
       return { ok: !!first, logId: first ? first.id : '' };
     }
     case 'cost.create': {
+      if (p.allocationKind === 'plot') {
+        const totalCents = p.allocations.reduce((sum, allocation) => sum + domain.moneyCents(String(allocation.amount)), 0);
+        const recordId = p.recordId || U.uid('cost');
+        store.executeBusiness('cost.create', {
+          id: recordId, dir: 'out', date: p.date, category: p.cat, subtypeName: p.sub, totalCents,
+          allocationKind: 'plot', plotId: p.plotId || p.allocations[0].plotId,
+          allocationLedger: p.allocations.map(allocation => ({ plotId: allocation.plotId, originPlotId: allocation.plotId, amountCents: domain.moneyCents(String(allocation.amount)), attributionState: 'active' })),
+          calc: p.calc || { mode: 'fixed' }, splitMode: p.split || 'current', note: p.note || '', accountKey: p.account || null,
+          settlement: p.settlement || (p.debt ? { state: 'unpaid', party: p.debt.party, dueDate: p.debt.dueDate || '' } : { state: 'unknown' })
+        });
+        return { ok: true, costId: recordId };
+      }
       const c = store.costs.save({
         id: p.recordId,
         seasonId: p.allocations[0].seasonId, date: p.date, cat: p.cat, sub: p.sub,

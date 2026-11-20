@@ -76,20 +76,21 @@ test('period prefill keeps March 31 and blank rule subtype without choosing the 
   assert.equal(editor.data.sub, ''); assert.equal(editor.data.total, 100);
   assert.equal(editor.data.picked.length, 0);
   await editor.save(false); assert.equal(writes.length, 0);
-  editor.toggleSeason(event('s1'));
+  editor.toggleSeason(event('p1'));
   await editor.save(false);
   assert.equal(writes.length, 1);
   const saved = store.costs.all()[0];
   assert.equal(saved.date, '2026-03-31'); assert.equal(saved.recurringDate, '2026-03-31');
   assert.equal(saved.occurrenceKey, 'rule:M:2026-03'); assert.equal(saved.subtypeName, '');
-  assert.equal(saved.allocationLedger[0].seasonId, 's1');
+  assert.equal(saved.allocationLedger[0].plotId, 'p1');
+  assert.equal(saved.allocationLedger[0].seasonId, null);
   assert.equal(store.recurring.get('rule').occurrences.length, 1);
 });
 
 test('explicit rule subtype and explicitly selected season survive period prefill', () => {
   seed({ sub: 'Rule subtype' });
   const editor = page('cost-edit', { recurring: 'rule', recurringDate: '2026-03-31', seasonId: 's1' });
-  assert.equal(editor.data.sub, 'Rule subtype'); assert.deepEqual(Array.from(editor.data.picked), ['s1']);
+  assert.equal(editor.data.sub, 'Rule subtype'); assert.deepEqual(Array.from(editor.data.picked), ['p1']);
 });
 
 test('canonical and legacy billed acreage stays at 12 mu when selecting a 10 mu season', () => {
@@ -104,7 +105,7 @@ test('canonical and legacy billed acreage stays at 12 mu when selecting a 10 mu 
       const before = JSON.stringify(rule);
       const editor = page('cost-edit', { recurring: 'rule', recurringDate: '2026-03-31' });
       assert.equal(editor.data.muExpr, '12'); assert.equal(editor.data.muTouched, true);
-      editor.toggleSeason(event('s1'));
+      editor.toggleSeason(event('p1'));
       assert.equal(store.plots.get('p1').area, 10);
       assert.equal(editor.data.muExpr, '12'); assert.equal(editor.data.total, 360);
       assert.equal(JSON.stringify(rule), before); assert.equal(writes.length, 0);

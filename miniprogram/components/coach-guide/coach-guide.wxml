@@ -1,0 +1,14 @@
+<root-portal wx:if="{{model.visible}}">
+  <view class="coach-mask" catchtouchmove="noop">
+    <view class="coach-spotlight" style="{{model.rectStyle}}" />
+    <view class="coach-popover" style="{{model.popoverStyle}}" role="dialog" aria-label="{{model.title}}">
+      <view class="coach-progress">{{model.index + 1}} / {{model.total}}</view>
+      <view class="coach-title">{{model.title}}</view>
+      <view class="coach-desc">{{model.desc}}</view>
+      <view class="coach-actions">
+        <button class="coach-button coach-skip" catchtap="skip" aria-label="跳过功能介绍">跳过</button>
+        <button class="coach-button coach-next" catchtap="next">{{model.last ? model.finalText : '下一步'}}</button>
+      </view>
+    </view>
+  </view>
+</root-portal>

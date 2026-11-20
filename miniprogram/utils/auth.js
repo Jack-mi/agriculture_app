@@ -1,3 +1,4 @@
+const startupTrace = (() => { try { return require('./startup-trace.js'); } catch (error) { return { authStart() {}, authEnd() {}, pageLifecycle() {} }; } })();
 const OPENID = 'guyuji_openid';
 const LOGOUT = 'guyuji_manual_logout_v1';
 const CONSENT = 'guyuji_login_consent_v1';
@@ -68,7 +69,13 @@ function cacheUser(result) {
   const key = 'guyuji_user_cache_' + result.openid;
   const previous = wx.getStorageSync(key) || {};
   if (!Number.isSafeInteger(result.version) || result.version < (previous.version || 0)) return;
-  wx.setStorageSync(key, { version: result.version, profile: { nickName: result.user.nickName || '', avatarUrl: result.user.avatarUrl || '' }, subs: result.user.subs || {} });
+  wx.setStorageSync(key, {
+    version: result.version,
+    profile: { nickName: result.user.nickName || '', avatarUrl: result.user.avatarUrl || '' },
+    subs: result.user.subs || {},
+    tutorial: { tutorialVersionSeen: result.user.tutorialVersionSeen || 0, tutorialShownAt: result.user.tutorialShownAt || 0 }
+  });
+  require('./tutorial.js').syncFromAccount(result);
   emit();
 }
 async function revocations() {
@@ -82,10 +89,15 @@ async function revocations() {
 }
 function login(options) {
   if (loginTask) return loginTask;
-  if (!rawCall || (wx.getStorageSync(LOGOUT) && !(options && options.reconnect))) { invalidate('logged_out'); return Promise.resolve(null); }
+  if (!rawCall || (wx.getStorageSync(LOGOUT) && !(options && options.reconnect))) { invalidate('logged_out'); startupTrace.authEnd(rawCall ? 'logged_out' : 'offline'); return Promise.resolve(null); }
   if (!(options && options.reconnect) && !wx.getStorageSync(CONSENT)) return Promise.resolve(null);
+  startupTrace.authStart();
   const previous = Object.assign({}, current);
-  if (!online) return previous.token && previous.expiresAt > Date.now() ? Promise.resolve(previous.openid) : Promise.reject(error('offline'));
+  if (!online) {
+    const result = previous.token && previous.expiresAt > Date.now() ? Promise.resolve(previous.openid) : Promise.reject(error('offline'));
+    result.then(() => startupTrace.authEnd('success'), () => startupTrace.authEnd('offline'));
+    return result;
+  }
   if (!previous.token || previous.expiresAt <= Date.now()) current.generation++;
   const generation = current.generation;
   if (!previous.token || previous.expiresAt <= Date.now()) { current.status = 'checking'; emit(); }
@@ -101,6 +113,7 @@ function login(options) {
       accept(response.result, generation);
       cacheUser(response.result);
       if (options && options.reconnect) { wx.setStorageSync(CONSENT, 1); wx.removeStorageSync(LOGOUT); emit(); }
+      startupTrace.authEnd('success');
       return current.openid;
     } catch (e) {
       if (generation === current.generation) {
@@ -109,6 +122,7 @@ function login(options) {
         // Login failures cannot use the authenticated event uploader.
         try { require('./diagnostics.js').report('auth.login', e, { persist: false }); } catch (ignored) {}
       }
+      startupTrace.authEnd(e.code || 'error');
       throw e;
     }
   })();
@@ -200,15 +214,16 @@ function installInteractions() {
 function installPages() {
   installInteractions();
   const register = Page;
-  const publicMine = ['onLoad', 'onShow', 'onHide', 'onUnload', 'relogin', 'continueBrowsing', 'logout', 'about', 'dataPrivacy', 'cancelDeletion', 'reactivateAccount', 'onShareAppMessage', 'goLedgerSettings', 'goAdvisorSettings', 'toggleCapabilities', 'toggleDataStatus'];
+  const publicMine = ['onLoad', 'onShow', 'onHide', 'onUnload', 'relogin', 'continueBrowsing', 'logout', 'about', 'dataPrivacy', 'cancelDeletion', 'reactivateAccount', 'onShareAppMessage', 'goLedgerSettings', 'goAdvisorSettings', 'toggleCapabilities', 'toggleDataStatus', 'showTutorial'];
   Page = definition => {
     const initial = JSON.parse(JSON.stringify(definition.data || {}));
-    ['onLoad', 'onShow'].forEach(name => { if (typeof definition[name] !== 'function') definition[name] = function () {}; });
+    ['onLoad', 'onShow', 'onReady'].forEach(name => { if (typeof definition[name] !== 'function') definition[name] = function () {}; });
     Object.keys(definition).forEach(name => {
       if (typeof definition[name] !== 'function') return;
       const original = definition[name];
       definition[name] = function (...args) {
         const mine = this.route === 'pages/mine/mine';
+        if (name === 'onLoad' || name === 'onShow') startupTrace.pageLifecycle(this.route, name, false);
         if (name === 'onLoad') this._authQuery = args[0] || {};
         if (['onHide', 'onUnload', 'stopThinkTimer', 'stopProgressPoll', 'holdEnd', 'saveBatchDraft'].includes(name) || mine && publicMine.includes(name)) return original.apply(this, args);
         const guest = !isAuthenticated() && !['authenticated', 'closing', 'deleted'].includes(state().status);
@@ -238,7 +253,9 @@ function installPages() {
         }
         this._authSnapshot = snapshot;
         this._closed = false;
-        return original.apply(this, args);
+        const result = original.apply(this, args);
+        if (name === 'onReady') startupTrace.pageLifecycle(this.route, name, !!snapshot.token);
+        return result;
       };
     });
     definition.clearAccountView = function () {
@@ -258,9 +275,9 @@ function installPages() {
   };
 }
 const BROWSE_METHODS = {
-  index: ['weatherPosition', 'toggleLater', 'toggleWeek', 'toggleHomeTasks', 'talk', 'goTpl', 'goStock', 'goReport', 'goBudget', 'goDue'],
-  ledger: ['predicate', 'row', 'calOpt', 'onQ', 'setView', 'goReport', 'goDebt', 'goStock', 'goBudget', 'goFunds', 'goBalance', 'goTags', 'goRecurring', 'goKeypanel', 'goTrash', 'goDue', 'goAll', 'pickScope', 'calPrev', 'calNext', 'weekPrev', 'weekNext', 'openDay', 'closeDay', 'openFilter', 'closeSheet', 'fPickDir', 'fToggleCat', 'fToggleSub', 'fAmt', 'fAmtPreset', 'fTime', 'fDate', 'fPlot', 'fFlag', 'fClear', 'pickAcct', 'fApply', 'dropChip'],
-  plots: ['askPlot', 'closeAdvisor'],
+  index: ['weatherPosition', 'toggleLater', 'toggleWeek', 'toggleHomeTasks', 'talk', 'goTpl', 'goStock', 'goReport', 'goBudget', 'goDue', 'peekSample', 'startMine', 'maybeStartTutorial', 'measureTutorialStep', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial'],
+  ledger: ['predicate', 'row', 'calOpt', 'onQ', 'onSearch', 'setView', 'goReport', 'goDebt', 'goStock', 'goBudget', 'goFunds', 'goBalance', 'goTags', 'goRecurring', 'goKeypanel', 'goTrash', 'goDue', 'goAll', 'pickScope', 'calPrev', 'calNext', 'weekPrev', 'weekNext', 'openDay', 'closeDay', 'openFilter', 'closeSheet', 'fPickDir', 'fPickCat', 'fToggleCat', 'fToggleSub', 'fAmt', 'fAmtPreset', 'fTime', 'fDate', 'fPlot', 'fFlag', 'fClear', 'pickAcct', 'fApply', 'dropChip'],
+  plots: ['askPlot', 'goStock', 'closeAdvisor'],
   chat: ['setHello', 'toggleType', 'onInput', 'toggleThink', 'toggleReason', 'toggleSteps'],
   report: ['setScope', 'goLedger', 'goDebt', 'goBudget', 'goFunds', 'goBalance'],
   debt: ['setTab', 'closeSheet'],

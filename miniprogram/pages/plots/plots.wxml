@@ -1,14 +1,26 @@
 <view class="wrap">
   <view wx:if="{{guest}}" class="card">
-    <view style="font-weight:700">地块功能预览</view>
-    <view class="muted">按地块管理面积、位置、作物与每季农事记录。当前未加载个人地块，点击添加时再登录。</view>
+    <view class="tag" style="margin-left:0">{{sample.badge}}</view>
+    <view class="big" style="margin-top:16rpx">{{sample.plot}} · {{sample.area}} 亩 · {{sample.crop}}</view>
+    <view class="muted">播种后第 {{sample.dayN}} 天</view>
+    <view class="muted" style="margin-top:16rpx">{{sample.later}}</view>
+    <view class="btn" style="margin-top:32rpx" hover-class="btn-hover" bindtap="addPlot">＋ 添加</view>
   </view>
-  <view class="row between" style="margin:8rpx 8rpx 24rpx">
+  <view wx:if="{{!guest}}" class="row between" style="margin:8rpx 8rpx 24rpx">
     <view><text class="num big-n">{{list.length}}</text><text class="muted"> 块地 · 共 </text><text class="num big-n">{{totalArea}}</text><text class="muted"> 亩</text></view>
     <view class="btn small" hover-class="btn-hover" bindtap="addPlot">＋ 添加</view>
   </view>
 
-  <view wx:if="{{!list.length}}" class="card empty">
+  <view class="card stock-entry" bindtap="goStock" hover-class="btn-hover">
+    <view class="stock-entry-icon"><image src="/assets/icons/box_green.svg" mode="aspectFit" /></view>
+    <view class="flex1">
+      <view class="stock-entry-title">农资与粮食</view>
+      <view class="muted">查看全部库存和出入库记录</view>
+    </view>
+    <view class="stock-entry-action">查看 ›</view>
+  </view>
+
+  <view wx:if="{{!guest && !list.length}}" class="card empty">
     <view class="big">还没有地块</view>
     <view class="muted">点右上角「添加」开始</view>
   </view>

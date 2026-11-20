@@ -2,6 +2,8 @@ const auth = require('./auth.js');
 const store = require('./store.js');
 const constants = require('./const.js');
 const diagnostics = require('./diagnostics.js');
+const startupTrace = require('./startup-trace.js');
+const tutorial = require('./tutorial.js');
 
 let enabled = false;
 let flushing = null;
@@ -55,7 +57,25 @@ function init(env) {
   if (!env || !wx.cloud) return;
   try { wx.cloud.init({ env, traceUser: true }); enabled = true; auth.installCloud(); } catch (error) { enabled = false; diagnostics.report('app.init', error); }
 }
-function login(options) { return auth.login(options); }
+async function login(options) {
+  const openid = await auth.login(options);
+  if (!openid || !auth.isAuthenticated()) return openid;
+  const local = tutorial.read();
+  const remote = (auth.userCache().tutorial || {}).tutorialVersionSeen || 0;
+  if (local.tutorialVersionSeen > remote) {
+    const snapshot = auth.requireSession();
+    try {
+      const result = (await auth.call({ name: 'login', data: { action: 'tutorial.complete', tutorialVersion: local.tutorialVersionSeen } })).result;
+      auth.check(snapshot);
+      if (!result || !result.ok || !result.user || (result.user.tutorialVersionSeen || 0) < local.tutorialVersionSeen) throw auth.error(result && result.reason || 'tutorial_sync_failed');
+      auth.cacheUser(result);
+    } catch (error) {
+      if (error.code === 'account_changed') throw error;
+      // Login and saved records remain usable when this optional state cannot sync.
+    }
+  }
+  return openid;
+}
 function logout() { auth.logout(); }
 async function accountAction(action) {
   auth.requireSession(true);
@@ -174,6 +194,7 @@ let syncingAllGeneration;
 function syncAll() {
   const generation = auth.state().generation;
   if (syncingAll) return syncingAllGeneration === generation ? syncingAll : Promise.reject(auth.error('account_changed'));
+  const timing = startupTrace.span('sync.all');
   syncingAllGeneration = generation;
   syncingAll = (async () => {
     if (!auth.isAuthenticated()) await login();
@@ -203,7 +224,7 @@ function syncAll() {
     result.ok = !result.dirty && !chat.pending && !chat.error && !events.pending && !events.error && !result.subscriptions.pending;
     if (result.ok) store.updateSync((data, sync) => { sync.syncedAt = Date.now(); });
     return result;
-  })().finally(() => { syncingAll = null; });
+  })().then(result => { timing.end('complete'); return result; }, error => { timing.end(error && error.code || 'error'); throw error; }).finally(() => { syncingAll = null; });
   return syncingAll;
 }
 function state() { return store.db()._sync; }

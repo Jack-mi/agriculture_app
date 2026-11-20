@@ -8,7 +8,7 @@
       <view class="fic {{c.inc ? 'in' : 'out'}}"><image class="fic-img" src="{{c.icon}}" mode="aspectFit" /></view>
       <view class="flex1" style="min-width:0">
         <view class="hd-t">{{c.catName}}{{c.sub ? ' · ' + c.sub : ''}}</view>
-        <view class="muted" style="font-size:26rpx">{{c.dateText}}{{c.shared ? ' · 多季共用' : ''}}</view>
+        <view class="muted" style="font-size:26rpx">{{c.dateText}}{{c.shared ? (c.plotMode ? ' · 多地共用' : ' · 多季共用') : ''}}</view>
       </view>
       <text class="num hd-a" style="color:{{c.inc ? 'var(--green)' : 'var(--heat)'}}">{{c.inc ? '＋' : '−'}}¥{{c.amount}}</text>
     </view>
@@ -21,9 +21,9 @@
     <view wx:if="{{c.expr}}" class="kv"><text class="muted">键盘算式</text><text class="num">{{c.expr}}</text></view>
     <view class="kv">
       <text class="muted">分摊到</text>
-      <text>{{allocs.length}} 季{{allocText ? ' · ' + allocText : ''}}</text>
+      <text>{{allocs.length}}{{c.plotMode ? ' 块地' : ' 季'}}{{allocText ? ' · ' + allocText : ''}}</text>
     </view>
-    <view wx:for="{{allocs}}" wx:key="seasonId" class="kv">
+    <view wx:for="{{allocs}}" wx:key="key" class="kv">
       <text class="muted">{{item.name}}{{item.crop ? ' · ' + item.crop : ''}}{{item.year ? ' · ' + item.year : ''}}</text>
       <text class="num">¥{{item.amount}}</text>
     </view>

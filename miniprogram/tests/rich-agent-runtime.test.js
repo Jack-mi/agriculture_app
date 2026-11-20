@@ -80,6 +80,42 @@ test('T17真实账目工具返回完整数量与汇总，明细截断明确且�
   assert.ok(result.records.every(record => record.id.startsWith('cost-') && record.amount === 1 && record.total === 1));
 });
 
+test('AI支出工具只按明确地块起草，并拒绝越权地块', async () => {
+  const db = createDatabase();
+  for (const id of ['p1', 'p2']) await db.collection('plots').doc(id).set({ data: { _openid: 'owner', id, name: id, area: 10 } });
+  await db.collection('plots').doc('foreign').set({ data: { _openid: 'other', id: 'foreign', name: '其他账号', area: 99 } });
+  for (const [id, plotId] of [['s1', 'p1'], ['s2', 'p2']]) await db.collection('seasons').doc(id).set({ data: { _openid: 'owner', id, plotId, status: 'growing', sowDate: '2026-01-01' } });
+  const filename = path.join(__dirname, '../../cloudfunctions/advisorAgent/index.js'), nativeRequire = createRequire(filename);
+  const cloud = { init() {}, database: () => db, getWXContext: () => ({ OPENID: 'owner' }) };
+  const sandbox = { exports: {}, require: name => name === 'wx-server-sdk' ? cloud : nativeRequire(name), console, setTimeout, clearTimeout, Buffer, process };
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\nexports.draft=args=>sessionContext.run({event:{context:{}}},()=>{const drafts=[];return impl("owner","draft_cost",args,drafts).then(result=>({result,drafts}));});', sandbox, { filename });
+  const input = { plotIds: ['p1', 'p2'], dir: 'out', cat: 'agri', sub: '化肥', date: '2026-11-05', mode: 'fixed', amount: 100 };
+  const drafted = await sandbox.exports.draft(input);
+  assert.equal(drafted.result.drafted, true);
+  assert.deepEqual(drafted.drafts[0].cost.plotIds, ['p1', 'p2']);
+  assert.equal(drafted.drafts[0].cost.seasonIds, undefined);
+  const rejected = await sandbox.exports.draft({ ...input, plotIds: ['foreign'] });
+  assert.equal(rejected.result.error, 'scope_mismatch');
+  const crossSeason = await sandbox.exports.draft({ allocationMode: 'season', seasonIds: ['s1', 's2'], dir: 'out', cat: 'agri', date: '2026-11-05', mode: 'fixed', amount: 100 });
+  assert.equal(crossSeason.drafts[0].cost.allocationMode, 'season');
+  assert.deepEqual(crossSeason.drafts[0].cost.seasonIds, ['s1', 's2']);
+  assert.equal(crossSeason.drafts[0].cost.plotIds, undefined);
+});
+
+test('生育期校准草稿保留农户明确观察日期并拒绝坏日期', async () => {
+  const db = createDatabase();
+  const filename = path.join(__dirname, '../../cloudfunctions/advisorAgent/index.js'), nativeRequire = createRequire(filename);
+  const cloud = { init() {}, database: () => db, getWXContext: () => ({ OPENID: 'owner' }) };
+  const sandbox = { exports: {}, require: name => name === 'wx-server-sdk' ? cloud : nativeRequire(name), console, setTimeout, clearTimeout, Buffer, process };
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\nexports.draft=args=>sessionContext.run({event:{context:{}}},()=>{const drafts=[];return impl("owner","draft_stage",args,drafts).then(result=>({result,drafts}));});', sandbox, { filename });
+  const drafted = await sandbox.exports.draft({ seasonId: 'season', stage: '出苗期', date: '2026-11-10' });
+  assert.equal(drafted.result.drafted, true);
+  assert.equal(drafted.drafts[0].date, '2026-11-10');
+  const rejected = await sandbox.exports.draft({ seasonId: 'season', stage: '出苗期', date: 'not-a-date' });
+  assert.equal(rejected.result.error, 'VALIDATION');
+  assert.equal(rejected.drafts.length, 0);
+});
+
 test('真实工具汇总已完成后模型超时保留准确范围、原账和明确超时说明', async () => {
   const db = createDatabase();
   await db.collection('plots').doc('p1').set({ data: { _openid: 'owner', name: '东地' } });

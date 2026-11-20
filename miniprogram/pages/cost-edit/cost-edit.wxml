@@ -166,8 +166,12 @@
   <view class="sheet" catchtap="noop">
     <view class="sh-close" bindtap="closeSheet">✕</view>
     <view class="row between" style="margin-bottom:20rpx">
-      <view class="sheet-title" style="margin:0">分摊到哪几季</view>
+      <view class="sheet-title" style="margin:0">{{dir === 'out' ? (allocationMode === 'plot' ? '本季各地分摊' : '跨种植季分摊') : '分摊到哪几季'}}</view>
       <view class="muted">总额 <text class="num" style="font-weight:800;color:var(--ink)">¥{{totalText}}</text></view>
+    </view>
+    <view wx:if="{{dir === 'out'}}" class="seg2 allocation-kind">
+      <view class="{{allocationMode === 'plot' ? 'on' : ''}}" bindtap="switchAllocationMode" data-k="plot">本季各地</view>
+      <view class="{{allocationMode === 'season' ? 'on' : ''}}" bindtap="switchAllocationMode" data-k="season">跨种植季</view>
     </view>
     <view wx:if="{{picked.length > 1}}" class="seg2">
       <view wx:for="{{splitModes}}" wx:key="key" class="{{split === item.key ? 'on' : ''}}" bindtap="pickSplit" data-k="{{item.key}}">{{item.name}}</view>
@@ -189,7 +193,7 @@
     </scroll-view>
     <view wx:if="{{allocErr}}" class="aerr">手动分摊合计与总额不符：{{allocErr}}</view>
     <view wx:for="{{inactiveAllocations}}" wx:key="key" class="muted">{{item.name}} · ¥{{item.amountText}}（原份额保留，不挤入当前季）</view>
-    <view class="muted" style="font-size:24rpx;margin:16rpx 0 24rpx">按亩均摊按地块面积比例拆分，最后一季吸收分位尾差，合计恒等于总额。未开季的地块需先开季。</view>
+    <view class="muted" style="font-size:24rpx;margin:16rpx 0 24rpx">{{dir === 'out' ? (allocationMode === 'plot' ? '按各地块亩数比例分摊，合计等于这笔支出。' : '选择要分摊的种植季，合计等于这笔支出。') : '按亩均摊按地块面积比例拆分，合计恒等于总额。'}}</view>
     <view class="btn" hover-class="btn-hover" bindtap="closeSheet">确定</view>
   </view>
 </view>

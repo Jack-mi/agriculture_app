@@ -384,6 +384,21 @@ test('canonical log rejects invalid IDs and altered parent while legacy log reta
   assert.equal(db.dump('logs').length, 0);
 });
 
+test('旧weather.set草稿按plot目标确认并保存天气', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+  await seed(db, 'owner', snapshot);
+  const legacy = await claimDraft(db, service, snapshot, { type: 'weather.set', plotId: 'plot', date: '2026-11-05', t: -5, p: null, wind: 2 }, 'legacy-weather');
+  assert.equal(legacy.claim.action.canonicalDraft.canonicalCommand, false);
+  assert.deepEqual(legacy.claim.action.expectedTargets, [{ entityType: 'plot', entityId: 'plot' }, { entityType: 'tags', entityId: 'tags' }]);
+  const prepared = await service.dispatch('owner', { ...legacy.base, action: 'prepareBusinessAction', command: legacy.command });
+  await service.dispatch('owner', { ...legacy.base, action: 'beginBusinessAction', executionGeneration: prepared.generation });
+  await service.dispatch('owner', { ...legacy.base, action: 'applyBusinessCommand', command: legacy.command });
+  const day = db.dump('weather').find(row => row.plotId === 'plot' && row.date === '2026-11-05');
+  assert.equal(day.t, -5);
+  assert.equal(day.p, null);
+  assert.equal(day.wind, 2);
+});
+
 test('canonical create revision cannot retarget the original draft identity', async () => {
   const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture(); await seed(db, 'owner', snapshot);
   const { claim, base } = await claimDraft(db, service, snapshot, { type: 'cost.create', payload: { ...cost(), id: 'custom-revision', calc: { mode: 'fixed' } } }, 'canonical-revision');

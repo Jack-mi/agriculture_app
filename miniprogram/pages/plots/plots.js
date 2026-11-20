@@ -3,9 +3,10 @@ const stats = require('../../utils/stats.js');
 const C = require('../../utils/const.js');
 const auth = require('../../utils/auth.js');
 const advisorEntry = require('../../utils/advisor-entry.js');
+const sample = require('../../utils/guest-sample.js');
 
 Page({
-  data: { list: [], totalArea: 0, historyOpen: {} },
+  data: { list: [], totalArea: 0, historyOpen: {}, sample },
 
   onShow() {
     let totalArea = 0;
@@ -27,6 +28,7 @@ Page({
   },
 
   addPlot() { wx.navigateTo({ url: '/pages/plot-edit/plot-edit' }); },
+  goStock() { wx.navigateTo({ url: '/pages/stock/stock' }); },
   editPlot(e) { wx.navigateTo({ url: '/pages/plot-edit/plot-edit?id=' + e.currentTarget.dataset.id }); },
   goSeason(e) { wx.navigateTo({ url: '/pages/season/season?id=' + e.currentTarget.dataset.id }); },
   newSeason(e) { wx.navigateTo({ url: '/pages/season-new/season-new?plotId=' + e.currentTarget.dataset.id }); },

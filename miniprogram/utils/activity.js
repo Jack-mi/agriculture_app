@@ -4,7 +4,7 @@ const errorInfo = require('./error-info.js');
 const BUILD_VERSION = require('./build-version.js');
 const auth = require('./auth.js');
 const MAX_PENDING = 500;
-const EVENTS = ['app_open', 'plot_created', 'plot_updated', 'season_created', 'season_updated', 'cost_saved', 'cost_updated', 'cost_deleted', 'cost_restored', 'log_saved', 'log_updated', 'log_deleted', 'log_restored', 'sync_failed', 'sync_recovered', 'restore_completed', 'ai_requested', 'ai_succeeded', 'ai_failed', 'ai_action_confirmed', 'ai_action_rejected', 'ai_chat_opened', 'ai_clarification_shown', 'ai_draft_created', 'ai_action_completed', 'ai_answer_feedback'];
+const EVENTS = ['app_open', 'plot_created', 'plot_updated', 'season_created', 'season_updated', 'cost_saved', 'cost_updated', 'cost_deleted', 'cost_restored', 'log_saved', 'log_updated', 'log_deleted', 'log_restored', 'sync_failed', 'sync_recovered', 'restore_completed', 'ai_requested', 'ai_succeeded', 'ai_failed', 'ai_action_confirmed', 'ai_action_rejected', 'ai_chat_opened', 'ai_clarification_shown', 'ai_draft_created', 'ai_action_completed', 'ai_answer_feedback', 'startup_perf'];
 EVENTS.push('runtime_error');
 const flushing = new Map();
 const deleting = new Set();
@@ -24,10 +24,14 @@ function record(name, metadata) {
   const account = owner();
   if (!account) return null;
   const details = metadata || {};
-  const event = { id: 'e_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10), name, at: Date.now(), version: '1' };
+  const event = { id: details.eventId || 'e_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10), name, at: details.eventAt || Date.now(), version: '1' };
   if (name === 'runtime_error') {
     if (!errorInfo.valid(details.diagnostic)) return null;
     event.diagnostic = Object.assign({}, details.diagnostic);
+  }
+  if (name === 'startup_perf') {
+    if (!details.performance || typeof details.performance !== 'object' || Array.isArray(details.performance)) return null;
+    event.performance = JSON.parse(JSON.stringify(details.performance));
   }
   ['entityType', 'entityId', 'reqId', 'status'].forEach(field => {
     if (typeof details[field] === 'string') event[field] = details[field].slice(0, 120);

@@ -112,9 +112,7 @@ function getJSON(url) {
   });
 }
 const okDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
-const normAlloc = c => (Array.isArray(c.allocations) && c.allocations.length)
-  ? c.allocations.filter(a => a && a.seasonId && (+a.amount || 0) > 0)
-  : (c.seasonId && (+c.amount || 0) > 0 ? [{ seasonId: c.seasonId, amount: +c.amount }] : []);
+const normAlloc = c => scope.allocations(c).filter(allocation => allocation.amount > 0);
 
 function queryObservation(value, collection, originals, source = 'cloud') {
   const session = sessionContext.getStore();
@@ -156,19 +154,23 @@ async function implRaw(openid, name, args, drafts) {
   if (localSnapshot && localSnapshot.pending && ledgerDraft) return { error: 'LOCAL_PENDING_SYNC_REQUIRED', message: '当前范围有本机待上传账目，请先同步或在原本机表单继续修改，不能基于云端旧值起草' };
   const activeRange = sessionContext.getStore().frozenRange || (sessionContext.getStore().frozenRange = await scope.freeze(db, openid, context));
   const scoped = !!(activeRange.filter.seasonId || activeRange.filter.plotId || Array.isArray(activeRange.filter.seasonIds));
-  if (scoped && (a.seasonId || Array.isArray(a.seasonIds) || a.plotId || a.costId || a.logId || a.taskId)) {
+  if (scoped && (a.seasonId || Array.isArray(a.seasonIds) || a.plotId || Array.isArray(a.plotIds) || a.costId || a.logId || a.taskId)) {
     const ownedSeasons = await scope.readAll(db, 'seasons', openid);
     const deletedSeasonCommand = ['draft_season_purge', 'draft_season_restore'].includes(name);
     const allowed = ownedSeasons.filter(season => (deletedSeasonCommand || !season.deletedAt) && (!activeRange.filter.seasonId || (season.id || season._id) === activeRange.filter.seasonId) && (!activeRange.filter.plotId || season.plotId === activeRange.filter.plotId) && (!Array.isArray(activeRange.filter.seasonIds) || activeRange.filter.seasonIds.includes(season.id || season._id)));
     const ids = allowed.map(season => season.id || season._id);
     const plotIds = new Set(allowed.map(season => season.plotId));
     if (activeRange.filter.plotId) plotIds.add(activeRange.filter.plotId);
-    if (a.seasonId && !ids.includes(a.seasonId) || Array.isArray(a.seasonIds) && a.seasonIds.some(id => !ids.includes(id)) || a.plotId && !plotIds.has(a.plotId)) return { error: 'scope_mismatch', scope: activeRange };
+    if (a.seasonId && !ids.includes(a.seasonId) || Array.isArray(a.seasonIds) && a.seasonIds.some(id => !ids.includes(id)) || a.plotId && !plotIds.has(a.plotId) || Array.isArray(a.plotIds) && a.plotIds.some(id => !plotIds.has(id))) return { error: 'scope_mismatch', scope: activeRange };
     for (const [field, collection] of [['costId', 'costs'], ['logId', 'logs'], ['taskId', 'tasks']]) {
       if (!a[field]) continue;
       const record = await db.collection(collection).doc(a[field]).get().then(result => result.data).catch(() => null);
       if (!record || record._openid !== openid || record.deletedAt || (collection === 'costs' ? !scope.allocations(record).some(allocation => ids.includes(allocation.seasonId)) : !ids.includes(record.seasonId))) return { error: 'scope_mismatch', scope: activeRange };
     }
+  }
+  if (Array.isArray(a.plotIds)) {
+    const ownedPlotIds = new Set((await scope.readAll(db, 'plots', openid)).map(plot => plot.id || plot._id));
+    if (a.plotIds.some(id => !ownedPlotIds.has(id))) return { error: 'scope_mismatch', scope: activeRange };
   }
   if (a.seasonId && activeRange.filter.seasonId && a.seasonId !== activeRange.filter.seasonId) return { error: 'scope_mismatch', scope: activeRange };
   if (a.seasonId && Array.isArray(activeRange.filter.seasonIds) && !activeRange.filter.seasonIds.includes(a.seasonId)) return { error: 'scope_mismatch', scope: activeRange };
@@ -520,12 +522,17 @@ async function implRaw(openid, name, args, drafts) {
   }
   // ---------- 起草（权限门：只产出草稿动作） ----------
   if (name === 'draft_recurring_occurrence') {
-    if (!a.ruleId || !okDate(a.date) || !a.seasonId) return { error: '缺规则、期次日期或归属种植季' };
+    if (!a.ruleId || !okDate(a.date) || !a.seasonId && !a.plotId) return { error: '缺规则、期次日期或归属地块' };
     const tags = await tagsDoc(openid), rule = (tags.recurring || []).find(item => item.id === a.ruleId);
     if (!rule) return { error: 'RECORD_NOT_FOUND' };
     const occurrenceKey = domain.occurrenceKey(rule, a.date), effective = domain.effectiveRecurring(rule, a.date), amountCents = domain.moneyCents(String(effective.amount));
     const actionId = sessionContext.getStore().event.reqId;
-    const costPayload = { id: 'ai_' + actionId + ':occurrence', dir: effective.dir || 'out', date: a.date, category: effective.category || effective.cat, subtypeName: effective.sub || '', totalCents: amountCents, allocationLedger: [{ seasonId: a.seasonId, originSeasonId: a.seasonId, amountCents, attributionState: 'active' }], calc: { mode: 'fixed' }, settlement: a.settlement || { state: 'unknown' }, recurringId: rule.id, recurringDate: a.date, occurrenceKey, attachments: [] };
+    const expense = effective.dir !== 'in' && a.allocationMode !== 'season';
+    const plotId = expense ? a.plotId || (await db.collection('seasons').doc(a.seasonId).get().then(result => result.data && result.data.plotId).catch(() => '')) : '';
+    if (expense && !plotId) return { error: '缺支出归属地块' };
+    const costPayload = { id: 'ai_' + actionId + ':occurrence', dir: effective.dir || 'out', date: a.date, category: effective.category || effective.cat, subtypeName: effective.sub || '', totalCents: amountCents, allocationLedger: [expense ? { plotId, originPlotId: plotId, amountCents, attributionState: 'active' } : { seasonId: a.seasonId, originSeasonId: a.seasonId, amountCents, attributionState: 'active' }], calc: { mode: 'fixed' }, settlement: a.settlement || { state: 'unknown' }, recurringId: rule.id, recurringDate: a.date, occurrenceKey, attachments: [] };
+    costPayload.allocationKind = effective.dir === 'in' ? 'season' : expense ? 'plot' : 'season';
+    if (expense) costPayload.plotId = plotId;
     return implRaw(openid, 'draft_recurring_recordOccurrence', { ruleId: rule.id, occurrenceKey, date: a.date, costPayload }, drafts);
   }
   if (name === 'draft_recurring_release') {
@@ -576,9 +583,12 @@ async function implRaw(openid, name, args, drafts) {
     return { drafted: true, group: '农事和费用', requiresConfirmation: true };
   }
   if (name === 'draft_cost') {
-    const ids = Array.isArray(a.seasonIds) && a.seasonIds.length ? a.seasonIds : (a.seasonId ? [a.seasonId] : []);
     const dir = a.dir === 'in' ? 'in' : 'out';
-    if (!ids.length || !okDate(a.date)) return { error: '缺 seasonIds/date' };
+    const plotExpense = dir === 'out' && a.allocationMode !== 'season' && Array.isArray(a.plotIds) && a.plotIds.length > 0;
+    if (a.allocationMode === 'plot' && !plotExpense) return { error: '按地块分摊需要 plotIds' };
+    if (a.allocationMode === 'season' && plotExpense) return { error: '跨种植季分摊需要 seasonIds' };
+    const ids = plotExpense ? a.plotIds : Array.isArray(a.seasonIds) && a.seasonIds.length ? a.seasonIds : (a.seasonId ? [a.seasonId] : []);
+    if (!ids.length || !okDate(a.date)) return { error: dir === 'out' ? '支出缺 plotIds/date' : '缺 seasonIds/date' };
     if (dir === 'in' && !INCOME_CATS[a.cat]) return { error: '收入的 cat 只能是 ' + Object.keys(INCOME_CATS).join('/') };
     if (dir === 'out' && COST_CATS.indexOf(a.cat) < 0) return { error: '支出的 cat 只能是 ' + COST_CATS.join('/') };
     const MODES = ['fixed', 'perMu', 'perDay', 'perJin', 'perMuPrice'];
@@ -587,7 +597,8 @@ async function implRaw(openid, name, args, drafts) {
     drafts.push({
       type: 'cost.create',
       cost: {
-        seasonIds: ids, dir, cat: a.cat, sub: String(a.sub || (dir === 'in' ? INCOME_CATS[a.cat] : '其他')).slice(0, 12), date: a.date,
+        allocationMode: dir === 'out' ? (plotExpense ? 'plot' : 'season') : undefined,
+        ...(plotExpense ? { plotIds: ids } : { seasonIds: ids }), dir, cat: a.cat, sub: String(a.sub || (dir === 'in' ? INCOME_CATS[a.cat] : '其他')).slice(0, 12), date: a.date,
         money: {
           mode, amount: +a.amount || 0,
           unitPrice: +a.unitPrice > 0 ? +a.unitPrice : 0, mu: +a.mu > 0 ? +a.mu : 0,
@@ -750,7 +761,8 @@ async function implRaw(openid, name, args, drafts) {
   }
   if (name === 'draft_stage') {
     if (!a.seasonId || !a.stage) return { error: '缺 seasonId/stage' };
-    drafts.push({ type: 'stage.calibrate', seasonId: a.seasonId, stage: String(a.stage).slice(0, 20) });
+    if (a.date && !okDate(a.date)) return { error: 'VALIDATION', field: 'date' };
+    drafts.push({ type: 'stage.calibrate', seasonId: a.seasonId, stage: String(a.stage).slice(0, 20), ...(a.date ? { date: a.date } : {}) });
     return { drafted: true };
   }
   if (name === 'draft_locate') {
@@ -906,13 +918,14 @@ const TOOLS = [
     taskId: { type: 'string', description: '可选，保存后同时完成该任务' }, phase: { type: 'string', enum: ['inSeason', 'preSowing', 'postHarvest'] }, stockChoice: { type: 'string', enum: ['recordOnly', 'deduct'], description: '默认recordOnly，只有用户明确要求扣同名同单位库存才deduct' }
   }, ['seasonIds', 'date']),
   T('draft_cost', '起草一笔账（农户确认后才落库）。只有农户明确要"记一笔钱/账"时用', {
-    seasonIds: { type: 'array', items: { type: 'string' }, description: '多季 = 按亩均摊' },
+    allocationMode: { type: 'string', enum: ['plot', 'season'], description: 'plot=本季各地分摊，season=跨种植季分摊' },
+    plotIds: { type: 'array', items: { type: 'string' }, description: '本季各地分摊，多地默认按亩均摊；只在用户明确选择的地块中' }, seasonIds: { type: 'array', items: { type: 'string' }, description: '跨种植季分摊或收入使用' },
     cat: { type: 'string', description: 'agri 农资/mach 机械/trans 运输/labor 雇工/asset 固定资产' },
     sub: { type: 'string' }, amount: { type: 'number' }, mode: { type: 'string', enum: ['fixed', 'perMu', 'perDay', 'perJin', 'perMuPrice'], description: '保留用户计价算法；按人天/按斤/按亩不可改成fixed，仅纯总额用fixed' },
     dir: { type: 'string', enum: ['out', 'in'] }, unitPrice: { type: 'number' }, mu: { type: 'number' }, people: { type: 'number', description: '总人天，不是人数；3人干2天传6，unitPrice传每人每天价格' }, qty: { type: 'number' }, date: { type: 'string' }, note: { type: 'string' },
     account: { type: 'string' }, soldQtyJinDecimal: { type: ['string', 'null'], description: '仅卖粮的明确售出斤数，不从收获量默认' }, grainAllocations: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { seasonId: { type: 'string' }, quantityJinDecimal: { type: 'string' } }, required: ['seasonId', 'quantityJinDecimal'] } }, debt: { type: 'object', additionalProperties: false, properties: { party: { type: 'string' }, dueDate: { type: 'string' } } },
     settlement: { type: 'object', additionalProperties: false, properties: { state: { type: 'string', enum: ['unknown', 'unpaid', 'partial', 'paid'] }, party: { type: 'string' }, dueDate: { type: 'string' }, paidCents: { type: 'integer', minimum: 0 } }, required: ['state'] }
-  }, ['seasonIds', 'cat', 'amount', 'date']),
+  }, ['cat', 'amount', 'date']),
   T('draft_cost_update', '起草修改已查询原账，不新增。只传用户明确改动；改总额必须同时提供完整分摊账册；不猜售出斤数或结款', { costId: { type: 'string' }, patch: { type: 'object', additionalProperties: false, properties: { date: { type: 'string' }, category: { type: 'string' }, subtypeName: { type: 'string' }, splitMode: { type: 'string' }, totalCents: { type: 'integer', minimum: 1 }, note: { type: 'string', maxLength: 2000 }, allocationLedger: { type: 'array', items: { type: 'object', additionalProperties: false, properties: { seasonId: { type: ['string', 'null'] }, originSeasonId: { type: 'string' }, amountCents: { type: 'integer', minimum: 0 }, attributionState: { type: 'string', enum: ['active', 'deletedSeason', 'unassigned'] } }, required: ['seasonId', 'originSeasonId', 'amountCents', 'attributionState'] } } } } }, ['costId', 'patch']),
   T('memory_save', '起草明确记忆，保留完整原文；地块或种植季说明须传已查询的plotId/seasonId，确认后才保存', { text: { type: 'string', maxLength: 2000 }, plotId: { type: 'string' }, seasonId: { type: 'string' } }, ['text']),
   T('memory_forget', '起草忘掉一条已记住的偏好。先 memory_search 拿 id', { id: { type: 'string' } }, ['id']),
@@ -928,7 +941,7 @@ const TOOLS = [
   T('draft_task_move', '起草把某条待办改到新日期（确认后才改）', { taskId: { type: 'string' }, date: { type: 'string' } }, ['taskId', 'date']),
   T('draft_task_skip', '起草"这条不做了"。remember=true 表示以后这块地不再推同类任务', { taskId: { type: 'string' }, reason: { type: 'string' }, remember: { type: 'boolean' } }, ['taskId']),
   T('draft_task_done', '起草把待办标成已完成（没有要记的农事明细时用；有明细用 draft_log 并带 taskId）', { taskId: { type: 'string' }, date: { type: 'string' } }, ['taskId']),
-  T('draft_stage', '起草生育期校准。农户说地里实际已经到某阶段时用。stage 用中文，如出苗期、三叶期、分蘖期、返青期、拔节期、抽穗期、灌浆期、成熟期、大喇叭口期、抽雄期、吐丝期', { seasonId: { type: 'string' }, stage: { type: 'string' } }, ['seasonId', 'stage']),
+  T('draft_stage', '起草生育期校准。农户说地里实际已经到某阶段时用。stage 用中文，如出苗期、三叶期、分蘖期、返青期、拔节期、抽穗期、灌浆期、成熟期、大喇叭口期、抽雄期、吐丝期；农户明确说实际观察日期时必须同时传 date', { seasonId: { type: 'string' }, stage: { type: 'string' }, date: { type: 'string', description: '实际观察日期 YYYY-MM-DD' } }, ['seasonId', 'stage']),
   T('draft_variety', '起草修改某一季的品种（确认后才改）', { seasonId: { type: 'string' }, variety: { type: 'string' } }, ['seasonId', 'variety']),
   T('draft_log_remove', '起草把农事日志移入回收站，30天内可恢复；删除不代表农资实物回库。先query_logs取原编号', { logId: { type: 'string' } }, ['logId']),
   T('draft_cost_remove', '起草把原账移入回收站，30天内可恢复。先query_costs取原编号，核对整筆归属', { costId: { type: 'string' } }, ['costId']),
@@ -938,7 +951,7 @@ const TOOLS = [
   T('draft_weather', '起草逐字段改正天气，未传保留，null明确缺测，气温可负；恢复自动用draft_weather_reset。确认后才覆盖', { plotId: { type: 'string' }, date: { type: 'string' }, t: { type: ['number', 'null'], minimum: -80, maximum: 60 }, p: { type: ['number', 'null'], minimum: 0 }, wind: { type: ['number', 'null'], minimum: 0 } }, ['plotId', 'date'])
   ,
   T('query_summary', '账面收支总览：收入减支出的账面差额、分类结构、应收应付。差额不是现金余额或最终经营利润；问"赚了/花了多少、收支构成、谁欠钱"先调这个，不要自己拿流水加', { seasonId: { type: 'string', description: '可选，限定某个种植季' } }),
-  T('draft_recurring_occurrence', '补记一个周期账期次；云函数根据规则生成期次键和完整账目，明确结款状态和往来方传settlement，不猜已付；确认后才保存', { ruleId: { type: 'string' }, date: { type: 'string', description: '该期实际日期 YYYY-MM-DD' }, seasonId: { type: 'string', description: '这笔账归属的种植季' }, settlement: domain.AI_COMMAND_SCHEMAS['cost.create'].settlement }, ['ruleId', 'date', 'seasonId']),
+  T('draft_recurring_occurrence', '补记一个周期账期次；云函数根据规则生成期次键和完整账目，明确结款状态和往来方传settlement，不猜已付；确认后才保存', { ruleId: { type: 'string' }, date: { type: 'string', description: '该期实际日期 YYYY-MM-DD' }, allocationMode: { type: 'string', enum: ['plot', 'season'], description: 'plot=本季各地，season=跨种植季' }, plotId: { type: 'string', description: '本季各地归属地块' }, seasonId: { type: 'string', description: '跨种植季或收入归属季' }, settlement: domain.AI_COMMAND_SCHEMAS['cost.create'].settlement }, ['ruleId', 'date']),
   T('draft_recurring_release', '原期账已永久删除后，起草释放该期供重新补记；只进入专用核对，不直接执行', { ruleId: { type: 'string' }, date: { type: 'string' }, reason: { type: 'string' } }, ['ruleId', 'date', 'reason']),
   T('draft_preference', '修改库存联动偏好，logStock=false表示只记录不扣库存，stockInit控制库存功能初始化', { logStock: { type: 'boolean' }, stockInit: { type: 'boolean' } }),
   T('draft_grain_sale', '起草售粮收入，明确季、总金额、售出斤数、日期和结款状态；不从收获量默认售量。未收齐必须问清买方', { seasonIds: { type: 'array', minItems: 1, items: { type: 'string' } }, amount: { type: 'number', minimum: 0.01 }, soldQtyJinDecimal: { type: 'string' }, date: { type: 'string' }, note: { type: 'string' }, settlement: { type: 'object', additionalProperties: false, properties: { state: { type: 'string', enum: ['unknown', 'unpaid', 'partial', 'paid'] }, party: { type: 'string' }, dueDate: { type: 'string' }, paidCents: { type: 'integer', minimum: 0 } }, required: ['state'] } }, ['seasonIds', 'amount', 'soldQtyJinDecimal', 'date', 'settlement']),
