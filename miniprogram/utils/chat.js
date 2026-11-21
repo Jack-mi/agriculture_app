@@ -188,9 +188,10 @@ function cardCalib(season, stageKey) {
     rows: [{ old: cur.stage.name, now: target.name }, diff + '，后面的阶段和任务一起调整'], ok: '按' + target.name + '校准',
     payload: { seasonId: season.id, stage: stageKey } };
 }
-function cardMemAdd(text, season) {
+function cardMemAdd(text, season, scope) {
+  scope = scope || {};
   return { id: cid(), type: 'memory.add', tag: '记住', tagCls: 'blu', title: text, rows: ['以后出建议时会参考这条'], ok: '记住',
-    payload: { text, plotId: season ? season.plotId : '', seasonId: season ? season.id : '' } };
+    payload: { text, plotId: scope.plotId === undefined ? season ? season.plotId : '' : scope.plotId, seasonId: scope.seasonId === undefined ? season ? season.id : '' : scope.seasonId } };
 }
 function cardMemRemove(m) {
   return { id: cid(), type: 'memory.remove', tag: '忘掉', tagCls: 'gry', title: m.text, rows: ['以后不再参考这条'], ok: '确认忘掉', payload: { id: m.id } };
@@ -360,7 +361,7 @@ function fromLLM(json, ctx) {
         const stage = known ? a.stage : growth.stageByName(s.crop, a.stage);
         const c = cardCalib(s, stage); if (c) out.cards.push(c);
       } else if (a.type === 'memory.add') {
-        if (a.text) out.cards.push(cardMemAdd(String(a.text).slice(0, 40), rc.season));
+        if (a.text) out.cards.push(cardMemAdd(String(a.text), rc.season, a));
       } else if (a.type === 'memory.remove') {
         const m = store.memory.get(a.id); if (m) out.cards.push(cardMemRemove(m));
       } else if (a.type === 'log.create' && a.log) {

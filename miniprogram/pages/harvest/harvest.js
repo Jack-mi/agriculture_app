@@ -18,6 +18,22 @@ function pushParty(n) {
   return next;
 }
 
+// 原生 ActionSheet 最多 6 项，每页放 5 个地块和一个「更多」。
+function pickPlot(items, onPick) {
+  const pick = offset => {
+    const page = items.slice(offset, offset + 5);
+    wx.showActionSheet({
+      itemList: page.map(item => item.name).concat(offset + 5 < items.length ? ['更多地块'] : []),
+      success: result => {
+        if (result.tapIndex === page.length && offset + 5 < items.length) return pick(offset + 5);
+        const plot = items[offset + result.tapIndex];
+        if (plot) onPick(plot);
+      }
+    });
+  };
+  pick(0);
+}
+
 Page({
   data: {
     id: '', date: '', today: '', sowDate: '', yieldJin: '', note: '', preview: {}, area: 0, perMu: '',
@@ -128,10 +144,7 @@ Page({
     if (pre) return add(pre);
     const opts = this.data.plotOptions.filter(p => !this.data.rows.some(r => r.plotId === p.id));
     if (!opts.length) return U.toast(this.data.plotOptions.length ? '地块都加上了' : '只有一个地块，直接填上面的总数就行');
-    wx.showActionSheet({
-      itemList: opts.map(p => p.name),
-      success: r => add(opts[r.tapIndex].id)
-    });
+    pickPlot(opts, plot => add(plot.id));
   },
   delRow(e) {
     const i = e.currentTarget.dataset.i;

@@ -26,6 +26,7 @@ function setup(saved = {}) {
     hideLoading() {},
     switchTab: options => { state.routes.push({ method: 'switchTab', url: options.url }); if (options.success) options.success(); },
     navigateTo: options => { state.routes.push({ method: 'navigateTo', url: options.url }); if (options.success) options.success(); },
+    navigateBack: options => { state.routes.push({ method: 'navigateBack' }); if (options && options.success) options.success(); },
     reLaunch: options => { state.routes.push({ method: 'reLaunch', url: options.url }); },
     getNetworkType: options => options.success({ networkType: 'wifi' }),
     getLocation: options => { state.locationCalls++;options.fail({ errMsg: 'getLocation:fail auth deny' }); },
@@ -187,6 +188,20 @@ test('guest can open the shared inventory from plots without logging in', () => 
   const plots = harness.page('plots');
   plots.goStock();
   assert.equal(harness.state.routes.at(-1).url, '/pages/stock/stock');
+  assert.equal(harness.state.cloudCalls.length, 0);
+});
+
+test('guest opens the guide from home and returns without a login redirect', () => {
+  const harness = setup();
+  const home = harness.page('index');
+  home.openGuide();
+  assert.deepEqual(harness.state.routes.at(-1), { method: 'navigateTo', url: '/pages/guide/guide' });
+  const guide = harness.page('guide');
+  assert.equal(guide.data.steps.length, 4);
+  guide.back();
+  assert.deepEqual(harness.state.routes.at(-1), { method: 'navigateBack' });
+  assert.equal(harness.state.routes.some(route => route.url === '/pages/mine/mine'), false);
+  assert.equal(harness.state.modals.length, 0);
   assert.equal(harness.state.cloudCalls.length, 0);
 });
 

@@ -217,7 +217,7 @@ test('pages without lifecycle hooks cannot bypass login by opening directly', ()
     getStorageSync: key => memory[key], setStorageSync: (key, value) => { memory[key] = value; },
     switchTab: options => routes.push(options.url), showToast() {}
   };
-  const context = { module: { exports: {} }, wx, Date, Promise, setTimeout, clearTimeout, Page: value => { definition = value; }, require: () => ({}) };
+  const context = { module: { exports: {} }, wx, Date, Promise, setTimeout, clearTimeout, Page: value => { definition = value; }, require: name => name.includes('startup-trace') ? { pageLifecycle() {} } : {} };
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../utils/auth.js'), 'utf8'), context);
   context.module.exports.installPages();

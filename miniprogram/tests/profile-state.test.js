@@ -120,7 +120,7 @@ function setupLoginNotice(profile = {}) {
   const filename = path.join(__dirname, '../app.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     App(value) { definition = value; }, wx,
-    require(name) { return name.includes('/auth') ? auth : name.includes('/sync') ? { profile: () => profile } : {}; }
+    require(name) { if (name.includes('startup-trace')) return { start() {}, mark() {} }; return name.includes('/auth') ? auth : name.includes('/sync') ? { profile: () => profile } : {}; }
   }, { filename });
   return { app: Object.assign({}, definition), state, memory };
 }

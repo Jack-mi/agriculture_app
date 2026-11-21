@@ -9,6 +9,26 @@ const auth = require('./auth');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 
+function transactionConflict(error) {
+  const code = error.code === undefined ? error.errCode : error.code;
+  return code === undefined
+    ? /DATABASE_TRANSACTION_CONFLICT|TransactionConflict|-501001/i.test(String(error.message || '') + ' ' + String(error.errMsg || ''))
+    : /^(DATABASE_TRANSACTION_CONFLICT|TransactionConflict|-501001)$/i.test(String(code));
+}
+
+async function runTransaction(callback, deadline) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await db.runTransaction(callback); }
+    catch (error) {
+      if (!transactionConflict(error) || attempt >= 5) throw error;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw Object.assign(new Error('weather deadline exceeded'), { code: 'timeout' });
+      await new Promise(resolve => setTimeout(resolve, Math.min(30 * (attempt + 1) + Math.floor(Math.random() * 30), remaining)));
+      if (Date.now() >= deadline) throw Object.assign(new Error('weather deadline exceeded'), { code: 'timeout' });
+    }
+  }
+}
+
 exports.main = async (event) => {
   const { plotId, start, end, expectedOpenid } = event || {};
   const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
@@ -35,7 +55,7 @@ exports.main = async (event) => {
   for (const date of dates.sort()) {
     if (Date.now() >= deadline) return { ok: false, reason: 'timeout', added, map: saved };
     try {
-      const value = await db.runTransaction(async txn => {
+      const value = await runTransaction(async txn => {
         await auth.touch(txn, openid, event);
         let previous;
         try { previous = (await txn.collection('weather').doc(plotId + '@' + date).get()).data; }
@@ -47,7 +67,7 @@ exports.main = async (event) => {
         const record = Object.assign({ _openid: openid, plotId, date, src: 'api', updatedAt: Date.now() }, map[date]);
         await txn.collection('weather').doc(plotId + '@' + date).set({ data: record });
         return { date, record, written: true };
-      });
+      }, deadline);
       saved[value.date] = value.record;
       if (value.written) added++;
     } catch (error) {

@@ -194,6 +194,23 @@ test('模型永久操作草稿只生成专用核对卡，普通规范命令保�
   assert.equal(result.cards[1].ok, '确认保存');assert.equal(result.cards[1].title, '新建库存品项');
 });
 
+test('legacy memory.add preserves full text and explicit plot and season scope', () => {
+  reset();
+  store.plots.save({ id: 'context-plot', name: '当前地', area: 10 });
+  store.seasons.save({ id: 'context-season', plotId: 'context-plot', crop: 'wheat', sowDate: '2026-10-01' });
+  const text = '北地小麦返青后需要先查看苗情再决定是否追肥，这条完整说明必须原样保留，不能截断成前四十个字。';
+  assert.ok(text.length > 40);
+  const result = chat.fromLLM({ reply: '已拟好', actions: [{ type: 'memory.add', text, plotId: 'target-plot', seasonId: 'target-season' }] }, { seasonId: 'context-season' });
+  assert.equal(result.cards.length, 1);
+  assert.deepEqual(result.cards[0].payload, { text, plotId: 'target-plot', seasonId: 'target-season' });
+  assert.equal(result.cards[0].title, text);
+  assert.equal(chat.execute(result.cards[0]).ok, true);
+  const saved = store.memory.all()[0];
+  assert.equal(saved.text, text);
+  assert.equal(saved.plotId, 'target-plot');
+  assert.equal(saved.seasonId, 'target-season');
+});
+
 test('embedded business panels preserve conversation state during click and swipe expansion', () => {
   reset();
   const panel = instance();
@@ -614,11 +631,12 @@ test('homepage hero matches baseline and non-hero area has independent scroll pl
   const home = read('pages/index/index.wxml');
   function hero(content) { return content.slice(content.indexOf('<view class="hero">'), content.indexOf('\n\n', content.indexOf('<view class="hero">'))).trim().replace('<view class="hero-wx" bindtap="weatherPosition"><image class="hero-wx-ic" src="/assets/icons/location_w.svg" /><text>{{wxLine}}</text></view>', '<view wx:if="{{wxLine}}" class="hero-wx"><image class="hero-wx-ic" src="/assets/icons/rain_w.svg" />{{wxLine}}</view>'); }
   const hash = value => require('node:crypto').createHash('sha256').update(value).digest('hex');
-  assert.equal(hash(hero(home)), 'fb1946330c997bcb4c37c8b26c5cfcb98e2829db5758aac158d459fd6450198d');
+  assert.equal(hash(hero(home)), '731572a427060e128be0d477dd98f125b9bb1306e1d7807b71e89756e7b9e837');
+  assert.match(home, /class="tutorial-help" bindtap="openGuide"[^>]*aria-label="应用使用教程"/);
   assert.doesNotMatch(home, /hero-m1">\{\{todayText\}\} \{\{week\}\} · \{\{lm\.monthText\}\}/);
   assert.match(home, /'农历' \+ lm\.monthText/);
   const heroRules = content => content.split('\n').filter(line => /^\.hero[^ ]*\s*\{/.test(line));
-  assert.equal(hash(JSON.stringify(heroRules(read('pages/index/index.wxss')))), '23d5da620ef358d56784f43d0b5b8956935e7f1fe3971f1f34e7782a37d6350c');
+  assert.equal(hash(JSON.stringify(heroRules(read('pages/index/index.wxss')))), '1fe834a75d74b48aa454f4dbdf0408e00415f9e450f727be92f71e105ce19562');
   assert.match(home, /scroll-y class="home-scroll"/);
   assert.equal((home.match(/<advisor-panel /g) || []).length, 0);
   assert.match(home, /class="ai-hero" bindtap="talk"/);

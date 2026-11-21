@@ -11,6 +11,21 @@ const sync = require('./sync.js');
 const auth = require('./auth.js');
 
 function cloudReady() { return sync.status().enabled; }
+const filling = new Map();
+
+function requestBackfill(plot, owner, start, end) {
+  const key = JSON.stringify([owner, plot.id, start, end]);
+  let task = filling.get(key);
+  if (!task) {
+    task = wx.cloud.callFunction({
+      name: 'weatherBackfill',
+      data: { plotId: plot.id, start, end, expectedOpenid: owner },
+      config: { timeout: 25000 }
+    }).finally(() => { if (filling.get(key) === task) filling.delete(key); });
+    filling.set(key, task);
+  }
+  return task;
+}
 
 // 为某个种植季补齐天气（播种日 → 收获日/今天）
 async function fillSeason(season, opts) {
@@ -32,11 +47,7 @@ async function fillSeason(season, opts) {
     await sync.flush();
     if (store.outbox().concat(store.db()._sync.dead).some(entry => entry.col === 'plots' && entry.id === plot.id)) return { ok: false, reason: 'sync_required' };
     auth.check(session);
-    const r = await wx.cloud.callFunction({
-      name: 'weatherBackfill',
-      data: { plotId: plot.id, start: missing[0], end: missing[missing.length - 1], expectedOpenid: owner },
-      config: { timeout: 25000 }
-    });
+    const r = await requestBackfill(plot, owner, missing[0], missing[missing.length - 1]);
     auth.check(session);
     const map = (r.result && r.result.map) || {};
     const keys = Object.keys(map).filter(k => k >= season.sowDate && k <= end);

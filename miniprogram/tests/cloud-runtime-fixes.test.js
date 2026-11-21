@@ -77,6 +77,23 @@ test('multiple weather dates serialize transactions that share account and sessi
   assert.equal(fixture.db.dump('weather').length, 2);
 });
 
+test('weather retries only transaction conflicts without duplicating writes', async () => {
+  const fixture = weatherFixture({ '2026-10-29': { t: 20, p: 1 } });
+  fixture.event.end = '2026-10-29';
+  await fixture.db.collection('plots').doc('p1').set({ data: { _openid: 'one', lat: 30, lng: 120 } });
+  const transaction = fixture.db.runTransaction;
+  let calls = 0;
+  fixture.db.runTransaction = callback => ++calls === 1
+    ? Promise.reject(Object.assign(new Error('conflict'), { code: 'DATABASE_TRANSACTION_CONFLICT' }))
+    : transaction(callback);
+  const result = await fixture.main(fixture.event);
+  assert.equal(result.ok, true);
+  assert.equal(result.added, 1);
+  assert.equal(calls, 2);
+  assert.equal(fixture.db.dump('weather').length, 1);
+  assert.equal((await fixture.main(fixture.event)).added, 0);
+});
+
 test('weather rejects invalid dates and foreign accounts; partial writes are never false success', async () => {
   const fixture = weatherFixture({ '2026-10-29': { t: 20, p: 1 }, '2026-10-30': { t: 21, p: 2 } });
   await fixture.db.collection('plots').doc('p1').set({ data: { _openid: 'two', lat: 30, lng: 120 } });
@@ -90,6 +107,7 @@ test('weather rejects invalid dates and foreign accounts; partial writes are nev
   const result = await fixture.main(fixture.event);
   assert.equal(result.ok, false);
   assert.equal(result.reason, 'storage');
+  assert.equal(calls, 2);
   assert.equal(result.added, 1);
   assert.deepEqual(Object.keys(result.map), ['2026-10-29']);
 });
@@ -115,6 +133,38 @@ test('scheduled weather preserves manual records and never counts failed writes'
   assert.equal(failed.ok, false);
   assert.equal(failed.updated, 0);
   assert.equal(failed.failed, 1);
+  assert.equal(JSON.stringify(failed.diagnostics), JSON.stringify([{ plotId: 'p1', date: '2026-10-30', stage: 'transaction', code: 'unknown' }]));
+});
+
+test('scheduled weather diagnostics separate plot upstream and forecast failures without private details', async () => {
+  const db = createDatabase();
+  await db.collection('users').doc('u1').set({ data: { _openid: 'one', status: 'active', subs: { weather: 1 } } });
+  for (const id of ['read', 'upstream', 'forecast']) await db.collection('seasons').doc(id).set({ data: { status: 'growing', plotId: id } });
+  await db.collection('plots').doc('upstream').set({ data: { _openid: 'one', lat: 30, lng: 120 } });
+  await db.collection('plots').doc('forecast').set({ data: { _openid: 'one', lat: 31, lng: 120 } });
+  const cloud = { init() {}, database: () => db, getWXContext: () => ({}) };
+  const meteo = {
+    today: () => '2026-10-31', addDays: (day, n) => n === -1 ? '2026-10-30' : '2026-11-01',
+    fetchRange: async lat => {
+      if (lat === 31) return { '2026-10-30': { t: 20, p: 1 } };
+      throw Object.assign(new Error('private upstream body'), { code: 'HTTP_503' });
+    },
+    fetchForecast: async () => { throw Object.assign(new Error('private forecast body'), { code: 'HTTP_504' }); }
+  };
+  const dailyRequire = createRequire(path.join(__dirname, '../../cloudfunctions/weatherDaily/index.js'));
+  const logs = [];
+  const daily = load('weatherDaily/index.js', name => name === 'wx-server-sdk' ? cloud : name === './meteo.js' ? meteo : dailyRequire(name), { console: { error: value => logs.push(value) } });
+  await db.collection('config').doc('wx_msgs').set({ data: { enabled: true, appid: 'fixture', secret: 'fixture' } });
+  const result = await daily.main({ Type: 'Timer', TriggerName: 'daily0830', Time: new Date().toISOString() });
+  assert.equal(result.failed, 2);
+  assert.equal(JSON.stringify(result.diagnostics), JSON.stringify([
+    { plotId: 'read', date: '2026-10-30', stage: 'plot.read', code: 'DOCUMENT_NOT_FOUND' },
+    { plotId: 'upstream', date: '2026-10-30', stage: 'upstream', code: 'HTTP_503' },
+    { plotId: 'forecast', date: '2026-10-31', stage: 'forecast', code: 'HTTP_504' }
+  ]));
+  assert.equal(logs.length, 3);
+  assert.equal(JSON.stringify(result.diagnostics).includes('private'), false);
+  assert.equal(JSON.stringify(result.diagnostics).includes('120'), false);
 });
 
 test('subscription delivery defaults off and pages all active users and tasks', async () => {

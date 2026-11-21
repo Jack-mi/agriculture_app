@@ -6,6 +6,22 @@ const pesticide = require('../../utils/pesticide.js');
 const advisorEntry = require('../../utils/advisor-entry.js');
 const auth = require('../../utils/auth.js');
 
+// 原生 ActionSheet 最多 6 项，每页放 5 条扣量和一个「更多」。
+function pickApplied(items, onPick) {
+  const pick = offset => {
+    const page = items.slice(offset, offset + 5);
+    wx.showActionSheet({
+      itemList: page.map(item => (item.name || item.itemId) + ' · ' + (item.consumedDecimal === undefined ? item.qty : item.consumedDecimal) + (item.baseUnit || item.unit || '')).concat(offset + 5 < items.length ? ['更多扣量'] : []),
+      success: selected => {
+        if (selected.tapIndex === page.length && offset + 5 < items.length) return pick(offset + 5);
+        const index = offset + selected.tapIndex;
+        if (items[index]) onPick(items[index], index);
+      }
+    });
+  };
+  pick(0);
+}
+
 Page({
   data: {
     id: '', seasonId: '', opsAll: [], ops: {}, text: '', date: '', today: '',
@@ -327,21 +343,19 @@ Page({
       const current = store.logs.get(id);
       if (this.data.id !== id || store.businessDomain.version(current) !== version || store.businessDomain.fingerprint(current && current.stockApplied || []) !== oldAppliedRef) throw new Error('log_changed');
     };
-    wx.showActionSheet({ itemList: applied.map(item => (item.name || item.itemId) + ' · ' + (item.consumedDecimal === undefined ? item.qty : item.consumedDecimal) + (item.baseUnit || item.unit || '')), success: selected => {
+    pickApplied(applied, (current, selectedIndex) => {
       try { checkOriginal(); } catch (error) { return U.toast('原扣量已变化，请重新核对'); }
-      const current = applied[selected.tapIndex];
-      if (!current) return;
       wx.showModal({ title: '核对原实际用量', editable: true, content: String(current.consumedDecimal === undefined ? current.qty : current.consumedDecimal), confirmText: '更正', success: result => {
         if (!result.confirm) return;
         const value = String(result.content || '').trim();
         if (!/^\d+(?:\.\d{1,6})?$/.test(value)) return U.toast('请输入有效非负数量');
-        const desiredApplied = applied.map((item, index) => Object.assign({}, item, { itemId: item.itemId || item.name, baseUnit: item.baseUnit || item.unit, consumedDecimal: index === selected.tapIndex ? value : String(item.consumedDecimal === undefined ? item.qty : item.consumedDecimal), qty: index === selected.tapIndex ? Number(value) : item.qty }));
+        const desiredApplied = applied.map((item, index) => Object.assign({}, item, { itemId: item.itemId || item.name, baseUnit: item.baseUnit || item.unit, consumedDecimal: index === selectedIndex ? value : String(item.consumedDecimal === undefined ? item.qty : item.consumedDecimal), qty: index === selectedIndex ? Number(value) : item.qty }));
         try {
           checkOriginal();
           store.executeBusiness('log.correctAppliedUsage', { logId: id, oldAppliedRef, desiredApplied, reason: '用户核对原实际用量' });
           U.toast('原扣量已更正'); setTimeout(() => wx.navigateBack(), 400);
         } catch (error) { U.toast('更正未完成，原扣量保留'); }
       } });
-    } });
+    });
   }
 });

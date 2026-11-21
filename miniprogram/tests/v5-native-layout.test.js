@@ -22,7 +22,7 @@ test('所有页面及共用参谋的原生弹窗按钮不超过四字符，静�
 function homepage() {
   let definition, navigation;
   const wx = { navigateTo: options => { navigation = options; } };
-  vm.runInNewContext(read('pages/index/index.js'), { require: () => ({}), wx, Page: value => { definition = value; } });
+  vm.runInNewContext(read('pages/index/index.js'), { require: name => name.includes('startup-trace') ? { mark() {} } : {}, wx, Page: value => { definition = value; }, setTimeout, clearTimeout });
   const home = Object.assign({}, definition, { data: JSON.parse(JSON.stringify(definition.data)), setData(patch) { Object.assign(this.data, patch); } });
   return { home, navigation: () => navigation };
 }
@@ -31,8 +31,9 @@ test('native home keeps the exact hero markup and internal CSS hashes', () => {
   const heroStart = markup.indexOf('<view class="hero">');
   const hero = markup.slice(heroStart, markup.indexOf('\n\n', heroStart)).trim().replace('<view class="hero-wx" bindtap="weatherPosition"><image class="hero-wx-ic" src="/assets/icons/location_w.svg" /><text>{{wxLine}}</text></view>', '<view wx:if="{{wxLine}}" class="hero-wx"><image class="hero-wx-ic" src="/assets/icons/rain_w.svg" />{{wxLine}}</view>');
   const hash = value => crypto.createHash('sha256').update(value).digest('hex');
-  assert.equal(hash(hero), 'fb1946330c997bcb4c37c8b26c5cfcb98e2829db5758aac158d459fd6450198d');
-  assert.equal(hash(JSON.stringify(styles.split('\n').filter(line => /^\.hero[^ ]*\s*\{/.test(line)))), '23d5da620ef358d56784f43d0b5b8956935e7f1fe3971f1f34e7782a37d6350c');
+  assert.equal(hash(hero), '731572a427060e128be0d477dd98f125b9bb1306e1d7807b71e89756e7b9e837');
+  assert.match(markup, /class="tutorial-help" bindtap="openGuide"[^>]*aria-label="应用使用教程"/);
+  assert.equal(hash(JSON.stringify(styles.split('\n').filter(line => /^\.hero[^ ]*\s*\{/.test(line)))), '1fe834a75d74b48aa454f4dbdf0408e00415f9e450f727be92f71e105ce19562');
 });
 
 test('home restores the original green AI card before manual actions with no inline chat', () => {

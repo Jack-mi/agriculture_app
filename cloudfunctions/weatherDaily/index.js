@@ -28,6 +28,15 @@ const TEMPLATES = {
 const MINIPROGRAM_STATE = 'formal';
 const PUSH_PAGE = 'pages/index/index';
 
+function reportDiagnostic(diagnostics, plotId, date, stage, error) {
+  if (diagnostics.length >= 20) return;
+  const rawCode = error && error.code !== undefined ? error.code : error && error.errCode;
+  const code = /^[a-zA-Z0-9_.:-]{1,80}$/.test(String(rawCode === undefined ? '' : rawCode)) ? String(rawCode) : 'unknown';
+  const item = { plotId: String(plotId || '').replace(/[^\w@#.:/-]/g, '').slice(0, 160), date, stage, code };
+  diagnostics.push(item);
+  console.error(JSON.stringify(item));
+}
+
 // 本环境是 CloudBase 独立环境：cloud.openapi 拿不到微信 openapi access_token
 // （-501001 invalid wx openapi access_token，wx-server-sdk 2.6.3 / 4.0.2 均实测）。
 // 改为直连微信服务端 API：stable_token 换 access_token → cgi-bin/message/subscribe/send。
@@ -181,7 +190,7 @@ function buildTask(today, t) {
   };
 }
 
-async function pushAll(seasonsData, plotMap, today, tomorrow) {
+async function pushAll(seasonsData, plotMap, today, tomorrow, diagnostics = []) {
   const summary = { weather: 0, alert: 0, task: 0, errs: [], enabled: false };
   const cfg = await auth.read(db, 'config', 'wx_msgs');
   // Registration does not enable delivery; only an explicit server switch does.
@@ -204,7 +213,7 @@ async function pushAll(seasonsData, plotMap, today, tomorrow) {
 
     // ---- 天气提醒 ----
     if (u.subs.weather > 0 && plot && notified.weatherDate !== today) {
-      const fc = fcCache[s.plotId] || (fcCache[s.plotId] = await meteo.fetchForecast(plot.lat, plot.lng, 10).catch(() => []));
+      const fc = fcCache[s.plotId] || (fcCache[s.plotId] = await meteo.fetchForecast(plot.lat, plot.lng, 10).catch(error => { reportDiagnostic(diagnostics, s.plotId, today, 'forecast', error); return []; }));
       const t0 = fc.find(d => d.date === today);
       if (t0 && t0.tmin !== null && t0.tmin !== undefined) {
         if (await deliver(cfg, u, 'weather', buildWeather(today, plot, t0), { weatherDate: today }, summary.errs, today)) summary.weather++;
@@ -213,7 +222,7 @@ async function pushAll(seasonsData, plotMap, today, tomorrow) {
 
     // ---- 灾害预警（同一预警只发一次）----
     if (u.subs.alert > 0 && plot) {
-      const fc = fcCache[s.plotId] || (fcCache[s.plotId] = await meteo.fetchForecast(plot.lat, plot.lng, 10).catch(() => []));
+      const fc = fcCache[s.plotId] || (fcCache[s.plotId] = await meteo.fetchForecast(plot.lat, plot.lng, 10).catch(error => { reportDiagnostic(diagnostics, s.plotId, today, 'forecast', error); return []; }));
       const sent = notified.alerts || {};
       const a = evalAlerts(fc, today).find(x => !sent[x.type + '@' + x.start]);
       if (a) {
@@ -264,19 +273,25 @@ exports.main = async (event = {}) => {
   const now = Date.now();
   let updated = 0;
   let failed = 0;
+  const diagnostics = [];
   const plotMap = {};
 
   for (const plotId of plotIds) {
-    const plot = await db.collection('plots').doc(plotId).get().then(r => r.data).catch(() => null);
-    if (!plot || !plot._openid || plot.lat === undefined || plot.lat === null || plot.lat === '' || plot.lng === undefined || plot.lng === null || plot.lng === '') { failed++; continue; }
+    let plot, plotError;
+    try { plot = (await db.collection('plots').doc(plotId).get()).data; }
+    catch (error) { plotError = error; }
+    if (!plot) { failed++; reportDiagnostic(diagnostics, plotId, yesterday, 'plot.read', plotError || { code: 'not_found' }); continue; }
+    if (!plot._openid || plot.lat === undefined || plot.lat === null || plot.lat === '' || plot.lng === undefined || plot.lng === null || plot.lng === '') { failed++; reportDiagnostic(diagnostics, plotId, yesterday, 'plot.read', { code: 'invalid_plot' }); continue; }
     const owners = await db.collection('users').where({ _openid: plot._openid, status: 'active' }).limit(2).get();
     if (owners.data.length !== 1) continue;
     plotMap[plotId] = plot;
 
     const docId = plotId + '@' + yesterday;
+    let stage = 'upstream';
     try {
       const map = await meteo.fetchRange(plot.lat, plot.lng, yesterday, yesterday);
-      if (!map[yesterday]) { failed++; continue; }
+      if (!map[yesterday]) { failed++; reportDiagnostic(diagnostics, plotId, yesterday, stage, { code: 'empty' }); continue; }
+      stage = 'transaction';
       const written = await db.runTransaction(async txn => {
         const fresh = await auth.read(txn, 'users', owners.data[0]._id);
         if (!fresh || fresh.status !== 'active') return false;
@@ -290,8 +305,8 @@ exports.main = async (event = {}) => {
         return true;
       });
       if (written) updated++;
-    } catch (error) { failed++; }
+    } catch (error) { failed++; reportDiagnostic(diagnostics, plotId, yesterday, stage, error); }
   }
-  const push = await pushAll(seasons, plotMap, today, tomorrow).catch(e => ({ weather: 0, alert: 0, task: 0, errs: ['pushAll: ' + String(e).slice(0, 120)] }));
-  return { ok: failed === 0 && !push.errs.length, plots: plotIds.length, updated, failed, push };
+  const push = await pushAll(seasons, plotMap, today, tomorrow, diagnostics).catch(e => ({ weather: 0, alert: 0, task: 0, errs: ['pushAll: ' + String(e).slice(0, 120)] }));
+  return { ok: failed === 0 && !push.errs.length, plots: plotIds.length, updated, failed, push, diagnostics };
 };

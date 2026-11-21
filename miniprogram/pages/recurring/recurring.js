@@ -18,6 +18,22 @@ function checkRule(target, id) {
   return rule;
 }
 
+// 原生 ActionSheet 最多 6 项，每页放 5 个期次和一个「更多」。
+function pickPeriod(items, onPick) {
+  const pick = offset => {
+    const page = items.slice(offset, offset + 5);
+    wx.showActionSheet({
+      itemList: page.map(item => item.date + ' · ¥' + U.money(item.amountCents / 100)).concat(offset + 5 < items.length ? ['更多期次'] : []),
+      success: selected => {
+        if (selected.tapIndex === page.length && offset + 5 < items.length) return pick(offset + 5);
+        const occurrence = items[offset + selected.tapIndex];
+        if (occurrence) onPick(occurrence);
+      }
+    });
+  };
+  pick(0);
+}
+
 const FREQS = R.FREQS;
 const DIRS = [{ k: 'out', n: '支出' }, { k: 'in', n: '收入' }];
 const TAGS = C.DUE_TAGS;
@@ -244,11 +260,7 @@ Page({
     const rule = store.recurring.get(e.currentTarget.dataset.id);
     const missing = (rule && rule.occurrences || []).filter(item => !item.releasedAt && !store.costs.get(item.costId));
     if (!missing.length) return U.toast('没有永久删除的已记期次，请从原账核对');
-    wx.showActionSheet({ itemList: missing.map(item => item.date + ' · ¥' + U.money(item.amountCents / 100)), success: selected => {
-      const occurrence = missing[selected.tapIndex];
-      if (!occurrence) return;
-      this.confirmRelease(rule, occurrence);
-    } });
+    pickPeriod(missing, occurrence => this.confirmRelease(rule, occurrence));
   },
   confirmRelease(rule, occurrence) {
     let command = { contractVersion: 2, commandId: U.uid('command'), commandType: 'recurring.releaseOccurrence', payload: { ruleId: rule.id, occurrenceKey: occurrence.key, deletedCostRef: { costId: occurrence.costId, commandId: occurrence.commandId || '' }, reason: '用户核对永久删除原账后明确重新补记', explicitReRecord: true } };

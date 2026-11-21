@@ -72,7 +72,8 @@ function cost(overrides = {}) {
 
 test('v5 keeps finance routes while the ledger exposes only core farmer tasks', () => {
   const app = require('../app.json');
-  assert.equal(app.pages.length, 27);
+  assert.equal(app.pages.length, 28);
+  assert.ok(app.pages.includes('pages/guide/guide'));
   assert.deepEqual(app.tabBar.list.map(item => item.text), ['今天', '地块', '账本', '我的']);
   for (const name of ['report', 'debt', 'stock', 'budget', 'funds', 'balance', 'recurring']) assert.ok(app.pages.includes(`pages/${name}/${name}`));
   const source = fs.readFileSync(path.join(__dirname, '../pages/ledger/ledger.wxml'), 'utf8');
@@ -281,7 +282,7 @@ test('homepage todo redesign uses full-width restrained rows with title before s
   assert.ok(markup.indexOf('class="home-todo-title"') < markup.indexOf('{{item.sourceLabel}}'));
   assert.match(design, /\.home-todo-row\{[^}]*display:flex;[^}]*width:100%/);
   assert.doesNotMatch(design, /<h2>已登记的待办<\/h2>/);
-  assert.ok(markup.indexOf('class="manual-actions"') < markup.indexOf('class="home-todos"'));
+  assert.ok(markup.indexOf('class="home-todos"') < markup.indexOf('class="manual-actions"'));
   const homeDesign = design.slice(design.lastIndexOf('home=function(){'));
   assert.ok(design.lastIndexOf('home=function(){') >= 0);
   assert.ok(homeDesign.indexOf('class="quick-grid"') < homeDesign.indexOf('class="home-todos"'));

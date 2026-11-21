@@ -79,7 +79,7 @@ test('startup and restart keep old ledger isolated without a modal or automatic 
   const filename = path.join(__dirname, '../app.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     App(value) { definition = value; },
-    require(name) { return name.includes('store') ? { ownershipPending() { return pending; }, claimLocal() { claims++; }, keepLocal() { claims++; } } : { installPages() {} }; },
+    require(name) { if (name.includes('startup-trace')) return { start() {}, mark() {} }; return name.includes('store') ? { ownershipPending() { return pending; }, claimLocal() { claims++; }, keepLocal() { claims++; } } : { installPages() {} }; },
     wx: { showModal(options) { modals.push(options); }, switchTab(options) { tabs.push(options.url); } }
   }, { filename });
   const app = Object.assign({}, definition);

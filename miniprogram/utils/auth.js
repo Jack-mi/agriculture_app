@@ -289,7 +289,8 @@ const BROWSE_METHODS = {
   tags: ['setTab', 'pickCat', 'closeEdit', 'closeTpl'],
   'ledger-settings': ['goTags', 'goKeypanel', 'goTrash'],
   keypanel: [],
-  trash: ['setTab']
+  trash: ['setTab'],
+  guide: ['back']
 };
 function canBrowse(route, method) {
   if (route === 'pages/index/index' && method === 'onHomeScroll') return true;

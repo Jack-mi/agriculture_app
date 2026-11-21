@@ -18,6 +18,22 @@ function ago(ts) {
   return U.dt(ts);
 }
 
+// 原生 ActionSheet 最多 6 项，每页放 5 份数据和一个「更多」。
+function pickSource(items, onPick) {
+  const pick = offset => {
+    const page = items.slice(offset, offset + 5);
+    wx.showActionSheet({
+      itemList: page.map(source => source.key + '：' + source.plots + ' 个地块、' + source.costs + ' 笔账').concat(offset + 5 < items.length ? ['更多本机数据'] : []),
+      success: result => {
+        if (result.tapIndex === page.length && offset + 5 < items.length) return pick(offset + 5);
+        const source = items[offset + result.tapIndex];
+        if (source) onPick(source);
+      }
+    });
+  };
+  pick(0);
+}
+
 Page({
   data: { sync: { state: '', ok: false }, profile: { nickName: '', avatarUrl: '' }, profileSaving: false, avatarSrc: '', avatarState: '', login: { state: '', ok: false }, accountLifecycle: { status: 'active' }, subState: '', localPreview: null, syncing: false },
 
@@ -237,7 +253,7 @@ Page({
     if (!sources.length) return this.onShow();
     const key = e && e.currentTarget && e.currentTarget.dataset.key;
     if (key) return this.openSource(sources.find(source => source.key === key));
-    if (sources.length > 1) return wx.showActionSheet({ itemList: sources.map(source => source.key + '：' + source.plots + ' 个地块、' + source.costs + ' 笔账'), success: result => this.openSource(sources[result.tapIndex]) });
+    if (sources.length > 1) return pickSource(sources, source => this.openSource(source));
     this.openSource(sources[0]);
   },
 
