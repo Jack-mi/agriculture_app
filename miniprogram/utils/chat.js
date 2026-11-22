@@ -373,6 +373,7 @@ function fromLLM(json, ctx) {
         const card = cardLog(seasons, l, l.taskId || '');
         if (a.cost) {
           const cost = cardCost(seasons, a.cost.money, a.cost);
+          card.payload.cost = a.cost;
           card.tag = '农事和费用';
           card.title += ' · ' + cost.title;
           card.rows = card.rows.concat(cost.rows, '一次确认保存农事和关联费用');
@@ -452,6 +453,11 @@ function modelChoice() {
 // ---------- 问与答（唯一入口：advisorAgent 云函数，纯模型，无规则兜底） ----------
 function lightContext(ctx) {
   ctx = ctx || {};
+  if (ctx.homeConversation === true) {
+    const collections = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'weather'];
+    const pending = store.outbox().some(item => collections.includes(item.col)) || store.business.pending().some(item => item.changes.some(change => collections.includes(change.collection)));
+    return { today: U.today(), sourcePage: 'index', homeConversation: true, plotId: ctx.plotId || '', scopeDigest: ctx.scopeDigest || '', localPending: pending };
+  }
   const rc = resolveCtx(ctx);
   const filter = ctx.rangeSnapshot && ctx.rangeSnapshot.range && ctx.rangeSnapshot.range.filter || ctx.ledgerRange && ctx.ledgerRange.filter || {};
   const seasonId = filter.seasonId || ctx.seasonId || rc.season && rc.season.id || '';
@@ -496,6 +502,7 @@ function lightContext(ctx) {
 }
 function responseResult(res, ctx) {
   if (!res) return { reply: '连接中断，已保留问题，可查询回答。', cards: [], status: 'running' };
+  if (ctx?.homeConversation && res.ok && !res.effectiveScope?.scopeDigest) return homeScopeUnavailable(res.reqId);
   if (!res.ok) return { reply: res.reason === 'nokey' ? '参谋的 Key 还没配好，请先完成设置。' : res.status === 'running' || res.reason === 'running' ? '参谋仍在处理，可稍后查询结果。' : '这次没完成，问题已保留，可查询结果或换个说法。', cards: [], reqId: res.reqId, status: res.status || 'failed', reason: res.reason, interaction: { kind: 'error' } };
   const out = fromLLM({ reply: res.reply, actions: res.actions || [], reqId: res.reqId }, ctx);
   out.reply = String(res.reply || out.reply || '嗯，我在。想问啥直接说。');
@@ -505,6 +512,7 @@ function responseResult(res, ctx) {
   out.status = res.status || 'succeeded';
   out.model = res.model || '';
   out.references = res.references || [];
+  if (res.effectiveScope) out.effectiveScope = res.effectiveScope;
   out.interaction = res.interaction || { kind: (res.actions || []).length ? 'draft' : 'answer' };
   out.evidenceRefs = res.evidenceRefs || [];
   out.recoveredFrom = res.recoveredFrom || '';
@@ -513,12 +521,39 @@ function responseResult(res, ctx) {
   return out;
 }
 const retryingRequests = {};
+let homeScopeVerified;
+function homeScopeUnavailable(reqId) {
+  return { reply: '当前云端未启用首页地块范围，无法提供此回答。可先去地块详情或手动填写。', reqId, status: 'failed', reason: 'home_scope_unavailable', cards: [] };
+}
+async function checkHomeScope(cf) {
+  const session = require('./auth.js').state();
+  if (homeScopeVerified && homeScopeVerified.generation === session.generation && homeScopeVerified.owner === session.openid && Date.now() < homeScopeVerified.expiresAt) return true;
+  const response = await cf({ name: 'advisorAgent', data: { action: 'capabilities' }, config: { timeout: 8000 } });
+  const result = response && response.result;
+  if (!result?.ok || result.homeScopeVersion !== 1) {
+    homeScopeVerified = undefined;
+    return false;
+  }
+  homeScopeVerified = { generation: session.generation, owner: session.openid, expiresAt: Date.now() + 60000 };
+  return true;
+}
 function sendRequest(input, ctx) {
   const cf = typeof wx !== 'undefined' && wx.cloud && wx.cloud.callFunction;
   if (input.expectedOpenid !== (wx.getStorageSync('guyuji_openid') || '')) return Promise.reject(new Error('account_changed'));
   if (!cf) return Promise.resolve({ reply: '暂时无法联网，问题已保留，可查询结果。', reqId: input.reqId, status: 'running', cards: [], chips: [] });
-  return cf({ name: 'advisorAgent', data: input, config: { timeout: 70000 } }).then(response => {
+  const auth = require('./auth.js');
+  const generation = auth.state().generation;
+  const ready = input.context?.homeConversation ? checkHomeScope(cf) : Promise.resolve(true);
+  return ready.then(supported => {
+    if (input.expectedOpenid !== (wx.getStorageSync('guyuji_openid') || '') || auth.state().generation !== generation) throw auth.error('account_changed');
+    return supported ? cf({ name: 'advisorAgent', data: input, config: { timeout: 70000 } }) : null;
+  }).then(response => {
+    if (input.context?.homeConversation && !response) {
+      const result = homeScopeUnavailable(input.reqId);
+      return { ...result, status: input.image ? 'needs_image' : 'retryable' };
+    }
     const result = response && response.result;
+    if (input.context?.homeConversation && result?.ok && !result.effectiveScope?.scopeDigest) homeScopeVerified = undefined;
     if (!result || !result.ok && result.reason === 'storage') require('./diagnostics.js').report('ai.request', result || new Error('Invalid response'), { owner: input.expectedOpenid, reqId: input.reqId, diagnostic: result && result.diagnostic });
     return responseResult(result, ctx);
   }).catch(error => {
@@ -905,7 +940,8 @@ async function executeBusinessCard(card, editedPayload, reviewedCommand) {
   if (claim.action && ['cancelled', 'rejected'].includes(claim.action.status)) return { ok: false, cancelled: true };
   let command = claim.action && claim.action.confirmedCommand || local.command;
   const saved = store.business.entry(commandId);
-  const references = command ? (command.operations || [{ commandType: command.commandType, payload: command.payload }]).map(operation => ({ entityType: operation.commandType === 'debt.settle' ? 'cost' : operation.commandType === 'harvest.upsert' || operation.commandType === 'stage.calibrate' ? 'season' : operation.commandType.startsWith('memory.') ? 'memory' : operation.commandType.split('.')[0], entityId: operation.payload.id || operation.payload.costId || operation.payload.logId || operation.payload.taskId || operation.payload.seasonId || operation.payload.plotId || operation.payload.memoryId || operation.payload.ruleId || 'tags' })) : [];
+  const targetsOf = value => value ? (value.operations || [{ commandType: value.commandType, payload: value.payload }]).map(operation => ({ entityType: operation.commandType === 'debt.settle' ? 'cost' : operation.commandType === 'harvest.upsert' || operation.commandType === 'stage.calibrate' ? 'season' : operation.commandType.startsWith('memory.') ? 'memory' : operation.commandType.split('.')[0], entityId: operation.payload.id || operation.payload.costId || operation.payload.logId || operation.payload.taskId || operation.payload.seasonId || operation.payload.plotId || operation.payload.memoryId || operation.payload.ruleId || 'tags' })) : [];
+  const references = targetsOf(command);
   if (claim.action && ['completed', 'cloudApplied'].includes(claim.action.status)) {
     if (saved && claim.action.businessReceipt) store.business.acknowledge(commandId, claim.action.businessReceipt);
     if (!saved) { await require('./sync.js').pull(); auth.check(session); }
@@ -932,7 +968,7 @@ async function executeBusinessCard(card, editedPayload, reviewedCommand) {
     if (reviewedCommand) domain.execute(store.db(), command, { today: U.today() });
   }
   const claimToken = claim.claimToken || local.claimToken;
-  const targets = references.length ? references : command.commandType.startsWith('log.') ? (command.operations || [{ payload: command.payload }]).map(operation => ({ entityType: 'log', entityId: operation.payload.id || operation.payload.logId })) : [{ entityType: command.commandType === 'debt.settle' ? 'cost' : command.commandType.split('.')[0], entityId: command.payload.id || command.payload.costId || command.payload.seasonId || command.payload.taskId || command.payload.plotId || command.payload.memoryId || 'tags' }];
+  const targets = references.length ? references : targetsOf(command);
   chatlog.prepareLocal(card, { command, commandId, targets, claimToken, status: 'cloudClaimed' });
   let generation = claim.action && claim.action.executionGeneration || 1;
   if (!claim.action || !['localSaving', 'localSavedAwaitingSync'].includes(claim.action.status)) {
@@ -1055,9 +1091,11 @@ function fillCard(card, fill) {
 
 // 输入框上方的常用说法（按上下文）
 function chipsFor(ctx) {
+  if (ctx?.homeConversation) return ['哪些地块现在在种', '查看本月地块支出', '这周哪些农事要留意'];
   const rc = resolveCtx(ctx);
   if (rc.task) return ['已经干过了', '往后推几天', '这块地不用'];
   if (rc.season) return ['接下来该干啥', '这季花了多少', '上回打药哪天'];
+  if (ctx?.sourcePage === 'plot-detail') return ['这块地有哪些往季', '看看这块地的天气', '这块地之前记了什么农事'];
   return ['提醒我…', '今天干了啥活', '你记住了啥'];
 }
 

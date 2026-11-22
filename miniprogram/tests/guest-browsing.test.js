@@ -7,7 +7,7 @@ const Module = require('node:module');
 
 function setup(saved = {}) {
   const memory = JSON.parse(JSON.stringify(saved));
-  const state = { cloudCalls: [], routes: [], modals: [], definitions: [], pages: [], network: null, locationCalls: 0, map: null };
+  const state = { cloudCalls: [], routes: [], modals: [], definitions: [], pages: [], network: null, locationCalls: 0, map: null, badges: [] };
   const wx = {
     getStorageSync: key => memory[key] === undefined ? undefined : JSON.parse(JSON.stringify(memory[key])),
     setStorageSync: (key, value) => { memory[key] = JSON.parse(JSON.stringify(value)); },
@@ -33,8 +33,8 @@ function setup(saved = {}) {
     chooseLocation: options => { state.map = options; },
     onNetworkStatusChange: callback => { state.network = callback; },
     stopPullDownRefresh() {},
-    setTabBarBadge() {},
-    removeTabBarBadge() {},
+    setTabBarBadge: options => state.badges.push(['set', options.text]),
+    removeTabBarBadge: options => state.badges.push(['remove', options.index]),
     cloud: {
       init() {},
       async callFunction(options) {
@@ -191,6 +191,28 @@ test('guest can open the shared inventory from plots without logging in', () => 
   assert.equal(harness.state.cloudCalls.length, 0);
 });
 
+test('attaching the home advisor and opening the plot tab do not prompt guests to log in', () => {
+  const harness = setup();
+  const home = harness.page('index');
+  home.onHomeKeyboard({ detail: { height: 0 } });
+  home.onHomeKeyboard({ detail: { height: 180 } });
+  assert.equal(home.data.homeKeyboard, 180);
+  assert.deepEqual(harness.state.routes, []);
+  home.homeCapability({ currentTarget: { dataset: { intent: 'plots' } } });
+  assert.deepEqual(harness.state.routes, [{ method: 'switchTab', url: '/pages/plots/plots' }]);
+  assert.equal(harness.state.cloudCalls.length, 0);
+  assert.equal(harness.state.modals.length, 0);
+});
+
+test('home does not redraw the native tab badge when the task count is unchanged', () => {
+  const harness = setup();
+  const home = harness.page('index');
+  const calls = harness.state.badges.length;
+  home.render();
+  home.render();
+  assert.equal(harness.state.badges.length, calls);
+});
+
 test('guest opens the guide from home and returns without a login redirect', () => {
   const harness = setup();
   const home = harness.page('index');
@@ -201,6 +223,45 @@ test('guest opens the guide from home and returns without a login redirect', () 
   guide.back();
   assert.deepEqual(harness.state.routes.at(-1), { method: 'navigateBack' });
   assert.equal(harness.state.routes.some(route => route.url === '/pages/mine/mine'), false);
+  assert.equal(harness.state.modals.length, 0);
+  assert.equal(harness.state.cloudCalls.length, 0);
+});
+
+test('guest can expand sample evidence and start plot creation through the insight primary action', async () => {
+  const harness = setup();
+  const home = harness.page('index');
+  home.toggleHomeInsight();
+  assert.equal(home.data.homeInsightEvidenceOpen, true);
+  assert.equal(home.data.homeInsight.sample, true);
+  assert.equal(harness.state.routes.length, 0);
+  home.homeInsightPrimary();
+  const mine = harness.page('mine');
+  assert.equal(harness.state.modals.at(-1).confirmText, '同意登录');
+  harness.state.modals.at(-1).success({ confirm: true });
+  await tick();
+  assert.equal(harness.auth.isAuthenticated(), true);
+  harness.state.routes.length = 0;
+  harness.auth.restoreRoute();
+  assert.equal(harness.state.routes.at(-1).url, '/pages/plot-edit/plot-edit');
+});
+
+test('home cards only request login for explicit advisor, log or bookkeeping actions', () => {
+  for (const intent of ['advisor', 'log']) {
+    const harness = setup();
+    const home = harness.page('index');
+    home.selectComponent = () => assert.fail('guest must not touch the authenticated composer');
+    home.homeCapability({ currentTarget: { dataset: { intent } } });
+    assert.deepEqual(harness.state.routes, [{ method: 'switchTab', url: '/pages/mine/mine' }]);
+    assert.equal(harness.state.cloudCalls.length, 0);
+  }
+});
+
+test('home bookkeeping card opens the ledger tab directly without login or AI draft', () => {
+  const harness = setup();
+  const home = harness.page('index');
+  home.selectComponent = () => assert.fail('ledger navigation must not open the AI composer');
+  home.homeCapability({ currentTarget: { dataset: { intent: 'cost' } } });
+  assert.deepEqual(harness.state.routes, [{ method: 'switchTab', url: '/pages/ledger/ledger' }]);
   assert.equal(harness.state.modals.length, 0);
   assert.equal(harness.state.cloudCalls.length, 0);
 });

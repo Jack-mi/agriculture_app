@@ -15,6 +15,7 @@ function normalizeContext(context) {
 }
 function contextLabel(context) {
   const value = context || {};
+  if (value.scopeType === 'allPlots') return '全部地块';
   if (value.scopeType === 'ledger') return '整个账本';
   if (value.rangeSnapshot) return value.rangeSnapshot.title || '当前账本筛选范围';
   if (value.ledgerRange) return require('./ledger-range.js').title(value.ledgerRange);

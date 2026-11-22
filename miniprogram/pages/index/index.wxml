@@ -1,6 +1,5 @@
-<view class="home-shell">
-<view class="hero">
-  <view class="tutorial-help" bindtap="openGuide" hover-class="tutorial-help-hover" role="button" aria-label="应用使用教程">?</view>
+<view class="home-shell" style="{{homeKeyboard ? 'padding-bottom:' + homeKeyboard + 'px' : ''}}">
+<view wx:if="{{!showAI || tutorialPreview}}" class="hero">
   <view class="row between" style="align-items:flex-start">
     <view class="flex1" style="min-width:0">
       <view class="hero-drow">
@@ -11,7 +10,7 @@
         </view>
       </view>
       <view class="hero-prov ellipsis">「{{lm.proverb}}」</view>
-      <view class="hero-wx" bindtap="weatherPosition"><image class="hero-wx-ic" src="/assets/icons/location_w.svg" /><text>{{wxLine}}</text></view>
+      <view class="hero-wx" bindtap="weatherPosition"><image class="hero-wx-ic" src="/assets/icons/location_w.svg" /><text class="hero-wx-line">{{wxLine}}</text><text class="hero-guide-link" catchtap="openGuide" role="button" aria-label="应用使用教程">使用教程</text></view>
     </view>
     <view wx:if="{{growing}}" class="hero-m">
       本月净收
@@ -20,8 +19,43 @@
     </view>
   </view>
 </view>
+<scroll-view wx:if="{{showAI && !tutorialPreview && !homeKeyboard}}" scroll-y class="home-context-scroll">
+<view class="farm-weather farm-weather-{{weatherScene}}">
+  <image class="farm-weather-art" src="/assets/weather/field.webp" mode="aspectFill" />
+  <view class="farm-weather-motion" wx:if="{{weatherScene}}" aria-hidden="true" />
+  <view class="farm-weather-depth" wx:if="{{weatherScene && weatherScene !== 'sun'}}" aria-hidden="true" />
+  <view class="farm-weather-ripple" wx:if="{{weatherScene === 'storm' || weatherScene === 'rain'}}" aria-hidden="true" />
+  <view class="farm-weather-bolt" wx:if="{{weatherScene === 'storm'}}" aria-hidden="true" />
+  <view class="farm-weather-fade" />
+  <view class="farm-weather-content">
+    <view class="farm-weather-topline"><view class="farm-weather-place" bindtap="weatherPosition" role="button">{{weatherPlace}} ▾</view><view class="farm-guide" bindtap="openGuide" role="button" aria-label="应用使用教程">使用教程</view></view>
+    <view class="row between"><view><text class="farm-temperature num">{{weatherTemp}}</text><text>{{weatherCondition}}</text></view><view class="farm-season"><view>{{todayText}}</view><text>{{lm.hou}}</text></view></view>
+    <view class="farm-weather-source">{{weatherTime || wxLine}}<text wx:if="{{weatherTime && weatherNotice}}"> · {{weatherNotice}}</text></view>
+  </view>
+</view>
+<view wx:if="{{homeInsight}}" class="home-insight">
+  <view class="home-insight-heading"><text class="home-insight-label">AI参谋解读</text><view class="home-insight-focus">{{homeInsight.focusText}}<text wx:if="{{homeInsight.sample}}" class="home-insight-sample">示例</text></view></view>
+  <view class="home-insight-title">{{homeInsight.title}}</view>
+  <view class="home-insight-detail">{{homeInsight.detail}}</view>
+  <view wx:if="{{homeInsightEvidenceOpen}}" class="home-insight-evidence">
+    <view wx:for="{{homeInsight.evidence}}" wx:key="label" class="home-insight-evidence-row"><text>{{item.label}}</text><view>{{item.text}}</view></view>
+  </view>
+  <view class="home-insight-actions">
+    <view class="home-insight-action" bindtap="toggleHomeInsight" role="button" aria-expanded="{{homeInsightEvidenceOpen}}">{{homeInsightEvidenceOpen ? '收起依据' : '查看依据'}}</view>
+    <view wx:if="{{!homeInsight.sample}}" class="home-insight-action" bindtap="homeInsightFollow" role="button">接着问</view>
+    <view class="home-insight-action primary" bindtap="homeInsightPrimary" role="button">{{homeInsight.primaryText}} ›</view>
+  </view>
+</view>
+<view class="home-capabilities">
+  <view id="tutorial-advisor" class="home-capability primary" bindtap="homeCapability" data-intent="advisor" role="button"><view class="cap-icon"><image src="/assets/icons/ai_spark_white.svg" /></view><view class="cap-copy"><view class="cap-heading">AI参谋</view><text class="cap-title">这几块地怎么管</text><text class="cap-subtitle">结合天气和生育期</text></view></view>
+  <view class="home-capability" bindtap="homeCapability" data-intent="plots" role="button"><view class="cap-icon"><image src="/assets/icons/home_land.svg" /></view><view class="cap-copy"><view class="cap-heading">地块管理</view><text class="cap-title">查地块、管种植季</text><text class="cap-subtitle">面积、位置随时查</text></view></view>
+  <view class="home-capability" bindtap="homeCapability" data-intent="log" role="button"><view class="cap-icon"><image src="/assets/icons/home_log.svg" /></view><view class="cap-copy"><view class="cap-heading">记一笔农事</view><text class="cap-title">干了啥，记下来</text><text class="cap-subtitle">时间、用量一起记</text></view></view>
+  <view class="home-capability" bindtap="homeCapability" data-intent="cost" role="button"><view class="cap-icon"><image src="/assets/icons/home_cost.svg" /></view><view class="cap-copy"><view class="cap-heading">记账</view><text class="cap-title">收支说一笔</text><text class="cap-subtitle">金额、用途先成草稿</text></view></view>
+</view>
+</scroll-view>
+<advisor-panel wx:if="{{showAI && !tutorialPreview}}" id="home-advisor" class="home-advisor-panel" context="{{advisorContext}}" embedded="{{true}}" bind:keyboard="onHomeKeyboard" />
 
-<scroll-view scroll-y class="home-scroll" scroll-top="{{homeScrollTop}}" bindscroll="onHomeScroll">
+<scroll-view wx:if="{{!showAI || tutorialPreview}}" scroll-y class="home-scroll" scroll-top="{{homeScrollTop}}" bindscroll="onHomeScroll">
 <view class="home-content">
   <view wx:if="{{showAI}}" id="tutorial-advisor" class="ai-hero" bindtap="talk" hover-class="btn-hover">
     <view class="ai-ribbon">✨ AI</view>
@@ -88,6 +122,5 @@
   </view>
 </view>
 </scroll-view>
-<advisor-launcher id="advisor-launcher" source="index" />
 <coach-guide model="{{tutorialModel}}" bind:next="onTutorialNext" bind:skip="onTutorialSkip" />
 </view>

@@ -14,6 +14,7 @@
     "pages/plots/plots",
     "pages/mine/mine",
     "pages/plot-edit/plot-edit",
+    "pages/plot-detail/plot-detail",
     "pages/season-new/season-new",
     "pages/season/season",
     "pages/cost-edit/cost-edit",
@@ -32,7 +33,7 @@
   "window": {
     "navigationBarBackgroundColor": "#2E5B34",
     "navigationBarTextStyle": "white",
-    "navigationBarTitleText": "田祖记",
+    "navigationBarTitleText": "田祖记：专属种粮大户的AI参谋",
     "backgroundColor": "#F5F0E4",
     "backgroundTextStyle": "dark"
   },
@@ -44,7 +45,7 @@
     "list": [
       {
         "pagePath": "pages/index/index",
-        "text": "今天",
+        "text": "参谋",
         "iconPath": "assets/icons/tab_today.png",
         "selectedIconPath": "assets/icons/tab_today_selected.png"
       },
@@ -70,7 +71,7 @@
   },
   "permission": {
     "scope.userLocation": {
-      "desc": "用于获取当前位置天气，也可由你选择地块或天气位置"
+      "desc": "用于获取当前位置的天气和所在区县，也可手动选择地块或天气位置"
     }
   },
   "plugins": {

@@ -53,8 +53,10 @@ function accept(result, generation) {
   const previousEpoch = wx.getStorageSync(epochKey);
   if (epoch > 1 && previousEpoch !== epoch) {
     require('./store.js').archiveAccount(result.openid);
+    require('./plot-boundary.js').clearOwner(result.openid);
     ['guyuji_chat_v2_', 'guyuji_activity_pending_v2_', 'guyuji_activity_status_v2_', 'guyuji_sub_pending_', 'guyuji_user_cache_'].forEach(prefix => wx.removeStorageSync(prefix + result.openid));
   }
+  if (result.accountStatus === 'deleted') require('./plot-boundary.js').clearOwner(result.openid);
   wx.setStorageSync(epochKey, epoch);
   clearTimeout(expiryTimer);
   expiryTimer = setTimeout(() => invalidate('error', 'session_expired'), expiresAt - Date.now());
@@ -172,6 +174,8 @@ function installCloud() {
 function publicForecast(position) {
   if (!rawCall || !online) return Promise.reject(error('offline'));
   const data = { mode: 'current_location', lat: position.lat, lng: position.lng, coordinateSystem: position.coordinateSystem || 'wgs84' };
+  if (position.includeCurrent === true) data.includeCurrent = true;
+  if (position.resolvePlace === true) data.resolvePlace = true;
   if (!Number.isFinite(data.lat) || !Number.isFinite(data.lng) || Math.abs(data.lat) > 90 || Math.abs(data.lng) > 180 || !['wgs84', 'gcj02'].includes(data.coordinateSystem)) return Promise.reject(error('badargs'));
   return rawCall({ name: 'weatherForecast', data, config: { timeout: 12000 } });
 }
@@ -293,7 +297,7 @@ const BROWSE_METHODS = {
   guide: ['back']
 };
 function canBrowse(route, method) {
-  if (route === 'pages/index/index' && method === 'onHomeScroll') return true;
+  if (route === 'pages/index/index' && ['onHomeScroll', 'onHomeKeyboard', 'homeCapability', 'toggleHomeInsight', 'homeInsightPrimary', 'homeInsightFollow'].includes(method)) return true;
   if (route === 'pages/chat/chat' && ['chooseScope', 'saveDraft', 'onKeyboardHeight', 'toggleExpanded', 'onAdvisorTouchStart', 'onAdvisorTouchMove', 'onAdvisorTouchEnd', 'onAdvisorTouchCancel', 'closePanel', 'holdEnd', 'stopThinkTimer', 'stopProgressPoll', 'onMessageScroll', 'returnToday'].includes(method)) return true;
   if (route === 'pages/ledger/ledger' && ['range', 'predicate', 'row', 'calOpt', 'rememberPosition', 'onScroll', 'askLedger', 'closeAdvisor'].includes(method)) return true;
   const page = route && route.match(/^pages\/([^/]+)\/\1$/);

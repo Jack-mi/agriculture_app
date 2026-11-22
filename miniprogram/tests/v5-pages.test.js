@@ -72,9 +72,9 @@ function cost(overrides = {}) {
 
 test('v5 keeps finance routes while the ledger exposes only core farmer tasks', () => {
   const app = require('../app.json');
-  assert.equal(app.pages.length, 28);
+  assert.ok(app.pages.includes('pages/plot-detail/plot-detail'));
   assert.ok(app.pages.includes('pages/guide/guide'));
-  assert.deepEqual(app.tabBar.list.map(item => item.text), ['今天', '地块', '账本', '我的']);
+  assert.deepEqual(app.tabBar.list.map(item => item.text), ['参谋', '地块', '账本', '我的']);
   for (const name of ['report', 'debt', 'stock', 'budget', 'funds', 'balance', 'recurring']) assert.ok(app.pages.includes(`pages/${name}/${name}`));
   const source = fs.readFileSync(path.join(__dirname, '../pages/ledger/ledger.wxml'), 'utf8');
   assert.match(source, /id="ledger-report"/);
@@ -301,6 +301,43 @@ test('homepage todo redesign uses full-width restrained rows with title before s
   assert.equal(home.data.homeTaskRows.length, home.data.homeTaskCount);
   home.toggleHomeTasks();
   assert.equal(home.data.homeTaskRows.length, 3);
+});
+
+test('homepage proactive insight uses real task and plot weather, expands evidence and preserves explicit actions', () => {
+  seed();
+  store.plots.save({ id: 'p1', lat: 30, lng: 120 });
+  store.tasks.save({ id: 'insight-task', seasonId: 's1', plotId: 'p1', title: '查苗', dueStart: '2026-11-05', dueEnd: '2026-11-05', source: 'user', status: 'open' });
+  wx.setStorageSync('guyuji_fc_p1', { date: '2026-11-05', days: [{ date: '2026-11-05', tmin: 16, tmax: 25, p: 0, wind: 2 }], plotId: 'p1', owner: 'v5-fixture', lat: 30, lng: 120 });
+  const home = page('index');
+  home.render();
+  assert.equal(home.data.homeInsight.taskId, 'insight-task');
+  assert.match(home.data.homeInsight.title, /今天无雨.*查苗/);
+  assert.match(home.data.homeInsight.evidence[1].text, /16–25°C.*无雨/);
+  assert.equal(home.data.homeInsightEvidenceOpen, false);
+  home.toggleHomeInsight();
+  assert.equal(home.data.homeInsightEvidenceOpen, true);
+  home.homeInsightPrimary();
+  assert.equal(state.routes.at(-1).url, '/pages/task/task?id=insight-task');
+  let follow;
+  home.selectComponent = () => ({ openHomeIntent: (intent, options) => { follow = { intent, options }; } });
+  const routeCount = state.routes.length;
+  home.homeInsightFollow();
+  assert.equal(follow.intent, 'advisor');
+  assert.match(follow.options.prompt, /东地.*查苗/);
+  assert.equal(state.routes.length, routeCount);
+});
+
+test('homepage insight rejects forecast cache from another owner or plot location', () => {
+  for (const mismatch of [{ owner: 'another-account', lat: 30, lng: 120 }, { owner: 'v5-fixture', lat: 31, lng: 120 }]) {
+    seed();
+    store.plots.save({ id: 'p1', lat: 30, lng: 120 });
+    store.tasks.save({ id: 'insight-task', seasonId: 's1', plotId: 'p1', title: '查苗', dueStart: '2026-11-05', dueEnd: '2026-11-05', source: 'user', status: 'open' });
+    wx.setStorageSync('guyuji_fc_p1', { date: '2026-11-05', days: [{ date: '2026-11-05', tmin: 16, tmax: 25, p: 0 }], plotId: 'p1', ...mismatch });
+    const home = page('index');
+    home.render();
+    assert.match(home.data.homeInsight.evidence[1].text, /待更新.*未使用当前位置天气代替/);
+    assert.doesNotMatch(home.data.homeInsight.title, /今天无雨/);
+  }
 });
 test('alert missing forecast has an actionable empty view instead of a blank return', () => {
   seed();

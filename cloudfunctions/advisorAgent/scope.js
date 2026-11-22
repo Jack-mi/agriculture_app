@@ -23,11 +23,8 @@ function debtOpen(cost) {
 }
 function scopedRemaining(cost, range, seasons) {
   const total = totalCents(cost), remaining = Math.max(0, total - paidCents(cost));
-  const selectedItems = allocations(cost).filter(item => {
-    if (range.filter.seasonId && item.seasonId !== range.filter.seasonId) return false;
-    if (Array.isArray(range.filter.seasonIds) && !range.filter.seasonIds.includes(item.seasonId)) return false;
-    return !range.filter.plotId || allocationPlotId(item, seasons) === range.filter.plotId;
-  });
+  if (!total || !remaining) return 0;
+  const selectedItems = allocations(cost).filter(item => shareMatches(item, range, seasons));
   const selected = new Set(selectedItems.map(item => item.seasonId));
   const selectedPlots = new Set(selectedItems.map(item => allocationPlotId(item, seasons)));
   const ledger = cost.allocationLedger || allocations(cost).map(item => ({ seasonId: item.seasonId, originSeasonId: item.seasonId, amountCents: Math.round(item.amount * 100), attributionState: 'active' }));
@@ -35,7 +32,7 @@ function scopedRemaining(cost, range, seasons) {
   const keyOf = item => plot ? item.originPlotId || item.plotId : item.originSeasonId || item.seasonId;
   const parts = ledger.slice().sort((left, right) => keyOf(left).localeCompare(keyOf(right)));
   const last = parts.filter(item => item.amountCents > 0).at(-1);
-  const unscoped = !range.filter.seasonId && !range.filter.plotId && !Array.isArray(range.filter.seasonIds);
+  const unscoped = !restricted(range);
   let assigned = 0, sum = 0;
   parts.forEach(item => {
     const cents = !item.amountCents ? 0 : item === last ? remaining - assigned : Math.floor(remaining * item.amountCents / total);
@@ -77,20 +74,27 @@ function seasonMatches(season, range) {
   const filter = range.filter;
   return !season.deletedAt && (!filter.seasonId || (season.id || season._id) === filter.seasonId) && (!filter.plotId || season.plotId === filter.plotId) && (!Array.isArray(filter.seasonIds) || filter.seasonIds.includes(season.id || season._id));
 }
-function amount(cost, range, seasons) {
+function restricted(range) {
   const filter = range.filter;
-  if (!filter.seasonId && !filter.plotId && !Array.isArray(filter.seasonIds)) return totalCents(cost) / 100;
-  return allocations(cost).filter(item => {
-    if (filter.seasonId && item.seasonId !== filter.seasonId) return false;
-    if (Array.isArray(filter.seasonIds) && !filter.seasonIds.includes(item.seasonId)) return false;
-    return !filter.plotId || allocationPlotId(item, seasons) === filter.plotId;
-  }).reduce((total, item) => total + Math.round(+item.amount * 100), 0) / 100;
+  return !!(filter.seasonId || filter.plotId || Array.isArray(filter.seasonIds) || Array.isArray(filter.plotIds));
+}
+function shareMatches(item, range, seasons) {
+  const filter = range.filter;
+  const plotId = allocationPlotId(item, seasons);
+  return (!filter.seasonId || item.seasonId === filter.seasonId)
+    && (!filter.plotId || plotId === filter.plotId)
+    && (!Array.isArray(filter.plotIds) || filter.plotIds.includes(plotId))
+    && (!Array.isArray(filter.seasonIds) || filter.seasonIds.includes(item.seasonId) || Array.isArray(filter.plotIds) && !item.seasonId);
+}
+function amount(cost, range, seasons) {
+  if (!restricted(range)) return totalCents(cost) / 100;
+  return allocations(cost).filter(item => shareMatches(item, range, seasons)).reduce((total, item) => total + Math.round(+item.amount * 100), 0) / 100;
 }
 function matches(cost, range, seasons, plots) {
   const filter = range.filter;
   const scoped = amount(cost, range, seasons);
   if (cost.deletedAt || cost.deletedWithSeason) return false;
-  if ((filter.seasonId || filter.plotId || Array.isArray(filter.seasonIds)) && !allocations(cost).some(item => (!filter.seasonId || item.seasonId === filter.seasonId) && (!Array.isArray(filter.seasonIds) || filter.seasonIds.includes(item.seasonId)) && (!filter.plotId || allocationPlotId(item, seasons) === filter.plotId))) return false;
+  if (restricted(range) && !allocations(cost).some(item => shareMatches(item, range, seasons))) return false;
   const direction = cost.dir === 'in' ? 'in' : 'out';
   if (filter.dir && filter.dir !== 'all' && direction !== filter.dir) return false;
   if (filter.cats && filter.cats.length && !filter.cats.includes(cost.cat)) return false;
@@ -157,4 +161,4 @@ function summaryReply(result, recoveredFrom = 'model_timeout') {
   const period = dates.from || dates.to ? '（' + (dates.from || '起始不限') + ' 至 ' + (dates.to || '结束不限') + '）' : '';
   return explanation + '以下是本请求已查询并核对的账本汇总，不包含未完成的推断。\n' + label + period + '：收入 ' + money(result.income) + ' 元，支出 ' + money(result.expense) + ' 元，账面差额 ' + money(result.net) + ' 元；待收 ' + money(result.receivable) + ' 元，待付 ' + money(result.payable) + ' 元。\n来源：' + source + '，共 ' + result.count + ' 笔。';
 }
-module.exports = { freeze, seasonMatches, normalize, rangeSnapshot, amount, matches, summary, summaryReply, allocations, readAll, totalCents, paidCents, debtOpen, scopedRemaining };
+module.exports = { freeze, seasonMatches, normalize, rangeSnapshot, amount, matches, summary, summaryReply, allocations, allocationPlotId, readAll, totalCents, paidCents, debtOpen, scopedRemaining, restricted, shareMatches };

@@ -37,7 +37,8 @@ function contextBlock(context) {
     const snapshot = current.rangeSnapshot;
     current.rangeSnapshot = { version: snapshot.version, range: snapshot.range, capturedAt: snapshot.capturedAt, pending: snapshot.pending, source: 'query_tools_only' };
   }
-  return '【当前输入】' + JSON.stringify(current) + '\n【待补充草稿】' + JSON.stringify(context && context.pendingInteraction || null);
+  const home = current.homeConversation ? '\n【首页参谋】全部地块是读范围，不等于选中一块地，有一块在种地也不得代选。起草前须由用户明确指向地块/种植季。转换待办时不默认作业或日期；缺信息先问。' : '';
+  return '【当前输入】' + JSON.stringify(current) + '\n【待补充草稿】' + JSON.stringify(context && context.pendingInteraction || null) + home;
 }
 
 function orchestrator(context) {

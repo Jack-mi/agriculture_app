@@ -7,7 +7,7 @@
     <view class="card" style="padding:24rpx 28rpx">
       <view class="label">触发条件</view>
       <view style="font-size:30rpx">{{a.rule}}</view>
-      <view class="muted">来源：Open-Meteo 预报{{sourceDate ? ' · 缓存日期 ' + sourceDate : ' · 更新时间待核对'}}</view>
+      <view class="muted">天气预报{{sourceDate ? ' · 更新于 ' + sourceDate : ' · 更新时间待核对'}}</view>
       <view class="days">
         <view wx:for="{{a.days}}" wx:key="date" class="day">
           <view class="muted" style="font-size:22rpx">{{item.date}}</view>
@@ -31,7 +31,7 @@
         <text class="flex1">{{t.title}}</text><text class="okb">已生成任务 ›</text>
       </view>
     </view>
-    <view class="muted" style="font-size:22rpx;text-align:center;margin-top:12rpx">天气：Open-Meteo 16 天预报 · 每天打开时更新</view>
+    <view class="muted" style="font-size:22rpx;text-align:center;margin-top:12rpx">未来 16 天天气 · 每天打开时更新</view>
   </view>
 </view>
 <view wx:else class="wrap">

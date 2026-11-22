@@ -14,6 +14,7 @@ methods.setContext = function(context) {
   if (normalized.ledgerRange && !normalized.rangeSnapshot && authenticated) normalized.rangeSnapshot = require('../../utils/ledger-range.js').snapshot(normalized.ledgerRange);
   const account = wx.getStorageSync('guyuji_openid') || '';
   if (this._runtime && this._runtime._account === account && this._runtime._generation === session.generation && this._runtime._authenticated === authenticated && chatlog.threadKey(this._runtime.ctx) === chatlog.threadKey(normalized)) {
+    if (normalized.homeConversation && this._runtime.ctx.homeConversation) return;
     this._runtime.ctx = normalized;
     this._runtime.setData({ contextLabel: entry.contextLabel(normalized) });
     return;
@@ -21,7 +22,7 @@ methods.setContext = function(context) {
   if (this._runtime) this._runtime.onUnload();
   this.triggerEvent('keyboard', { height: 0 });
   const expanded = !!this.data.expanded;
-  const instance = Object.assign({}, runtime, { embedded: this.properties.embedded, data: Object.assign(JSON.parse(JSON.stringify(runtime.data)), { expanded }),
+  const instance = Object.assign({}, runtime, { embedded: this.properties.embedded, data: Object.assign(JSON.parse(JSON.stringify(runtime.data)), { expanded, embedded: this.properties.embedded }),
     setData: update => {
       Object.assign(instance.data, update);
       if (this._runtime === instance && this._attached) this.setData(update);

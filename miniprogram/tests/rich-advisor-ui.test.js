@@ -266,11 +266,13 @@ test('short, horizontal, cancelled, multi-touch and standalone gestures do not t
   assert.equal(panel.data.expanded, false);
 });
 
-test('homepage no longer owns embedded expansion or swipe handlers', () => {
+test('homepage delegates the embedded advisor gestures to the shared component', () => {
   reset();
   const home = homepage();
   for (const name of ['onAdvisorExpand', 'onAdvisorKeyboard', 'onAdvisorSwipeStart', 'onAdvisorSwipeMove', 'onAdvisorSwipeEnd', 'measureAdvisor']) assert.equal(home[name], undefined);
-  assert.doesNotMatch(read('pages/index/index.wxml'), /advisor-panel|bindtouchstart|home-panel-toggle/);
+  const markup = read('pages/index/index.wxml');
+  assert.match(markup, /<advisor-panel[^>]*id="home-advisor"/);
+  assert.doesNotMatch(markup, /bindtouchstart|home-panel-toggle/);
 });
 
 test('expanded messages scroll in either direction without collapsing or retriggering expansion', () => {
@@ -627,20 +629,43 @@ test('plot, growing-only and global scopes each send matching model metadata and
   assert.notEqual(chatlog.threadKey({ scopeType: 'ledger' }), chatlog.threadKey({}));
 });
 
-test('homepage hero matches baseline and non-hero area has independent scroll plus the original standalone AI entry', () => {
+test('homepage renders the live weather hero and keeps tutorial fallback scrolling', () => {
   const home = read('pages/index/index.wxml');
-  function hero(content) { return content.slice(content.indexOf('<view class="hero">'), content.indexOf('\n\n', content.indexOf('<view class="hero">'))).trim().replace('<view class="hero-wx" bindtap="weatherPosition"><image class="hero-wx-ic" src="/assets/icons/location_w.svg" /><text>{{wxLine}}</text></view>', '<view wx:if="{{wxLine}}" class="hero-wx"><image class="hero-wx-ic" src="/assets/icons/rain_w.svg" />{{wxLine}}</view>'); }
-  const hash = value => require('node:crypto').createHash('sha256').update(value).digest('hex');
-  assert.equal(hash(hero(home)), '731572a427060e128be0d477dd98f125b9bb1306e1d7807b71e89756e7b9e837');
-  assert.match(home, /class="tutorial-help" bindtap="openGuide"[^>]*aria-label="应用使用教程"/);
-  assert.doesNotMatch(home, /hero-m1">\{\{todayText\}\} \{\{week\}\} · \{\{lm\.monthText\}\}/);
-  assert.match(home, /'农历' \+ lm\.monthText/);
-  const heroRules = content => content.split('\n').filter(line => /^\.hero[^ ]*\s*\{/.test(line));
-  assert.equal(hash(JSON.stringify(heroRules(read('pages/index/index.wxss')))), '1fe834a75d74b48aa454f4dbdf0408e00415f9e450f727be92f71e105ce19562');
+  assert.match(home, /class="hero-guide-link" catchtap="openGuide"[^>]*aria-label="应用使用教程"/);
+  assert.match(home, /class="farm-weather-place" bindtap="weatherPosition"[^>]*>\{\{weatherPlace\}\}/);
   assert.match(home, /scroll-y class="home-scroll"/);
-  assert.equal((home.match(/<advisor-panel /g) || []).length, 0);
+  assert.equal((home.match(/<advisor-panel /g) || []).length, 1);
   assert.match(home, /class="ai-hero" bindtap="talk"/);
   assert.ok(!/class="mbar|class="alertbar|class="card sbs/.test(home));
+});
+
+test('home insight follow-up only prefill the shared advisor and never sends automatically', () => {
+  reset();
+  const panel = instance();
+  panel.ctx = { homeConversation: true, threadKey: 'home-advisor' };
+  const before = JSON.stringify(panel.data.msgs);
+  panel.openHomeIntent('advisor', { prompt: '东地：查苗，今天该怎么安排？' });
+  assert.equal(panel.data.text, '东地：查苗，今天该怎么安排？');
+  assert.equal(panel.data.homeFocus, true);
+  assert.equal(JSON.stringify(panel.data.msgs), before);
+  assert.equal(panel._activeReqId, undefined);
+});
+
+test('home insight follow-up preserves a non-empty draft unless replacement is explicitly confirmed', () => {
+  reset();
+  const panel = instance();
+  panel.data.text = '还没发送的原草稿';
+  let dialog;
+  wx.showModal = options => { dialog = options; };
+  panel.openHomeIntent('advisor', { prompt: '新的追问' });
+  assert.equal(panel.data.text, '还没发送的原草稿');
+  assert.equal(dialog.confirmText, '替换');
+  assert.equal(dialog.cancelText, '保留');
+  dialog.success({ confirm: false });
+  assert.equal(panel.data.text, '还没发送的原草稿');
+  panel.openHomeIntent('advisor', { prompt: '新的追问' });
+  dialog.success({ confirm: true });
+  assert.equal(panel.data.text, '新的追问');
 });
 
 test('inline context switch keeps each draft and suppresses stale runtime rendering', () => {

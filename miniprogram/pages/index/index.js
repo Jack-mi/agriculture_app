@@ -6,6 +6,8 @@ const store = require('../../utils/store.js');
 const stats = require('../../utils/stats.js');
 const weather = require('../../utils/weather.js');
 const homeWeather = require('../../utils/home-weather.js');
+const homeInsight = require('../../utils/home-insight.js');
+const weatherScene = require('../../utils/weather-scene.js');
 const advisor = require('../../utils/advisor.js');
 const sync = require('../../utils/sync.js');
 const submsg = require('../../utils/submsg.js');
@@ -20,8 +22,8 @@ startupTrace.mark('index.module_ready');
 Page({
   // showAI：参谋入口前端总开关（true=正常展示跟参谋说卡片；曾按 2026-10-08 要求临时隐藏）
   data: { showAI: true, todayText: '', week: '', hasPlots: false, growing: 0, online: true, wxLine: '', month: '0', v: null, showLater: false, tpls: [], loading: false,
-    nick: '', lm: null, advisorContext: { sourcePage: 'index' }, homeScrollTop: 0, recent: [], homeTaskRows: [], homeTaskCount: 0, homeTaskExpanded: false, sample, sampleOpen: false,
-    money: {}, stock: {}, dueCount: 0, showWeek: false, weekShow: [], weekRest: 0, tutorialPreview: false, tutorialModel: { visible: false } },
+    nick: '', lm: null, advisorContext: { sourcePage: 'index', scopeType: 'allPlots', homeConversation: true, threadKey: 'home-advisor' }, homeScrollTop: 0, recent: [], homeTaskRows: [], homeTaskCount: 0, homeTaskExpanded: false, sample, sampleOpen: false,
+    money: {}, stock: {}, dueCount: 0, showWeek: false, weekShow: [], weekRest: 0, tutorialPreview: false, tutorialModel: { visible: false }, homeInsight: null, homeInsightEvidenceOpen: false },
 
   onShareAppMessage() {
     return { title: '田祖记 · 种粮大户的农田电子账本', path: '/pages/index/index' };
@@ -31,10 +33,15 @@ Page({
   },
 
   onShow() {
-    if (wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: '田祖记' });
+    if (wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: '田祖记：专属种粮大户的AI参谋' });
     this.render();
-    if (!this._weatherSubscription) this._weatherSubscription = homeWeather.subscribe(value => this.setData({ wxLine: value.line }));
     homeWeather.start();
+    if (!this._weatherSubscription) this._weatherSubscription = homeWeather.subscribe(value => {
+      const current = value.current;
+      const scene = weatherScene.scene(current);
+      const place = value.position && (value.position.name || value.position.address || (value.status === 'locationFailed' ? '定位未成功' : '当前位置')) || (value.status === 'locationFailed' ? '定位未成功' : '选择天气位置');
+      this.setData({ wxLine: value.line, weatherScene: scene, weatherPlace: place, weatherTemp: current && Number.isFinite(current.temperatureC) ? Math.round(current.temperatureC) + '°' : '—', weatherCondition: weatherScene.label(current, scene), weatherTime: current && current.time ? current.time.slice(11, 16) + ' 更新' : '', weatherNotice: value.status === 'ready' ? '' : '点击重新获取' });
+    });
     if (!auth.isAuthenticated()) return;
     this.setData({ loading: true });
     weather.fillAllGrowing()
@@ -56,7 +63,7 @@ Page({
       const record = store.tasks.get(task.id) || {}, date = record.dueStart || record.dueEnd || '';
       const dateLabel = record.dueEnd && record.dueEnd < t ? '已过期' : date === t ? '今天' : date === U.addDays(t, 1) ? '明天' : date ? U.cnDate(date) : '未定日期';
       const sourceLabel = record.source === 'user' ? '你安排的' : record.source === 'stage' ? '阶段参考' : task.src;
-      return Object.assign({}, task, { sourceLabel, dateLabel, isToday: date === t });
+      return Object.assign({}, task, { seasonId: record.seasonId, plotId: record.plotId, sourceLabel, dateLabel, isToday: date === t });
     });
     // 农历卷首：大农历日 + 节气倒计时/物候 + 农谚
     const lm = startupTrace.measure('home.lunar', () => LM.info(t));
@@ -83,9 +90,14 @@ Page({
       .concat(store.db().logs.filter(record => !record.deletedAt).map(record => ({ kind: 'log', key: 'log_' + record.id, id: record.id, date: record.date, title: record.text || (record.ops || []).join('、') || '农事记录', amount: '', updatedAt: record.updatedAt || record.createdAt || 0 })))
       .sort((first, second) => String(second.date).localeCompare(String(first.date)) || second.updatedAt - first.updatedAt).slice(0, 5)
       .map(record => Object.assign(record, { saveState: store.business.recordState(record.kind === 'cost' ? 'costs' : 'logs', record.id) })));
+    const hasPlots = store.plots.all().length > 0;
+    const briefing = homeInsight.build({
+      guest: !auth.isAuthenticated(), sample, hasPlots, seasons: growing, plots: store.plots.all(), stages: v.stages, tasks: homeTasks, today: t,
+      forecastOf: plotId => advisor.forecastOf(plotId, store.plots.get(plotId)), observedOf: (plotId, date) => store.weather.get(plotId, date)
+    });
     startupTrace.mark('home.data_ready');
     this.setData({
-      todayText: U.cnDate(t), week: U.weekday(t), hasPlots: store.plots.all().length > 0, growing: growing.length,
+      todayText: U.cnDate(t), week: U.weekday(t), hasPlots, growing: growing.length,
       online: getApp().globalData.online, wxLine, month: ms.totalText,
       nick, lm,
       guest: !auth.isAuthenticated(),
@@ -93,10 +105,15 @@ Page({
       subAsk: submsg.shouldShowBanner(store.plots.all().length > 0, t),
       weekShow: v.week.slice(0, this.data.showWeek ? 99 : 3), weekRest: Math.max(0, v.week.length - 3),
       nextText: v.nextTask ? v.nextTask.plot + ' ' + v.nextTask.title : '',
-      nextDue: v.nextTask ? v.nextTask.due : ''
+      nextDue: v.nextTask ? v.nextTask.due : '',
+      homeInsight: briefing
     }, () => { startupTrace.mark('home.setData_callback'); this.maybeStartTutorial(); });
     renderTiming.end();
-    wx.setTabBarBadge && (v.count ? wx.setTabBarBadge({ index: 0, text: String(v.count) }) : wx.removeTabBarBadge({ index: 0 }));
+    const tabBadge = v.count ? String(v.count) : '';
+    if (this._tabBadge !== tabBadge) {
+      this._tabBadge = tabBadge;
+      if (wx.setTabBarBadge) tabBadge ? wx.setTabBarBadge({ index: 0, text: tabBadge }) : wx.removeTabBarBadge({ index: 0 });
+    }
   },
 
   toggleLater() { this.setData({ showLater: !this.data.showLater }); },
@@ -126,6 +143,33 @@ Page({
   },
   addCost() { this.pickSeason(id => wx.navigateTo({ url: '/pages/cost-edit/cost-edit?seasonId=' + id })); },
   addLog() { this.pickSeason(id => wx.navigateTo({ url: '/pages/log-edit/log-edit?seasonId=' + id })); },
+  homeCapability(e) {
+    const intent = e.currentTarget.dataset.intent;
+    if (intent === 'plots') return wx.switchTab({ url: '/pages/plots/plots' });
+    if (intent === 'cost') return wx.switchTab({ url: '/pages/ledger/ledger' });
+    if (!['advisor', 'log'].includes(intent)) return;
+    if (!auth.isAuthenticated()) return auth.requestLogin('pages/index/index');
+    const panel = this.selectComponent('#home-advisor');
+    if (panel) panel.openHomeIntent(intent);
+  },
+  toggleHomeInsight() { this.setData({ homeInsightEvidenceOpen: !this.data.homeInsightEvidenceOpen }); },
+  homeInsightFollow() {
+    const prompt = this.data.homeInsight && this.data.homeInsight.followUp;
+    if (!prompt) return;
+    if (!auth.isAuthenticated()) return auth.requestLogin('pages/index/index');
+    const panel = this.selectComponent('#home-advisor');
+    if (panel) panel.openHomeIntent('advisor', { prompt });
+  },
+  homeInsightPrimary() {
+    const briefing = this.data.homeInsight;
+    if (!briefing) return;
+    if (briefing.primaryKind === 'task' && briefing.taskId) return wx.navigateTo({ url: '/pages/task/task?id=' + encodeURIComponent(briefing.taskId) });
+    if (briefing.primaryKind === 'addPlot') return this.addPlot();
+    if (briefing.primaryKind === 'newSeason') return this.newSeason();
+    if (briefing.primaryKind === 'start') return this.startMine();
+    return this.homeInsightFollow();
+  },
+  onHomeKeyboard(e) { this.setData({ homeKeyboard: e.detail.height || 0 }); },
   talk() {
     const context = Object.assign({}, this.data.advisorContext, { returnState: { scrollTop: this._homeScrollTop || 0 } });
     wx.navigateTo({

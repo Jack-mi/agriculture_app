@@ -1,5 +1,5 @@
-<view class="advisor-shell {{embedded ? 'embedded' : 'standalone'}} {{expanded ? 'expanded' : ''}}" style="{{!embedded && keyboardHeight ? 'padding-bottom:' + keyboardHeight + 'px' : ''}}">
-  <view class="scope-selector" bindtap="chooseScope">
+<view class="advisor-shell {{embedded ? 'embedded' : 'standalone'}} {{expanded ? 'expanded' : ''}} {{msgs.length <= 1 ? 'fresh' : ''}}" style="{{!embedded && keyboardHeight ? 'padding-bottom:' + keyboardHeight + 'px' : ''}}">
+  <view wx:if="{{!conversationScope}}" class="scope-selector" bindtap="chooseScope">
     <image wx:if="{{head && head.icon}}" class="scope-icon" src="{{head.icon}}" mode="aspectFit" />
     <view wx:else class="scope-icon scope-globe">田</view>
     <text class="scope-title">{{head ? head.title : (contextLabel || '全部地块和账本')}}</text>
@@ -17,7 +17,7 @@
               <text>思考中<text class="dot">.</text><text class="dot d2">.</text><text class="dot d3">.</text></text>
               <text class="reason-act">{{item.thinkOpen ? '收起' : '展开'}}</text>
             </view>
-            <view wx:if="{{item.liveSteps}}" class="steps live">
+            <view wx:if="{{item.thinkOpen && item.liveSteps}}" class="steps live">
               <view wx:for="{{item.liveSteps}}" wx:for-item="s" wx:for-index="si" wx:key="index" class="step {{si === item.liveSteps.length - 1 ? 'now' : ''}}">
                 <text class="sdot {{s.expert ? '' : 'sub'}} {{s.folded ? 'fold' : ''}}"></text>
                 <text>{{s.text}}</text><text wx:if="{{s.n > 1}}" class="sn">（{{s.n}} 次）</text>
@@ -26,6 +26,7 @@
             <view wx:if="{{item.thinkOpen}}" class="reason-bd">参谋已经想了 {{item.thinkSec || 0}} 秒{{item.liveSteps ? '，上面是干到哪一步的实况' : '。你的账本、地块、天气都要挨个翻'}}，一轮一般要十几秒到一分钟，问得越杂越久。</view>
           </block>
           <block wx:else>
+          <text wx:if="{{item.scopeLabel}}" class="muted">{{item.scopeLabel}} · </text>
           <view wx:if="{{item.trace && item.trace.length}}" class="reason" catchtap="toggleSteps" data-id="{{item.id}}">
             <text>参谋干了这些</text><text class="reason-act">{{item.stepsOpen ? '收起' : '展开'}}</text>
           </view>
@@ -41,8 +42,8 @@
           <text wx:if="{{item.reasoning && item.reasonOpen}}" class="reason-bd" user-select>{{item.reasoning}}</text>
           <rich-text wx:if="{{item.nodes && item.nodes.length}}" nodes="{{item.nodes}}" />
           <text wx:elif="{{item.text}}">{{item.text}}</text>
-          <view wx:if="{{item.interaction && item.interaction.kind === 'clarify' && item.interaction.options}}" class="prompts">
-            <view wx:for="{{item.interaction.options}}" wx:for-item="p" wx:key="value" class="prompt" bindtap="tapInteraction" data-label="{{p.label}}" data-value="{{p.value}}">
+          <view wx:if="{{item.interaction && item.interaction.kind === 'clarify' && item.interaction.options && (!conversationScope || item.reqId === latestHomeRequest && !sending)}}" class="prompts">
+            <view wx:for="{{item.interaction.options}}" wx:for-item="p" wx:key="value" class="prompt" bindtap="tapInteraction" data-label="{{p.label}}" data-value="{{p.value}}" data-req="{{item.reqId}}">
               <text class="prompt-t">{{p.label}}</text><text class="prompt-a">›</text>
             </view>
           </view>
@@ -61,9 +62,13 @@
           <view wx:if="{{item.status === 'running'}}" class="record-retry" bindtap="queryResult" data-req="{{item.reqId}}">查询结果</view>
           <view wx:elif="{{item.status === 'retryable'}}" class="record-retry" bindtap="retryOriginal" data-req="{{item.reqId}}">重试原问题</view>
           <view wx:elif="{{item.status === 'needs_image'}}" class="record-retry" bindtap="photo">重新选择照片</view>
-          <view wx:if="{{item.prompts}}" class="prompts">
+          <view wx:if="{{conversationScope && item.reqId === latestHomeRequest && item.status === 'succeeded' && item.interaction.kind === 'answer' && !sending}}" class="prompts">
+            <view class="prompt" bindtap="startHomeTask" data-req="{{item.reqId}}">转为待办</view>
+            <view class="prompt" bindtap="openHomeWeather" data-req="{{item.reqId}}">查看天气</view>
+          </view>
+          <view wx:if="{{item.prompts && item.prompts.length && (!conversationScope || !item.reqId)}}" class="prompts">
             <view class="prompt-tip">接着问，点一个试试</view>
-            <view wx:for="{{item.prompts}}" wx:for-item="p" wx:key="*this" class="prompt" bindtap="tapPrompt" data-t="{{p}}">
+            <view wx:for="{{item.prompts}}" wx:for-item="p" wx:key="*this" class="prompt" bindtap="tapPrompt" data-t="{{p}}" data-req="{{item.reqId}}">
               <text class="prompt-t">{{p}}</text><text class="prompt-a">›</text>
             </view>
           </view>
@@ -83,7 +88,8 @@
             <view wx:if="{{c.warn}}" class="warn">{{c.warn}}</view>
             <view wx:if="{{c.state === 'open'}}" class="row act-b">
               <view class="btn ghost small-b draft-check-btn" bindtap="checkCard" data-id="{{c.id}}">核对</view>
-              <view class="btn ghost small-b draft-reject-btn" bindtap="reject" data-id="{{c.id}}">不采用</view>
+              <view wx:if="{{c.taskPreview}}" class="btn ghost small-b" bindtap="closeTaskPreview" data-id="{{c.id}}">取消</view>
+              <view wx:else class="btn ghost small-b draft-reject-btn" bindtap="reject" data-id="{{c.id}}">不采用</view>
               <view wx:if="{{c.editable}}" class="btn ghost small-b draft-edit-btn" bindtap="edit" data-id="{{c.id}}">修改</view>
               <view class="btn small-b pri draft-confirm-btn" bindtap="confirm" data-id="{{c.id}}">{{c.ok || '确认'}}</view>
             </view>
@@ -91,6 +97,7 @@
             <view wx:elif="{{c.state === 'confirming'}}" class="record-state">正在核对并保存…请勿重复确认</view>
             <view wx:elif="{{c.state === 'edit'}}" class="muted" style="font-size:24rpx;margin-top:8rpx">已打开编辑页</view>
             <view wx:elif="{{c.state === 'uncertain'}}" class="record-retry" bindtap="reconcileCard" data-id="{{c.id}}">结果待核对 · 点此核对</view>
+            <view wx:elif="{{c.taskPreview && c.state === 'closed'}}" class="record-retry" bindtap="reopenTaskPreview" data-id="{{c.id}}">草稿未执行 · 重新核对</view>
             <view wx:else class="muted" style="font-size:24rpx;margin-top:8rpx">已作废</view>
           </view>
           </block>
@@ -100,18 +107,25 @@
   </scroll-view>
 
   <view class="advisor-composer">
+    <scroll-view wx:if="{{!keyboardHeight && !sending && plotExamples.length}}" scroll-x class="home-suggestions" aria-label="地块示例问题">
+      <view wx:for="{{plotExamples}}" wx:key="*this" class="home-suggestion plot-example" bindtap="tapPrompt" role="button" data-t="{{item}}">{{item}} ›</view>
+    </scroll-view>
+    <scroll-view wx:if="{{conversationScope && !keyboardHeight && !sending && homeSuggestions.length}}" scroll-x class="home-suggestions" aria-label="接着问">
+      <view wx:for="{{homeSuggestions}}" wx:key="*this" class="home-suggestion" bindtap="tapPrompt" role="button" data-t="{{item}}" data-req="{{latestHomeRequest}}">{{item}} ›</view>
+    </scroll-view>
+    <view wx:if="{{conversationScope && homeManualKind && !sending}}" class="record-retry" bindtap="openManual" data-kind="{{homeManualKind}}">手动填写</view>
     <view wx:if="{{voiceReview}}" class="record-state">语音已转成文字，请核对或修改后点发送。</view>
     <view wx:if="{{sending}}" class="record-retry" bindtap="stopWaiting">停止等待（不取消云端处理）</view>
     <view class="composer-row">
-      <view class="ib" bindtap="photo"><image src="/assets/icons/cam_sub.svg" class="ii" /></view>
+      <view class="ib" bindtap="photo" role="button" aria-label="拍照或选一张照片"><image src="/assets/icons/cam_sub.svg" class="ii" /></view>
       <block wx:if="{{typing || !hasVoice}}">
-        <input class="tin" value="{{text}}" bindinput="onInput" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="问参谋，或记一笔…" placeholder-class="ph" />
+        <input class="tin" value="{{text}}" focus="{{homeFocus}}" bindinput="onInput" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="{{homePrompt || '问参谋，或记一笔…'}}" placeholder-class="ph" />
         <view class="btn send" bindtap="sendText">发送</view>
       </block>
       <view wx:else class="btn hold {{recording ? 'on' : ''}}" bindtouchstart="holdStart" bindtouchend="holdEnd" bindtouchcancel="holdEnd">
-        <image src="/assets/icons/mic_w.svg" class="ii" style="margin-right:8rpx" />{{recording ? '松开转文字' : '按住说话'}}
+        <image src="{{embedded ? '/assets/icons/mic_sub.svg' : '/assets/icons/mic_w.svg'}}" class="ii" style="margin-right:8rpx" />{{recording ? '松开转文字' : '按住说话'}}
       </view>
-      <view wx:if="{{hasVoice}}" class="ib type-toggle" bindtap="toggleType"><image src="{{typing ? '/assets/icons/mic_sub.svg' : '/assets/icons/kb_sub.svg'}}" class="ii" /></view>
+      <view wx:if="{{hasVoice}}" class="ib type-toggle" bindtap="toggleType" role="button" aria-label="{{typing ? '切换语音' : '切换文字'}}"><image src="{{typing ? '/assets/icons/mic_sub.svg' : '/assets/icons/kb_sub.svg'}}" class="ii" /></view>
     </view>
   </view>
 

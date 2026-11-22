@@ -20,6 +20,7 @@ async function harness() {
   const sandbox = { exports: {}, require: name => name === 'wx-server-sdk' ? { init() {}, database: () => db, getWXContext: () => ({ OPENID: 'owner' }) } : nativeRequire(name), console: { error() {} }, setTimeout, clearTimeout, Buffer, process };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8') + `
 exports.call=(name,args,context)=>sessionContext.run({openid:'owner',event:{context:context||{}},references:new Map(),metrics:{}},()=>impl('owner',name,args,[]));
+exports.callHome=async(name,args,home)=>sessionContext.run({openid:'owner',event:{context:home.context},frozenRange:home.range,references:new Map(),metrics:{}},async()=>{const drafts=[];return {result:await impl('owner',name,args,drafts),drafts};});
 exports.tools=()=>({all:TOOLS.map(tool=>tool.function.name),book:BOOK_TOOLS.map(tool=>tool.function.name),log:LOG_TOOLS.map(tool=>tool.function.name),agri:AGRI_TOOLS.map(tool=>tool.function.name)});
 exports.filtered=request=>expertTools({role:'bookkeeper',tools:[]},request).map(tool=>tool.function.name);
 exports.toolJSON=toolJSON;
@@ -39,6 +40,29 @@ test('read_record返回原记录版本且不能越出当前种植季范围', asy
   assert.equal(denied.error, 'scope_mismatch');
   const global = await sandbox.exports.call('read_record', { collection: 'costs', id: 'c2' }, {});
   assert.equal(global.record.id, 'c2');
+});
+
+test('home frozen scope actually constrains reads and draft tools', async () => {
+  const { db, sandbox } = await harness();
+  const { resolveHomeScope } = require('../../cloudfunctions/advisorAgent/home-scope');
+  await db.collection('plots').doc('fallow').set({ data: { _openid: 'owner', name: '休耕地' } });
+  await db.collection('plots').doc('p1').update({ data: { lat: 43.123456, lng: 118.123456, address: '私有精确地址', attachments: ['private-media'] } });
+  const single = await resolveHomeScope(db, 'owner', 'p1', {});
+  const all = await resolveHomeScope(db, 'owner', '看全部地块', {});
+  assert.deepEqual((await sandbox.exports.callHome('query_plots', {}, all)).result.records.map(item => item.plotId).sort(), ['fallow', 'p1', 'p2']);
+  assert.equal((await sandbox.exports.callHome('query_summary', {}, single)).result.expense, 100);
+  assert.equal((await sandbox.exports.callHome('query_accounts', {}, single)).result.error, 'scope_mismatch');
+  const originalPlot = (await sandbox.exports.callHome('read_record', { collection: 'plots', id: 'p1' }, single)).result;
+  assert.equal(originalPlot.record.located, true);
+  assert.doesNotMatch(JSON.stringify(originalPlot), /43\.123456|118\.123456|私有精确地址|private-media/);
+  assert.equal((await sandbox.exports.callHome('query_weather', { plotId: 'p2' }, single)).result.error, 'scope_mismatch');
+  assert.equal((await sandbox.exports.callHome('weather_forecast', {}, all)).result.error, 'plot_required');
+  const task = { seasonId: 's1', title: '巡田', date: '2026-11-22' };
+  assert.equal((await sandbox.exports.callHome('draft_task', task, all)).result.error, 'plot_required');
+  assert.equal((await sandbox.exports.callHome('draft_task', { ...task, seasonId: 's2' }, single)).result.error, 'scope_mismatch');
+  const drafted = await sandbox.exports.callHome('draft_task', task, single);
+  assert.equal(drafted.drafts[0].type, 'task.create');
+  assert.equal(db.dump('tasks').length, 0);
 });
 
 test('explicit billed acreage is not confused with the registered plot area', async () => {

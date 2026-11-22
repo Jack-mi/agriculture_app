@@ -68,6 +68,7 @@ function slimMessage(message, cards, timestamp) {
   if (message.toolNames) result.toolNames = message.toolNames;
   if (message.references) result.references = message.references;
   if (message.interaction) result.interaction = clone(message.interaction);
+  if (message.effectiveScope) result.effectiveScope = clone(message.effectiveScope);
   if (message.evidenceRefs) result.evidenceRefs = clone(message.evidenceRefs);
   if (Array.isArray(message.prompts)) result.prompts = message.prompts.map(value => String(value || '').slice(0, 40)).filter(Boolean).slice(0, 3);
   if (message.feedback) result.feedback = message.feedback;

@@ -1,0 +1,11 @@
+.plot-map-card { position: relative; margin-bottom: 18rpx; overflow: hidden; border-radius: 18rpx; background: #e6eee3; }
+.plot-map, .map-empty { width: 100%; height: 405rpx; }
+.map-empty { display: grid; place-items: center; color: var(--sub); }
+.map-controls { position: absolute; top: 12rpx; right: 12rpx; display: grid; gap: 8rpx; }
+.map-controls button, .map-actions button { margin: 0; }
+.map-actions { position: absolute; bottom: 12rpx; left: 0; right: 0; display: flex; justify-content: center; gap: 12rpx; }
+.sub-row { padding: 20rpx 0; border-bottom: 1rpx solid var(--line); }
+.plot-hours { white-space: nowrap; margin: 18rpx 0; }
+.hour-button { display: inline-block; margin: 0 10rpx 0 0; }
+.activity-actions { gap: 12rpx; margin-top: 18rpx; }
+.activity-actions button { margin: 0; }

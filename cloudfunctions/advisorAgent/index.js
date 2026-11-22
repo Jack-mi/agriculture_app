@@ -111,7 +111,7 @@ function getJSON(url) {
     }).on('error', reject);
   });
 }
-const okDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+const okDate = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d;
 const normAlloc = c => scope.allocations(c).filter(allocation => allocation.amount > 0);
 
 function queryObservation(value, collection, originals, source = 'cloud') {
@@ -153,19 +153,22 @@ async function implRaw(openid, name, args, drafts) {
   if (localSnapshot && localSnapshot.error && (['read_record', 'query_finance', 'query_costs', 'query_summary', 'query_debts'].includes(name) || ledgerDraft)) return localSnapshot;
   if (localSnapshot && localSnapshot.pending && ledgerDraft) return { error: 'LOCAL_PENDING_SYNC_REQUIRED', message: '当前范围有本机待上传账目，请先同步或在原本机表单继续修改，不能基于云端旧值起草' };
   const activeRange = sessionContext.getStore().frozenRange || (sessionContext.getStore().frozenRange = await scope.freeze(db, openid, context));
-  const scoped = !!(activeRange.filter.seasonId || activeRange.filter.plotId || Array.isArray(activeRange.filter.seasonIds));
+  const scoped = scope.restricted(activeRange);
+  if (context.homeConversation && !context.plotId && ['draft_task', 'draft_task_create', 'draft_log', 'draft_log_create', 'draft_log_cost', 'draft_cost', 'draft_cost_create', 'draft_grain_sale', 'draft_grainSale_create'].includes(name)) return { error: 'plot_required', message: '请让用户先明确地块，不要从全地块范围自动选。' };
+  if (context.homeConversation && ['draft_task', 'draft_task_create'].includes(name) && !context.seasons.some(season => season.seasonId === a.seasonId && season.status === 'growing')) return { error: 'scope_mismatch', message: '这块地没有对应的在种季，尚未生成待办草稿。' };
+  if (context.homeConversation && (['legacy_query_logs', 'query_accounts', 'query_stock_movements', 'query_recurring', 'query_recycle'].includes(name) || name === 'read_record' && a.collection === 'tags')) return { error: 'scope_mismatch', message: '该资料不按地块归属，请从对应业务页查看。' };
   if (scoped && (a.seasonId || Array.isArray(a.seasonIds) || a.plotId || Array.isArray(a.plotIds) || a.costId || a.logId || a.taskId)) {
     const ownedSeasons = await scope.readAll(db, 'seasons', openid);
     const deletedSeasonCommand = ['draft_season_purge', 'draft_season_restore'].includes(name);
     const allowed = ownedSeasons.filter(season => (deletedSeasonCommand || !season.deletedAt) && (!activeRange.filter.seasonId || (season.id || season._id) === activeRange.filter.seasonId) && (!activeRange.filter.plotId || season.plotId === activeRange.filter.plotId) && (!Array.isArray(activeRange.filter.seasonIds) || activeRange.filter.seasonIds.includes(season.id || season._id)));
     const ids = allowed.map(season => season.id || season._id);
-    const plotIds = new Set(allowed.map(season => season.plotId));
+    const plotIds = new Set(activeRange.filter.plotIds || allowed.map(season => season.plotId));
     if (activeRange.filter.plotId) plotIds.add(activeRange.filter.plotId);
     if (a.seasonId && !ids.includes(a.seasonId) || Array.isArray(a.seasonIds) && a.seasonIds.some(id => !ids.includes(id)) || a.plotId && !plotIds.has(a.plotId) || Array.isArray(a.plotIds) && a.plotIds.some(id => !plotIds.has(id))) return { error: 'scope_mismatch', scope: activeRange };
     for (const [field, collection] of [['costId', 'costs'], ['logId', 'logs'], ['taskId', 'tasks']]) {
       if (!a[field]) continue;
       const record = await db.collection(collection).doc(a[field]).get().then(result => result.data).catch(() => null);
-      if (!record || record._openid !== openid || record.deletedAt || (collection === 'costs' ? !scope.allocations(record).some(allocation => ids.includes(allocation.seasonId)) : !ids.includes(record.seasonId))) return { error: 'scope_mismatch', scope: activeRange };
+      if (!record || record._openid !== openid || record.deletedAt || (collection === 'costs' ? !scope.allocations(record).some(allocation => scope.shareMatches(allocation, activeRange, ownedSeasons)) : !ids.includes(record.seasonId))) return { error: 'scope_mismatch', scope: activeRange };
     }
   }
   if (Array.isArray(a.plotIds)) {
@@ -177,6 +180,7 @@ async function implRaw(openid, name, args, drafts) {
   const canonicalCommand = name.startsWith('draft_') && name.slice(6).replace(/_/g, '.');
   const legacyShape = ['draft_plot_update', 'draft_season_update', 'draft_log_update'].includes(name) && !a.patch || name === 'draft_debt_settle' && !a.payment;
   if (canonicalCommand && require('./business-domain').AI_COMMAND_SCHEMAS[canonicalCommand] && !legacyShape) {
+    if (context.homeConversation && canonicalCommand === 'plot.update' && !activeRange.filter.plotIds?.includes(a.id)) return { error: 'scope_mismatch' };
     if (!require('./business-domain').schemaMatches(a, { type: 'object', properties: require('./business-domain').AI_COMMAND_SCHEMAS[canonicalCommand], required: require('./business-domain').AI_COMMAND_REQUIRED[canonicalCommand], additionalProperties: false })) return { error: 'tool_schema_mismatch' };
     const snapshot = { weather: {} };
     await Promise.all(domain.COLLECTIONS.map(async collection => {
@@ -210,21 +214,26 @@ async function implRaw(openid, name, args, drafts) {
     const record = snapshotRecord ? localSnapshot.records.find(item => item.id === a.id) : a.collection === 'tags' ? await tagsDoc(openid) : (await scope.readAll(db, a.collection, openid)).find(item => (item.id || item._id) === a.id);
     if (snapshotRecord && !record) return { error: 'RECORD_NOT_IN_SNAPSHOT', source: localSnapshot.pending ? 'local_pending_upload' : 'local_snapshot', complete: false, message: '该原账不在发送时的本机范围快照中，未回退云端旧账' };
     if (!record) return { error: 'RECORD_NOT_FOUND' };
+    if (context.homeConversation && record.deletedAt) return { error: 'RECORD_NOT_FOUND' };
     if (a.collection !== 'tags' && scoped) {
       const seasons = snapshotRecord ? localSnapshot.seasons : await scope.readAll(db, 'seasons', openid);
       const allowedSeasons = seasons.filter(season => scope.seasonMatches(season, activeRange));
       const seasonIds = new Set(allowedSeasons.map(season => season.id || season._id));
-      const plotIds = new Set(allowedSeasons.map(season => season.plotId));
+      const plotIds = new Set(activeRange.filter.plotIds || allowedSeasons.map(season => season.plotId));
       if (activeRange.filter.plotId) plotIds.add(activeRange.filter.plotId);
       const allowed = a.collection === 'plots' ? plotIds.has(record.id || record._id)
         : a.collection === 'seasons' ? seasonIds.has(record.id || record._id)
-        : a.collection === 'costs' ? scope.allocations(record).some(item => seasonIds.has(item.seasonId))
+        : a.collection === 'costs' ? scope.allocations(record).some(item => scope.shareMatches(item, activeRange, seasons))
         : ['logs', 'tasks'].includes(a.collection) ? seasonIds.has(record.seasonId)
         : !record.seasonId && !record.plotId || record.seasonId && seasonIds.has(record.seasonId) || !record.seasonId && record.plotId && plotIds.has(record.plotId);
       if (!allowed) return { error: 'scope_mismatch', scope: activeRange };
+      if (context.homeConversation && a.collection === 'costs' && (scope.allocations(record).some(item => !scope.shareMatches(item, activeRange, seasons)) || Math.round(scope.amount(record, activeRange, seasons) * 100) !== scope.totalCents(record))) return { error: 'scope_mismatch', scope: activeRange, message: '这笔账还有不在当前范围内的分摊，请查询当前范围的归属金额。' };
     }
-    const result = Object.assign({}, record, { id: record.id || record._id });
+    const result = context.homeConversation && a.collection === 'plots'
+      ? { id: a.id, name: record.name, area: record.area, located: record.lat !== undefined && record.lat !== null && record.lat !== '' && record.lng !== undefined && record.lng !== null && record.lng !== '', updatedAt: record.updatedAt }
+      : Object.assign({}, record, { id: record.id || record._id });
     delete result._openid;
+    if (context.homeConversation) delete result.attachments;
     const version = snapshotRecord && /^[a-f0-9]{16}$/.test(record.businessVersion || '') ? record.businessVersion : domain.version(record);
     return { scope: activeRange, source: snapshotRecord ? localSnapshot.pending ? 'local_pending_upload' : 'local_snapshot' : 'cloud', capturedAt: snapshotRecord ? localSnapshot.capturedAt : Date.now(), complete: true, truncated: false, warnings: record.deletedAt ? ['deleted'] : [], record: result, version, sourceRefs: [{ collection: a.collection, id: a.id, version }], observedVersions: [{ collection: a.collection, id: a.id, version }] };
   }
@@ -260,7 +269,7 @@ async function implRaw(openid, name, args, drafts) {
     return queryObservation({ scope: queryRange, source, totalCount: selected.length, shownCount: Math.min(selected.length, 8), truncated: selected.length > 8, summary: scope.summary(selected, queryRange, seasons, catName), records: selected.slice(0, 8).map(cost => {
       const total = scope.allocations(cost).reduce((sum, item) => sum + Math.round(+item.amount * 100), 0) / 100;
       const amount = scope.amount(cost, queryRange, seasons);
-      return { id: cost.id || cost._id, dir: dirOf(cost), catName: catName(cost), sub: cost.sub || '', date: cost.date, total: scope.totalCents(cost) / 100, amount, allocations: scope.allocations(cost), note: cost.note || '', account: cost.account || '', debt: cost.debt || null, settlement: cost.settlement || null, remain: cost.settlement && cost.settlement.state === 'unknown' ? null : scope.scopedRemaining(cost, queryRange, seasons) / 100, source };
+      return { id: cost.id || cost._id, dir: dirOf(cost), catName: catName(cost), sub: cost.sub || '', date: cost.date, amount, ...(context.homeConversation ? {} : { total: scope.totalCents(cost) / 100, allocations: scope.allocations(cost), note: cost.note || '', account: cost.account || '', debt: cost.debt || null, settlement: cost.settlement || null }), remain: cost.settlement && cost.settlement.state === 'unknown' ? null : scope.scopedRemaining(cost, queryRange, seasons) / 100, source };
     }) }, 'costs', selected.slice(0, 8), source);
   }
   if (name === 'query_plots') {
@@ -270,10 +279,10 @@ async function implRaw(openid, name, args, drafts) {
     ]);
     const growing = {};
     seasons.data.forEach(s => { growing[s.plotId] = s._id; });
-    const allowedPlots = new Set((await scope.readAll(db, 'seasons', openid)).filter(season => scope.seasonMatches(season, activeRange)).map(season => season.plotId));
+    const allowedPlots = new Set(activeRange.filter.plotIds || (await scope.readAll(db, 'seasons', openid)).filter(season => scope.seasonMatches(season, activeRange)).map(season => season.plotId));
     const selected = plots.data.filter(plot => !plot.deletedAt && (!scoped || allowedPlots.has(plot.id || plot._id) || activeRange.filter.plotId === (plot.id || plot._id)));
     return queryObservation(selected.map(p => ({
-      plotId: p._id, name: p.name, area: p.area, address: p.address || '',
+      plotId: p._id, name: p.name, area: p.area, ...(context.homeConversation ? {} : { address: p.address || '' }),
       located: p.lat !== undefined && p.lat !== '' && p.lat !== null,
       growingSeasonId: growing[p._id] || ''
     })), 'plots', selected);
@@ -319,7 +328,7 @@ async function implRaw(openid, name, args, drafts) {
   }
   if (name === 'query_tasks') {
     const r = { data: (await scope.readAll(db, 'tasks', openid)).filter(task => !a.status || task.status === a.status).sort((left, right) => (left.dueStart || '').localeCompare(right.dueStart || '')) };
-    const selected = r.data.filter(task => !task.deletedAt && (!activeRange.filter.seasonId || task.seasonId === activeRange.filter.seasonId) && (!activeRange.filter.plotId || task.plotId === activeRange.filter.plotId) && (!Array.isArray(activeRange.filter.seasonIds) || activeRange.filter.seasonIds.includes(task.seasonId)));
+    const selected = r.data.filter(task => !task.deletedAt && (!a.seasonId || task.seasonId === a.seasonId) && (!activeRange.filter.seasonId || task.seasonId === activeRange.filter.seasonId) && (!activeRange.filter.plotId || task.plotId === activeRange.filter.plotId || context.homeConversation && !task.plotId) && (!Array.isArray(activeRange.filter.seasonIds) || activeRange.filter.seasonIds.includes(task.seasonId)));
     return queryObservation(selected.map(t => ({ taskId: t._id, seasonId: t.seasonId, title: t.title, dueStart: t.dueStart, dueEnd: t.dueEnd, status: t.status, why: t.why || [] })), 'tasks', selected);
   }
   if (name === 'query_recycle') {
@@ -412,7 +421,7 @@ async function implRaw(openid, name, args, drafts) {
   if (name === 'query_stock') {
     const [tags, seasons, costs] = await Promise.all([tagsDoc(openid), scope.readAll(db, 'seasons', openid), scope.readAll(db, 'costs', openid)]);
     const r2 = n => Math.round(n * 100) / 100;
-    const result = queryObservation((Array.isArray(tags.stock) ? tags.stock : []).map(x => ({
+    const result = queryObservation((!context.homeConversation && Array.isArray(tags.stock) ? tags.stock : []).map(x => ({
       itemId: x.id || domain.fingerprint({ name: x.name, unit: x.unit }), name: x.name, unit: x.unit || '件', onHand: +x.onHand || 0,
       warnAt: +x.warnAt || 0, low: (+x.warnAt || 0) > 0 && (+x.onHand || 0) < +x.warnAt,
       lastPrice: x.lastPrice === undefined ? null : +x.lastPrice, value: x.costCents === null ? null : x.costCents !== undefined ? x.costCents / 100 : x.lastPrice === undefined ? null : r2((+x.onHand || 0) * (+x.lastPrice || 0)), valuationQuality: x.valuationQuality || 'legacy_partial'
@@ -464,6 +473,7 @@ async function implRaw(openid, name, args, drafts) {
       a.start = !a.start || a.start < season.sowDate ? season.sowDate : a.start;
       if (season.harvestDate && (!a.end || a.end > season.harvestDate)) a.end = season.harvestDate;
     }
+    if (!a.plotId) return { error: 'plot_required', message: '请先指定地块，再查该地块天气。' };
     const where = { _openid: openid, plotId: a.plotId };
     if (a.start) where.date = _.gte(a.start);
     if (a.end) where.date = a.start ? _.and(_.gte(a.start), _.lte(a.end)) : _.lte(a.end);
@@ -482,8 +492,10 @@ async function implRaw(openid, name, args, drafts) {
     return queryObservation(rows.map(w => ({ date: w.date, t: w.t === undefined ? null : w.t, p: w.p === undefined ? null : w.p, wind: w.wind === undefined ? null : w.wind, source: w.src || 'unknown', observedAt: w.updatedAt || null, manualOverlay: w.manualOverlay || null })), 'weather', rows);
   }
   if (name === 'weather_forecast') {
+    if (!a.plotId && activeRange.filter.plotId) a.plotId = activeRange.filter.plotId;
+    if (!a.plotId) return { error: 'plot_required', message: '请先指定地块，再查该地块天气预报。' };
     const plot = await db.collection('plots').where({ _openid: openid, _id: a.plotId }).limit(1).get().then(r => r.data[0]).catch(() => null);
-    if (!plot || plot.lat === undefined || plot.lat === '') return { error: '地块没有定位，查不了预报' };
+    if (!plot || plot.deletedAt || plot.lat === undefined || plot.lat === null || plot.lat === '' || plot.lng === undefined || plot.lng === null || plot.lng === '') return { error: '地块没有定位，查不了预报' };
     const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + plot.lat + '&longitude=' + plot.lng +
       '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&timezone=Asia%2FShanghai&wind_speed_unit=ms&forecast_days=10';
     const j = await getJSON(url);
@@ -515,7 +527,7 @@ async function implRaw(openid, name, args, drafts) {
   if (name === 'memory_search') {
     const [memories, seasons] = await Promise.all([scope.readAll(db, 'memory', openid), scope.readAll(db, 'seasons', openid)]);
     const allowedSeasons = new Set(seasons.filter(season => scope.seasonMatches(season, activeRange)).map(season => season.id || season._id));
-    const allowedPlots = new Set(seasons.filter(season => allowedSeasons.has(season.id || season._id)).map(season => season.plotId));
+    const allowedPlots = new Set(activeRange.filter.plotIds || seasons.filter(season => allowedSeasons.has(season.id || season._id)).map(season => season.plotId));
     if (activeRange.filter.plotId) allowedPlots.add(activeRange.filter.plotId);
     const selected = memories.filter(memory => !memory.deletedAt && (!scoped || !memory.seasonId && !memory.plotId || memory.seasonId && allowedSeasons.has(memory.seasonId) || !memory.seasonId && memory.plotId && allowedPlots.has(memory.plotId)));
     return queryObservation(selected.map(memory => ({ id: memory.id || memory._id, text: memory.userText || memory.text, kind: memory.kind || '', sourceMessageId: memory.sourceMessageId || '', source: memory.source || 'legacy_user', plotId: memory.plotId || '', seasonId: memory.seasonId || '' })), 'memory', selected);
@@ -564,6 +576,7 @@ async function implRaw(openid, name, args, drafts) {
   if (name === 'draft_log') {
     const ids = Array.isArray(a.seasonIds) && a.seasonIds.length ? a.seasonIds : (a.seasonId ? [a.seasonId] : []);
     if (!ids.length || !okDate(a.date)) return { error: '缺 seasonIds/date' };
+    if (context.homeConversation && a.date > todayOf(context)) return { error: '农事日期不能晚于今天；未来计划应另起待办。' };
     drafts.push({
       type: 'log.create',
       log: {
@@ -579,6 +592,7 @@ async function implRaw(openid, name, args, drafts) {
   }
   if (name === 'draft_log_cost') {
     if (!a.seasonId || !okDate(a.date) || !Array.isArray(a.ops) || !a.ops.length || !(a.amount > 0)) return { error: '缺明确地块日期作业和费用' };
+    if (context.homeConversation && a.date > todayOf(context)) return { error: '农事日期不能晚于今天；未来计划应另起待办。' };
     drafts.push({ type: 'log.create', log: { seasonIds: [a.seasonId], date: a.date, ops: a.ops, text: a.text || '', phase: a.phase || 'inSeason', stockChoice: 'recordOnly', materials: [] }, cost: { seasonIds: [a.seasonId], date: a.date, dir: 'out', cat: a.cat, sub: a.sub || '', money: { mode: 'fixed', amount: a.amount }, settlement: a.settlement, note: a.note || '', account: a.account || '' } });
     return { drafted: true, group: '农事和费用', requiresConfirmation: true };
   }
@@ -1135,8 +1149,9 @@ async function runLegacyAgent(event, openid, cfg) {
   (Array.isArray(event.history) ? event.history : []).slice(-12).forEach(h => {
     if (h && h.content && (h.role === 'user' || h.role === 'assistant')) messages.push({ role: h.role, content: String(h.content).slice(0, 800) });
   });
+  const mime = event.image?.startsWith('iVBOR') ? 'png' : event.image?.startsWith('UklGR') ? 'webp' : 'jpeg';
   const userContent = event.image
-    ? [{ type: 'text', text: message || '看看这张照片，地里是什么情况？' }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + event.image } }]
+    ? [{ type: 'text', text: message || '看看这张照片，地里是什么情况？' }, { type: 'image_url', image_url: { url: 'data:image/' + mime + ';base64,' + event.image } }]
     : message;
   messages.push({ role: 'user', content: userContent });
 
@@ -1287,11 +1302,12 @@ async function runAgent(event, openid, cfg) {
   }
   const message = String(event.message || '').trim();
   if (!message && !event.image) return finalizeAgentResult({ ok: false, reason: 'badargs' }, 'invalid');
+  if (event.context?.homeConversation && event.context.localPending) return finalizeAgentResult({ ok: true, reply: '本机有资料还没同步。请先同步再问参谋，或直接在地块、农事和账本里查看本机记录。', actions: [], interaction: { kind: 'error' } }, 'deterministic');
   event = Object.assign({}, event, { context: Object.assign({}, event.context || {}, { pendingInteraction: event.pendingInteraction || null }) });
   const readOnlyHarness = masHarness.eligible(event, 'orchestrator');
   const directRoute = taskFlow.route(event);
   // A season-scoped ledger query is still one domain; do not turn it into MAS just because it names a season.
-  const route = readOnlyHarness && directRoute !== 'bookkeeper' || !readOnlyHarness && masHarness.shouldOrchestrate(event) ? 'orchestrator' : directRoute;
+  const route = event.image || (readOnlyHarness && directRoute !== 'bookkeeper' || !readOnlyHarness && masHarness.shouldOrchestrate(event)) ? 'orchestrator' : directRoute;
   const toolTrace = [];
   const diagnostics = [];
   const reqId = String(event.reqId || '');
@@ -1346,36 +1362,51 @@ async function main(event) {
   event = event || {};
   const openid = (cloud.getWXContext() || {}).OPENID || '';
   if (!openid) return { ok: false, reason: 'noauth' };
+  if (event.images !== undefined || event.image !== undefined && (typeof event.image !== 'string' || !event.image.length || event.image.length > 7 * 1024 * 1024 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(event.image))) return { ok: false, reason: 'badargs' };
   let admission;
   let cfg;
+  let home;
   try {
     if (event.pendingInteraction) event.pendingInteraction = taskFlow.interaction(event.pendingInteraction) || undefined;
+    if (event.context?.homeConversation === true) home = await require('./home-scope').resolveHomeScope(db, openid, event.message, event.context, event.pendingInteraction);
     cfg = await cfgDoc(openid);
     if (cfg) cfg = Object.assign({}, cfg, { deadlineAt: deadlineAt - 5000 });
-    admission = await records.begin(openid, event, cfg && [cfg.apiKey], event.executionGeneration);
+    admission = await records.begin(openid, event, cfg && [cfg.apiKey], home);
   }
   catch (error) { return { ok: false, reason: error.code || 'storage', diagnostic: logError('ai.admit', error, event.reqId) }; }
   if (!admission.ok) return admission;
   if (!admission.started) return admission.result || { ok: false, reqId: admission.reqId, reason: admission.status, status: admission.status };
   event = Object.assign({}, event, { reqId: admission.reqId, executionGeneration: admission.record.executionGeneration || 1 });
+  if (home) {
+    const pending = event.pendingInteraction;
+    const scopeChanged = home.changed || event.context.scopeDigest !== admission.record.scopeDigest;
+    const nextPending = scopeChanged && pending?.draft && !taskFlow.cancelsPending(String(event.message || '').trim()) ? ['season', 'plot', 'kind'].includes(pending.slot) ? { ...pending, draft: { ...pending.draft, seasonId: undefined }, selectedOption: undefined } : pending.intent === 'task_create' ? { kind: 'clarify', intent: pending.intent } : undefined : pending;
+    event = { ...event, context: home.context, history: scopeChanged ? [] : (Array.isArray(event.history) ? event.history.filter(item => item && ['user', 'assistant'].includes(item.role) && typeof item.content === 'string').slice(-12).map(item => ({ role: item.role, content: item.content.slice(0, 8000).replace(/data:[^;]+;base64,[A-Za-z0-9+/=]+/g, '[image omitted]') })) : []), pendingInteraction: nextPending?.slot === 'plot' && nextPending.intent ? { ...nextPending, slot: undefined } : nextPending };
+  }
   sessionContext.getStore().frozenRange = admission.record.scopeRange;
+  sessionContext.getStore().event = event;
   let result;
   const runStarted = Date.now();
   try {
     try { await records.progress(openid, admission.reqId, cfg && cfg.model || 'deepseek-flash', [], event.executionGeneration); }
     catch (error) { logError('ai.progress', error, admission.reqId); }
-    result = await runAgent(event, openid, cfg);
+    result = admission.record.homeClarification
+      ? { ok: true, reply: event.pendingInteraction?.intent === 'task_create' ? '这条待办安排在哪块地？请选一块地，或输入完整地块名。' : '你想看哪一块地？请选择地块，或说“看全部地块”。', actions: [], interaction: { kind: 'clarify', slot: 'plot', intent: event.pendingInteraction?.intent, draft: event.pendingInteraction?.draft, options: home.options } }
+      : home?.scopeOnly && !event.image
+        ? { ok: true, reply: home.effectiveScope.plotId ? '接下来只看「' + home.effectiveScope.label + '」。你想查什么？' : '已切回全部地块。你想查什么？', actions: [], route: 'deterministic', interaction: { kind: 'answer' } }
+        : await runAgent(event, openid, cfg);
   } catch (error) { result = { ok: false, reason: /timeout/i.test(error.message || '') ? 'timeout' : 'model', diagnostic: logError('ai.model', error, admission.reqId) }; }
-  result.suggestions = await require('./suggestions').generate(event, result, cfg, callDS);
+  result.suggestions = home && (!result.ok || result.interaction && result.interaction.kind !== 'answer') ? [] : await require('./suggestions').generate(event, result, home?.scopeOnly && !event.image ? null : cfg, callDS);
   result.stageDurations = Object.assign({}, result.stageDurations || {}, { admitMs: runStarted - admitStarted, runMs: Date.now() - runStarted });
   result.references = Array.from((sessionContext.getStore().references || new Map()).values()).slice(0, 30);
-  try { return await records.finish(openid, admission.reqId, result, result.route === 'deterministic' ? 'deterministic' : cfg && (cfg.actualModel || cfg.model) || 'deepseek-flash', cfg && [cfg.apiKey]); }
+  try { return await records.finish(openid, admission.reqId, result, result.route === 'deterministic' ? 'deterministic' : cfg && (cfg.actualModel || cfg.model) || 'deepseek-flash', cfg && [cfg.apiKey], event.executionGeneration); }
   catch (error) { return { ok: false, reqId: admission.reqId, reason: error.code || 'storage', status: 'running', diagnostic: logError('ai.finish', error, admission.reqId) }; }
 }
 exports.main = async event => {
   const openid = (cloud.getWXContext() || {}).OPENID;
   try {
     await auth.verify(db, openid, event);
+    if (event.action === 'capabilities') return { ok: true, homeScopeVersion: 1 };
     const result = await sessionContext.run({ openid, event, references: new Map(), metrics: { modelCalls: 0, modelMs: 0, toolCalls: 0, toolMs: 0 } }, () => main(event));
     await auth.verify(db, openid, event);
     return result;

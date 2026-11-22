@@ -1,5 +1,5 @@
 <!-- 顶部概览 -->
-<view class="top">
+<view wx:if="{{!singleMode}}" class="top">
   <view class="row">
     <view class="crop {{brief.cropCls}}"><image class="crop-img" src="{{brief.cropIcon}}" mode="aspectFit" /></view>
     <view class="flex1" style="margin-left:24rpx">
@@ -35,13 +35,13 @@
 </view>
 
 <!-- Tab -->
-<view class="tabs">
+<view wx:if="{{!singleMode}}" class="tabs">
   <view class="tab {{tab === 'advisor' ? 'on' : ''}}" bindtap="setTab" data-t="advisor">概览</view>
   <view class="tab {{tab === 'log' ? 'on' : ''}}" bindtap="setTab" data-t="log">农事</view>
   <view class="tab {{tab === 'cost' ? 'on' : ''}}" bindtap="setTab" data-t="cost">账本</view>
   <view class="tab {{tab === 'wx' ? 'on' : ''}}" bindtap="setTab" data-t="wx">天气</view>
 </view>
-<view class="season-info-entry" bindtap="setTab" data-t="info">季信息 · 播种 {{seasonInfo.sow}} · {{seasonInfo.seed}} ›</view>
+<view wx:if="{{!singleMode}}" class="season-info-entry" bindtap="setTab" data-t="info">季信息 · 播种 {{seasonInfo.sow}} · {{seasonInfo.seed}} ›</view>
 
 <view class="wrap" style="padding-top:24rpx">
 
@@ -297,7 +297,7 @@
         <view class="wx-field-sources">{{item.sources}}</view>
       </view>
     </view>
-    <view class="muted" style="font-size:24rpx;text-align:center;margin-top:12rpx">数据来源：Open-Meteo 开源天气</view>
+    <view class="muted" style="font-size:24rpx;text-align:center;margin-top:12rpx">天气每日自动更新</view>
   </block>
 
   <!-- ===== 信息 ===== -->

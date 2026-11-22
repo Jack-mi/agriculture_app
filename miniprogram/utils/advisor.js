@@ -13,21 +13,27 @@ const FC_KEY = 'guyuji_fc_';
 const LEVEL = { now: 0, week: 1, later: 2, soft: 3 };
 
 // ---------- 预报 ----------
-function forecastOf(plotId) {
+function forecastOf(plotId, plot) {
   const c = wx.getStorageSync(FC_KEY + plotId);
+  if (plot) {
+    const coordinate = value => value === undefined || value === null || value === '' ? '' : Number(value);
+    const matches = c && c.plotId === plot.id && c.owner === (wx.getStorageSync('guyuji_openid') || '') && coordinate(c.lat) === coordinate(plot.lat) && coordinate(c.lng) === coordinate(plot.lng);
+    if (!matches) return [];
+  }
   return c && c.days ? c.days : [];
 }
 function fetchForecast(plot, force) {
   const snapshot = auth.requireSession();
   if (!plot || plot.lat === '' || plot.lat === undefined || plot.lat === null) return Promise.resolve([]);
   const c = wx.getStorageSync(FC_KEY + plot.id);
-  if (!force && c && c.date === U.today() && c.days && c.days.length) return Promise.resolve(c.days);
+  const validDays = forecastOf(plot.id, plot);
+  if (!force && c && c.date === U.today() && validDays.length) return Promise.resolve(validDays);
   if (!wx.cloud || !wx.cloud.callFunction) return Promise.resolve(c ? c.days || [] : []);
   return wx.cloud.callFunction({ name: 'weatherForecast', data: { lat: plot.lat, lng: plot.lng } })
     .then(r => {
       auth.check(snapshot);
       const days = (r.result && r.result.days) || [];
-      if (days.length) wx.setStorageSync(FC_KEY + plot.id, { date: U.today(), days });
+      if (days.length) wx.setStorageSync(FC_KEY + plot.id, { date: U.today(), days, plotId: plot.id, owner: wx.getStorageSync('guyuji_openid') || '', lat: plot.lat, lng: plot.lng });
       return days;
     })
     .catch(() => { auth.check(snapshot); return c ? c.days || [] : []; });

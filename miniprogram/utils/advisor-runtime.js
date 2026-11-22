@@ -26,8 +26,9 @@ const definition = {
   onLoad(q) {
     this._sessionGeneration = (this._sessionGeneration || 0) + 1;
     this.ctx = entry.normalizeContext(q);
+    this._activeReqId = '';
     if (!this._scopeOrigin) this._scopeOrigin = this.ctx;
-    this.setData({ contextLabel: entry.contextLabel(this.ctx), scopeOpen: false, scopeOptions: [] });
+    this.setData({ contextLabel: entry.contextLabel(this.ctx), conversationScope: this.ctx.homeConversation === true, scopeOpen: false, scopeOptions: [] });
     this._closed = false;
     this._account = wx.getStorageSync('guyuji_openid') || '';
     this._authGeneration = auth.state().generation;
@@ -59,6 +60,7 @@ const definition = {
     if (local && local.msgs && local.msgs.length) this.applyPack(local);
     else this.setHello(rc);
     this.setData({ head, chips: chat.chipsFor(this.ctx), contextLabel: entry.contextLabel(this.ctx) });
+    if (this.ctx.sourcePage === 'plot-detail') this.setData({ plotExamples: chat.chipsFor(this.ctx) });
     try { const text = chatlog.loadDraft(this.ctx); this.setData({ text, typing: this.data.typing || !!text }); }
     catch (error) { this.setData({ syncError: '输入读取失败，请勿清缓存' }); }
     this.restoreRecords();
@@ -81,7 +83,7 @@ const definition = {
 
   onShow() {
     if (this.ctx && (wx.getStorageSync('guyuji_openid') !== this._account || this._authGeneration !== auth.state().generation)) {
-      const context = this.ctx;
+      const context = this.ctx.homeConversation ? { ...this.ctx, plotId: '', scopeType: 'allPlots', scopeDigest: '' } : this.ctx;
       this.onUnload();
       this.setData(JSON.parse(JSON.stringify(definition.data)));
       this.onLoad(context);
@@ -92,25 +94,49 @@ const definition = {
   setHello(rc) {
     this.history = [];
     this.cards = {};
-    const prompts = this.ctx.scopeType === 'ledger' ? ['本月收支怎么样', '哪些账还没结', '查一笔农资支出'] : chat.chipsFor(this.ctx);
-    this.setData({ msgs: [{ id: 'm0', role: 'ai', text: '', prompts }] });
+    const prompts = this.ctx.sourcePage === 'plot-detail' ? [] : this.ctx.scopeType === 'ledger' ? ['本月收支怎么样', '哪些账还没结', '查一笔农资支出'] : chat.chipsFor(this.ctx);
+    this.setData({ msgs: [{ id: 'm0', role: 'ai', text: '', prompts }], ...(this.ctx.homeConversation ? { homeSuggestions: [], latestHomeRequest: '' } : {}) });
   },
   applyPack(pack) {
     const persisted = (pack.msgs || []).filter(message => message.id !== 'm0');
-    this.history = persisted.filter(message => message.text && !message.thinking && (message.role === 'me' || !message.reqId || message.status === 'succeeded')).map(message => ({ role: message.role === 'me' ? 'user' : 'assistant', content: message.text })).slice(-12);
+    if (!persisted.length) { this.setHello(); return; }
+    if (this.ctx.homeConversation) this.applyHomeTranscript(persisted);
+    else this.history = persisted.filter(message => message.text && !message.thinking && (message.role === 'me' || !message.reqId || message.status === 'succeeded')).map(message => ({ role: message.role === 'me' ? 'user' : 'assistant', content: message.text })).slice(-12);
     this.cards = pack.cards || {};
-    const msgs = persisted.map(m => Object.assign({}, m, {
-      nodes: m.role === 'ai' && m.text ? md.mdNodes(m.text) : null,
-      reasonOpen: false,
-      stepsOpen: false,
-      evidenceOpen: false,
-      trace: m.toolNames ? parseTrace(m.toolNames) : null,
-      cards: (m.cards || []).map(card => this.viewCard(Object.assign({}, card, { state: card.state })))
-    }));
+    const msgs = persisted.map(m => {
+      if (this.ctx.homeConversation && m.role === 'ai' && m.reqId && m.status === 'succeeded' && !m.effectiveScope?.scopeDigest) {
+        const text = '这条旧回答的地块范围无法核对，请重新提问。';
+        return { id: m.id, reqId: m.reqId, at: m.at, role: 'ai', status: 'failed', text, nodes: md.mdNodes(text) };
+      }
+      return Object.assign({}, m, {
+        nodes: m.role === 'ai' && m.text ? md.mdNodes(m.text) : null,
+        reasonOpen: false,
+        stepsOpen: false,
+        evidenceOpen: false,
+        trace: m.toolNames ? parseTrace(m.toolNames) : null,
+        ...(this.ctx.homeConversation ? { scopeLabel: m.effectiveScope?.label || '', ...(m.reqId !== this._latestHomeRequest ? { prompts: [], interaction: null } : {}) } : {}),
+        cards: (m.cards || []).map(card => this.viewCard(Object.assign({}, card, { state: card.state })))
+      });
+    });
     Object.values(pack.requests || {}).forEach(request => {
       if (request.status === 'running' && msgs.some(message => message.role === 'me' && message.reqId === request.reqId) && !msgs.some(message => message.role === 'ai' && message.reqId === request.reqId)) msgs.push({ id: 'pending:' + request.reqId, role: 'ai', reqId: request.reqId, status: 'running', at: request.at, text: '问题已保留，点查询结果查看。' });
     });
     this.setData({ msgs, hasMore: !!pack.hasMore, scrollTo: this._following === false ? '' : msgs.length ? msgs[msgs.length - 1].id : '' });
+    if (this.ctx.homeConversation) {
+      const latest = msgs.find(message => message.role === 'ai' && message.reqId === this._latestHomeRequest);
+      this.setData({ homeSuggestions: latest?.prompts || [] });
+    }
+  },
+  applyHomeTranscript(messages) {
+    const { effectiveScope, history, latestRequest, latestReply } = require('./home-advisor-history.js').transcript(messages);
+    this.history = history;
+    this._latestHomeRequest = latestRequest;
+    this.setData({ latestHomeRequest: latestRequest });
+    if (effectiveScope) {
+      this.ctx = { ...this.ctx, ...effectiveScope };
+      this.setData({ contextLabel: effectiveScope.label });
+    }
+    this.pending = latestReply?.interaction?.kind === 'clarify' ? latestReply.interaction : null;
   },
   persist() {
     if (this.data.guest || !auth.isAuthenticated()) return false;
@@ -154,9 +180,12 @@ const definition = {
     });
   },
   async restoreRecords() {
+    const generation = this._sessionGeneration;
     try {
       await chatlog.flush();
+      if (this._closed || generation !== this._sessionGeneration) return;
       const remote = await chatlog.pull(this.ctx);
+      if (this._closed || generation !== this._sessionGeneration) return;
       if (!this._sent && !this._closed && this._following !== false && remote && remote.msgs.length) this.applyPack(remote);
       await this.recoverRequests();
       await this.reconcileCards();
@@ -164,8 +193,10 @@ const definition = {
     } catch (error) { this.setData({ syncError: '历史待上传或读取失败，可重试保存' }); }
   },
   async loadOlder() {
+    const generation = this._sessionGeneration;
     try {
       const pack = await chatlog.pull(this.ctx, true);
+      if (this._closed || generation !== this._sessionGeneration) return;
       if (pack && !this._closed) this.applyPack(pack);
       await this.reconcileCards();
     } catch (error) { wx.showToast({ title: '没读出来，稍后重试', icon: 'none' }); }
@@ -201,24 +232,26 @@ const definition = {
     }
   },
   async recoverRequests() {
+    const generation = this._sessionGeneration;
     let cursor;
     do {
     const result = await chatlog.recover(this.ctx, cursor);
     for (const record of result.items || []) {
-      if (this._closed || wx.getStorageSync('guyuji_openid') !== this._account) return;
+      if (this._closed || generation !== this._sessionGeneration || wx.getStorageSync('guyuji_openid') !== this._account) return;
       if (record.status === 'succeeded' && record.result) this.reply(chat.responseResult(record.result, this.ctx), null, record.reqId, record.finishedAt);
       else if (record.status === 'running' && !(this.data.msgs || []).some(message => message.reqId === record.reqId && message.role === 'ai')) this.push({ id: 'pending:' + record.reqId, role: 'ai', reqId: record.reqId, status: 'running', text: '参谋仍在处理，点查询结果查看。' });
       else if (['failed', 'timed_out'].includes(record.status) && !(this.data.msgs || []).some(message => message.reqId === record.reqId && message.role === 'ai')) this.reply({ reply: record.status === 'timed_out' ? record.mas && record.mas.readOnly ? '这次等待超时，可以续跑原任务。' : '这次等待超时，问题已保留。' : '这次没完成，问题已保留。', status: record.status === 'timed_out' && record.mas && record.mas.readOnly ? 'retryable' : record.status, cards: [] }, null, record.reqId, record.finishedAt || record.deadlineAt);
     }
     cursor = result.nextCursor;
-    } while (cursor && !this._closed);
+    } while (cursor && !this._closed && generation === this._sessionGeneration);
   },
   async queryResult(e) {
     const reqId = e.currentTarget.dataset.req;
+    const generation = this._sessionGeneration;
     if (this.data.sending || this._closed || wx.getStorageSync('guyuji_openid') !== this._account) return;
     try {
       const result = await chatlog.call('getRequest', { reqId });
-      if (this._closed || this.data.sending || wx.getStorageSync('guyuji_openid') !== this._account) return;
+      if (this._closed || generation !== this._sessionGeneration || this.data.sending || wx.getStorageSync('guyuji_openid') !== this._account) return;
       const record = result.request;
       if (!record) {
         const local = chatlog.load(this.ctx);
@@ -234,17 +267,21 @@ const definition = {
   },
   async retryOriginal(e) {
     const reqId = e.currentTarget.dataset.req;
+    const generation = this._sessionGeneration;
+    const context = this.ctx;
     if (this.data.sending || this._closed || wx.getStorageSync('guyuji_openid') !== this._account) return;
     this.setData({ sending: true });
     this._sent = true;
     try {
       const observed = await chatlog.call('getRequest', { reqId });
-      const result = observed.request && observed.request.status === 'timed_out' && observed.request.mas && observed.request.mas.readOnly ? await chat.resumeRequest(reqId, this.ctx) : await chat.retryRequest(reqId, this.ctx);
+      if (generation !== this._sessionGeneration || this._closed) return;
+      const result = observed.request && observed.request.status === 'timed_out' && observed.request.mas && observed.request.mas.readOnly ? await chat.resumeRequest(reqId, context) : await chat.retryRequest(reqId, context);
+      if (generation !== this._sessionGeneration || this._closed) return;
       this.reply(result, null, reqId);
       if (result.status === 'succeeded' && !this._closed) this.applyPack(chatlog.load(this.ctx));
     } catch (error) {
       if (!this._closed && wx.getStorageSync('guyuji_openid') === this._account) wx.showToast({ title: error.message === 'original_image_required' ? '请重新选择原照片' : '重试未完成，请稍后再试', icon: 'none' });
-    } finally { if (!this._closed) this.setData({ sending: false }); }
+    } finally { if (!this._closed && generation === this._sessionGeneration) this.setData({ sending: false }); }
   },
   async reconcileCards() {
     const account = this._account;
@@ -258,7 +295,10 @@ const definition = {
       const result = await chatlog.call('getAction', { actionId: chatlog.actionKey(card) });
       if (this._closed || account !== this._account || account !== wx.getStorageSync('guyuji_openid') || generation !== this._sessionGeneration) return;
       if (this.cards[card.id] !== card || this._busy === card.id) continue;
-      if (result.action) this.setCardState(card.id, ['completed', 'cloudApplied'].includes(result.action.status) || result.action.status === 'localSavedAwaitingSync' && chatlog.actionReceipt(card) && store.business.entry(chatlog.actionReceipt(card).commandId) ? 'done' : ['rejected', 'cancelled'].includes(result.action.status) ? 'no' : this.isUnexecutedDraft(card, result.action) ? 'open' : 'uncertain');
+      if (result.action) {
+        const state = ['completed', 'cloudApplied'].includes(result.action.status) || result.action.status === 'localSavedAwaitingSync' && chatlog.actionReceipt(card) && store.business.entry(chatlog.actionReceipt(card).commandId) ? 'done' : ['rejected', 'cancelled'].includes(result.action.status) ? 'no' : this.isUnexecutedDraft(card, result.action) ? 'open' : 'uncertain';
+        if (state !== 'open' || !this.data.msgs.some(message => (message.cards || []).some(view => view.id === card.id && view.state === 'closed'))) this.setCardState(card.id, state);
+      }
     }
   },
   isUnexecutedDraft(card, action) {
@@ -471,11 +511,43 @@ const definition = {
     this.setData({ msgs, sending: false });
     this.persist();
   },
-  sendText() { const t = this.data.text.trim(); if (t) this.send(t); },
+  sendText() { const t = this.data.text.trim(); if (t) this.send(t); else this.setData({ typing: true, homeFocus: true }); },
+  openHomeIntent(intent, options) {
+    if (!this.requireLogin() || this.data.sending) return;
+    const prompt = options && typeof options.prompt === 'string' ? options.prompt.trim() : '';
+    const apply = () => {
+      this.pending = intent === 'log' ? { kind: 'clarify', intent: 'log_create' } : intent === 'cost' ? { kind: 'clarify', slot: 'kind', options: [{ label: '记支出', value: 'out' }, { label: '记收入', value: 'in' }] } : null;
+      this.setData({ text: prompt || this.data.text, typing: true, homeFocus: true, homeManualKind: ['log', 'cost'].includes(intent) ? intent : '', homePrompt: intent === 'log' ? '说说哪块地、做了什么' : intent === 'cost' ? '说说收支、金额和归属' : '问参谋，需要时可说地块名' });
+    };
+    if (prompt && this.data.text.trim() && this.data.text.trim() !== prompt) {
+      if (!wx.showModal) return wx.showToast({ title: '请先发送或清空当前草稿', icon: 'none' });
+      return wx.showModal({ title: '替换未发送内容？', content: '当前输入框已有草稿，保留原内容或替换为这条追问。', confirmText: '替换', cancelText: '保留', success: result => { if (result.confirm) apply(); } });
+    }
+    apply();
+  },
+  openHomeWeather(e) {
+    if (this.data.sending || e.currentTarget.dataset.req !== this._latestHomeRequest) return;
+    const plot = this.ctx.plotId && store.plots.get(this.ctx.plotId);
+    if (!plot || plot.deletedAt) {
+      this.setData({ typing: true, homeFocus: true, homePrompt: '先说想看哪块地的天气' });
+      return wx.showToast({ title: '请先在对话中说出地块名', icon: 'none' });
+    }
+    wx.navigateTo({ url: '/pages/plot-detail/plot-detail?view=weather&plotId=' + encodeURIComponent(plot.id) });
+  },
+  startHomeTask(e) {
+    if (this.data.sending || e.currentTarget.dataset.req !== this._latestHomeRequest) return;
+    this.send('转为待办', 'manual', { kind: 'clarify', intent: 'task_create' });
+  },
   // 开场提示集 / 常驻快捷条：点一下直接发送
   tapPrompt(e) {
     const t = e.currentTarget.dataset.t;
-    if (!t) return;
+    if (!t || this.data.sending || this.ctx.homeConversation && e.currentTarget.dataset.req && e.currentTarget.dataset.req !== this._latestHomeRequest) return;
+    if (this.ctx.sourcePage === 'plot-detail' && !e.currentTarget.dataset.req) {
+      this.setData({ text: t, typing: true, homeFocus: true });
+      this.saveDraft();
+      return;
+    }
+    if (this.ctx.homeConversation) this.setData({ homeSuggestions: [] });
     const msgs = this.data.msgs.map(m => (m.prompts ? Object.assign({}, m, { prompts: null }) : m));
     this.setData({ msgs });
     this.send(t);
@@ -484,7 +556,7 @@ const definition = {
   tapInteraction(e) {
     const label = e.currentTarget.dataset.label;
     const value = e.currentTarget.dataset.value;
-    if (!label || !value || this.data.sending) return;
+    if (!label || !value || this.data.sending || this.ctx.homeConversation && e.currentTarget.dataset.req !== this._latestHomeRequest) return;
     const pending = Object.assign({}, this.pending || {}, { selectedOption: value });
     this.send(label, 'ai', pending);
   },
@@ -500,8 +572,9 @@ const definition = {
       this._sent = true;
       const reqId = this.newRequest();
       this._activeReqId = reqId;
+      if (this.ctx.homeConversation) { this._latestHomeRequest = reqId; this.setData({ latestHomeRequest: reqId, homeSuggestions: [] }); }
       this.push({ id: 'user:' + reqId, role: 'me', img: path, kind: 'image', text: '查看图片', reqId, source: 'ai' });
-      const thinking = this.push({ role: 'ai', thinking: true });
+      const thinking = this.push({ role: 'ai', thinking: true, thinkOpen: true });
       this.startThinkTimer(thinking);
       if (!this.persist()) { this.setData({ sending: false }); return; }
       try { chatlog.trackRequest(this.ctx, reqId, 'ai'); } catch (error) { this.setData({ sending: false, syncError: '本机保存失败，请勿退出' }); return; }
@@ -557,7 +630,7 @@ const definition = {
         if (this._closed || wx.getStorageSync('guyuji_openid') !== this._account) return;
         const d = r.request;
         if (!d || !Array.isArray(d.toolNames) || !d.toolNames.length) return;
-        const liveSteps = parseTrace(d.toolNames);
+        const liveSteps = parseTrace(d.toolNames).slice(-3);
         if (!liveSteps.length) return;
         const msgs = this.data.msgs.map(m => (m.id === thinkingId && m.thinking) ? Object.assign({}, m, { liveSteps }) : m);
         this.setData({ msgs, scrollTo: this._following === false ? '' : thinkingId });
@@ -587,31 +660,32 @@ const definition = {
     }
     this.setData({ sending: true });
     const reqId = this.newRequest();
-      this._activeReqId = reqId;
+    this._activeReqId = reqId;
+    if (this.ctx.homeConversation) { this._latestHomeRequest = reqId; this.setData({ latestHomeRequest: reqId, homeSuggestions: [] }); }
     this._sent = true;
     if (this.data.chips.length) this.setData({ chips: [] });
     this.push({ id: 'user:' + reqId, role: 'me', text, reqId, source: source || 'manual' });
-    const thinking = this.push({ role: 'ai', thinking: true });
+    const thinking = this.push({ role: 'ai', thinking: true, thinkOpen: true });
     this.startThinkTimer(thinking);
     const prior = this.history.slice();
-    this.history.push({ role: 'user', content: text });
+    if (!this.ctx.homeConversation) this.history.push({ role: 'user', content: text });
     if (this.history.length > 12) this.history = this.history.slice(-12);
     if (!this.persist()) { this.stopThinkTimer(); this.setData({ sending: false }); return; }
     try { chatlog.trackRequest(this.ctx, reqId, source); } catch (error) { this.stopThinkTimer(); this.setData({ sending: false, syncError: '本机保存失败，请勿退出' }); return; }
-    this.setData({ text: '', voiceReview: false });
+    this.setData({ text: '', voiceReview: false, homeFocus: false });
     this.saveDraft();
     this.startProgressPoll(thinking, reqId);
     activity.record('ai_requested', { source: source || 'manual', reqId, status: 'requested' });
     const requestThread = chatlog.threadKey(this.ctx), generation = this._sessionGeneration;
     chat.ask(text, this.ctx, pendingOverride || this.pending, prior, reqId, source).then(r => {
       if (generation !== this._sessionGeneration || chatlog.threadKey(this.ctx) !== requestThread) return;
-      if (!this._closed && r.reply && r.status === 'succeeded') this.history.push({ role: 'assistant', content: r.reply });
+      if (!this.ctx.homeConversation && !this._closed && r.reply && r.status === 'succeeded') this.history.push({ role: 'assistant', content: r.reply });
       if (this.history.length > 12) this.history = this.history.slice(-12);
       this.reply(r, thinking, reqId);
     }).catch(() => { if (generation === this._sessionGeneration && chatlog.threadKey(this.ctx) === requestThread) this.reply({ reply: '连接中断，请查询结果。', cards: [], status: 'running' }, thinking, reqId); });
   },
   reply(r, replaceId, reqId, timestamp) {
-    if (wx.getStorageSync('guyuji_openid') !== this._account) return;
+    if (wx.getStorageSync('guyuji_openid') !== this._account || this._authGeneration !== undefined && auth.state().generation !== this._authGeneration) return;
     reqId = reqId || r.reqId;
     if (this._closed) {
       const local = chatlog.load(this.ctx) || { msgs: [], cards: {} };
@@ -619,7 +693,7 @@ const definition = {
       if (r.status === 'succeeded') {
         const fullCards = Object.assign({}, local.cards);
         (r.cards || []).forEach(card => { fullCards[card.id] = card; });
-        chatlog.save(this.ctx, { msgs: local.msgs.concat([{ id: 'ai:' + reqId, role: 'ai', text: r.reply || '', reqId, at: timestamp || Date.now(), cards: r.cards || [], toolNames: r.toolNames || [], status: r.status, model: r.model, interaction: r.interaction || null, evidenceRefs: r.evidenceRefs || [], prompts: r.suggestions || [] }]), cards: fullCards });
+        chatlog.save(this.ctx, { msgs: local.msgs.concat([{ id: 'ai:' + reqId, role: 'ai', text: r.reply || '', reqId, at: timestamp || Date.now(), cards: r.cards || [], toolNames: r.toolNames || [], status: r.status, model: r.model, effectiveScope: r.effectiveScope, interaction: r.interaction || null, evidenceRefs: r.evidenceRefs || [], prompts: r.suggestions || [] }]), cards: fullCards });
         chatlog.flush().catch(() => {});
       }
       return;
@@ -632,6 +706,16 @@ const definition = {
     const already = this.data.msgs.find(message => message.id === 'ai:' + reqId && message.status === 'succeeded');
     if (already) {
       let repaired = false;
+      if (this.ctx.homeConversation && r.status === 'succeeded' && r.effectiveScope && !already.effectiveScope) {
+        const latest = this._latestHomeRequest === reqId;
+        Object.assign(already, { effectiveScope: r.effectiveScope, scopeLabel: r.effectiveScope.label, ...(latest ? { interaction: r.interaction, prompts: r.suggestions || [] } : {}) });
+        if (latest) {
+          this.applyHomeTranscript(this.data.msgs);
+          this.setData({ homeSuggestions: r.suggestions || [] });
+        }
+        this.setData({ msgs: this.data.msgs.slice() });
+        repaired = true;
+      }
       for (const card of r.cards || []) {
         const previous = this.cards[card.id], receipt = chatlog.actionReceipt(card);
         if (previous && card.canonicalCommand === true && !previous.canonicalCommand && !(receipt && receipt.command) && (previous.draftVersion || 1) === (card.draftVersion || 1)) {
@@ -648,7 +732,8 @@ const definition = {
       }
       return;
     }
-    const msgs = this.data.msgs.filter(m => m.id !== replaceId && m.id !== 'pending:' + reqId && m.id !== 'ai:' + reqId).map(m => m.prompts ? Object.assign({}, m, { prompts: null }) : m);
+    const latest = !this.ctx.homeConversation || this.data.msgs.filter(message => message.role === 'me' && message.reqId).slice(-1)[0]?.reqId === reqId;
+    const msgs = this.data.msgs.filter(m => m.id !== replaceId && m.id !== 'pending:' + reqId && m.id !== 'ai:' + reqId).map(m => latest && m.prompts ? Object.assign({}, m, { prompts: null }) : m);
     this.setData({ msgs });
     // 补槽位：改写已有卡片
     if (r.fill) {
@@ -657,11 +742,17 @@ const definition = {
     }
     const cards = (r.cards || []).map(c => { this.cards[c.id] = c; return this.viewCard(c); });
     const text = r.reply || '';
-    this.push({ id: ['running', 'retryable', 'needs_image'].includes(r.status) ? 'pending:' + reqId : reqId ? 'ai:' + reqId : undefined, role: 'ai', reqId, status: r.status || 'succeeded', model: r.model || '', at: timestamp || Date.now(), text, nodes: md.mdNodes(text), toolNames: r.toolNames || [], trace: r.trace || null, stepsOpen: false, list: r.list || null, references: r.references || [], interaction: r.interaction || null, evidenceRefs: r.evidenceRefs || [], prompts: r.suggestions || [], cards });
+    this.push({ id: ['running', 'retryable', 'needs_image'].includes(r.status) ? 'pending:' + reqId : reqId ? 'ai:' + reqId : undefined, role: 'ai', reqId, status: r.status || 'succeeded', model: r.model || '', at: timestamp || Date.now(), text, nodes: md.mdNodes(text), toolNames: r.toolNames || [], trace: r.trace || null, stepsOpen: false, list: r.list || null, references: r.references || [], interaction: latest ? r.interaction || null : null, evidenceRefs: r.evidenceRefs || [], prompts: latest ? r.suggestions || [] : [], effectiveScope: r.effectiveScope || null, scopeLabel: r.effectiveScope && r.effectiveScope.label || '', cards });
     if (r.ask) this.push({ role: 'ai', text: r.ask, nodes: md.mdNodes(r.ask) });
-    if (r.interaction) this.pending = r.interaction.kind === 'clarify' ? r.interaction : null;
-    else this.pending = r.pending || (r.fill ? null : this.pending && r.cards && r.cards.length ? null : this.pending);
-    if (r.pending) this.pending = r.pending;
+    if (this.ctx.homeConversation && latest && r.status === 'succeeded') {
+      this.applyHomeTranscript(this.data.msgs);
+      this.setData({ homeSuggestions: r.suggestions || [] });
+    }
+    if (!this.ctx.homeConversation) {
+      if (r.interaction) this.pending = r.interaction.kind === 'clarify' ? r.interaction : null;
+      else this.pending = r.pending || (r.fill ? null : this.pending && r.cards && r.cards.length ? null : this.pending);
+      if (r.pending) this.pending = r.pending;
+    }
     if (r.interaction && r.interaction.kind === 'clarify') activity.record('ai_clarification_shown', { source: 'ai', reqId: reqId || '', status: 'pending', entityType: 'request', entityId: r.interaction.slot || 'unknown' });
     cards.forEach(card => activity.record('ai_draft_created', { source: 'ai', reqId: card.reqId || reqId || '', status: 'created', entityType: 'action', entityId: card.type }));
     this.persist();
@@ -685,7 +776,7 @@ const definition = {
   },
   // 卡片视图：rows 里 {old, now} 显示为「改前 → 改后」
   viewCard(c) {
-    return { editable: /^(cost|log)\.(create|update)$/.test(c.type), id: c.id, tag: c.tag, tagCls: c.tagCls, title: c.title, ok: c.ok, warn: c.warn || '', state: c.state || 'open', draftVersion: c.draftVersion || 1,
+    return { editable: /^(cost|log)\.(create|update)$/.test(c.type), taskPreview: this.ctx.homeConversation && c.type === 'task.create', id: c.id, tag: c.tag, tagCls: c.tagCls, title: c.title, ok: this.ctx.homeConversation && c.type === 'task.create' ? '确认加入' : c.ok, warn: c.warn || '', state: c.state || 'open', draftVersion: c.draftVersion || 1,
       rows: (c.rows || []).map(r => (typeof r === 'string' ? { text: r } : r.text !== undefined ? r : { old: r.old, now: r.now })) };
   },
   replaceCard(nc) {
@@ -699,9 +790,15 @@ const definition = {
     return open;
   },
   noteCard(card, verb) {
+    if (this.ctx.homeConversation && !this.data.msgs.some(message => message.reqId === card.reqId && message.effectiveScope?.scopeDigest === this.ctx.scopeDigest)) return;
     const line = (verb + '：' + (card.tag || '') + ' ' + (card.title || card.type || '')).slice(0, 80);
     this.history.push({ role: 'assistant', content: line });
     if (this.history.length > 12) this.history = this.history.slice(-12);
+  },
+  closeTaskPreview(e) { if (this.cardOpen(e.currentTarget.dataset.id)) this.setCardState(e.currentTarget.dataset.id, 'closed'); },
+  reopenTaskPreview(e) {
+    const id = e.currentTarget.dataset.id;
+    if (this.cards[id]?.type === 'task.create' && this.data.msgs.some(message => (message.cards || []).some(card => card.id === id && card.state === 'closed'))) this.setCardState(id, 'open');
   },
   setCardState(id, state) {
     const msgs = this.data.msgs.map(m => (m.cards ? Object.assign({}, m, { cards: m.cards.map(x => (x.id === id ? Object.assign({}, x, { state, saveState: state === 'done' ? this.cardSaveState(this.cards[id]) : '' }) : x)) }) : m));
@@ -784,9 +881,22 @@ const definition = {
   },
   openManual(e) {
     const kind = e.currentTarget.dataset.kind;
-    if (!['log', 'cost'].includes(kind)) return;
+    if (!['log', 'cost'].includes(kind) || !this.requireLogin()) return;
     const seasonId = e.currentTarget.dataset.season || this.pending && this.pending.draft && this.pending.draft.seasonId || this.ctx.seasonId || '';
-    wx.navigateTo({ url: '/pages/' + kind + '-edit/' + kind + '-edit' + (seasonId ? '?seasonId=' + encodeURIComponent(seasonId) : '') });
+    const open = id => wx.navigateTo({ url: '/pages/' + kind + '-edit/' + kind + '-edit' + (id ? '?seasonId=' + encodeURIComponent(id) : '?chooseSeason=1') });
+    const season = seasonId && store.seasons.get(seasonId);
+    if (season && !season.deletedAt && (!this.ctx.plotId || this.ctx.plotId === season.plotId)) return open(season.id);
+    if (kind === 'cost') return open('');
+    const seasons = store.seasons.growing().filter(item => !this.ctx.plotId || item.plotId === this.ctx.plotId);
+    if (!seasons.length) return wx.showToast({ title: '暂无可记农事的在种季', icon: 'none' });
+    const pick = offset => {
+      const page = seasons.slice(offset, offset + 5);
+      wx.showActionSheet({ itemList: page.map(item => (store.plots.get(item.plotId) || {}).name + ' · ' + C.cropOf(item.crop).name).concat(offset + 5 < seasons.length ? ['更多种植季'] : []), success: ({ tapIndex }) => {
+        if (tapIndex === 5) return pick(offset + 5);
+        if (page[tapIndex] && store.seasons.current(page[tapIndex].plotId)?.id === page[tapIndex].id) open(page[tapIndex].id);
+      } });
+    };
+    pick(0);
   },
   async reject(e) {
     const id = e.currentTarget.dataset.id;

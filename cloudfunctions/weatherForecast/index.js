@@ -7,7 +7,7 @@ const auth = require('./auth');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 
-function getJSON(url) {
+function getJSON(url, timeout = 8000) {
   return new Promise((resolve, reject) => {
     let timer;
     const req = https.get(url, res => {
@@ -15,12 +15,28 @@ function getJSON(url) {
       res.on('data', c => chunks.push(c));
       res.on('end', () => { clearTimeout(timer); if (res.statusCode !== 200) return reject(new Error('http_' + res.statusCode)); try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (e) { reject(e); } });
     }).on('error', reject);
-    timer = setTimeout(() => req.destroy(new Error('upstream_timeout')), 8000);
+    timer = setTimeout(() => req.destroy(new Error('upstream_timeout')), timeout);
     req.on('error', () => clearTimeout(timer));
   });
 }
 const r1 = n => (n === null || n === undefined || n === '' || !Number.isFinite(Number(n)) ? null : Math.round(Number(n) * 10) / 10);
 const publicRequests = new Map();
+const currentFields = 'temperature_2m,weather_code,is_day,wind_speed_10m';
+const hourlyFields = 'temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation_probability,precipitation,weather_code';
+async function currentPlace(position) {
+  const key = process.env.TENCENT_LBS_WEB_SERVICE_KEY;
+  if (!key || position.coordinateSystem !== 'gcj02') return null;
+  const params = new URLSearchParams({ key, location: position.lat.toFixed(2) + ',' + position.lng.toFixed(2), get_poi: '0' });
+  try {
+    const reply = await getJSON('https://apis.map.qq.com/ws/geocoder/v1/?' + params, 2200);
+    const area = reply.status === 0 && reply.result;
+    if (!area) return null;
+    const { city, district, province } = area.address_component || {};
+    const town = area.address_reference?.town;
+    const label = [...new Set([city || province, district, town?._distance === 0 ? town.title : ''])].filter(value => typeof value === 'string' && value.trim()).join(' · ').slice(0, 60);
+    return label ? { label, source: 'TencentLBS' } : null;
+  } catch (error) { return null; }
+}
 function gpsPosition(lat, lng, coordinateSystem) {
   if (coordinateSystem !== 'gcj02' || lng < 72.004 || lng > 137.8347 || lat < 0.8293 || lat > 55.8271) return { lat, lng };
   const axis = 6378245, eccentricity = 0.006693421622965943, radians = lat / 180 * Math.PI;
@@ -39,8 +55,11 @@ function gpsPosition(lat, lng, coordinateSystem) {
 exports.main = async (event = {}) => {
   const openid = (cloud.getWXContext() || {}).OPENID;
   const publicLocation = event.mode === 'current_location';
+  const includeCurrent = event.includeCurrent === true;
+  const includeHourly = event.includeHourly === true;
+  if (['includeCurrent', 'includeHourly', 'resolvePlace'].some(field => event[field] !== undefined && typeof event[field] !== 'boolean')) return { ok: false, reason: 'badargs', days: [] };
   if (publicLocation) {
-    const unsupportedFields = Object.keys(event).filter(key => !['mode', 'lat', 'lng', 'coordinateSystem', 'userInfo', 'tcbContext'].includes(key));
+    const unsupportedFields = Object.keys(event).filter(key => !['mode', 'lat', 'lng', 'coordinateSystem', 'includeCurrent', 'resolvePlace', 'userInfo', 'tcbContext'].includes(key));
     if (!openid || unsupportedFields.length) return { ok: false, reason: 'badargs', parameterIssue: !openid ? 'missing_platform_identity' : 'unsupported_fields', unsupportedFields, days: [] };
     const now = Date.now();
     for (const [key, value] of publicRequests) if (now - value.at > 60000) publicRequests.delete(key);
@@ -51,11 +70,24 @@ exports.main = async (event = {}) => {
     try { await auth.verify(db, openid, event); }
     catch (error) { return { ok: false, reason: error.code || 'storage', days: [] }; }
   }
-  if (typeof event.lat !== 'number' || typeof event.lng !== 'number' || !Number.isFinite(event.lat) || !Number.isFinite(event.lng) || Math.abs(event.lat) > 90 || Math.abs(event.lng) > 180 || event.coordinateSystem && !['gcj02', 'wgs84'].includes(event.coordinateSystem)) return { ok: false, reason: 'badargs', parameterIssue: 'invalid_position', days: [] };
-  const { lat, lng } = gpsPosition(event.lat, event.lng, event.coordinateSystem);
+  let position = event;
+  if (includeHourly) {
+    if (typeof event.plotId !== 'string' || !/^[\w-]{1,128}$/.test(event.plotId)) return { ok: false, reason: 'badargs', days: [] };
+    try {
+      const plot = await auth.read(db, 'plots', event.plotId);
+      if (!plot || plot._openid !== openid || plot.deletedAt) return { ok: false, reason: 'plot_unavailable', days: [] };
+      const lat = r1(plot.lat) === null ? null : Number(plot.lat), lng = r1(plot.lng) === null ? null : Number(plot.lng);
+      if (lat === null || lng === null) return { ok: false, reason: 'nolocation', days: [] };
+      position = { lat, lng, coordinateSystem: 'gcj02' };
+    } catch (error) { return { ok: false, reason: error.code || 'storage', days: [] }; }
+  }
+  if (typeof position.lat !== 'number' || typeof position.lng !== 'number' || !Number.isFinite(position.lat) || !Number.isFinite(position.lng) || Math.abs(position.lat) > 90 || Math.abs(position.lng) > 180 || position.coordinateSystem && !['gcj02', 'wgs84'].includes(position.coordinateSystem)) return { ok: false, reason: 'badargs', parameterIssue: 'invalid_position', days: [] };
+  const { lat, lng } = gpsPosition(position.lat, position.lng, position.coordinateSystem);
   const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lng +
     '&daily=temperature_2m_mean,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max' +
-    '&timezone=Asia%2FShanghai&wind_speed_unit=ms&forecast_days=16';
+    '&timezone=Asia%2FShanghai&wind_speed_unit=ms&forecast_days=16' +
+    (includeCurrent ? '&current=' + currentFields : '') + (includeHourly ? '&hourly=' + hourlyFields + '&forecast_hours=24' : '');
+  const placeTask = publicLocation && includeCurrent && event.resolvePlace === true ? currentPlace(position) : null;
   try {
     const r = await getJSON(url);
     if (!publicLocation) await auth.verify(db, openid, event);
@@ -64,8 +96,23 @@ exports.main = async (event = {}) => {
       date, t: r1((d.temperature_2m_mean || [])[i]), tmax: r1((d.temperature_2m_max || [])[i]), tmin: r1((d.temperature_2m_min || [])[i]),
       p: r1((d.precipitation_sum || [])[i]), wind: r1((d.wind_speed_10m_max || [])[i])
     }));
-    return { ok: days.length > 0, days };
+    const result = { ok: days.length > 0, days };
+    const toKmh = value => r1(value) === null ? null : r1(Number(value) * 3.6);
+    if (includeCurrent || includeHourly) Object.assign(result, { timezone: r.timezone || 'Asia/Shanghai', source: 'Open-Meteo', fetchedAt: Date.now() });
+    if (includeCurrent) {
+      const current = r.current;
+      result.current = current && typeof current.time === 'string' ? { time: current.time, temperatureC: r1(current.temperature_2m), weatherCode: r1(current.weather_code), isDay: current.is_day === 0 ? false : current.is_day === 1 ? true : null, windKmh: toKmh(current.wind_speed_10m) } : null;
+    }
+    if (placeTask) result.place = await placeTask;
+    if (includeHourly) {
+      const hourly = r.hourly || {};
+      result.hourly = (hourly.time || []).slice(0, 24).map((time, index) => {
+        const field = name => (hourly[name] || [])[index];
+        return { time, temperatureC: r1(field('temperature_2m')), humidityPct: r1(field('relative_humidity_2m')), windKmh: toKmh(field('wind_speed_10m')), windDirectionDeg: r1(field('wind_direction_10m')), precipProbabilityPct: r1(field('precipitation_probability')), precipMm: r1(field('precipitation')), weatherCode: r1(field('weather_code')) };
+      });
+    }
+    return result;
   } catch (e) {
-    return { ok: false, reason: e.code || 'upstream', days: [] };
+    return { ok: false, reason: e.code || 'upstream', days: [], ...(placeTask ? { place: await placeTask } : {}) };
   }
 };

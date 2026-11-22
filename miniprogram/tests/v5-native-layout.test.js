@@ -3,7 +3,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const crypto = require('node:crypto');
 
 const root = path.join(__dirname, '..');
 const read = filename => fs.readFileSync(path.join(root, filename), 'utf8');
@@ -27,22 +26,33 @@ function homepage() {
   return { home, navigation: () => navigation };
 }
 
-test('native home keeps the exact hero markup and internal CSS hashes', () => {
-  const heroStart = markup.indexOf('<view class="hero">');
-  const hero = markup.slice(heroStart, markup.indexOf('\n\n', heroStart)).trim().replace('<view class="hero-wx" bindtap="weatherPosition"><image class="hero-wx-ic" src="/assets/icons/location_w.svg" /><text>{{wxLine}}</text></view>', '<view wx:if="{{wxLine}}" class="hero-wx"><image class="hero-wx-ic" src="/assets/icons/rain_w.svg" />{{wxLine}}</view>');
-  const hash = value => crypto.createHash('sha256').update(value).digest('hex');
-  assert.equal(hash(hero), '731572a427060e128be0d477dd98f125b9bb1306e1d7807b71e89756e7b9e837');
-  assert.match(markup, /class="tutorial-help" bindtap="openGuide"[^>]*aria-label="应用使用教程"/);
-  assert.equal(hash(JSON.stringify(styles.split('\n').filter(line => /^\.hero[^ ]*\s*\{/.test(line)))), '1fe834a75d74b48aa454f4dbdf0408e00415f9e450f727be92f71e105ce19562');
+test('native home binds real current temperature, seasonal phenology and reduced motion', () => {
+  assert.match(markup, /class="farm-temperature num">\{\{weatherTemp\}\}/);
+  assert.match(markup, /class="farm-season"[^\n]*\{\{lm\.hou\}\}/);
+  assert.match(markup, /class="farm-guide" bindtap="openGuide"[^>]*aria-label="应用使用教程"/);
+  assert.match(styles, /prefers-reduced-motion: reduce/);
 });
 
-test('home restores the original green AI card before manual actions with no inline chat', () => {
-  assert.match(markup, /class="ai-hero" bindtap="talk"/);
-  for (const label of ['跟参谋说', 'AI 语音参谋', '问建议 · 记一笔 · 改任务']) assert.ok(markup.includes(label));
-  assert.ok(markup.indexOf('class="ai-hero"') < markup.indexOf('class="manual-actions"'));
-  assert.doesNotMatch(markup, /advisor-panel|home-panel-toggle|home-return|class="(?:sug|alertbar)"|<input/);
-  assert.doesNotMatch(styles, /home-advisor-slot|home-advisor\.is-expanded|has-keyboard/);
-  assert.equal(JSON.parse(read('pages/index/index.json')).usingComponents['advisor-launcher'], '/components/advisor-launcher/advisor-launcher');
+test('home weather does not expose provider or reverse-geocoding diagnostics', () => {
+  for (const filename of ['pages/index/index.js', 'pages/plot-detail/plot-detail.wxml', 'pages/alert/alert.wxml', 'pages/season/season.wxml', 'pages/mine/mine.js']) assert.doesNotMatch(read(filename), /Open-Meteo|地名未解析/);
+  assert.match(read('pages/index/index.js'), /current\.time\.slice\(11, 16\) \+ ' 更新'/);
+});
+
+test('home has four ordered cards, a single shared advisor and no plot selector', () => {
+  assert.deepEqual([...markup.matchAll(/bindtap="homeCapability" data-intent="([^"]+)"/g)].map(match => match[1]), ['advisor', 'plots', 'log', 'cost']);
+  assert.doesNotMatch(markup, /home-panel-toggle|home-return|class="(?:sug|alertbar)"|<picker/);
+  assert.equal(JSON.parse(read('pages/index/index.json')).usingComponents['advisor-panel'], '/components/advisor-panel/advisor-panel');
+});
+
+test('home navigation and embedded conversation share one light visual surface', () => {
+  const config = JSON.parse(read('pages/index/index.json'));
+  assert.equal(config.navigationBarBackgroundColor, '#F4F1E8');
+  assert.equal(config.navigationBarTextStyle, 'black');
+  const template = read('utils/advisor-template.wxml');
+  assert.match(template, /embedded \? '\/assets\/icons\/mic_sub\.svg' : '\/assets\/icons\/mic_w\.svg'/);
+  const styles = read('utils/advisor-template.wxss');
+  assert.match(styles, /\.advisor-shell\.embedded \.hold, \.advisor-shell\.embedded \.send \{ background: #e2e9dc/);
+  assert.match(styles, /\.advisor-shell\.embedded \.bub\.me \{ background: #e5ebdf/);
 });
 
 test('home opens standalone chat with all plots and ledger while preserving workbench position', () => {
@@ -113,8 +123,8 @@ test('mine opens an independent advisor settings page without inline expansion',
   assert.ok(mine.indexOf('参谋设置') < mine.indexOf('数据与隐私</view>'));
 });
 
-test('all native tabs expose the selected circular AI launcher and ledger and plots retain prominent AI cards', () => {
-  for (const [page, source] of [['index', 'index'], ['ledger', 'ledger'], ['plots', 'plots'], ['mine', 'mine']]) {
+test('other native tabs retain the launcher and advisor stays accessible from plot details', () => {
+  for (const [page, source] of [['ledger', 'ledger'], ['plots', 'plots'], ['mine', 'mine']]) {
     const markup = read(`pages/${page}/${page}.wxml`);
     assert.match(markup, new RegExp(`<advisor-launcher id="advisor-launcher" source="${source}"`));
     assert.equal(JSON.parse(read(`pages/${page}/${page}.json`)).usingComponents['advisor-launcher'], '/components/advisor-launcher/advisor-launcher');
@@ -122,7 +132,7 @@ test('all native tabs expose the selected circular AI launcher and ledger and pl
   assert.match(read('components/advisor-launcher/advisor-launcher.wxml'), /advisor-ai-fab\.png/);
   assert.match(read('components/advisor-launcher/advisor-launcher.wxss'), /border-radius:\s*50%/);
   assert.match(read('pages/ledger/ledger.wxml'), /class="ai-hero" bindtap="askLedger"/);
-  assert.match(read('pages/plots/plots.wxml'), /class="ai-hero"[^>]*bindtap="askPlot"/);
+  assert.match(read('pages/plot-detail/plot-detail.js'), /if \(view === 'advisor'\) return advisorEntry.open/);
   assert.doesNotMatch(read('pages/ledger/ledger.wxml'), /advisor-panel/);
   assert.doesNotMatch(read('pages/plots/plots.wxml'), /advisor-panel/);
 });

@@ -69,7 +69,7 @@ function createRecords(db, clock, guard) {
     }
     return true;
   }
-  async function begin(openid, event, secrets) {
+  async function begin(openid, event, secrets, home) {
     const reqId = event.reqId || 'r_' + crypto.randomBytes(16).toString('hex');
     const threadKey = event.ctxKey || event.threadKey || 'g';
     if (!validId(reqId) || !validId(threadKey) || typeof event.message !== 'string' && event.message !== undefined || String(event.message || '').length > 64000) return { ok: false, reason: 'badargs' };
@@ -83,7 +83,7 @@ function createRecords(db, clock, guard) {
     if (!input && !event.image) return { ok: false, reason: 'badargs' };
     const source = SOURCES.includes(event.source) ? event.source : event.image ? 'ai' : 'manual';
     const inputHash = key(threadKey, JSON.stringify({ input: rawInput, image: event.image ? key('image', String(event.image)) : '', context: event.context || {}, history: event.history || [], pendingInteraction: event.pendingInteraction || null }));
-    const frozenRange = await require('./scope').freeze(db, openid, event.context || {});
+    const frozenRange = home ? home.range : await require('./scope').freeze(db, openid, event.context || {});
     return transact(async txn => {
       const existing = await read('advisorRequests', key(openid, reqId), txn);
       if (existing) {
@@ -92,7 +92,7 @@ function createRecords(db, clock, guard) {
         const status = existing.status === 'running' && existing.deadlineAt < now() ? 'timed_out' : existing.status;
         if (event.resume === true) {
           const readOnly = existing.mas && existing.mas.readOnly === true || require('./harness/mvp').eligible({ message: existing.input }, 'orchestrator');
-          if (status !== 'timed_out' || !readOnly || (existing.result && (existing.result.actions || []).length)) return { ok: false, reason: 'resume_not_allowed', reqId, status };
+          if (status !== 'timed_out' || !readOnly || existing.effectiveScope && (!home || existing.homeClarification !== home.clarification || existing.scopeDigest !== require('./business-domain').fingerprint(home.range)) || (existing.result && (existing.result.actions || []).length)) return { ok: false, reason: 'resume_not_allowed', reqId, status };
           const generation = (existing.executionGeneration || 1) + 1;
           if (generation > 4) return { ok: false, reason: 'resume_limit', reqId, status };
           const thread = await read('advisorThreads', key(openid, existing.threadKey), txn);
@@ -114,6 +114,10 @@ function createRecords(db, clock, guard) {
       const record = { _openid: openid, reqId, threadKey, input, inputHash, source, kind: event.image ? 'image' : 'text', status: 'running', startedAt: timestamp, deadlineAt: timestamp + deadline, elapsedMs: 0, model: '', toolNames: [], orderKey: order(timestamp, key(openid, reqId)), version: '1', executionGeneration: 1 };
       record.scopeRange = frozenRange;
       record.scopeDigest = require('./business-domain').fingerprint(record.scopeRange);
+      if (home) {
+        record.effectiveScope = { ...home.effectiveScope, scopeDigest: record.scopeDigest };
+        record.homeClarification = home.clarification;
+      }
       if (!(await putMessage(txn, openid, threadKey, { id: 'user:' + reqId, role: 'user', text: input || '查看图片', kind: record.kind, reqId, at: timestamp, source }))) return { ok: false, reason: 'thread_deleted' };
       await txn.collection('advisorRequests').doc(key(openid, reqId)).set({ data: writable(record) });
       return { ok: true, started: true, reqId, threadKey, record };
@@ -173,6 +177,7 @@ function createRecords(db, clock, guard) {
       const actions = (result.actions || []).map((draft, index) => draft && TYPES.includes(draft.type) ? Object.assign(clean(draft, secrets, 0), { actionId: reqId + ':' + index, reqId }) : null).filter(Boolean).slice(0, 30);
       const status = result.ok ? 'succeeded' : result.reason === 'timeout' ? 'timed_out' : 'failed';
       const final = { ok: !!result.ok, reply: safeText(result.reply, secrets).slice(0, 64000), actions: result.ok ? actions : [], toolTrace, reqId, status, reason: result.ok ? '' : ['nokey', 'ratelimit', 'empty', 'badargs', 'timeout', 'model', 'storage', 'snapshot_invalid'].includes(result.reason) ? result.reason : 'model', model: safeText(model).slice(0, 100), elapsedMs: Math.max(0, now() - record.startedAt), source: record.source };
+      if (record.effectiveScope) final.effectiveScope = record.effectiveScope;
       if (['model_timeout', 'draft_explanation_timeout', 'evidence_guard'].includes(result.recoveredFrom)) final.recoveredFrom = result.recoveredFrom;
       if (result.explanationComplete === false) final.explanationComplete = false;
       if (result.evidenceGuarded === true) final.evidenceGuarded = true;
@@ -215,7 +220,7 @@ function createRecords(db, clock, guard) {
       if (final.mas) record.mas = Object.assign({}, record.mas || {}, { status, summary: final.mas });
       if (final.diagnostic) record.diagnostic = final.diagnostic;
       await txn.collection('advisorRequests').doc(key(openid, reqId)).set({ data: writable(record) });
-      if (final.ok) await putMessage(txn, openid, record.threadKey, { id: 'ai:' + reqId, role: 'assistant', text: final.reply, reqId, at: record.finishedAt, source: 'ai', status, model: final.model, toolNames: toolTrace, references: final.references || [], interaction: final.interaction, evidenceRefs: final.evidenceRefs });
+      if (final.ok) await putMessage(txn, openid, record.threadKey, { id: 'ai:' + reqId, role: 'assistant', text: final.reply, reqId, at: record.finishedAt, source: 'ai', status, model: final.model, toolNames: toolTrace, references: final.references || [], interaction: final.interaction, evidenceRefs: final.evidenceRefs, ...(final.effectiveScope ? { effectiveScope: final.effectiveScope } : {}), prompts: final.suggestions });
       return final;
     });
   }
