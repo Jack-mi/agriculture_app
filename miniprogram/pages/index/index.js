@@ -33,7 +33,7 @@ Page({
   },
 
   onShow() {
-    if (wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: '田祖记：专属种粮大户的AI参谋' });
+    if (wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: '田祖记：种粮大户的 AI 参谋' });
     this.render();
     homeWeather.start();
     if (!this._weatherSubscription) this._weatherSubscription = homeWeather.subscribe(value => {

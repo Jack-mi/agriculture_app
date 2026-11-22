@@ -72,6 +72,8 @@ test('a growing season without tasks still gets a useful follow-up but no fake t
 
 test('homepage markup preserves the field hero and orders briefing, four entries, then embedded advisor', () => {
   const markup = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxml'), 'utf8');
+  const styles = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxss'), 'utf8');
+  const app = JSON.parse(fs.readFileSync(path.join(__dirname, '../app.json'), 'utf8'));
   const hero = markup.indexOf('class="farm-weather-art"');
   const briefing = markup.indexOf('class="home-insight"');
   const capabilities = markup.indexOf('class="home-capabilities"');
@@ -81,4 +83,8 @@ test('homepage markup preserves the field hero and orders briefing, four entries
   assert.match(markup, />AI参谋</);
   assert.doesNotMatch(markup, /农事参谋 <text class="cap-ai"/);
   assert.match(markup, /scroll-y class="home-context-scroll"/);
+  assert.equal(app.window.navigationBarTitleText, '田祖记：种粮大户的 AI 参谋');
+  assert.match(styles, /\.home-insight \{[^}]*margin: 20rpx 24rpx/);
+  assert.match(styles, /\.home-context-scroll \{[^}]*overflow: hidden/);
+  assert.match(styles, /\.home-advisor-panel \{[^}]*overflow: hidden/);
 });
