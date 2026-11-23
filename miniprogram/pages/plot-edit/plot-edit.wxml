@@ -1,4 +1,8 @@
-<view class="wrap">
+<view class="wrap home-aligned plot-edit-page">
+  <view class="page-intro">
+    <view class="page-intro-title">{{isEdit ? '编辑地块' : '建一块地'}}</view>
+    <view class="page-intro-copy">名称、面积、位置分别核对</view>
+  </view>
 <view wx:if="{{reviewChanges.length}}" class="card">
     <view class="strong">本次影响清单 · {{reviewChanges.length}} 项</view>
     <view class="muted">仅执行本轮目标；数据变化后需要重新核对。</view>
@@ -46,10 +50,10 @@
     <button wx:if="{{estimatedMu && !isEdit}}" class="btn ghost small" bindtap="useEstimatedArea">用估算值填入经营面积</button>
     <button wx:if="{{boundaryPending && !isEdit}}" class="btn ghost small" bindtap="discardNewBoundary">放弃边界草稿</button>
   </view>
-  <view wx:if="{{!isEdit}}" class="card row between"><text>保存后顺便开一季</text><view class="chip {{startSeason ? 'on' : ''}}" bindtap="toggleStartSeason">{{startSeason ? '开' : '关'}}</view></view>
+  <view wx:if="{{!isEdit}}" class="card row between season-toggle"><text>保存后顺便开一季</text><view class="chip {{startSeason ? 'on' : ''}}" bindtap="toggleStartSeason">{{startSeason ? '开' : '关'}}</view></view>
   <view wx:if="{{isEdit}}" class="btn danger" hover-class="btn-hover" bindtap="del">删除整块地（不可恢复）</view>
 </view>
 
-<view class="fixed-bar">
+<view class="fixed-bar home-aligned-bar">
   <view class="btn" hover-class="btn-hover" bindtap="save">保存</view>
 </view>

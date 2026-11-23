@@ -1,15 +1,15 @@
-<view class="wrap">
+<view class="wrap home-aligned report-page">
   <view class="tabs">
     <view wx:for="{{scopes}}" wx:key="k" class="tab {{scope === item.k ? 'on' : ''}}" bindtap="setScope" data-k="{{item.k}}">{{item.n}}</view>
   </view>
   <view wx:if="{{guest}}" class="card"><view class="muted">{{sample.later}}</view></view>
   <block wx:if="{{!guest}}">
-  <view class="card"><view class="kv" bindtap="goDebt" data-dir="in"><text>还没收到</text><text>¥{{debt.receivableText}} ›</text></view><view class="kv" bindtap="goDebt" data-dir="out"><text>还没付</text><text>¥{{debt.payableText}} ›</text></view></view>
-  <view class="muted" style="margin:8rpx 8rpx 20rpx">{{scopeName}}</view>
+  <view class="card debt-shortcuts"><view class="kv" bindtap="goDebt" data-dir="in"><text>还没收到</text><text>¥{{debt.receivableText}} ›</text></view><view class="kv" bindtap="goDebt" data-dir="out"><text>还没付</text><text>¥{{debt.payableText}} ›</text></view></view>
+  <view class="muted report-scope-name">{{scopeName}}</view>
 
-  <view class="card flat">
+  <view class="card flat report-summary">
     <view class="muted">账面收支差额（收入 − 支出）</view>
-    <view class="num" style="font-size:72rpx;font-weight:800;color:{{ov.net >= 0 ? 'var(--green)' : 'var(--heat)'}}">{{ov.netText2}}</view>
+    <view class="num report-net {{ov.net >= 0 ? 'positive' : 'negative'}}">{{ov.netText2}}</view>
     <view class="row between" style="margin-top:8rpx">
       <text class="muted">收入 ¥{{ov.incomeText}}</text>
       <text class="muted">支出 ¥{{ov.expenseText}}</text>

@@ -1,6 +1,6 @@
-<view class="wrap">
-  <view class="card"><view class="sec-title">{{plotName}} · {{cropName}}</view><view class="muted">收获、卖粮、到账分别记录；更正产量不改原销售。</view></view>
-  <view class="card">
+<view class="wrap home-aligned harvest-page">
+  <view class="card harvest-main-card">
+    <view class="harvest-context"><view class="sec-title harvest-title">{{plotName}} · {{cropName}}</view><view class="muted">收获、卖粮、到账分别记录；更正产量不改原销售。</view></view>
     <view class="field">
       <view class="label">收获日期<text class="req">*</text></view>
       <picker mode="date" value="{{date}}" start="{{sowDate}}" end="{{today}}" bindchange="onDate"><view class="picker num">{{date}}</view></picker>
@@ -15,7 +15,7 @@
         <view wx:if="{{perMu}}" class="muted" style="margin-top:10rpx">折合亩产 <text class="num" style="font-weight:800;color:var(--ink)">{{perMu}}</text> 斤/亩（{{plotName}} {{area}} 亩）</view>
       </block>
       <block wx:else>
-        <view class="row between" style="background:#FBF8EF;border-radius:16rpx;padding:24rpx">
+        <view class="row between harvest-row-total">
           <text class="muted">按下面分行合计</text>
           <text class="num" style="font-size:44rpx;font-weight:800">{{rowTotalText}} 斤</text>
         </view>
@@ -29,7 +29,7 @@
 
   <!-- 按地块分行（选填，两种都留） -->
   <view class="sec-title">按地块分行（选填）</view>
-  <view class="card" style="padding:0 28rpx">
+  <view class="card harvest-rows" style="padding:0 28rpx">
     <view wx:if="{{!rows.length}}" class="muted" style="padding:24rpx 0;text-align:center">
       只想记一个总数就不用管这里；想让每块地各算亩产，点下面「加一块地」
     </view>
@@ -57,7 +57,7 @@
 
   <!-- 顺手收入账 -->
   <view class="sec-title">本次卖粮（选填）</view>
-  <view class="card" style="padding:28rpx">
+  <view class="card harvest-sale-card" style="padding:28rpx">
     <view class="row between">
       <view>
         <view style="font-weight:700;font-size:32rpx">把卖粮收入一起记了</view>
@@ -71,7 +71,7 @@
       <view class="row" style="margin-top:24rpx">
         <view class="col">
           <view class="label">卖了多少斤</view>
-          <input class="input num" type="digit" value="{{soldQty}}" bindinput="onSaleField" data-k="soldQty" placeholder="可不填，库存标待核对" />
+          <input class="input num" type="digit" value="{{soldQty}}" bindinput="onSaleField" data-k="soldQty" placeholder="可不填" />
           <view class="chip small" bindtap="sellAll">明确本次全部售出</view>
         </view>
         <view class="col" style="margin-left:20rpx">
@@ -86,7 +86,7 @@
         <text class="muted">本次金额预览</text>
         <text class="num" style="font-size:44rpx;font-weight:800;color:var(--green)">＋¥{{incomeText}}</text>
       </view>
-      <view class="label">核对销售总额（元）</view><input class="input" type="digit" value="{{saleAmount}}" bindinput="onSaleField" data-k="saleAmount" placeholder="实际约定金额，与单价算式不符需核对" />
+      <view class="label">核对销售总额（元）</view><input class="input" type="digit" value="{{saleAmount}}" bindinput="onSaleField" data-k="saleAmount" placeholder="实际约定金额" />
       <view class="label" style="margin-top:24rpx">粮款结了吗</view>
       <view class="chips">
         <view wx:for="{{settleOpts}}" wx:key="k" class="chip small {{settle === item.k ? 'on' : ''}}" bindtap="pickSettle" data-k="{{item.k}}">{{item.n}}</view>
@@ -123,6 +123,6 @@
   <view wx:if="{{preview.missing}}" class="muted" style="font-size:26rpx;margin:0 8rpx">有 {{preview.missing}} 天天气未获取，可在「天气」页补齐或手工修正</view>
 </view>
 
-<view class="fixed-bar">
+<view class="fixed-bar home-aligned-bar">
   <view class="btn wheat" hover-class="btn-hover" bindtap="save">{{saving ? '保存中' : legacyHarvest ? '保存原季收获更正' : '确认收获，结束本季'}}</view>
 </view>

@@ -1,14 +1,13 @@
-<view class="wrap">
-  <view class="muted">{{scopeName}}</view>
-  <view wx:if="{{scoped}}" class="muted">列表金额按当前范围分摊；销账操作针对整笔原账。</view>
+<view class="wrap home-aligned debt-page">
+  <view class="debt-scope"><view>{{scopeName}}</view><view wx:if="{{scoped}}" class="muted">列表金额按当前范围分摊；销账操作针对整笔原账。</view></view>
   <view class="tabs">
     <view wx:for="{{tabs}}" wx:key="k" class="tab {{tab === item.k ? 'on' : ''}}" bindtap="setTab" data-k="{{item.k}}">{{item.n}}</view>
   </view>
 
   <view wx:if="{{guest}}" class="card" style="margin-top:24rpx"><view class="muted">{{sample.later}}</view></view>
-  <view wx:if="{{!guest}}" class="card flat" style="margin-top:24rpx">
+  <view wx:if="{{!guest}}" class="card flat debt-summary" style="margin-top:24rpx">
     <view class="row between"><text class="muted">未结清合计</text><text class="muted">{{sum.count}} 笔</text></view>
-    <view class="num" style="font-size:64rpx;font-weight:800;color:var(--debt)">¥{{sum.total}}</view>
+    <view class="num debt-total">¥{{sum.total}}</view>
     <view wx:if="{{sum.overdue}}" class="row between" style="margin-top:8rpx">
       <text class="muted" style="color:var(--heat)">逾期未结 {{sum.overdue}} 笔</text>
       <text class="tag warn">该催了</text>
@@ -16,10 +15,10 @@
   </view>
 
   <view wx:if="{{!guest}}" class="sec-title">未结</view>
-  <view wx:if="{{!guest}}" class="card" style="padding:0 28rpx">
+  <view wx:if="{{!guest}}" class="card debt-list" style="padding:0 28rpx">
     <view wx:if="{{!open.length}}" class="empty">没有未结的{{sum.dirName}}</view>
     <view wx:for="{{open}}" wx:key="id" class="flow" bindtap="openDetail" data-id="{{item.id}}" hover-class="btn-hover">
-      <view class="fic debt">欠</view>
+      <view class="fic debt"><image class="fic-img" src="/assets/icons/hand_coins_green.svg" mode="aspectFit" /></view>
       <view class="flex1" style="min-width:0">
         <view class="f-t">{{item.party}}<text wx:if="{{item.overdue}}" class="tag warn">逾期</text></view>
         <view class="muted" style="font-size:25rpx">{{item.kindText}} · 约定 {{item.dueText}}{{item.paidText ? ' · 原账已结 ¥' + item.paidText : ''}}</view>
@@ -48,14 +47,14 @@
   <view wx:if="{{!guest}}" class="muted" style="font-size:24rpx;margin:8rpx">赊账的那笔账本身仍计入成本/收入，这里只管「钱收没收到 / 付没付出」。</view>
 </view>
 
-<view class="fixed-bar">
+<view class="fixed-bar home-aligned-bar">
   <view class="btn ghost" bindtap="addDebt">＋ 记一笔赊账</view>
 </view>
 
-<view wx:if="{{sheet === 'detail' && detail}}" class="mask" bindtap="closeSheet">
+<view wx:if="{{sheet === 'detail' && detail}}" class="mask home-aligned-modal" bindtap="closeSheet">
   <view class="sheet" catchtap="noop">
     <view class="sh-close" bindtap="closeSheet">✕</view>
-    <view class="row between">
+    <view class="row between debt-detail-head">
       <view class="sheet-title" style="margin:0">{{detail.party}}</view>
       <view class="tag {{detail.settled ? 'done' : 'debt'}}">{{detail.settled ? '已结清' : '未结清'}}</view>
     </view>

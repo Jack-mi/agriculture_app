@@ -1,0 +1,158 @@
+/* Shared only by secondary pages explicitly aligned with the current home design. */
+page {
+  --green: #2E5B34;
+  --green-d: #1F4024;
+  --green-l: #E4EBDC;
+  --paper: #F4F1E8;
+  --card: #FCFBF5;
+  --ink: #23291F;
+  --sub: #6C7062;
+  --faint: #9B9D90;
+  --line: #E4DFCF;
+  --wheat: #C89A3D;
+  --wheat-l: #F4E9D0;
+  --heat: #A5512F;
+  --danger: #A9503B;
+  --debt: #8A6520;
+  --debt-bg: #F4E9D0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 32rpx;
+}
+
+.wrap.home-aligned { padding: 32rpx 24rpx 220rpx; }
+page .card {
+  box-sizing: border-box;
+  margin-bottom: 24rpx;
+  padding: 32rpx;
+  border: 2rpx solid var(--line);
+  border-radius: 32rpx;
+  background: var(--card);
+  box-shadow: 0 4rpx 16rpx rgba(46,91,52,.035);
+}
+page .card.flat { box-shadow: none; }
+page .sec-title {
+  margin: 36rpx 8rpx 16rpx;
+  color: var(--ink);
+  font-size: 30rpx;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+page .muted { color: var(--sub); font-size: 26rpx; line-height: 1.65; }
+page .label, page .sheet-lb { margin-bottom: 16rpx; color: var(--sub); font-size: 28rpx; font-weight: 500; }
+page .field { margin-bottom: 32rpx; }
+page .input, page .picker, page .loc {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96rpx;
+  padding: 0 28rpx;
+  border: 2rpx solid var(--line);
+  border-radius: 24rpx;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 32rpx;
+}
+page .input:focus, page .picker:focus, page .loc:focus { border-color: var(--green); }
+page .input-unit .unit { right: 28rpx; height: 96rpx; color: var(--sub); font-size: 28rpx; line-height: 96rpx; }
+page .ph { color: var(--faint); }
+
+page .btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 96rpx;
+  height: auto;
+  padding: 0 28rpx;
+  border: 2rpx solid var(--green);
+  border-radius: 24rpx;
+  background: var(--green);
+  color: #fff;
+  font-size: 32rpx;
+  font-weight: 600;
+  letter-spacing: 0;
+  line-height: 1.35;
+  text-align: center;
+}
+page .btn.wheat { background: var(--green); color: #fff; }
+page .btn.ghost { border: 2rpx solid var(--green); background: transparent; color: var(--green); line-height: 1.35; }
+page .btn.danger { border: 2rpx solid #E5C2BD; background: transparent; color: var(--danger); line-height: 1.35; }
+page .btn.small { min-height: 72rpx; padding: 0 24rpx; font-size: 28rpx; line-height: 1.35; }
+page button.btn { margin: 0; }
+page button.btn::after { border: 0; }
+page .fixed-bar {
+  padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom));
+  border-top: 2rpx solid var(--line);
+  background: var(--card);
+}
+page .fixed-bar .btn { min-height: 96rpx; }
+
+page .tabs {
+  padding: 8rpx;
+  border: 0;
+  border-radius: 24rpx;
+  background: rgba(228,223,207,.6);
+}
+page .tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 64rpx;
+  box-sizing: border-box;
+  border-radius: 16rpx;
+  color: var(--sub);
+  font-size: 26rpx;
+  font-weight: 500;
+  line-height: 1.3;
+}
+page .tab.on { background: var(--card); color: var(--green); box-shadow: 0 2rpx 4rpx rgba(35,41,31,.08); }
+
+page .chips { margin: -8rpx; }
+page .chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 72rpx;
+  height: auto;
+  margin: 8rpx;
+  padding: 0 24rpx;
+  border: 2rpx solid var(--line);
+  border-radius: 36rpx;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 28rpx;
+  line-height: 1.35;
+}
+page .chip.on { border-color: var(--green); background: var(--green); color: #fff; }
+page .chip.add { border-style: dashed; background: transparent; color: var(--green); }
+
+page .flow { padding: 24rpx 0; border-bottom: 2rpx solid var(--line); }
+page .flow:last-child { border-bottom: 0; }
+page .fic { width: 72rpx; height: 72rpx; border-radius: 24rpx; background: var(--green-l); color: var(--green); }
+page .fic.debt { background: var(--wheat-l); color: var(--debt); }
+page .fic-img { width: 36rpx; height: 36rpx; }
+page .f-t { font-size: 30rpx; font-weight: 500; line-height: 1.45; }
+page .f-a { font-size: 30rpx; font-weight: 600; }
+page .kv { padding: 20rpx 0; border-bottom: 2rpx solid var(--line); font-size: 28rpx; }
+page .kv:last-of-type { border-bottom: 0; }
+page .tag { padding: 4rpx 12rpx; border-radius: 10rpx; font-size: 22rpx; }
+page .link { color: var(--green); font-weight: 500; }
+page .empty { padding: 64rpx 32rpx; color: var(--sub); font-size: 28rpx; }
+
+page .sheet {
+  padding: 40rpx 32rpx calc(32rpx + env(safe-area-inset-bottom));
+  border-radius: 32rpx 32rpx 0 0;
+  background: var(--card);
+}
+page .sheet-title { font-size: 36rpx; font-weight: 600; }
+page .sh-close { background: var(--paper); }
+
+@media (max-width: 350px) {
+  .wrap.home-aligned { padding-left: 20rpx; padding-right: 20rpx; }
+  page .card { padding: 28rpx; }
+  page .tab { font-size: 24rpx; }
+  page .btn { padding-left: 20rpx; padding-right: 20rpx; }
+}

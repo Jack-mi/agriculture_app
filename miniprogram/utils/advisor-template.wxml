@@ -13,6 +13,12 @@
 
   <scroll-view scroll-y class="body" data-advisor-surface="messages" bindtouchstart="onAdvisorTouchStart" bindtouchmove="onAdvisorTouchMove" bindtouchend="onAdvisorTouchEnd" bindtouchcancel="onAdvisorTouchCancel" scroll-into-view="{{scrollTo}}" bindscroll="onMessageScroll" scroll-with-animation>
     <view class="pad">
+      <view wx:if="{{!embedded && msgs.length <= 1}}" class="standalone-welcome">
+        <view class="welcome-icon"><image src="/assets/icons/sprout_green.svg" mode="aspectFit" /></view>
+        <view class="welcome-title">有什么想问的，直接说</view>
+        <view class="welcome-copy">查这一季的账，问田里的事，<br />或让我先拟好一条记录。</view>
+        <view class="welcome-note">要保存的内容会先请你核对，确认后才记录。</view>
+      </view>
       <view wx:if="{{guest}}" class="muted" style="margin-bottom:16rpx">示例，不是你的账</view>
       <view wx:for="{{msgs}}" wx:key="id" id="{{item.id}}" class="msg {{item.role}}">
         <image wx:if="{{item.img}}" src="{{item.img}}" class="photo" mode="aspectFill" />
@@ -151,6 +157,7 @@
       <view wx:if="{{hasVoice}}" class="ib type-toggle" bindtap="toggleType" role="button" aria-label="{{typing ? '切换语音' : '切换文字'}}"><image src="{{typing ? '/assets/icons/mic_sub.svg' : '/assets/icons/kb_sub.svg'}}" class="ii" /></view>
       </block>
     </view>
+    <view wx:if="{{!embedded}}" class="composer-note">AI 仅供参考 · 保存前由你确认</view>
   </view>
 
   <view wx:if="{{scopeOpen}}" class="sheet-mask" catchtap="closeScope">
