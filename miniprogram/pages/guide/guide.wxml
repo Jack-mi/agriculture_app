@@ -1,13 +1,20 @@
 <view class="guide-page">
   <view class="guide-intro">
-    <view class="guide-kicker">田祖记 · 快速上手</view>
-    <view class="guide-title">四步，开始记好每一块地</view>
-    <view class="guide-subtitle">先看示例，再建地开季；可以问参谋，也可以自己记。</view>
+    <view class="guide-brand"><view class="guide-brand-icon"><image src="/assets/icons/book_w.svg" mode="aspectFit" /></view><view class="guide-kicker">田祖记 · 快速上手</view></view>
+    <view class="guide-title">四步，开始管好每一块地</view>
+    <view class="guide-subtitle">看解读、管地块、问参谋、记账目。每一步都可以直接过去看看。</view>
   </view>
+
   <view wx:for="{{steps}}" wx:key="id" class="guide-step">
-    <view class="guide-step-heading"><text class="guide-number">{{item.id}}</text><text class="guide-step-title">{{item.title}}</text></view>
+    <view class="guide-step-heading">
+      <text class="guide-number">0{{item.id}}</text>
+      <view class="guide-heading-copy"><view class="guide-section">{{item.section}}</view><view class="guide-step-title">{{item.title}}</view></view>
+    </view>
+    <image class="guide-image" src="{{item.image}}" mode="aspectFill" aria-label="{{item.title}}示意图" show-menu-by-longpress />
     <view class="guide-desc">{{item.desc}}</view>
-    <image class="guide-image" src="{{item.image}}" mode="widthFix" show-menu-by-longpress />
+    <view class="guide-action" bindtap="go" data-id="{{item.id}}" role="button" aria-label="{{item.action}}"><text>{{item.action}}</text><text class="guide-action-arrow">›</text></view>
   </view>
-  <button class="guide-done" bindtap="back">知道了</button>
+
+  <view class="guide-note">示意图只用于讲解，打开后显示的是你的真实内容。</view>
+  <view class="guide-done" bindtap="back" role="button">知道了</view>
 </view>

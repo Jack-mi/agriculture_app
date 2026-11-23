@@ -294,7 +294,7 @@ const BROWSE_METHODS = {
   'ledger-settings': ['goTags', 'goKeypanel', 'goTrash'],
   keypanel: [],
   trash: ['setTab'],
-  guide: ['back']
+  guide: ['back', 'go']
 };
 function canBrowse(route, method) {
   if (route === 'pages/index/index' && ['onHomeScroll', 'onHomeKeyboard', 'homeCapability', 'toggleHomeInsight', 'homeInsightPrimary', 'homeInsightFollow'].includes(method)) return true;

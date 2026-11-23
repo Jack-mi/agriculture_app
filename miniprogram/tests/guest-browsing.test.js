@@ -220,6 +220,16 @@ test('guest opens the guide from home and returns without a login redirect', () 
   assert.deepEqual(harness.state.routes.at(-1), { method: 'navigateTo', url: '/pages/guide/guide' });
   const guide = harness.page('guide');
   assert.equal(guide.data.steps.length, 4);
+  const destinations = [
+    ['switchTab', '/pages/index/index'],
+    ['switchTab', '/pages/plots/plots'],
+    ['navigateTo', '/pages/chat/chat'],
+    ['switchTab', '/pages/ledger/ledger']
+  ];
+  guide.data.steps.forEach((step, index) => {
+    guide.go({ currentTarget: { dataset: { id: step.id } } });
+    assert.deepEqual(harness.state.routes.at(-1), { method: destinations[index][0], url: destinations[index][1] });
+  });
   guide.back();
   assert.deepEqual(harness.state.routes.at(-1), { method: 'navigateBack' });
   assert.equal(harness.state.routes.some(route => route.url === '/pages/mine/mine'), false);
