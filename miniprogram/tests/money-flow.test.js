@@ -274,6 +274,22 @@ test('周历跨月合并下个月账目和收支合计', () => {
   assert.strictEqual(wk.net, -60);
 });
 
+test('周历跨月保留日期所属月份的未记状态', context => {
+  context.mock.method(U, 'today', () => '2026-11-23');
+  seed();
+  const wk = stats.costWeek(store.seasons.get('sa'), '2026-09-28');
+  assert.deepStrictEqual(wk.cells.map(c => c.date), [
+    '2026-09-28', '2026-09-29', '2026-09-30', '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04'
+  ]);
+  assert.deepStrictEqual(wk.cells.slice(0, 3).map(c => c.unrecorded), [true, true, true]);
+  assert.deepStrictEqual(wk.cells.map(c => c.unrecorded), Array(7).fill(true));
+  const octoberWeek = stats.costWeek(store.seasons.get('sa'), '2026-10-26');
+  assert.deepStrictEqual(octoberWeek.cells.map(c => c.date), [
+    '2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01'
+  ]);
+  assert.deepStrictEqual(octoberWeek.cells.map(c => c.unrecorded), Array(7).fill(true));
+});
+
 test('流水多维筛选：方向/类型/细分/金额/时间/赊账/附件/地块/关键词', () => {
   seed();
   store.costs.save({ id: 's1', date: '2026-10-05', cat: 'agri', sub: '化肥', allocations: [{ seasonId: 'sa', amount: 2180 }], note: '复合肥 20 袋', attachments: [{ name: '收据.jpg' }] });

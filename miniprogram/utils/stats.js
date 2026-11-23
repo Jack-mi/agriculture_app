@@ -372,7 +372,10 @@ function costWeek(season, weekStart, opt) {
   const weekEnd = U.addDays(weekStart, 6);
   const months = [...new Set([weekStart.slice(0, 7), weekEnd.slice(0, 7)])];
   const byDate = {};
-  months.forEach(ym => costMonth(season, ym, opt).cells.forEach(c => { byDate[c.date] = c; }));
+  months.forEach(ym => costMonth(season, ym, opt).cells.forEach(c => {
+    // 另一月的补位格不能覆盖所属月份的未记状态。
+    if (!byDate[c.date] || c.inMonth) byDate[c.date] = c;
+  }));
   const today = U.today();
   const sEnd = store.seasons.endDate(season);
   const w = opt.noWeather ? {} : store.weather.ofPlot(season.plotId);
