@@ -13,7 +13,7 @@
 .advisor-shell.embedded .bub.ai { border: 0; border-top-left-radius: 12rpx; color: #1f2a1f; }
 .advisor-shell.embedded .bub.me { border: 0; border-top-right-radius: 12rpx; background: #2e5b34; color: #fff; }
 .advisor-shell.embedded .bub.wide { max-width: 100%; }
-.advisor-shell.embedded .advisor-composer { position: fixed; z-index: 60; right: 0; bottom: 0; left: 0; padding: 16rpx 16rpx calc(16rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid #e5dfcd; background: #f4f1e8; }
+.advisor-shell.embedded .advisor-composer { position: fixed; z-index: 60; right: 0; bottom: 0; left: 0; padding: 16rpx 16rpx 16rpx; border-top: 1rpx solid #e5dfcd; background: #f4f1e8; }
 .embedded-composer-context { padding: 0; }
 .advisor-shell.embedded .home-suggestions { margin-bottom: 0; padding: 0 8rpx; box-sizing: border-box; }
 .advisor-shell.embedded .home-suggestion { display: inline-flex; align-items: center; height: 72rpx; margin-right: 16rpx; padding: 0 24rpx; border: 2rpx solid #e5dfcd; border-radius: 999rpx; background: #fffdf7; color: #2e5b34; font-size: 26rpx; line-height: 1; }
