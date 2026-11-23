@@ -4,6 +4,7 @@
 const https = require('https');
 const cloud = require('wx-server-sdk');
 const auth = require('./auth');
+const { coordinateSystemForPlot, upstreamPosition } = require('./weather-position');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 
@@ -37,21 +38,6 @@ async function currentPlace(position) {
     return label ? { label, source: 'TencentLBS' } : null;
   } catch (error) { return null; }
 }
-function gpsPosition(lat, lng, coordinateSystem) {
-  if (coordinateSystem !== 'gcj02' || lng < 72.004 || lng > 137.8347 || lat < 0.8293 || lat > 55.8271) return { lat, lng };
-  const axis = 6378245, eccentricity = 0.006693421622965943, radians = lat / 180 * Math.PI;
-  const x = lng - 105, y = lat - 35;
-  let deltaLat = -100 + 2 * x + 3 * y + 0.2 * y * y + 0.1 * x * y + 0.2 * Math.sqrt(Math.abs(x));
-  let deltaLng = 300 + x + 2 * y + 0.1 * x * x + 0.1 * x * y + 0.1 * Math.sqrt(Math.abs(x));
-  const shared = (20 * Math.sin(6 * x * Math.PI) + 20 * Math.sin(2 * x * Math.PI)) * 2 / 3;
-  deltaLat += shared + (20 * Math.sin(y * Math.PI) + 40 * Math.sin(y / 3 * Math.PI)) * 2 / 3 + (160 * Math.sin(y / 12 * Math.PI) + 320 * Math.sin(y * Math.PI / 30)) * 2 / 3;
-  deltaLng += shared + (20 * Math.sin(x * Math.PI) + 40 * Math.sin(x / 3 * Math.PI)) * 2 / 3 + (150 * Math.sin(x / 12 * Math.PI) + 300 * Math.sin(x / 30 * Math.PI)) * 2 / 3;
-  const magic = 1 - eccentricity * Math.sin(radians) ** 2, root = Math.sqrt(magic);
-  deltaLat = deltaLat * 180 / ((axis * (1 - eccentricity)) / (magic * root) * Math.PI);
-  deltaLng = deltaLng * 180 / (axis / root * Math.cos(radians) * Math.PI);
-  return { lat: lat - deltaLat, lng: lng - deltaLng };
-}
-
 exports.main = async (event = {}) => {
   const openid = (cloud.getWXContext() || {}).OPENID;
   const publicLocation = event.mode === 'current_location';
@@ -78,11 +64,12 @@ exports.main = async (event = {}) => {
       if (!plot || plot._openid !== openid || plot.deletedAt) return { ok: false, reason: 'plot_unavailable', days: [] };
       const lat = r1(plot.lat) === null ? null : Number(plot.lat), lng = r1(plot.lng) === null ? null : Number(plot.lng);
       if (lat === null || lng === null) return { ok: false, reason: 'nolocation', days: [] };
-      position = { lat, lng, coordinateSystem: 'gcj02' };
+      position = { lat, lng, coordinateSystem: coordinateSystemForPlot(plot) };
     } catch (error) { return { ok: false, reason: error.code || 'storage', days: [] }; }
   }
-  if (typeof position.lat !== 'number' || typeof position.lng !== 'number' || !Number.isFinite(position.lat) || !Number.isFinite(position.lng) || Math.abs(position.lat) > 90 || Math.abs(position.lng) > 180 || position.coordinateSystem && !['gcj02', 'wgs84'].includes(position.coordinateSystem)) return { ok: false, reason: 'badargs', parameterIssue: 'invalid_position', days: [] };
-  const { lat, lng } = gpsPosition(position.lat, position.lng, position.coordinateSystem);
+  let lat, lng;
+  try { ({ lat, lng } = upstreamPosition(position.lat, position.lng, position.coordinateSystem)); }
+  catch (error) { return { ok: false, reason: error.code || 'badargs', parameterIssue: error.code === 'invalid_position' ? 'invalid_position' : 'invalid_coordinate_system', days: [] }; }
   const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lng +
     '&daily=temperature_2m_mean,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max' +
     '&timezone=Asia%2FShanghai&wind_speed_unit=ms&forecast_days=16' +

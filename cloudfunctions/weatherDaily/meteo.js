@@ -1,5 +1,6 @@
 // Open-Meteo 抓取（零依赖，Node 内置 https）
 const https = require('https');
+const { upstreamPosition } = require('./weather-position');
 
 const DAILY = 'temperature_2m_mean,precipitation_sum,wind_speed_10m_max';
 
@@ -50,7 +51,8 @@ function addDays(s, n) {
 }
 
 // 拉取 [start, end] 的逐日均温/降雨，返回 { 'YYYY-MM-DD': {t, p} }
-async function fetchRange(lat, lng, start, end) {
+async function fetchRange(lat, lng, start, end, coordinateSystem) {
+  ({ lat, lng } = upstreamPosition(lat, lng, coordinateSystem));
   const t = today();
   if (end > t) end = t;
   const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat +
@@ -72,7 +74,8 @@ async function fetchRange(lat, lng, start, end) {
 module.exports = { fetchRange, today, addDays };
 
 // 未来 N 天逐日预报（订阅消息推送 + 灾害预警用）：最高/最低温、降雨、风、天气现象
-async function fetchForecast(lat, lng, days) {
+async function fetchForecast(lat, lng, days, coordinateSystem) {
+  ({ lat, lng } = upstreamPosition(lat, lng, coordinateSystem));
   const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat +
     '&longitude=' + lng + '&daily=temperature_2m_mean,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,weathercode' +
     '&timezone=Asia%2FShanghai&wind_speed_unit=ms&forecast_days=' + (days || 10);

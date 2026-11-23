@@ -9,6 +9,7 @@
 //   task   日程提醒：明天（含已过期）到期的待办任务，每人每天最多 1 条
 const cloud = require('wx-server-sdk');
 const meteo = require('./meteo.js');
+const { coordinateSystemForPlot } = require('./weather-position');
 const https = require('https');
 const auth = require('./auth');
 
@@ -76,9 +77,14 @@ function cnDate(d) { return (+d.slice(0, 4)) + '年' + (+d.slice(5, 7)) + '月' 
 function evalAlerts(days, today) {
   const out = [];
   const f = (days || []).filter(x => x.date > today).slice(0, 10);
+  const validRain = day => day && day.p !== null && day.p !== undefined && day.p !== '' && Number.isFinite(Number(day.p)) && Number(day.p) >= 0;
+  const nextDay = date => {
+    const time = Date.parse(date + 'T00:00:00Z');
+    return Number.isFinite(time) ? new Date(time + 86400000).toISOString().slice(0, 10) : '';
+  };
   for (let i = 0; i < f.length; i++) {
     let j = i, sum = 0;
-    while (j < f.length && f[j].p >= 5) { sum += f[j].p; j++; }
+    while (j < f.length && validRain(f[j]) && Number(f[j].p) >= 5 && (j === i || nextDay(f[j - 1].date) === f[j].date)) { sum += Number(f[j].p); j++; }
     if (j - i >= 3 && sum >= 30) {
       out.push({ type: 'rain', name: '连阴雨', level: sum >= 60 ? '紧急' : '警惕', start: f[i].date,
         text: md(f[i].date) + '起连阴雨约' + Math.round(sum) + 'mm' });
@@ -164,12 +170,13 @@ async function deliver(cfg, user, kind, data, patch, errs, today) {
 // phrase 类型限 5 字且不能含部分符号；character_string 只允许数字/字母/符号（温度用「8~21°」）；
 // thing 类型限 20 字
 function buildWeather(today, plot, fc) {
+  const validRain = fc.p !== null && fc.p !== undefined && fc.p !== '' && Number.isFinite(Number(fc.p)) && Number(fc.p) >= 0;
   return {
     date1: { value: today },
     phrase2: { value: cut(plot.address || plot.name || '你的地块', 5) },
     phrase3: { value: cut(fc.wx, 5) },
     character_string4: { value: Math.round(fc.tmin) + '~' + Math.round(fc.tmax) + '°' },
-    thing6: { value: fc.p >= 1 ? '约' + fc.p + '毫米' : '无降雨' }
+    thing6: { value: validRain ? Number(fc.p) === 0 ? '无降雨' : '约' + Number(fc.p) + '毫米' : '雨量缺测' }
   };
 }
 function buildAlert(today, plot, a) {
@@ -213,7 +220,7 @@ async function pushAll(seasonsData, plotMap, today, tomorrow, diagnostics = []) 
 
     // ---- 天气提醒 ----
     if (u.subs.weather > 0 && plot && notified.weatherDate !== today) {
-      const fc = fcCache[s.plotId] || (fcCache[s.plotId] = await meteo.fetchForecast(plot.lat, plot.lng, 10).catch(error => { reportDiagnostic(diagnostics, s.plotId, today, 'forecast', error); return []; }));
+      const fc = fcCache[s.plotId] || (fcCache[s.plotId] = await meteo.fetchForecast(plot.lat, plot.lng, 10, coordinateSystemForPlot(plot)).catch(error => { reportDiagnostic(diagnostics, s.plotId, today, 'forecast', error); return []; }));
       const t0 = fc.find(d => d.date === today);
       if (t0 && t0.tmin !== null && t0.tmin !== undefined) {
         if (await deliver(cfg, u, 'weather', buildWeather(today, plot, t0), { weatherDate: today }, summary.errs, today)) summary.weather++;
@@ -222,7 +229,7 @@ async function pushAll(seasonsData, plotMap, today, tomorrow, diagnostics = []) 
 
     // ---- 灾害预警（同一预警只发一次）----
     if (u.subs.alert > 0 && plot) {
-      const fc = fcCache[s.plotId] || (fcCache[s.plotId] = await meteo.fetchForecast(plot.lat, plot.lng, 10).catch(error => { reportDiagnostic(diagnostics, s.plotId, today, 'forecast', error); return []; }));
+      const fc = fcCache[s.plotId] || (fcCache[s.plotId] = await meteo.fetchForecast(plot.lat, plot.lng, 10, coordinateSystemForPlot(plot)).catch(error => { reportDiagnostic(diagnostics, s.plotId, today, 'forecast', error); return []; }));
       const sent = notified.alerts || {};
       const a = evalAlerts(fc, today).find(x => !sent[x.type + '@' + x.start]);
       if (a) {
@@ -289,7 +296,7 @@ exports.main = async (event = {}) => {
     const docId = plotId + '@' + yesterday;
     let stage = 'upstream';
     try {
-      const map = await meteo.fetchRange(plot.lat, plot.lng, yesterday, yesterday);
+      const map = await meteo.fetchRange(plot.lat, plot.lng, yesterday, yesterday, coordinateSystemForPlot(plot));
       if (!map[yesterday]) { failed++; reportDiagnostic(diagnostics, plotId, yesterday, stage, { code: 'empty' }); continue; }
       stage = 'transaction';
       const written = await db.runTransaction(async txn => {

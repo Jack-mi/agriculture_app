@@ -4,9 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createRequire } = require('node:module');
+const { EventEmitter } = require('node:events');
 const { createDatabase } = require('./ai-records-db');
 
-async function harness() {
+async function harness(options = {}) {
   const db = createDatabase();
   for (const [plotId, seasonId] of [['p1', 's1'], ['p2', 's2']]) {
     await db.collection('plots').doc(plotId).set({ data: { _openid: 'owner', id: plotId, name: plotId, area: 10 } });
@@ -17,7 +18,7 @@ async function harness() {
   await db.collection('logs').doc('log').set({ data: { _openid: 'owner', id: 'log', seasonId: 's1', date: '2026-11-01', ops: ['施肥'], stockApplied: [{ itemId: 'fert', baseUnit: '袋', consumedDecimal: '2' }] } });
   await db.collection('tags').doc('tags-owner').set({ data: { _openid: 'owner', recurring: [{ id: 'rule', name: '地租', dir: 'out', category: 'asset', frequency: 'month', startAt: '2026-01-01', amount: 100, calc: { mode: 'fixed', amount: 100 }, occurrences: [{ key: 'rule:M:2026-10', costId: 'old' }] }] } });
   const filename = path.join(__dirname, '../../cloudfunctions/advisorAgent/index.js'), nativeRequire = createRequire(filename);
-  const sandbox = { exports: {}, require: name => name === 'wx-server-sdk' ? { init() {}, database: () => db, getWXContext: () => ({ OPENID: 'owner' }) } : nativeRequire(name), console: { error() {} }, setTimeout, clearTimeout, Buffer, process };
+  const sandbox = { exports: {}, require: name => name === 'wx-server-sdk' ? { init() {}, database: () => db, getWXContext: () => ({ OPENID: 'owner' }) } : name === 'https' && options.https ? options.https : nativeRequire(name), console: { error() {} }, setTimeout, clearTimeout, Buffer, process };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8') + `
 exports.call=(name,args,context)=>sessionContext.run({openid:'owner',event:{context:context||{}},references:new Map(),metrics:{}},()=>impl('owner',name,args,[]));
 exports.callHome=async(name,args,home)=>sessionContext.run({openid:'owner',event:{context:home.context},frozenRange:home.range,references:new Map(),metrics:{}},async()=>{const drafts=[];return {result:await impl('owner',name,args,drafts),drafts};});
@@ -63,6 +64,36 @@ test('home frozen scope actually constrains reads and draft tools', async () => 
   const drafted = await sandbox.exports.callHome('draft_task', task, single);
   assert.equal(drafted.drafts[0].type, 'task.create');
   assert.equal(db.dump('tasks').length, 0);
+});
+
+test('agent forecast normalizes known coordinates and refuses unverified legacy coordinates before HTTP', async () => {
+  const urls = [];
+  const https = { get(url, callback) {
+    urls.push(url);
+    const req = new EventEmitter();
+    process.nextTick(() => {
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      callback(res);
+      res.emit('data', Buffer.from(JSON.stringify({ daily: { time: ['2026-11-24'], temperature_2m_min: [1], temperature_2m_max: [5], precipitation_sum: [0], wind_speed_10m_max: [2] } })));
+      res.emit('end');
+    });
+    return req;
+  } };
+  const { db, sandbox } = await harness({ https });
+  const { resolveHomeScope } = require('../../cloudfunctions/advisorAgent/home-scope');
+  await db.collection('plots').doc('p1').update({ data: { lat: 39.908823, lng: 116.39747, coordinateSystem: 'gcj02' } });
+  const single = await resolveHomeScope(db, 'owner', 'p1', {});
+  const result = await sandbox.exports.callHome('weather_forecast', {}, single);
+  assert.equal(result.result.length, 1);
+  const url = new URL(urls[0]);
+  assert.ok(Math.abs(Number(url.searchParams.get('latitude')) - 39.90742) < 0.0002);
+  assert.ok(Math.abs(Number(url.searchParams.get('longitude')) - 116.39123) < 0.0002);
+  await db.collection('plots').doc('p2').update({ data: { lat: 31, lng: 121 } });
+  const legacy = await resolveHomeScope(db, 'owner', 'p2', {});
+  const degraded = await sandbox.exports.callHome('weather_forecast', {}, legacy);
+  assert.equal(degraded.result.error, 'coordinate_unverified');
+  assert.equal(urls.length, 1);
 });
 
 test('explicit billed acreage is not confused with the registered plot area', async () => {

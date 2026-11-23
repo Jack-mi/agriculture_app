@@ -9,7 +9,8 @@ const { createDatabase } = require('./ai-records-db');
 
 function load(filename, requireMock, extra = {}, suffix = '') {
   const module = { exports: {} };
-  const context = Object.assign({ module, exports: module.exports, require: requireMock, Buffer, console, setTimeout, clearTimeout }, extra);
+  const nativeRequire = createRequire(path.join(__dirname, '../../cloudfunctions', filename));
+  const context = Object.assign({ module, exports: module.exports, require: name => name === './weather-position' ? nativeRequire(name) : requireMock(name), Buffer, console, setTimeout, clearTimeout }, extra);
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../../cloudfunctions', filename), 'utf8') + suffix, context);
   return module.exports;
 }
@@ -268,7 +269,7 @@ test('partial upstream failure cannot mark a whole weather range successful', as
     });
     return req;
   } }), { Date: class extends Date { static now() { return Date.parse('2026-11-01T12:00:00Z'); } } });
-  await assert.rejects(meteo.fetchRange(30, 120, '2026-09-01', '2026-11-01'), /archive unavailable/);
+  await assert.rejects(meteo.fetchRange(30, 120, '2026-09-01', '2026-11-01', 'wgs84'), /archive unavailable/);
 });
 
 test('boot weather failures retry, incomplete maps stay retryable and success is account-scoped', async () => {

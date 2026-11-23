@@ -143,6 +143,27 @@ test('规则：完熟玉米 + 连阴雨 → 马上办抢收，并写出为什么
   assert.ok(v.alerts.length && v.alerts[0].plots[0].indexOf('村东大块') >= 0);
 });
 
+test('缺日连雨不生成抢收；连续降雨触发后人工改期和完成状态不被刷新覆盖', () => {
+  reset();
+  store.plots.save({ id: 'pa', name: '村东大块', area: 52, lat: 37.1, lng: 122.4, coordinateSystem: 'gcj02' });
+  store.seasons.save({ id: 'sc', plotId: 'pa', crop: 'corn', variety: '登海605', sowDate: D(-105) });
+  fillWeather('pa', D(-105), T, 25);
+  setFc('pa', [{ date: D(2), p: 11 }, { date: D(4), p: 11 }, { date: D(5), p: 11 }]);
+  advisor.refreshSeason(store.seasons.get('sc'));
+  assert.doesNotMatch(store.tasks.get('sc#corn.harvest').title, /抢收/);
+  setFc('pa', [{ date: D(2), p: 11 }, { date: D(3), p: 11 }, { date: D(4), p: 11 }]);
+  advisor.refreshSeason(store.seasons.get('sc'));
+  const id = 'sc#corn.harvest';
+  assert.ok(store.tasks.get(id));
+  assert.match(store.tasks.get(id).title, /抢收/);
+  store.tasks.setDue(id, D(6), D(6));
+  advisor.refreshSeason(store.seasons.get('sc'));
+  assert.strictEqual(store.tasks.get(id).dueStart, D(6));
+  store.tasks.complete(id);
+  advisor.refreshSeason(store.seasons.get('sc'));
+  assert.strictEqual(store.tasks.get(id).status, 'done');
+});
+
 test('用户改过日期的任务：规则刷新不覆盖日期；记住"不用"后不再生成', () => {
   const s = seedWheat(9, 15);
   setFc('pb', []);

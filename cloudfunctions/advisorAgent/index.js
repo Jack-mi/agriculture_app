@@ -42,6 +42,7 @@ const COST_CATS = ['agri', 'mach', 'trans', 'labor', 'asset'];
 const MATERIAL_TYPES = ['种子', '农药', '化肥', '其他'];
 const COST_CAT_NAMES = { agri: '农资投入', mach: '机械作业', trans: '运输成本', labor: '雇工成本', asset: '固定资产' };
 const INCOME_CATS = { grain: '卖粮', subsidy: '补贴', rent: '土地租金', service: '农机服务', insure: '保险赔付', inother: '其他' };
+const { upstreamPosition } = require('./weather-position');
 const REC_FREQS = ['week', 'month', 'quarter', 'year'];
 
 // 用户的 tags 单文档（库存/周期账/账户/模板/收入类型都挂这里）
@@ -496,7 +497,10 @@ async function implRaw(openid, name, args, drafts) {
     if (!a.plotId) return { error: 'plot_required', message: '请先指定地块，再查该地块天气预报。' };
     const plot = await db.collection('plots').where({ _openid: openid, _id: a.plotId }).limit(1).get().then(r => r.data[0]).catch(() => null);
     if (!plot || plot.deletedAt || plot.lat === undefined || plot.lat === null || plot.lat === '' || plot.lng === undefined || plot.lng === null || plot.lng === '') return { error: '地块没有定位，查不了预报' };
-    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + plot.lat + '&longitude=' + plot.lng +
+    let position;
+    try { position = upstreamPosition(plot.lat, plot.lng, plot.coordinateSystem || (plot.locationSource === 'user_selected' ? 'gcj02' : 'unknown')); }
+    catch (error) { return { error: error.code || 'invalid_position', message: error.code === 'coordinate_unverified' ? '地块位置的坐标基准未核验，请重新选择地块位置后再查天气。' : '地块位置无效，请重新选择地块位置。' }; }
+    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + position.lat + '&longitude=' + position.lng +
       '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&timezone=Asia%2FShanghai&wind_speed_unit=ms&forecast_days=10';
     const j = await getJSON(url);
     const d = j.daily || {};

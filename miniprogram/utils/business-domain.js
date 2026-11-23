@@ -653,7 +653,7 @@ function executeSingle(input, command, options) {
     keysAllowed(payload, ['plotId', 'selectedPosition', 'selectionReceiptId']);
     const plot = read('plots', payload.plotId), position = payload.selectedPosition;
     if (!position || !Number.isFinite(position.lat) || Math.abs(position.lat) > 90 || !Number.isFinite(position.lng) || Math.abs(position.lng) > 180 || !payload.selectionReceiptId) fail('VALIDATION', 'selectedPosition');
-    put('plots', Object.assign({}, plot, { lat: position.lat, lng: position.lng, address: position.address || '', locationSource: 'user_selected' }));
+    put('plots', Object.assign({}, plot, { lat: position.lat, lng: position.lng, address: position.address || '', locationSource: 'user_selected', coordinateSystem: 'gcj02' }));
   } else if (type === 'plot.remove') {
     keysAllowed(payload, ['plotId', 'affectedRecordIds', 'impactReceiptId']);
     if (!payload.impactReceiptId) fail('MISSING_REQUIRED', 'impactReceiptId');

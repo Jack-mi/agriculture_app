@@ -5,6 +5,7 @@
 const cloud = require('wx-server-sdk');
 const meteo = require('./meteo.js');
 const auth = require('./auth');
+const { coordinateSystemForPlot } = require('./weather-position');
 
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
@@ -46,7 +47,9 @@ exports.main = async (event) => {
   }
 
   const deadline = Date.now() + 15000;
-  const map = await meteo.fetchRange(plot.lat, plot.lng, start, end);
+  let map;
+  try { map = await meteo.fetchRange(plot.lat, plot.lng, start, end, coordinateSystemForPlot(plot)); }
+  catch (error) { return { ok: false, reason: error.code || 'upstream', map: {} }; }
   const dates = Object.keys(map);
   if (!dates.length) return { ok: false, reason: 'upstream', map: {} };
 

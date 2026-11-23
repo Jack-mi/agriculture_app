@@ -8,6 +8,7 @@ const { RULES } = require('./rules.js');
 const kb = require('./kb.js');
 const C = require('./const.js');
 const auth = require('./auth.js');
+const { coordinateSystemForPlot } = require('./weather-position.js');
 
 const FC_KEY = 'guyuji_fc_';
 const LEVEL = { now: 0, week: 1, later: 2, soft: 3 };
@@ -17,7 +18,7 @@ function forecastOf(plotId, plot) {
   const c = wx.getStorageSync(FC_KEY + plotId);
   if (plot) {
     const coordinate = value => value === undefined || value === null || value === '' ? '' : Number(value);
-    const matches = c && c.plotId === plot.id && c.owner === (wx.getStorageSync('guyuji_openid') || '') && coordinate(c.lat) === coordinate(plot.lat) && coordinate(c.lng) === coordinate(plot.lng);
+    const matches = c && c.plotId === plot.id && c.owner === (wx.getStorageSync('guyuji_openid') || '') && coordinate(c.lat) === coordinate(plot.lat) && coordinate(c.lng) === coordinate(plot.lng) && (c.coordinateSystem || 'unknown') === coordinateSystemForPlot(plot);
     if (!matches) return [];
   }
   return c && c.days ? c.days : [];
@@ -29,14 +30,15 @@ function fetchForecast(plot, force) {
   const validDays = forecastOf(plot.id, plot);
   if (!force && c && c.date === U.today() && validDays.length) return Promise.resolve(validDays);
   if (!wx.cloud || !wx.cloud.callFunction) return Promise.resolve(c ? c.days || [] : []);
-  return wx.cloud.callFunction({ name: 'weatherForecast', data: { lat: plot.lat, lng: plot.lng } })
+  return wx.cloud.callFunction({ name: 'weatherForecast', data: { lat: plot.lat, lng: plot.lng, coordinateSystem: coordinateSystemForPlot(plot) } })
     .then(r => {
       auth.check(snapshot);
+      if (!r.result || !r.result.ok) throw Object.assign(new Error('weather_unavailable'), { code: r.result && r.result.reason || 'weather_unavailable' });
       const days = (r.result && r.result.days) || [];
-      if (days.length) wx.setStorageSync(FC_KEY + plot.id, { date: U.today(), days, plotId: plot.id, owner: wx.getStorageSync('guyuji_openid') || '', lat: plot.lat, lng: plot.lng });
+      if (days.length) wx.setStorageSync(FC_KEY + plot.id, { date: U.today(), days, plotId: plot.id, owner: wx.getStorageSync('guyuji_openid') || '', lat: plot.lat, lng: plot.lng, coordinateSystem: coordinateSystemForPlot(plot) });
       return days;
     })
-    .catch(() => { auth.check(snapshot); return c ? c.days || [] : []; });
+    .catch(() => { auth.check(snapshot); return validDays; });
 }
 
 // ---------- 天气预警（只做天气类） ----------
@@ -44,10 +46,15 @@ function fetchForecast(plot, force) {
 function alertsOf(fc) {
   const out = [];
   const f = (fc || []).filter(x => x.date > U.today()).slice(0, 10);
+  const validRain = day => day && day.p !== null && day.p !== undefined && day.p !== '' && Number.isFinite(Number(day.p)) && Number(day.p) >= 0;
+  const nextDay = date => {
+    const time = Date.parse(date + 'T00:00:00Z');
+    return Number.isFinite(time) ? new Date(time + 86400000).toISOString().slice(0, 10) : '';
+  };
   // 连阴雨：连续 ≥3 天日雨量 ≥5mm 且累计 ≥30mm
   for (let i = 0; i < f.length; i++) {
     let j = i, sum = 0;
-    while (j < f.length && f[j].p >= 5) { sum += f[j].p; j++; }
+    while (j < f.length && validRain(f[j]) && Number(f[j].p) >= 5 && (j === i || nextDay(f[j - 1].date) === f[j].date)) { sum += Number(f[j].p); j++; }
     if (j - i >= 3 && sum >= 30) {
       out.push({ type: 'rain', level: sum >= 60 ? '紧急' : '警惕', start: f[i].date, end: f[j - 1].date, sum: Math.round(sum),
         text: md(f[i].date) + '–' + md(f[j - 1].date) + ' 连阴雨约 ' + Math.round(sum) + 'mm', rule: '连续 ≥3 天日降雨 ≥5mm，且累计 ≥30mm', days: f.slice(i, j) });

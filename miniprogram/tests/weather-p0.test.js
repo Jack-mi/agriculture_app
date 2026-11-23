@@ -1,0 +1,127 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { EventEmitter } = require('node:events');
+const { createRequire } = require('node:module');
+
+const positionFiles = [
+  'miniprogram/utils/weather-position.js',
+  'cloudfunctions/weatherForecast/weather-position.js',
+  'cloudfunctions/weatherDaily/weather-position.js',
+  'cloudfunctions/weatherBackfill/weather-position.js',
+  'cloudfunctions/advisorAgent/weather-position.js',
+];
+
+test('all weather entry points share one coordinate conversion and explicitly degrade unknown sources', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../..', positionFiles[0]), 'utf8');
+  for (const relative of positionFiles) {
+    assert.equal(fs.readFileSync(path.join(__dirname, '../..', relative), 'utf8'), source, relative);
+    const position = require(path.join(__dirname, '../..', relative));
+    assert.deepEqual(position.upstreamPosition(31, 121, 'wgs84'), { lat: 31, lng: 121 });
+    const converted = position.upstreamPosition(39.908823, 116.39747, 'gcj02');
+    assert.ok(Math.abs(converted.lat - 39.90742) < 0.0002);
+    assert.ok(Math.abs(converted.lng - 116.39123) < 0.0002);
+    assert.throws(() => position.upstreamPosition(31, 121, 'unknown'), error => error.code === 'coordinate_unverified');
+    assert.throws(() => position.upstreamPosition(31, 121), error => error.code === 'coordinate_unverified');
+    assert.equal(position.coordinateSystemForPlot({ locationSource: 'user_selected' }), 'gcj02');
+    assert.equal(position.coordinateSystemForPlot({}), 'unknown');
+  }
+});
+
+function meteoFixture(relative, body = {}) {
+  const urls = [];
+  const filename = path.join(__dirname, '../../cloudfunctions', relative);
+  const nativeRequire = createRequire(filename);
+  const https = { get(url, callback) {
+    urls.push(url);
+    const req = new EventEmitter();
+    process.nextTick(() => {
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      callback(res);
+      res.emit('data', Buffer.from(JSON.stringify(body)));
+      res.emit('end');
+    });
+    return req;
+  } };
+  const module = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
+    module, exports: module.exports,
+    require: name => name === './weather-position' ? nativeRequire(name) : https,
+    Buffer, setTimeout, clearTimeout, Date, Promise,
+  });
+  return { meteo: module.exports, urls };
+}
+
+test('backfill and scheduled weather convert GCJ-02 once, preserve WGS84 and block unknown coordinates before HTTP', async () => {
+  const daily = { time: ['2026-11-22'], temperature_2m_mean: [12], temperature_2m_max: [15], temperature_2m_min: [8], precipitation_sum: [0], wind_speed_10m_max: [2], weathercode: [0] };
+  for (const relative of ['weatherBackfill/meteo.js', 'weatherDaily/meteo.js']) {
+    const wgs = meteoFixture(relative, { daily });
+    await wgs.meteo.fetchRange(31, 121, '2026-11-22', '2026-11-22', 'wgs84');
+    assert.match(wgs.urls[0], /latitude=31&longitude=121/);
+    const gcj = meteoFixture(relative, { daily });
+    await gcj.meteo.fetchRange(39.908823, 116.39747, '2026-11-22', '2026-11-22', 'gcj02');
+    const url = new URL(gcj.urls[0]);
+    assert.ok(Math.abs(Number(url.searchParams.get('latitude')) - 39.90742) < 0.0002);
+    assert.ok(Math.abs(Number(url.searchParams.get('longitude')) - 116.39123) < 0.0002);
+    await assert.rejects(gcj.meteo.fetchRange(31, 121, '2026-11-22', '2026-11-22', 'unknown'), error => error.code === 'coordinate_unverified');
+    assert.equal(gcj.urls.length, 1);
+  }
+  const forecast = meteoFixture('weatherDaily/meteo.js', { daily });
+  await forecast.meteo.fetchForecast(31, 121, 10, 'wgs84');
+  assert.match(forecast.urls[0], /latitude=31&longitude=121/);
+  await assert.rejects(forecast.meteo.fetchForecast(31, 121, 10, 'unknown'), error => error.code === 'coordinate_unverified');
+  assert.equal(forecast.urls.length, 1);
+});
+
+function dailyRules() {
+  const filename = path.join(__dirname, '../../cloudfunctions/weatherDaily/index.js');
+  const nativeRequire = createRequire(filename);
+  const module = { exports: {} };
+  const cloud = { init() {}, database: () => ({ command: {} }), getWXContext: () => ({}) };
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\nmodule.exports.rules = { evalAlerts, buildWeather };', {
+    module, exports: module.exports,
+    require: name => name === 'wx-server-sdk' ? cloud : name === './auth' ? {} : nativeRequire(name),
+    Buffer, console, setTimeout, clearTimeout, Date, Promise,
+  });
+  return module.exports.rules;
+}
+
+test('client and cloud rain alerts require adjacent calendar dates and preserve the independent storm rule', () => {
+  const mem = {};
+  global.wx = { getStorageSync: key => mem[key], setStorageSync: (key, value) => { mem[key] = value; } };
+  global.getApp = () => null;
+  require('./account-test-db').authenticate();
+  const advisor = require('../utils/advisor');
+  const U = require('../utils/util');
+  const today = U.today();
+  const date = offset => U.addDays(today, offset);
+  const cloud = dailyRules();
+  const rows = offsets => offsets.map(([offset, p]) => ({ date: date(offset), p, t: 15, tmin: 10, tmax: 20, wind: 2 }));
+  for (const alerts of [advisor.alertsOf, days => cloud.evalAlerts(days, today)]) {
+    assert.equal(alerts(rows([[2, 11], [4, 11], [5, 11]])).some(item => item.type === 'rain'), false);
+    assert.equal(alerts(rows([[2, 11], [3, null], [4, 11], [5, 11]])).some(item => item.type === 'rain'), false);
+    const consecutive = alerts(rows([[2, 11], [3, 11], [4, 11]])).find(item => item.type === 'rain');
+    assert.ok(consecutive);
+    if (consecutive.sum !== undefined) assert.equal(consecutive.sum, 33);
+    else assert.match(consecutive.text, /33mm/);
+    const storm = alerts(rows([[2, 50], [4, 11], [5, 11]])).find(item => item.type === 'rain');
+    assert.ok(storm);
+    if (storm.sum !== undefined) assert.equal(storm.sum, 50);
+    else assert.match(storm.text, /50mm/);
+  }
+});
+
+test('subscription weather distinguishes missing, invalid, zero and known light rain', () => {
+  const { buildWeather } = dailyRules();
+  const plot = { name: '东地' };
+  const base = { tmin: 1, tmax: 5, wx: '晴' };
+  for (const p of [null, undefined, '', NaN, Infinity, -1]) {
+    assert.equal(buildWeather('2026-11-23', plot, { ...base, p }).thing6.value, '雨量缺测');
+  }
+  assert.equal(buildWeather('2026-11-23', plot, { ...base, p: 0 }).thing6.value, '无降雨');
+  assert.equal(buildWeather('2026-11-23', plot, { ...base, p: 0.2 }).thing6.value, '约0.2毫米');
+  assert.equal(buildWeather('2026-11-23', plot, { ...base, p: 5 }).thing6.value, '约5毫米');
+});

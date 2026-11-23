@@ -2,6 +2,7 @@
 //  · 近 31 天：forecast 接口 past_days（实况，当天即有）
 //  · 更早日期：archive 历史接口（ERA5 再分析，约有 5 天延迟）
 const https = require('https');
+const { upstreamPosition } = require('./weather-position');
 
 const DAILY = 'temperature_2m_mean,precipitation_sum,wind_speed_10m_max';
 
@@ -49,7 +50,8 @@ function toMap(daily) {
 }
 
 // 拉取 [start, end] 的逐日均温/降雨，返回 { 'YYYY-MM-DD': {t, p} }
-async function fetchRange(lat, lng, start, end) {
+async function fetchRange(lat, lng, start, end, coordinateSystem) {
+  ({ lat, lng } = upstreamPosition(lat, lng, coordinateSystem));
   const t = today();
   if (end > t) end = t;
   const merged = {};
