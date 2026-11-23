@@ -160,11 +160,6 @@
           <view class="menu-label">重新使用空白账号</view>
           <view class="menu-meta"><text class="menu-hint">不恢复已删除数据</text><text class="chevron">›</text></view>
         </view>
-        <view wx:else class="menu-item" bindtap="requestDeletion" hover-class="menu-hover">
-          <view class="menu-icon danger-icon"><image class="danger-img" src="/assets/icons/users_green.svg" /></view>
-          <view class="menu-label danger-label">注销账号</view>
-          <view class="menu-meta"><text class="menu-hint">15 天内可撤销</text><text class="chevron">›</text></view>
-        </view>
       </view>
     </view>
 
