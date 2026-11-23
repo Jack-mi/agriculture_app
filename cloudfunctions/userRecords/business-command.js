@@ -223,8 +223,17 @@ function createCommands(db) {
     await auth.verify(db, owner, event);
     if (event.action === 'reviseBusinessDraft') return reviseDraft(owner, event);
     if (event.action === 'getBusinessCommand') {
+      if (!/^[\w@#.:/-]{1,160}$/.test(event.commandId || '')) auth.fail('VALIDATION');
+      if (event.command) {
+        validateCommand(event.command);
+        if (event.command.commandId !== event.commandId) auth.fail('id_conflict');
+      }
       const record = await auth.read(db, 'config', 'mutation_' + auth.digest(owner + '\0' + event.commandId));
-      return { ok: true, receipt: record && record.receipt || null };
+      if (!record) return { ok: true, receipt: null };
+      if (record._openid !== owner) auth.fail('forbidden');
+      if (record.commandId !== event.commandId || event.command && (record.commandType !== event.command.commandType || record.payloadHash !== event.command.payloadHash)) auth.fail('id_conflict');
+      return { ok: true, status: 'cloudApplied', receipt: record.receipt,
+        commandIdentity: { owner, commandId: record.commandId, commandType: record.commandType, payloadHash: record.payloadHash }, changedRefs: record.changedRefs };
     }
     if (event.action !== 'applyBusinessCommand') return actionState(owner, event);
     const command = clean(event.command);

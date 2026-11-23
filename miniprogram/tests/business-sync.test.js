@@ -15,7 +15,7 @@ global.wx = {
     calls.push(data.action);
     if (failed) throw new Error('offline');
     const response = await service.dispatch(memory.guyuji_openid, data);
-    if (afterCall) await afterCall(data);
+    if (afterCall) await afterCall(data, response);
     return { result: response };
   } }
 };
@@ -37,6 +37,383 @@ async function setup() {
   return db;
 }
 function createPlot() { return store.executeBusiness('plot.create', { id: 'plot', name: '验证地', areaDecimal: '10' }, { commandId: 'create' }); }
+async function legacyLocateNoOp(selectedPosition) {
+  const db = await setup(); createPlot(); await sync.flush();
+  store.updateSync(data => { data.plots[0].cloudVersion = 'local-version'; });
+  const payload = { plotId: 'plot', selectionReceiptId: 'selected-original', selectedPosition: selectedPosition || { lat: 31.2, lng: 121.4, address: '测试地址', source: 'user_selected', accuracy: 8, capturedAt: 1000 } };
+  store.executeBusiness('plot.locate', payload, { commandId: 'original-locate' });
+  const entry = store.business.entry('original-locate');
+  assert.equal(entry.changes.length, 1);
+  const cloudPlot = { ...entry.changes[0].next, cloudVersion: 'cloud-version', _openid: 'owner' };
+  await db.collection('plots').doc('plot').set({ data: cloudPlot });
+  const cloudCommand = { ...entry.command, expectedVersions: [{ collection: 'plots', id: 'plot', version: store.businessDomain.version(cloudPlot) }] };
+  const submitted = await service.dispatch('owner', { action: 'applyBusinessCommand', command: cloudCommand, expectedOpenid: 'owner', sessionToken: 'a'.repeat(64) });
+  assert.deepEqual(submitted.receipt.targetVersions, []);
+  assert.deepEqual(submitted.receipt.affectedRecordIds, []);
+  store.business.fail(entry.command.commandId, { code: 'RESULT_UNKNOWN' });
+  calls.length = 0;
+  const mutationId = 'mutation_' + require('../../cloudfunctions/userRecords/auth').digest('owner\0' + entry.command.commandId);
+  return { db, entry, mutationId, receipt: submitted.receipt };
+}
+test('legacy plot.locate no-op closes through original flush using only bound query and real readback', async () => {
+  const { db, entry, receipt } = await legacyLocateNoOp();
+  const localBefore = structuredClone(store.plots.get('plot')), cloudBefore = db.dump('plots'), mutationsBefore = db.dump('config');
+  assert.notEqual(store.businessDomain.version(localBefore), store.businessDomain.version(cloudBefore[0]));
+  const result = await sync.flush();
+  assert.equal(result.pending, 0);
+  assert.equal(result.errors, 0);
+  assert.deepEqual(calls, ['getBusinessCommand', 'readBusiness']);
+  assert.deepEqual(store.business.entry(entry.command.commandId).command, entry.command);
+  assert.deepEqual(store.business.entry(entry.command.commandId).receipt.targetVersions, receipt.targetVersions);
+  assert.deepEqual(store.business.entry(entry.command.commandId).receipt.affectedRecordIds, []);
+  assert.deepEqual(store.plots.get('plot'), { ...localBefore, cloudVersion: cloudBefore[0].cloudVersion });
+  assert.deepEqual(db.dump('plots'), cloudBefore);
+  assert.deepEqual(db.dump('config'), mutationsBefore);
+});
+test('legacy no-op read failure remains pending and original flush recovers without business replay', async () => {
+  const { entry } = await legacyLocateNoOp();
+  const dispatch = service.dispatch;
+  service.dispatch = async (owner, event) => {
+    if (event.action === 'readBusiness') throw new Error('readback-offline');
+    return dispatch(owner, event);
+  };
+  await sync.flush();
+  assert.equal(store.business.pending().length, 1);
+  assert.deepEqual(store.business.entry(entry.command.commandId).command, entry.command);
+  service.dispatch = dispatch;
+  await sync.flush();
+  assert.equal(store.business.pending().length, 0);
+  assert.ok(!calls.includes('applyBusinessCommand'));
+});
+test('legacy locate no-op survives pull-before-flush and automatic syncAll without replay', async t => {
+  for (const automatic of [false, true]) await t.test('syncAll:' + automatic, async () => {
+    const { db, entry } = await legacyLocateNoOp();
+    const cloudBefore = db.dump('plots'), mutationsBefore = db.dump('config');
+    if (!automatic) {
+      await sync.pull();
+      assert.equal(store.business.entry(entry.command.commandId).status, 'conflict');
+    }
+    const result = await (automatic ? sync.syncAll() : sync.flush());
+    assert.equal(result.pending, 0);
+    assert.equal(result.conflicts, 0);
+    if (automatic) assert.equal(result.ok, true);
+    assert.equal(store.business.entry(entry.command.commandId).status, 'cloudApplied');
+    assert.deepEqual(store.business.entry(entry.command.commandId).command, entry.command);
+    assert.ok(calls.includes('getBusinessCommand'));
+    assert.ok(calls.includes('readBusiness'));
+    assert.ok(!calls.includes('applyBusinessCommand'));
+    assert.deepEqual(db.dump('plots'), cloudBefore);
+    assert.deepEqual(db.dump('config'), mutationsBefore);
+  });
+});
+test('stale locate no-op readback cannot clear a real conflict observed by concurrent pull', async t => {
+  for (const initialStatus of ['failed', 'conflict']) await t.test(initialStatus, async () => {
+    const { db, entry } = await legacyLocateNoOp();
+    if (initialStatus === 'conflict') await sync.pull();
+    assert.equal(store.business.entry(entry.command.commandId).status, initialStatus);
+    store.executeBusiness('plot.update', { id: 'plot', patch: { name: '保留后继' } }, { commandId: 'concurrent-successor' });
+    const localBefore = structuredClone(store.plots.get('plot')), mutationsBefore = db.dump('config');
+    let journalAfterPull, cloudAfterPull;
+    afterCall = async (data, response) => {
+      if (data.action !== 'readBusiness') return;
+      assert.equal(response.record.lat, 31.2);
+      await db.collection('plots').doc('plot').update({ data: { lat: 31.3 } });
+      await sync.pull();
+      const current = store.business.entry(entry.command.commandId);
+      assert.equal(current.status, 'conflict');
+      assert.equal(current.error, 'VERSION_CONFLICT');
+      assert.equal(current.remoteChanges[0].record.lat, 31.3);
+      assert.equal(response.record.lat, 31.2);
+      journalAfterPull = structuredClone(store.db()._commandJournal);
+      cloudAfterPull = db.dump('plots');
+    };
+    const result = await sync.flush();
+    afterCall = null;
+    assert.ok(journalAfterPull);
+    assert.equal(result.pending, 2);
+    assert.equal(result.conflicts, 1);
+    assert.equal(result.errors, 1);
+    const current = store.business.entry(entry.command.commandId);
+    assert.equal(current.status, 'conflict');
+    assert.equal(current.error, 'VERSION_CONFLICT');
+    assert.equal(current.noOpVerification, undefined);
+    assert.deepEqual(current.command, entry.command);
+    assert.deepEqual(store.db()._commandJournal, journalAfterPull);
+    assert.deepEqual(store.plots.get('plot'), localBefore);
+    assert.deepEqual(db.dump('plots'), cloudAfterPull);
+    assert.deepEqual(db.dump('config'), mutationsBefore);
+    assert.ok(calls.includes('getBusinessCommand'));
+    assert.ok(calls.includes('readBusiness'));
+    assert.ok(!calls.includes('applyBusinessCommand'));
+  });
+});
+test('concurrent pull of the same proven cloudVersion-only difference permits locate no-op confirmation', async t => {
+  for (const initialStatus of ['failed', 'conflict']) await t.test(initialStatus, async () => {
+    const { db, entry } = await legacyLocateNoOp();
+    if (initialStatus === 'conflict') await sync.pull();
+    assert.equal(store.business.entry(entry.command.commandId).status, initialStatus);
+    const localBefore = structuredClone(store.plots.get('plot')), cloudBefore = db.dump('plots'), mutationsBefore = db.dump('config');
+    let observedPull = false;
+    afterCall = async (data, response) => {
+      if (data.action !== 'readBusiness') return;
+      await sync.pull();
+      const current = store.business.entry(entry.command.commandId);
+      assert.equal(current.status, 'conflict');
+      assert.equal(current.remoteChanges[0].record.cloudVersion, response.record.cloudVersion);
+      assert.equal(current.remoteChanges[0].record.lat, response.record.lat);
+      observedPull = true;
+    };
+    const result = await sync.flush();
+    afterCall = null;
+    assert.equal(observedPull, true);
+    assert.equal(result.pending, 0);
+    assert.equal(result.conflicts, 0);
+    assert.equal(result.errors, 0);
+    const current = store.business.entry(entry.command.commandId);
+    assert.equal(current.status, 'cloudApplied');
+    assert.deepEqual(current.command, entry.command);
+    assert.equal(current.noOpVerification.target.version, store.businessDomain.version(cloudBefore[0]));
+    assert.equal(current.remoteChanges, undefined);
+    assert.deepEqual(store.plots.get('plot'), { ...localBefore, cloudVersion: cloudBefore[0].cloudVersion });
+    assert.deepEqual(db.dump('plots'), cloudBefore);
+    assert.deepEqual(db.dump('config'), mutationsBefore);
+    assert.ok(!calls.includes('applyBusinessCommand'));
+  });
+});
+test('verified no-op translates version metadata for queued and newly created successors', async t => {
+  for (const queued of [false, true]) await t.test('queued:' + queued, async () => {
+    const { db, entry } = await legacyLocateNoOp();
+    const original = structuredClone(entry.command);
+    const edit = () => store.executeBusiness('plot.update', { id: 'plot', patch: { name: '合法更正' } }, { commandId: 'after-locate' });
+    if (queued) edit();
+    const localBefore = structuredClone(store.plots.get('plot'));
+    await sync.flush();
+    if (!queued) {
+      assert.deepEqual(store.plots.get('plot'), { ...localBefore, cloudVersion: 'cloud-version' });
+      edit();
+      await sync.flush();
+    }
+    assert.equal(store.business.pending().length, 0);
+    assert.equal(sync.status().conflicts, 0);
+    assert.equal(db.dump('plots')[0].name, '合法更正');
+    assert.equal(store.plots.get('plot').cloudVersion, 'cloud-version');
+    assert.deepEqual(store.business.entry(original.commandId).command, original);
+    assert.deepEqual(store.business.entry('after-locate').command.payload, { id: 'plot', patch: { name: '合法更正' } });
+    assert.equal(db.dump('config').filter(row => row.commandId === original.commandId).length, 1);
+    assert.equal(calls.filter(action => action === 'applyBusinessCommand').length, 1);
+  });
+});
+test('pull-before-flush preserves the queued successor chain and translates only proven plot versions', async () => {
+  const { db, entry } = await legacyLocateNoOp();
+  store.executeBusiness('plot.update', { id: 'plot', patch: { name: '第一步' } }, { commandId: 'first-successor' });
+  store.executeBusiness('plot.update', { id: 'plot', patch: { areaDecimal: '12' } }, { commandId: 'second-successor' });
+  const localBefore = structuredClone(store.plots.get('plot'));
+  const originals = ['first-successor', 'second-successor'].map(id => store.business.entry(id));
+  const result = await sync.syncAll();
+  assert.equal(result.ok, true);
+  assert.equal(result.pending, 0);
+  assert.equal(result.conflicts, 0);
+  assert.deepEqual(store.plots.get('plot'), { ...localBefore, cloudVersion: 'cloud-version' });
+  assert.equal(db.dump('plots')[0].name, '第一步');
+  assert.equal(db.dump('plots')[0].area, 12);
+  assert.deepEqual(store.business.entry(entry.command.commandId).command, entry.command);
+  for (const original of originals) {
+    const applied = store.business.entry(original.command.commandId);
+    assert.equal(applied.status, 'cloudApplied');
+    assert.deepEqual(applied.command.payload, original.command.payload);
+    assert.equal(applied.command.payloadHash, original.command.payloadHash);
+    assert.deepEqual(applied.dependencies, original.dependencies);
+    assert.equal(applied.command.expectedVersions[0].version, store.businessDomain.version(applied.changes[0].previous));
+    assert.equal(applied.receipt.targetVersions[0].version, store.businessDomain.version(applied.changes[0].next));
+  }
+  assert.equal(calls.filter(action => action === 'applyBusinessCommand').length, 2);
+});
+test('a real successor conflict remains pending after the original no-op is proven', async () => {
+  const { db, entry } = await legacyLocateNoOp();
+  store.executeBusiness('plot.update', { id: 'plot', patch: { name: '需要核对' } }, { commandId: 'conflicting-successor' });
+  const next = store.business.entry('conflicting-successor'), dispatch = service.dispatch;
+  service.dispatch = async (owner, event) => {
+    if (event.action === 'applyBusinessCommand') await db.collection('plots').doc('plot').update({ data: { area: 11 } });
+    return dispatch(owner, event);
+  };
+  await sync.flush();
+  assert.equal(store.business.entry(entry.command.commandId).status, 'cloudApplied');
+  assert.deepEqual(store.business.entry(entry.command.commandId).command, entry.command);
+  assert.equal(store.business.entry(next.command.commandId).status, 'conflict');
+  assert.equal(store.business.entry(next.command.commandId).error, 'VERSION_CONFLICT');
+  assert.equal(store.business.pending().length, 1);
+  assert.deepEqual(store.business.entry(next.command.commandId).command.payload, next.command.payload);
+  assert.equal(db.dump('plots')[0].area, 11);
+  assert.equal(db.dump('plots')[0].name, '验证地');
+  assert.equal(store.plots.get('plot').name, '需要核对');
+  assert.ok(!db.dump('config').some(row => row.commandId === next.command.commandId));
+});
+test('conflicted locate commands only query persisted no-ops and never replay or translate invalid proof', async t => {
+  for (const variant of ['missing command', 'nonempty receipt', 'wrong hash', 'location conflict', 'GCJ02 conflict', 'metadata conflict']) await t.test(variant, async () => {
+    const { db, entry, mutationId } = await legacyLocateNoOp();
+    store.executeBusiness('plot.update', { id: 'plot', patch: { name: '保留后继' } }, { commandId: 'untouched-successor' });
+    await sync.pull();
+    if (variant === 'missing command') await db.collection('config').doc(mutationId).remove();
+    else if (variant === 'nonempty receipt' || variant === 'wrong hash') {
+      const mutation = db.dump('config').find(row => row._id === mutationId);
+      await db.collection('config').doc(mutationId).update({ data: variant === 'wrong hash' ? { payloadHash: '0'.repeat(16) } : { receipt: { ...mutation.receipt, targetVersions: entry.receipt.targetVersions, affectedRecordIds: ['plot'] } } });
+    } else await db.collection('plots').doc('plot').update({ data: variant === 'location conflict' ? { lat: 31.3 } : variant === 'GCJ02 conflict' ? { coordinateSystem: 'wgs84' } : { locationAccuracy: 9 } });
+    const successorBefore = store.business.entry('untouched-successor'), localBefore = structuredClone(store.plots.get('plot'));
+    const plotsBefore = db.dump('plots'), mutationsBefore = db.dump('config');
+    calls.length = 0;
+    const result = await sync.flush();
+    assert.equal(result.pending, 2);
+    assert.equal(store.business.entry(entry.command.commandId).status, 'conflict');
+    assert.deepEqual(store.business.entry(entry.command.commandId).command, entry.command);
+    assert.deepEqual(store.business.entry('untouched-successor'), successorBefore);
+    assert.deepEqual(store.plots.get('plot'), localBefore);
+    assert.deepEqual(db.dump('plots'), plotsBefore);
+    assert.deepEqual(db.dump('config'), mutationsBefore);
+    assert.ok(calls.includes('getBusinessCommand'));
+    assert.ok(!calls.includes('applyBusinessCommand'));
+  });
+});
+test('late no-op conflict proof cannot translate queued successors after account generation changes', async t => {
+  for (const action of ['getBusinessCommand', 'readBusiness']) await t.test(action, async () => {
+    const { entry } = await legacyLocateNoOp();
+    store.executeBusiness('plot.update', { id: 'plot', patch: { name: '迟到保护' } }, { commandId: 'late-successor' });
+    await sync.pull();
+    const successorBefore = store.business.entry('late-successor'), localBefore = structuredClone(store.plots.get('plot'));
+    afterCall = data => { if (data.action === action) { require('../utils/auth').invalidateFixture('checking'); authenticate('owner'); } };
+    await assert.rejects(sync.flush(), /account_changed/);
+    afterCall = null;
+    assert.equal(store.business.entry(entry.command.commandId).status, 'conflict');
+    assert.deepEqual(store.business.entry(entry.command.commandId).command, entry.command);
+    assert.deepEqual(store.business.entry('late-successor'), successorBefore);
+    assert.deepEqual(store.plots.get('plot'), localBefore);
+    await sync.flush();
+    assert.equal(store.business.pending().length, 0);
+  });
+});
+test('legacy locate no-op honors domain defaults and optional metadata without inventing a receipt', async () => {
+  const { entry } = await legacyLocateNoOp({ lat: 31.2, lng: 121.4 });
+  assert.equal(entry.changes[0].next.address, '');
+  assert.equal(entry.changes[0].next.locationSource, 'user_selected');
+  assert.equal(entry.changes[0].next.coordinateSystem, 'gcj02');
+  assert.equal(entry.changes[0].next.locationAccuracy, undefined);
+  assert.equal(entry.changes[0].next.locationCapturedAt, undefined);
+  await sync.flush();
+  assert.equal(store.business.pending().length, 0);
+  assert.deepEqual(store.business.entry(entry.command.commandId).command, entry.command);
+  assert.deepEqual(store.business.entry(entry.command.commandId).receipt.targetVersions, []);
+});
+test('store rejects bare empty receipt and stale account proof before changing the original journal', async () => {
+  const { db, entry, receipt, mutationId } = await legacyLocateNoOp();
+  const before = store.business.entry(entry.command.commandId);
+  assert.throws(() => store.business.acknowledge(entry.command.commandId, receipt, []), { code: 'RESULT_UNKNOWN' });
+  assert.deepEqual(store.business.entry(entry.command.commandId), before);
+  const account = require('../utils/auth').requireSession(), mutation = db.dump('config').find(row => row._id === mutationId);
+  const proof = { account, commandIdentity: { owner: 'owner', commandId: entry.command.commandId, commandType: entry.command.commandType, payloadHash: entry.command.payloadHash }, changedRefs: mutation.changedRefs };
+  const record = { ...entry.changes[0].next, cloudVersion: 'cloud-version' };
+  const records = [{ collection: 'plots', id: 'plot', version: store.businessDomain.version(record), record }];
+  require('../utils/auth').invalidateFixture('checking'); authenticate('owner');
+  assert.throws(() => store.business.acknowledge(entry.command.commandId, receipt, records, proof), /account_changed/);
+  assert.deepEqual(store.business.entry(entry.command.commandId), before);
+});
+test('unsaved malicious empty apply receipt cannot substitute for an authenticated persisted command', async () => {
+  const { db, entry, receipt, mutationId } = await legacyLocateNoOp();
+  await db.collection('config').doc(mutationId).remove();
+  const before = db.dump('plots'), dispatch = service.dispatch;
+  service.dispatch = async (owner, event) => event.action === 'applyBusinessCommand' ? { ok: true, status: 'cloudApplied', receipt } : dispatch(owner, event);
+  await sync.flush();
+  assert.equal(store.business.pending().length, 1);
+  assert.equal(store.business.entry(entry.command.commandId).error, 'RESULT_UNKNOWN');
+  assert.deepEqual(store.business.entry(entry.command.commandId).command, entry.command);
+  assert.deepEqual(db.dump('plots'), before);
+  assert.ok(!db.dump('config').some(row => row._id === mutationId));
+});
+test('legacy no-op refuses conflicts, wrong targets, metadata drift and malformed or unbound receipts', async t => {
+  const variants = [
+    ['latitude conflict', { lat: 31.3 }], ['longitude conflict', { lng: 121.5 }],
+    ['GCJ02 required', { coordinateSystem: 'wgs84' }], ['address conflict', { address: '其他地址' }],
+    ['source conflict', { locationSource: 'gps' }], ['accuracy conflict', { locationAccuracy: 9 }],
+    ['capture time conflict', { locationCapturedAt: 1001 }], ['unrelated field conflict', { area: 11 }],
+    ['deleted target', { deletedAt: 1000 }], ['wrong record id', { id: 'wrong' }], ['missing record', null]
+  ];
+  for (const [name, patch] of variants) await t.test(name, async () => {
+    const { entry } = await legacyLocateNoOp(), dispatch = service.dispatch;
+    service.dispatch = async (owner, event) => {
+      const response = await dispatch(owner, event);
+      if (event.action === 'readBusiness') response.record = patch === null ? null : { ...response.record, ...patch, ...(patch.id ? { _id: patch.id } : {}) };
+      return response;
+    };
+    await sync.flush();
+    assert.equal(store.business.pending().length, 1);
+    assert.equal(store.business.entry(entry.command.commandId).error, 'RESULT_UNKNOWN');
+    assert.ok(!calls.includes('applyBusinessCommand'));
+  });
+  for (const variant of ['wrong hash', 'wrong type', 'wrong owner', 'wrong commandId', 'wrong selection', 'missing identity', 'missing receipt', 'missing targets', 'nonempty affected', 'not applied', 'wrong receipt command', 'wrong receipt type', 'changed refs', 'wrong local target', 'grouped command']) await t.test(variant, async () => {
+    const { db, entry, mutationId } = await legacyLocateNoOp();
+    if (variant === 'wrong selection' || variant === 'wrong local target' || variant === 'grouped command') store.updateSync(data => {
+      const pending = data._commandJournal.find(item => item.command.commandId === entry.command.commandId);
+      if (variant === 'wrong selection') pending.command.payload.selectionReceiptId = 'another-selection';
+      if (variant === 'wrong local target') pending.receipt.targetVersions[0].id = 'wrong';
+      if (variant === 'grouped command') pending.command.operations = [{ commandType: 'plot.locate', payload: pending.command.payload }];
+    });
+    if (variant === 'missing identity') {
+      const dispatch = service.dispatch;
+      service.dispatch = async (owner, event) => { const response = await dispatch(owner, event); if (event.action === 'getBusinessCommand') delete response.commandIdentity; return response; };
+    } else {
+      const mutation = db.dump('config').find(row => row._id === mutationId), receipt = structuredClone(mutation.receipt);
+      if (variant === 'missing targets') delete receipt.targetVersions;
+      if (variant === 'nonempty affected') receipt.affectedRecordIds = ['plot'];
+      if (variant === 'not applied') receipt.actionStatus = 'localSavedAwaitingSync';
+      if (variant === 'wrong receipt command') receipt.commandId = 'other-command';
+      if (variant === 'wrong receipt type') receipt.commandType = 'cost.update';
+      await db.collection('config').doc(mutationId).update({ data: { receipt: variant === 'missing receipt' ? null : receipt,
+        ...(variant === 'wrong hash' ? { payloadHash: '0'.repeat(16) } : {}),
+        ...(variant === 'wrong type' ? { commandType: 'cost.update' } : {}),
+        ...(variant === 'wrong owner' ? { _openid: 'other' } : {}),
+        ...(variant === 'wrong commandId' ? { commandId: 'other-command' } : {}),
+        ...(variant === 'changed refs' ? { changedRefs: [{ collection: 'plots', id: 'plot', version: '0'.repeat(16) }] } : {})
+      } });
+    }
+    await sync.flush();
+    assert.equal(store.business.pending().length, 1);
+    assert.ok(!calls.includes('applyBusinessCommand'));
+  });
+});
+test('late legacy no-op query and readback cannot acknowledge after account or same-owner generation change', async t => {
+  for (const action of ['getBusinessCommand', 'readBusiness']) for (const sameOwner of [false, true]) await t.test(action + ':' + sameOwner, async () => {
+    const { entry } = await legacyLocateNoOp();
+    afterCall = data => {
+      if (data.action !== action) return;
+      if (sameOwner) { require('../utils/auth').invalidateFixture('checking'); authenticate('owner'); }
+      else { authenticate('other'); store.replaceAll({ _owner: 'other' }); }
+    };
+    await assert.rejects(sync.flush(), /account_changed/);
+    afterCall = null;
+    if (!sameOwner) { assert.equal(store.business.pending().length, 0); authenticate('owner'); }
+    assert.equal(store.business.pending().length, 1);
+    assert.deepEqual(store.business.entry(entry.command.commandId).command, entry.command);
+    await sync.flush();
+    assert.equal(store.business.pending().length, 0);
+    assert.ok(!calls.includes('applyBusinessCommand'));
+  });
+});
+test('an empty receipt cannot confirm a real money change even with a persisted matching command identity', async () => {
+  const db = await setup(); createPlot();
+  store.executeBusiness('season.start', { id: 'season', plotId: 'plot', crop: 'wheat', sowDate: '2026-01-01' });
+  store.executeBusiness('cost.create', { id: 'money', dir: 'out', date: '2026-11-05', category: 'mach', totalCents: 10000, allocationLedger: [{ seasonId: 'season', originSeasonId: 'season', amountCents: 10000, attributionState: 'active' }], settlement: { state: 'unpaid', party: '测试作业方' } });
+  await sync.flush();
+  store.executeBusiness('debt.settle', { costId: 'money', payment: { id: 'payment', amountCents: 3000, occurredOn: '2026-11-05', timePrecision: 'date' } }, { commandId: 'real-money' });
+  const command = store.business.entry('real-money').command;
+  await service.dispatch('owner', { action: 'applyBusinessCommand', command, expectedOpenid: 'owner', sessionToken: 'a'.repeat(64) });
+  const mutation = db.dump('config').find(row => row.commandId === command.commandId);
+  await db.collection('config').doc(mutation._id).update({ data: { changedRefs: [], receipt: { ...mutation.receipt, targetVersions: [], affectedRecordIds: [] } } });
+  calls.length = 0;
+  await sync.flush();
+  assert.equal(store.business.entry('real-money').error, 'RESULT_UNKNOWN');
+  assert.equal(store.business.pending().length, 1);
+  assert.equal(store.businessDomain.paidCents(db.dump('costs')[0]), 3000);
+  assert.deepEqual(store.business.entry('real-money').command, command);
+  assert.ok(!calls.includes('applyBusinessCommand'));
+});
 test('dedicated AI review uses the original cloud action binding and restores its receipt', async () => {
   const db = await setup(); createPlot(); await sync.flush();
   const domain = store.businessDomain, requestId = 'delete-request', actionId = requestId + ':0';

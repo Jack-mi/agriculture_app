@@ -453,36 +453,50 @@ function flush() {
     for (const pending of store.business.pending()) {
       const entry = store.business.entry(pending.command.commandId);
       checkAccount(owner);
-      if (entry.status === 'conflict') continue;
+      const conflicted = entry.status === 'conflict';
+      if (conflicted && entry.command.commandType !== 'plot.locate') continue;
       if ((entry.dependencies || []).some(id => !completedCommands.has(id))) continue;
       if (requiredLegacyDependencies(entry).some(item => !(state().appliedLegacyVersions || []).includes(item.version))) continue;
       if (entry.changes.some(change => (change.next && change.next.attachments || []).some(attachment => !attachment.fileID))) continue;
       try {
-        const result = await recordsCall({ action: 'applyBusinessCommand', command: entry.command });
+        let queried = await recordsCall({ action: 'getBusinessCommand', commandId: entry.command.commandId, command: entry.command });
+        checkAccount(owner);
+        if (conflicted && (queried.status !== 'cloudApplied' || !queried.receipt)) throw auth.error('VERSION_CONFLICT');
+        const result = queried.status === 'cloudApplied' || queried.receipt ? queried : await recordsCall({ action: 'applyBusinessCommand', command: entry.command });
         checkAccount(owner);
         if (!result.ok || result.status !== 'cloudApplied') throw Object.assign(new Error(result.reason || 'RESULT_UNKNOWN'), { code: result.reason || 'RESULT_UNKNOWN' });
+        const emptyReceipt = result.receipt && Array.isArray(result.receipt.targetVersions) && !result.receipt.targetVersions.length && (entry.receipt.targetVersions || []).length;
+        if (conflicted && !emptyReceipt) throw auth.error('VERSION_CONFLICT');
+        if (emptyReceipt) {
+          if (entry.command.commandType !== 'plot.locate') throw auth.error('RESULT_UNKNOWN');
+          if (!queried.receipt) queried = await recordsCall({ action: 'getBusinessCommand', commandId: entry.command.commandId, command: entry.command });
+          checkAccount(owner);
+          if (queried.status !== 'cloudApplied' || !same(queried.receipt, result.receipt)) throw auth.error('RESULT_UNKNOWN');
+        }
         const verifiedRecords = [];
-        for (const target of result.receipt && result.receipt.targetVersions || []) {
+        for (const target of emptyReceipt ? entry.receipt.targetVersions : result.receipt && result.receipt.targetVersions || []) {
           let record;
           if (target.collection === 'tags') {
             const page = await recordsCall({ action: 'listBusiness', collection: 'tags' });
             if (page.items.length !== 1 || page.nextCursor) throw auth.error('RESULT_UNKNOWN');
             record = remoteRecord(page.items[0], 'tags');
           } else {
-            record = remoteRecord(await readRemote(target.collection, target.id, owner), target.collection);
+            const raw = await readRemote(target.collection, target.id, owner);
+            if (emptyReceipt && (!raw || raw._openid !== owner.openid || raw._id !== target.id)) throw auth.error('RESULT_UNKNOWN');
+            record = remoteRecord(raw, target.collection);
             if (target.collection === 'weather' && record) { delete record.plotId; delete record.date; }
           }
           checkAccount(owner);
           const domain = store.businessDomain;
-          if (domain.version(record) !== target.version && !(record && target.collection === 'seasons' && record.deletionInfo && domain.fingerprint(record) === target.version)) throw auth.error('RESULT_UNKNOWN');
-          verifiedRecords.push({ ...target, record });
+          if (!emptyReceipt && domain.version(record) !== target.version && !(record && target.collection === 'seasons' && record.deletionInfo && domain.fingerprint(record) === target.version)) throw auth.error('RESULT_UNKNOWN');
+          verifiedRecords.push({ ...target, ...(emptyReceipt ? { version: domain.version(record) } : {}), record });
         }
-        store.business.acknowledge(entry.command.commandId, result.receipt, verifiedRecords);
+        store.business.acknowledge(entry.command.commandId, result.receipt, verifiedRecords, emptyReceipt ? { account: owner, commandIdentity: queried.commandIdentity, changedRefs: queried.changedRefs } : undefined);
         completedCommands.add(entry.command.commandId);
         pushed++;
       } catch (error) {
         checkAccount(owner);
-        store.business.fail(entry.command.commandId, error);
+        store.business.fail(entry.command.commandId, conflicted ? auth.error('VERSION_CONFLICT') : error);
         errors++;
       }
     }

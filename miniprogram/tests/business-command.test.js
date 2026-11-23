@@ -44,6 +44,37 @@ async function claimDraft(db, service, snapshot, draft, reqId, context = {}) {
 test('客户端与云端业务计算和默认值逐字一致', () => {
   for (const file of ['business-domain.js', 'business-defaults.js']) for (const root of ['userRecords', 'advisorAgent']) assert.equal(fs.readFileSync(require.resolve('../utils/' + file), 'utf8'), fs.readFileSync(require.resolve('../../cloudfunctions/' + root + '/' + file), 'utf8'));
 });
+test('read-only command lookup binds persisted identity and preserves legacy empty receipt without writes', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db), snapshot = fixture();
+  const payload = { plotId: 'plot', selectedPosition: { lat: 31.2, lng: 121.4, accuracy: 8, capturedAt: 1000 }, selectionReceiptId: 'selected-original' };
+  const { result } = build(snapshot, 'plot.locate', payload, 'locate-noop');
+  const located = result.snapshot;
+  const command = build(located, 'plot.locate', payload, 'locate-noop').command;
+  await seed(db, 'owner', located);
+  const submitted = await service.dispatch('owner', { action: 'applyBusinessCommand', command });
+  assert.deepEqual(submitted.receipt.targetVersions, []);
+  const plotsBefore = db.dump('plots');
+  const queries = [
+    { commandId: command.commandId, command },
+    { commandId: command.commandId, command: { ...command, payloadHash: '0'.repeat(16) } },
+    { commandId: command.commandId, command: { ...command, payload: { ...payload, selectionReceiptId: 'other' }, payloadHash: domain.fingerprint({ ...payload, selectionReceiptId: 'other' }) } },
+    { commandId: command.commandId, command: { ...command, commandType: 'plot.update' } },
+    { commandId: 'wrong', command }
+  ];
+  const before = db.dump('config').filter(row => !row._id.startsWith('session_'));
+  const queried = await service.dispatch('owner', { action: 'getBusinessCommand', ...queries[0] });
+  assert.deepEqual(queried.commandIdentity, { owner: 'owner', commandId: command.commandId, commandType: command.commandType, payloadHash: command.payloadHash });
+  assert.equal(queried.status, 'cloudApplied');
+  assert.deepEqual(queried.receipt, submitted.receipt);
+  assert.deepEqual(queried.changedRefs, []);
+  for (const query of queries.slice(1)) await assert.rejects(service.dispatch('owner', { action: 'getBusinessCommand', ...query }));
+  assert.equal((await service.dispatch('other', { action: 'getBusinessCommand', ...queries[0] })).receipt, null);
+  await assert.rejects(service.dispatch('owner', { action: 'getBusinessCommand', ...queries[0], expectedOpenid: 'other' }), { code: 'account_changed' });
+  assert.deepEqual(db.dump('plots'), plotsBefore);
+  assert.deepEqual(db.dump('config').filter(row => !row._id.startsWith('session_')), before);
+  await db.collection('users').doc('fixture_owner').update({ data: { status: 'closing' } });
+  await assert.rejects(service.dispatch('owner', { action: 'getBusinessCommand', ...queries[0] }), { code: 'account_closing' });
+});
 test('home todo confirmation uses the frozen plot scope and applies its command only once', async () => {
   const db = createDatabase(), service = createAuthenticatedService(db);
   const snapshot = fixture();

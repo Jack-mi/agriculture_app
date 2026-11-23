@@ -1425,7 +1425,7 @@ function executeBusiness(commandType, payload, options) {
   if (!command.expectedVersions) command.expectedVersions = result.requiredReferences;
   command.payloadHash = businessDomain.fingerprint(command.operations || command.payload);
   const retainedDependencies = new Set((before._commandJournal || []).filter(entry => !['cloudApplied', 'rejected'].includes(entry.status)).flatMap(entry => entry.dependencies || []));
-  const journal = (before._commandJournal || []).map(entry => entry.status === 'cloudApplied' && !retainedDependencies.has(entry.command.commandId) ? Object.assign({}, entry, { changes: [], legacyDependencies: [], command: { contractVersion: entry.command.contractVersion, commandId: entry.command.commandId, commandType: entry.command.commandType, actionId: entry.command.actionId, requestId: entry.command.requestId, payloadHash: entry.command.payloadHash, archived: true } }) : entry);
+  const journal = (before._commandJournal || []).map(entry => entry.status === 'cloudApplied' && !entry.noOpVerification && !retainedDependencies.has(entry.command.commandId) ? Object.assign({}, entry, { changes: [], legacyDependencies: [], command: { contractVersion: entry.command.contractVersion, commandId: entry.command.commandId, commandType: entry.command.commandType, actionId: entry.command.actionId, requestId: entry.command.requestId, payloadHash: entry.command.payloadHash, archived: true } }) : entry);
   const requiredKeys = new Set(result.requiredReferences.map(reference => reference.collection + ':' + reference.id));
   const dependencies = journal.filter(item => !['cloudApplied', 'rejected'].includes(item.status) && item.changes.some(change => requiredKeys.has(change.collection + ':' + change.id))).map(item => item.command.commandId);
   const legacyDependencies = before._outbox.concat(before._sync.dead).filter(entry => requiredKeys.has(entry.col + ':' + entry.id) && !journal.some(previous => previous.status !== 'cloudApplied' && previous.changes.some(change => change.collection === entry.col && change.id === entry.id))).map(copy);
@@ -1441,6 +1441,60 @@ function executeBusiness(commandType, payload, options) {
   try { domainCommit = true; save(); } catch (error) { cache = before; throw error; } finally { domainCommit = false; }
   return { ok: true, records: result.receipt.affectedRecordIds, receipt: result.receipt, changes: result.changes, command };
 }
+function verifyLocateNoOp(entry, receipt, verifiedRecords, proof) {
+  const unknown = () => { throw auth.error('RESULT_UNKNOWN'); };
+  if (!proof || !proof.account) unknown();
+  auth.check(proof.account);
+  const command = entry.command, identity = proof.commandIdentity;
+  if (entry.owner !== proof.account.openid || !identity || identity.owner !== entry.owner || identity.commandId !== command.commandId || identity.commandType !== command.commandType || identity.payloadHash !== command.payloadHash || command.payloadHash !== businessDomain.fingerprint(command.payload)) unknown();
+  if (command.commandType !== 'plot.locate' || command.operations || receipt.commandType !== command.commandType || receipt.actionId !== (command.actionId || '') || receipt.actionStatus !== 'cloudApplied' || receipt.source !== 'verified_cloud' || receipt.syncStatus !== 'synced' || !Array.isArray(receipt.affectedRecordIds) || receipt.affectedRecordIds.length || !Array.isArray(proof.changedRefs) || proof.changedRefs.length) unknown();
+  const targets = entry.receipt.targetVersions || [], changes = entry.changes || [], references = command.expectedVersions || [];
+  if (targets.length !== 1 || changes.length !== 1 || references.length !== 1 || !Array.isArray(verifiedRecords) || verifiedRecords.length !== 1) unknown();
+  const target = targets[0], change = changes[0], verified = verifiedRecords[0], reference = references[0], record = verified.record;
+  if (target.collection !== 'plots' || target.id !== command.payload.plotId || [change, verified, reference].some(value => value.collection !== target.collection || value.id !== target.id) || !change.next || change.next.id !== target.id || change.next.deletedAt || !record || record.deletedAt || record.id !== target.id || businessDomain.version(change.next) !== target.version || businessDomain.version(record) !== verified.version) unknown();
+  const withoutCloudVersion = value => { const normalized = businessDomain.stable(value); delete normalized.cloudVersion; return normalized; };
+  if (JSON.stringify(withoutCloudVersion(change.next)) !== JSON.stringify(withoutCloudVersion(record))) unknown();
+  for (const remote of entry.remoteChanges || []) {
+    if (remote.collection !== target.collection || remote.id !== target.id || !remote.record || businessDomain.version(remote.record) !== verified.version) throw auth.error('VERSION_CONFLICT');
+  }
+  const result = businessDomain.execute({ plots: [record] }, { commandId: command.commandId, commandType: command.commandType, payload: command.payload }, { now: command.occurredAtMs });
+  if (result.changes.length || result.requiredReferences.length !== 1 || result.requiredReferences[0].collection !== target.collection || result.requiredReferences[0].id !== target.id) unknown();
+  return { commandIdentity: copy(identity), accountGeneration: proof.account.generation, target: { collection: target.collection, id: target.id, version: verified.version }, verifiedAt: Date.now() };
+}
+function translateLocateNoOpVersion(data, entry, record) {
+  const target = entry.receipt.targetVersions[0], cloudVersion = entry.changes[0].next.cloudVersion;
+  const versions = new Map([[target.version, businessDomain.version(record)]]);
+  const dependencies = new Set([entry.command.commandId]);
+  const translate = value => {
+    if (record.cloudVersion === undefined) delete value.cloudVersion;
+    else value.cloudVersion = copy(record.cloudVersion);
+  };
+  for (const next of data._commandJournal || []) {
+    if (next.command.actionId || ['cloudApplied', 'rejected'].includes(next.status) || !(next.dependencies || []).some(id => dependencies.has(id))) continue;
+    let translated = false;
+    for (const reference of next.command.expectedVersions || []) {
+      if (reference.collection !== target.collection || reference.id !== target.id || !versions.has(reference.version)) continue;
+      reference.version = versions.get(reference.version);
+      translated = true;
+    }
+    if (!translated) continue;
+    dependencies.add(next.command.commandId);
+    for (const change of next.changes || []) {
+      if (change.collection !== target.collection || change.id !== target.id || !change.previous || !versions.has(businessDomain.version(change.previous)) || change.previous.cloudVersion !== cloudVersion || change.next && change.next.cloudVersion !== cloudVersion) continue;
+      translate(change.previous);
+      if (!change.next) continue;
+      const previous = businessDomain.version(change.next);
+      translate(change.next);
+      const version = businessDomain.version(change.next);
+      versions.set(previous, version);
+      for (const received of next.receipt.targetVersions || []) {
+        if (received.collection === target.collection && received.id === target.id && received.version === previous) received.version = version;
+      }
+    }
+  }
+  const local = data.plots.find(value => value.id === target.id);
+  if (local && versions.has(businessDomain.version(local))) translate(local);
+}
 const business = {
   recordState(collection, id) {
     const entries = (db()._commandJournal || []).filter(entry => entry.changes.some(change => change.collection === collection && change.id === id) || (entry.receipt && entry.receipt.targetVersions || []).some(target => target.collection === collection && target.id === id));
@@ -1453,7 +1507,7 @@ const business = {
   pending() { return (db()._commandJournal || []).filter(entry => entry.status !== 'cloudApplied' && entry.status !== 'rejected').map(copy); },
   receipt(commandId) { const entry = (db()._commandJournal || []).find(item => item.command.commandId === commandId); return entry && copy(entry.receipt); },
   entry(commandId) { const entry = (db()._commandJournal || []).find(item => item.command.commandId === commandId); return entry && copy(entry); },
-  acknowledge(commandId, receipt, verifiedRecords) {
+  acknowledge(commandId, receipt, verifiedRecords, noOpProof) {
     updateSync(data => {
       const entry = (data._commandJournal || []).find(item => item.command.commandId === commandId);
       if (!entry) return;
@@ -1461,6 +1515,16 @@ const business = {
       if (!receipt || receipt.commandId !== commandId) unknown();
       const expected = entry.receipt.targetVersions || [];
       const received = receipt.targetVersions || [];
+      if (expected.length && Array.isArray(receipt.targetVersions) && !received.length) {
+        const verification = verifyLocateNoOp(entry, receipt, verifiedRecords, noOpProof);
+        translateLocateNoOpVersion(data, entry, verifiedRecords[0].record);
+        entry.status = 'cloudApplied';
+        entry.receipt = Object.assign({}, entry.receipt, receipt, { localStatus: 'saved', syncStatus: 'synced' });
+        entry.noOpVerification = verification;
+        entry.error = '';
+        delete entry.remoteChanges;
+        return;
+      }
       const key = target => target.collection + ':' + target.id;
       if (expected.length !== received.length || new Set(received.map(key)).size !== received.length) unknown();
       const translations = [];
