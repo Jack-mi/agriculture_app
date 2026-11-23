@@ -30,6 +30,7 @@ function stateFixture(options = {}) {
   const store = { localSources: () => options.localSources || [] };
   const U = require('../utils/util.js');
   const messages = [];
+  const modals = [], navigations = [];
   const filename = path.join(__dirname, '../pages/mine/mine.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     Page(value) { definition = value; },
@@ -42,7 +43,7 @@ function stateFixture(options = {}) {
       if (name.endsWith('/data-status.js')) return { describe: () => ({ ok: true, state: '已同步' }) };
       return { status: () => ({}) };
     },
-    wx: { getStorageSync() { return authenticated ? 'owner' : ''; }, showToast() {} },
+    wx: { getStorageSync() { return authenticated ? 'owner' : ''; }, showToast() {}, showModal(value) { modals.push(value); }, navigateTo(value) { navigations.push(value.url); } },
     getApp: () => ({ globalData: { cloudEnv: 'fixture', online: true } })
   }, { filename });
   const page = Object.assign({}, definition, {
@@ -50,7 +51,7 @@ function stateFixture(options = {}) {
     setData(patch) { Object.assign(this.data, patch); }
   });
   page.onShow();
-  return { page, messages };
+  return { page, messages, modals, navigations };
 }
 
 test('mine hero uses the optimized text-free asset at the design height', () => {
@@ -65,15 +66,14 @@ test('mine hero uses the optimized text-free asset at the design height', () => 
 });
 
 test('mine follows the design section order and keeps every menu on an existing action', () => {
-  const ordered = ['应用使用教程', '记录与提醒', '数据与参谋', '分享与关于', '账号管理'];
+  const ordered = ['应用使用教程', '记录与提醒', '分享与关于', '账号管理'];
   assert.deepEqual(ordered.map(label => wxml.indexOf(label)).every((position, index, positions) => position >= 0 && (!index || position > positions[index - 1])), true);
-  for (const handler of ['goGuide', 'goLedgerSettings', 'askSubs', 'syncNow', 'goAdvisorSettings', 'reviewLocalData', 'dataPrivacy', 'showTutorial', 'about', 'logout', 'cancelDeletion', 'reactivateAccount']) {
+  for (const handler of ['goGuide', 'goLedgerSettings', 'askSubs', 'showTutorial', 'about', 'logout', 'cancelDeletion', 'reactivateAccount']) {
     assert.match(wxml, new RegExp('bindtap="' + handler + '"'));
   }
   assert.match(wxml, /open-type="share"/);
-  assert.match(wxml, /bindtap="reviewSelectedSource"/);
-  assert.match(wxml, /bindtap="syncNow"/);
   assert.doesNotMatch(wxml, /注销账号|15 天内可撤销|bindtap="requestDeletion"/);
+  assert.doesNotMatch(wxml, /数据与参谋|数据保存状态|本机待认领数据|数据与隐私|profile-sync/);
 });
 
 test('mine local images and event bindings all resolve', () => {
@@ -89,12 +89,10 @@ test('mine local images and event bindings all resolve', () => {
 test('mine does not copy prototype switches, fixed version, counts or timestamps', () => {
   assert.doesNotMatch(wxml, /v1\.4\.0|3 分钟|已开启 2 项|主动解读已开启|12月6日|导出我的数据|<switch|toggle/);
   assert.match(wxml, /\{\{subHint\}\}/);
-  assert.match(wxml, /\{\{claimBadge\}\}/);
-  assert.match(wxml, /sync\.state/);
   assert.match(wxml, /\{\{deletionHint\}\}/);
 });
 
-test('logged-in state exposes real reminder quota and the number of records awaiting ownership review', () => {
+test('logged-in state exposes reminder quota without technical ownership counters', () => {
   const { page } = stateFixture({
     credits: { weather: 2, alert: 1, task: 3 },
     localSources: [{ key: 'legacy', plots: 1, seasons: 1, costs: 4, logs: 2 }]
@@ -103,16 +101,16 @@ test('logged-in state exposes real reminder quota and the number of records awai
   assert.equal(page.data.isGuest, false);
   assert.equal(page.data.profileInitial, '种');
   assert.equal(page.data.subHint, '天气 2 · 预警 1 · 任务 3');
-  assert.equal(page.data.claimBadge, '8 条待认领');
-  assert.equal(page.data.localSources.length, 1);
+  assert.equal(page.data.claimBadge, undefined);
+  assert.equal(page.data.localSources, undefined);
 });
 
 test('guest and session-checking states stay distinct and never expose another account local sources', () => {
   const { page: guest } = stateFixture({ authenticated: false, localSources: [{ key: 'private', plots: 9 }] });
   assert.equal(guest.data.isGuest, true);
   assert.equal(guest.data.canUse, false);
-  assert.equal(guest.data.localSources.length, 0);
-  assert.equal(guest.data.claimHint, '登录后核对');
+  assert.equal(guest.data.localSources, undefined);
+  assert.equal(guest.data.claimHint, undefined);
   const { page: checking } = stateFixture({ authenticated: false, sessionStatus: 'checking' });
   assert.equal(checking.data.sessionChecking, true);
   assert.equal(checking.data.isGuest, false);
@@ -128,11 +126,13 @@ test('closing lifecycle uses the stored deletion time and keeps revocation avail
   assert.match(wxml, /wx:if="\{\{accountLifecycle\.status === 'closing'\}\}"[\s\S]*?bindtap="cancelDeletion"/);
 });
 
-test('empty and unavailable claim states give feedback without reading protected local records', () => {
-  const empty = stateFixture();
-  empty.page.reviewLocalData();
-  assert.deepEqual(empty.messages, ['没有待认领的本机数据']);
-  const guest = stateFixture({ authenticated: false, localSources: [{ key: 'private', plots: 1 }] });
-  guest.page.reviewLocalData();
-  assert.deepEqual(guest.messages, ['请先登录，再确认数据归属']);
+test('about opens the independent privacy page only after explicit confirmation', () => {
+  const { page, modals, navigations } = stateFixture();
+  page.about();
+  assert.equal(modals.length, 1);
+  assert.equal(modals[0].confirmText, '隐私说明');
+  modals[0].success({ cancel: true });
+  assert.deepEqual(navigations, []);
+  modals[0].success({ confirm: true });
+  assert.deepEqual(navigations, ['/pages/privacy/privacy']);
 });

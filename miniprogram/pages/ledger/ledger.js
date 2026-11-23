@@ -8,7 +8,6 @@ const auth = require('../../utils/auth.js');
 const ledgerRange = require('../../utils/ledger-range.js');
 const pref = require('../../utils/pref.js');
 const advisorEntry = require('../../utils/advisor-entry.js');
-const sync = require('../../utils/sync.js');
 
 const VIEWS = [{ k: 'list', n: '列表' }, { k: 'cal', n: '月历' }, { k: 'week', n: '周历' }];
 const TIMES = [{ k: 'month', n: '本月' }, { k: 'year', n: '今年' }, { k: 'all', n: '全部时间' }];
@@ -33,7 +32,7 @@ Page({
     filterCats: simpleCatsFor('all'), subList: [], plots: [], scopeName: '全部地块',
     days: [], total: {}, chips: [], itemCount: 0,
     cal: null, calYm: '', wk: null, wkStart: '',
-    due: [], offline: false, unsynced: 0, statusOpen: false, statusCount: 0, statusSummary: '', syncing: false,
+    due: [], statusOpen: false, statusCount: 0, statusSummary: '',
     sheet: '', filterSection: 'dir', scrollTop: 0, day: null, dayRows: [], weekDays: []
   },
 
@@ -116,21 +115,6 @@ Page({
   requestLogin() { auth.requestLogin('pages/ledger/ledger', this._authQuery || {}); },
   clearSearch() { this.setData({ q: '', searchText: '' }); this.render(); },
   toggleStatus() { this.setData({ statusOpen: !this.data.statusOpen }); },
-  syncNow() {
-    if (this.data.offline) return U.toast('当前无网络，记录已保存在本机');
-    if (this._syncing) return;
-    this._syncing = true;
-    this.setData({ syncing: true });
-    sync.flush().then(() => {
-      this.render();
-      const remaining = this.data.unsynced + this.data.syncIssueCount;
-      U.toast(remaining ? '同步未完成，请核对' : '同步完成', remaining ? 'none' : 'success');
-    }).catch(() => U.toast('同步未完成，记录已保留')).finally(() => {
-      this._syncing = false;
-      this.setData({ syncing: false });
-    });
-  },
-
   goMine() { wx.switchTab({ url: '/pages/mine/mine' }); },
 
   quickSettlement(e) {
@@ -208,10 +192,8 @@ Page({
     const weekDates = wk.cells.map(cell => cell.date);
     const weekDays = this.groupDays(list.filter(cost => weekDates.includes(cost.date)), range);
     const dayRows = this.data.day ? list.filter(cost => cost.date === this.data.day.date).map(cost => this.row(cost)) : [];
-    // 周期账待记 + 离线
+    // 周期账到期属于业务提醒，不展示后台保存状态。
     const due = stats.recurringDue(today);
-    const app = getApp() || {};
-    const gd = app.globalData || {};
     // 生效筛选 chip
     const chips = [];
     const f = this.data.f;
@@ -230,19 +212,12 @@ Page({
     store.costs.all().forEach(c => { if (c.sub && subs.indexOf(c.sub) < 0) subs.push(c.sub); });
     const plots = store.plots.all().map(p => ({ id: p.id, name: p.name }));
     const scopeName = ledgerRange.title(range) + (f.onlyUnknown ? ' · 结款未知' : '');
-    const syncStatus = sync.status();
-    const unsynced = (syncStatus.pending || 0) + (syncStatus.attachments || 0);
-    const syncIssueCount = (syncStatus.failed || 0) + (syncStatus.dead || 0) + (syncStatus.conflicts || 0) + (syncStatus.pullError ? 1 : 0) + (syncStatus.storageError ? 1 : 0);
-    const offline = gd.online === false;
-    const hasSyncStatus = offline || unsynced > 0 || syncIssueCount > 0;
     const statusParts = [];
     if (due.length) statusParts.push('周期账到期 ' + due.length);
-    if (hasSyncStatus) statusParts.push((offline ? '当前无网络 · ' : '') + unsynced + ' 项待同步');
-    if (syncIssueCount) statusParts.push(syncIssueCount + ' 项同步问题待核对');
     this.setData({
       days, total, due, chips, subList: subs, plots, scopeName, acctList: store.accounts.items(), filterCats: simpleCatsFor(f.dir),
       cal, calYm, wk, wkStart, weekDays, dayRows,
-      offline, unsynced, syncIssueCount, statusCount: due.length + (hasSyncStatus ? 1 : 0), statusSummary: statusParts.join(' · '),
+      statusCount: due.length, statusSummary: statusParts.join(' · '),
       itemCount: list.length, guest: !auth.isAuthenticated(),
       unsettled: Object.assign({}, summary, { receivableText: U.money(summary.receivable), payableText: U.money(summary.payable), settlementUnknownText: U.money(summary.settlementUnknown) }),
       noGrowing: !!range.filter.currentGrowing && !store.seasons.growing().length

@@ -176,12 +176,13 @@ test('old account notice cannot navigate or mark new account guided after switch
 function setupRelogin() {
   let definition;
   const state = { modals: [], logins: 0, prompts: 0, restored: 0, syncs: 0, shown: 0, messages: [] };
-  const sync = { login: async () => { state.logins++; return 'one'; }, syncAll: async () => { state.syncs++; } };
+  const sync = { login: async () => { state.logins++; return 'one'; } };
+  const backgroundJobs = { kick: () => { state.syncs++; } };
   const auth = { isAuthenticated: () => true, cancelLogin() {}, restoreRoute() { state.restored++; } };
   const filename = path.join(__dirname, '../pages/mine/mine.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     Page(value) { definition = value; },
-    require(name) { return name.includes('/auth') ? auth : name.includes('/sync') ? sync : name.includes('/util') ? { toast(message) { state.messages.push(message); } } : {}; },
+    require(name) { return name.includes('/auth') ? auth : name.includes('/sync') ? sync : name.includes('/background-jobs') ? backgroundJobs : name.includes('/util') ? { toast(message) { state.messages.push(message); } } : {}; },
     wx: { showModal(options) { assert.ok(!options.confirmText || Array.from(options.confirmText).length <= 4); assert.ok(!options.cancelText || Array.from(options.cancelText).length <= 4); state.modals.push(options); } },
     getApp: () => ({ _maybeProfileSetup() { state.prompts++; return false; } })
   }, { filename });

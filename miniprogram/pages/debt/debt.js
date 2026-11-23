@@ -111,7 +111,7 @@ Page({
       this._paymentId = null;
     }
     catch (error) { return U.toast('销账失败，请核对原账剩余款'); }
-    U.toast('结款已存本机', 'success');
+    U.toast('结款已保存', 'success');
     this.setData({ sheet: '', detail: null });
     this.render();
   },

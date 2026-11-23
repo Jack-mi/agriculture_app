@@ -115,6 +115,22 @@ test('unknown legacy owner remains quarantined until explicit ownership recovery
   assert.deepEqual(memory[chatlog.LEGACY_KEY], {});
   assert.equal(chatlog.load({}), null);
 });
+
+test('declining old conversations asks only once per account and never uploads them', async () => {
+  reset();
+  memory[chatlog.LEGACY_KEY] = { g: { msgs: messages(2), updatedAt: 2000 } };
+  assert.equal(chatlog.legacyStatus().quarantined, true);
+  chatlog.keepLegacySeparate();
+  assert.equal(chatlog.legacyStatus().quarantined, false);
+  await chatlog.flush();
+  assert.equal(db.dump('advisorMessages').length, 0);
+  memory.guyuji_openid = 'two'; authenticate('two');
+  assert.equal(chatlog.legacyStatus().quarantined, true);
+  chatlog.keepLegacySeparate();
+  assert.equal(chatlog.legacyStatus().quarantined, false);
+  memory[chatlog.LEGACY_KEY].g.updatedAt = 3000;
+  assert.equal(chatlog.legacyStatus().quarantined, true);
+});
 test('draft field provenance survives local conversation save and reload without becoming authority', () => {
   reset();
   const metadata = { schemaVersion: 2, draftVersion: 2, fieldSources: { '0.note': 'user_input', '0.settlement.state': 'model_suggestion' }, status: 'draft' };

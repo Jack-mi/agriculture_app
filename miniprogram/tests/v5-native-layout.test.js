@@ -118,11 +118,11 @@ test('advisor has one scope selector and ends at the unified composer', () => {
 test('mine opens an independent advisor settings page without inline expansion', () => {
   const mine = read('pages/mine/mine.wxml');
   assert.doesNotMatch(mine, /保存明细|业务记录待上传|使用记录|失败 \/ 冲突|toggleDataStatus/);
-  assert.match(mine, /bindtap="goAdvisorSettings"/);
-  assert.doesNotMatch(mine, /advisorSettingsOpen|toggleCapabilities|viewMemory/);
+  const advisor = read('utils/advisor-template.wxml');
+  assert.match(advisor, /class="history-entry" bindtap="openHistory"/);
+  assert.match(advisor, /bindtap="goAdvisorMemory"/);
+  assert.doesNotMatch(mine, /advisorSettingsOpen|toggleCapabilities|viewMemory|goAdvisorSettings|数据与参谋/);
   assert.ok(JSON.parse(read('app.json')).pages.includes('pages/advisor-settings/advisor-settings'));
-  assert.ok(mine.indexOf('数据保存状态') < mine.indexOf('参谋设置'));
-  assert.ok(mine.indexOf('参谋设置') < mine.indexOf('数据与隐私</view>'));
 });
 
 test('native tabs avoid duplicate launchers and advisor stays accessible from plot details', () => {

@@ -10,10 +10,10 @@ const sync = require('./utils/sync.js');
 const weather = require('./utils/weather.js');
 const homeWeather = require('./utils/home-weather.js');
 const activity = require('./utils/activity.js');
-const chatlog = require('./utils/chatlog.js');
 const store = require('./utils/store.js');
 const diagnostics = require('./utils/diagnostics.js');
 const auth = require('./utils/auth.js');
+const backgroundJobs = require('./utils/background-jobs.js');
 auth.installPages();
 startupTrace.mark('app.module_ready');
 
@@ -29,6 +29,7 @@ App({
       startupTrace.context({ restoreIntended });
       activity.install(store);
       sync.init(CLOUD_ENV);
+      backgroundJobs.init();
       homeWeather.start();
       wx.getNetworkType({
         success: (r) => { this.globalData.online = r.networkType !== 'none'; auth.setOnline(this.globalData.online); startupTrace.context({ networkType: r.networkType }); }
@@ -39,7 +40,7 @@ App({
         auth.setOnline(r.isConnected);
         startupTrace.context({ networkType: r.networkType || '' });
         if (r.isConnected) auth.revocations().catch(() => null);
-        if (r.isConnected && auth.canRestore()) sync.login().then(() => { if (auth.isAuthenticated()) return sync.syncAll(); }).catch(() => null);
+        if (r.isConnected && auth.canRestore()) sync.login().then(() => { if (auth.isAuthenticated()) return backgroundJobs.kick(0); }).catch(() => null);
       });
       auth.subscribe(state => {
         if (state.status === 'authenticated') {
@@ -54,7 +55,6 @@ App({
           }
         }
         if (state.status !== 'authenticated') {
-          clearTimeout(this._syncTimer);
           const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
           pages.forEach(page => { if (page.route !== 'pages/mine/mine' && page.clearAccountView) page.clearAccountView(); });
           const page = pages[pages.length - 1];
@@ -69,7 +69,7 @@ App({
       sync.login().then(() => {
         if (!auth.isAuthenticated()) return;
         this._recordOpen();
-        return sync.syncAll();
+        return backgroundJobs.kick(0);
       }).catch(() => null);
     } finally { timing.end(); }
   },
@@ -78,11 +78,6 @@ App({
     if (!wx.getStorageSync('guyuji_account_created_notice')) return;
     wx.removeStorageSync('guyuji_account_created_notice');
     wx.showToast({ title: '已创建微信专属账号', icon: 'none' });
-  },
-
-  _maybeLocalReview() {
-    // Keep ownership protection; review is available in Mine, never forced on startup.
-    return store.ownershipPending();
   },
 
   // Login restores saved profile data; WeChat requires a user gesture for new avatar/nickname choices.
@@ -126,7 +121,7 @@ App({
     sync.login().then(async () => {
       if (!auth.isAuthenticated()) return;
       this._recordOpen();
-      await sync.syncAll();
+      await backgroundJobs.kick(0);
       return weather.bootFill();
     }).catch(() => null);
   },
@@ -150,21 +145,8 @@ App({
 
   onError(error) { diagnostics.report('app.error', error); },
   onUnhandledRejection(event) { diagnostics.report('app.unhandled', event && event.reason); },
-  onHide() { startupTrace.finish('background', true); },
+  onHide() { startupTrace.finish('background', true); backgroundJobs.kick(0); },
 
   // store 每次写入后调用，做节流同步
-  onDataChanged() {
-    clearTimeout(this._syncTimer);
-    this._syncTimer = setTimeout(() => sync.flush().then(() => this._syncRecords()).catch(() => null), 3000);
-  },
-
-  _syncRecords() {
-    const state = sync.status();
-    const failed = !!(state.dead || state.failed || state.pullError || state.conflicts);
-    if (failed && !this._syncFailed) activity.record('sync_failed', { source: 'system', status: state.conflicts ? 'conflict' : state.pullError ? 'pull_failed' : 'upload_failed' });
-    if (!failed && this._syncFailed) activity.record('sync_recovered', { source: 'system', status: 'synced' });
-    this._syncFailed = failed;
-    const chatSync = typeof chatlog.flush === 'function' ? chatlog.flush() : Promise.resolve();
-    return Promise.all([chatSync, activity.flush()]);
-  }
+  onDataChanged() { backgroundJobs.kick(2500); }
 });

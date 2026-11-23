@@ -19,12 +19,6 @@
         <view class="profile-edit" bindtap="editProfile" role="button" aria-label="编辑资料">编辑资料<text>›</text></view>
       </view>
       <view wx:if="{{avatarState}}" class="avatar-state" bindtap="retryAvatar">{{avatarState}}</view>
-      <view class="profile-sync" bindtap="syncNow" hover-class="menu-hover">
-        <image class="profile-sync-icon {{syncing ? 'is-syncing' : ''}}" src="/assets/icons/sync_green.svg" />
-        <text class="profile-sync-label">{{syncing ? '正在同步…' : sync.ok ? '同步正常' : '同步需处理'}}</text>
-        <text class="profile-sync-meta">{{syncing ? '请稍候' : sync.state}}</text>
-        <text class="chevron">›</text>
-      </view>
     </view>
 
     <view wx:elif="{{accountLifecycle.status !== 'active'}}" class="profile-card">
@@ -35,7 +29,7 @@
           <view class="profile-login">{{login.state}}</view>
         </view>
       </view>
-      <view class="lifecycle-note">{{accountLifecycle.status === 'closing' ? deletionHint : '可重新使用空白账号，已删除的云端数据不会恢复'}}</view>
+      <view class="lifecycle-note">{{accountLifecycle.status === 'closing' ? deletionHint : '可重新使用空白账号，已删除的账号数据不会恢复'}}</view>
     </view>
 
     <view wx:else class="profile-card">
@@ -43,7 +37,7 @@
         <view class="avatar guest-avatar"><image class="guest-icon" src="/assets/icons/users_sub.svg" /></view>
         <view class="profile-copy">
           <view class="profile-title">{{sessionChecking ? '正在验证微信会话' : '游客浏览中'}}</view>
-          <view class="guest-description">{{sessionChecking ? '正在恢复此微信的账号与云端数据' : '登录后可云端保存，并在换机后恢复账本'}}</view>
+          <view class="guest-description">{{sessionChecking ? '正在恢复此微信的账号与记录' : '登录后自动保存，并在换机后恢复账本'}}</view>
         </view>
       </view>
       <view wx:if="{{!sessionChecking}}" class="guest-actions">
@@ -74,43 +68,6 @@
           <view class="menu-icon"><image src="/assets/icons/clock_green.svg" /></view>
           <view class="menu-label">消息提醒</view>
           <view class="menu-meta"><text class="menu-hint">{{subHint}}</text><text class="chevron">›</text></view>
-        </view>
-      </view>
-    </view>
-
-    <view class="menu-section">
-      <view class="menu-section-title">数据与参谋</view>
-      <view class="menu-card">
-        <view wx:if="{{canUse}}" class="menu-item" bindtap="syncNow" hover-class="menu-hover">
-          <view class="menu-icon"><image src="/assets/icons/sync_green.svg" /></view>
-          <view class="menu-label">数据保存状态</view>
-          <view class="menu-meta"><text class="menu-hint">{{syncing ? '同步中…' : sync.ok ? '同步正常' : '需要处理'}}</text><text class="chevron">›</text></view>
-        </view>
-        <view wx:elif="{{isGuest}}" class="menu-item" bindtap="relogin" hover-class="menu-hover">
-          <view class="menu-icon"><image src="/assets/icons/sync_green.svg" /></view>
-          <view class="menu-label">数据保存状态</view>
-          <view class="menu-meta"><text class="menu-hint">登录后云端保存</text><text class="chevron">›</text></view>
-        </view>
-        <view wx:else class="menu-item">
-          <view class="menu-icon"><image src="/assets/icons/sync_green.svg" /></view>
-          <view class="menu-label">数据保存状态</view>
-          <view class="menu-meta"><text class="menu-hint">{{login.state}}</text></view>
-        </view>
-
-        <view class="menu-item" bindtap="goAdvisorSettings" hover-class="menu-hover">
-          <view class="menu-icon"><image src="/assets/icons/sprout_green.svg" /></view>
-          <view class="menu-label">参谋设置</view>
-          <view class="menu-meta"><text class="menu-hint">会话 / 记忆 / 边界</text><text class="chevron">›</text></view>
-        </view>
-        <view class="menu-item" bindtap="reviewLocalData" hover-class="menu-hover">
-          <view class="menu-icon"><image src="/assets/icons/users_green.svg" /></view>
-          <view class="menu-label">本机待认领数据</view>
-          <view class="menu-meta"><text wx:if="{{claimBadge}}" class="menu-badge">{{claimBadge}}</text><text wx:else class="menu-hint">{{claimHint}}</text><text class="chevron">›</text></view>
-        </view>
-        <view class="menu-item" bindtap="dataPrivacy" hover-class="menu-hover">
-          <view class="menu-icon"><image src="/assets/icons/shield_green.svg" /></view>
-          <view class="menu-label">数据与隐私</view>
-          <view class="menu-meta"><text class="menu-hint">保存范围 / 删除方式</text><text class="chevron">›</text></view>
         </view>
       </view>
     </view>
@@ -150,7 +107,7 @@
             <view class="menu-icon danger-icon"><image src="/assets/icons/clock_heat.svg" /></view>
             <view class="closing-copy">
               <view class="danger-label">注销申请处理中</view>
-              <view class="closing-hint">{{deletionHint}}，到期后云端数据将永久删除</view>
+              <view class="closing-hint">{{deletionHint}}，到期后账号数据将永久删除</view>
             </view>
           </view>
           <button class="revoke-button" bindtap="cancelDeletion">撤销注销</button>
@@ -164,22 +121,5 @@
     </view>
 
     <view class="mine-footer">田祖记 · 敬田祖，记好账</view>
-  </view>
-
-  <view wx:if="{{canUse && localPreview}}" class="mine-mask">
-    <view class="mine-sheet">
-      <button class="sheet-close" bindtap="closeSource" hover-class="none">×</button>
-      <view class="sheet-title">本机待认领数据</view>
-      <view class="sheet-subtitle">来源 {{localPreview.source.key}} · 只读预览不会修改或上传</view>
-      <scroll-view scroll-y class="source-list">
-        <view wx:for="{{localPreview.rows}}" wx:key="key" class="source-row">
-          <view class="source-title">{{item.label}} · {{item.title}}{{item.deleted ? '（旧删除标记）' : ''}}</view>
-          <view class="source-detail">编号 {{item.id}} · {{item.detail}}</view>
-          <view wx:if="{{item.attachment}}" class="source-detail">{{item.attachment}}</view>
-        </view>
-      </scroll-view>
-      <view class="sheet-note">删除标记仅展示，不执行旧删除；合并前需逐项核对归属和冲突。</view>
-      <button class="sheet-primary" bindtap="reviewSelectedSource">保留或核对合并</button>
-    </view>
   </view>
 </view>

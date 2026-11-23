@@ -1,6 +1,7 @@
 const OPENID_KEY = 'guyuji_openid';
 const LEGACY_KEY = 'guyuji_chat_threads';
 const OWNER_KEY = 'guyuji_chat_legacy_owner';
+const REVIEW_KEY = 'guyuji_chat_legacy_reviews';
 const PREFIX = 'guyuji_chat_v2_';
 const flushing = {};
 const localErrors = {};
@@ -125,11 +126,23 @@ function migrate(account) {
   write(account, value);
   return value;
 }
+function legacyVersion(legacy) {
+  return JSON.stringify(Object.keys(legacy || {}).sort().map(key => [key, legacy[key] && legacy[key].updatedAt || 0, !!(legacy[key] && legacy[key].deleted)]));
+}
 function legacyStatus() {
   const account = owner();
   const legacy = wx.getStorageSync(LEGACY_KEY) || {};
   const legacyOwner = wx.getStorageSync(OWNER_KEY);
-  return { quarantined: !!Object.keys(legacy).length && !legacyOwner, belongsToCurrent: !!account && legacyOwner === account };
+  const reviews = wx.getStorageSync(REVIEW_KEY) || {};
+  return { quarantined: !!Object.keys(legacy).length && !legacyOwner && reviews[account] !== legacyVersion(legacy), belongsToCurrent: !!account && legacyOwner === account };
+}
+function keepLegacySeparate() {
+  const account = owner();
+  if (!account) throw new Error('noauth');
+  const legacy = wx.getStorageSync(LEGACY_KEY) || {};
+  const reviews = wx.getStorageSync(REVIEW_KEY) || {};
+  reviews[account] = legacyVersion(legacy);
+  wx.setStorageSync(REVIEW_KEY, reviews);
 }
 function confirmLegacyOwnership() {
   const account = owner();
@@ -350,4 +363,4 @@ function deleteThread(ctx) {
   return flush();
 }
 
-module.exports = { threadKey, loadDraft, saveDraft, load, save, pull, flush, retry: flush, status, call, trackRequest, requestInput, recover, claimAction, finishAction, rejectAction, reconcileAction, deleteThread, actionKey, actionReceipt, prepareLocal, targetsPresent, legacyStatus, confirmLegacyOwnership, LEGACY_KEY, PREFIX };
+module.exports = { threadKey, loadDraft, saveDraft, load, save, pull, flush, retry: flush, status, call, trackRequest, requestInput, recover, claimAction, finishAction, rejectAction, reconcileAction, deleteThread, actionKey, actionReceipt, prepareLocal, targetsPresent, legacyStatus, keepLegacySeparate, confirmLegacyOwnership, LEGACY_KEY, PREFIX };

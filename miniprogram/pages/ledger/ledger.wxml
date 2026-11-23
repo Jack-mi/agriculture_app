@@ -61,15 +61,6 @@
             <image class="status-row-icon" src="/assets/icons/repeat_sub.svg" mode="aspectFit" />
             <view class="status-row-copy"><view>{{due[0].name}} ¥{{due[0].amountText}}{{due.length > 1 ? ' 等' : ''}}</view><text>周期账 · 今天到期</text></view><view class="status-row-action">去记</view>
           </button>
-          <view wx:if="{{offline || unsynced}}" class="status-row">
-            <image class="status-row-icon" src="/assets/icons/cloud_off_sub.svg" mode="aspectFit" />
-            <view class="status-row-copy"><view>{{unsynced}} 项本机记录待同步</view><text>{{offline ? '当前无网络，记录已存手机' : '联网后也会自动上传'}}</text></view>
-            <button class="status-row-action" bindtap="syncNow" disabled="{{syncing}}">{{syncing ? '同步中' : '立即同步'}}</button>
-          </view>
-          <view wx:if="{{syncIssueCount}}" class="status-row">
-            <view class="status-row-copy"><view>{{syncIssueCount}} 项同步问题待核对</view><text>原记录与回执已保留，不会自动覆盖</text></view>
-            <button class="status-row-action" bindtap="goMine">去核对</button>
-          </view>
         </view>
       </view>
 

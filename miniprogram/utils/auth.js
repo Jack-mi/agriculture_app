@@ -218,7 +218,7 @@ function installInteractions() {
 function installPages() {
   installInteractions();
   const register = Page;
-  const publicMine = ['onLoad', 'onShow', 'onHide', 'onUnload', 'relogin', 'continueBrowsing', 'logout', 'about', 'dataPrivacy', 'cancelDeletion', 'reactivateAccount', 'onShareAppMessage', 'goLedgerSettings', 'goAdvisorSettings', 'toggleCapabilities', 'toggleDataStatus', 'showTutorial', 'goGuide'];
+  const publicMine = ['onLoad', 'onShow', 'onHide', 'onUnload', 'relogin', 'continueBrowsing', 'logout', 'about', 'cancelDeletion', 'reactivateAccount', 'onShareAppMessage', 'goLedgerSettings', 'showTutorial', 'goGuide'];
   Page = definition => {
     const initial = JSON.parse(JSON.stringify(definition.data || {}));
     ['onLoad', 'onShow', 'onReady'].forEach(name => { if (typeof definition[name] !== 'function') definition[name] = function () {}; });
@@ -282,7 +282,7 @@ const BROWSE_METHODS = {
   index: ['weatherPosition', 'toggleLater', 'toggleWeek', 'toggleHomeTasks', 'talk', 'goTpl', 'goStock', 'goReport', 'goBudget', 'goDue', 'openGuide', 'peekSample', 'startMine', 'maybeStartTutorial', 'measureTutorialStep', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial'],
   ledger: ['predicate', 'row', 'calOpt', 'rangeRows', 'groupDays', 'mondayCells', 'onQ', 'onSearch', 'clearSearch', 'toggleStatus', 'quickSettlement', 'setView', 'goReport', 'goDebt', 'goStock', 'goBudget', 'goFunds', 'goBalance', 'goTags', 'goRecurring', 'goKeypanel', 'goTrash', 'goDue', 'goAll', 'pickScope', 'calPrev', 'calNext', 'weekPrev', 'weekNext', 'openDay', 'closeDay', 'openFilter', 'closeSheet', 'toggleFilterSection', 'fPickDir', 'fPickCat', 'fToggleCat', 'fToggleSub', 'fAmt', 'fAmtPreset', 'fTime', 'fDate', 'fPlot', 'fFlag', 'fSettlement', 'fClear', 'pickAcct', 'fApply', 'dropChip'],
   plots: ['askPlot', 'goStock', 'setView', 'markPlot', 'openPlot', 'closeAdvisor', 'maybeStartTutorial', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial'],
-  chat: ['setHello', 'toggleType', 'onInput', 'toggleThink', 'toggleReason', 'toggleSteps'],
+  chat: ['setHello', 'toggleType', 'onInput', 'toggleThink', 'toggleReason', 'toggleSteps', 'goAdvisorMemory'],
   report: ['setScope', 'goLedger', 'goDebt', 'goBudget', 'goFunds', 'goBalance'],
   debt: ['setTab', 'closeSheet'],
   stock: ['setTab', 'closeSheet'],
@@ -293,6 +293,7 @@ const BROWSE_METHODS = {
   tags: ['setTab', 'pickCat', 'closeEdit', 'closeTpl'],
   'ledger-settings': ['goTags', 'goKeypanel', 'goTrash'],
   keypanel: [],
+  privacy: [],
   trash: ['setTab'],
   guide: ['back', 'go']
 };

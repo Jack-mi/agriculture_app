@@ -171,7 +171,7 @@ Page({
       if (!current()) return r;
       let msg = '';
       if (!r.ok && r.reason === 'nolocation') msg = '地块未定位，无法自动获取天气';
-      else if (!r.ok) msg = ({ upstream: '实况资料尚未完整返回，已知数据保留，可稍后重试', timeout: '获取超时，已知数据保留，可稍后重试', offline: '当前离线，显示已保存天气', noauth: '会话待验证，已保存天气保留', account_changed: '账号已变化，请返回核对', sync_required: '地块修改待同步，完成后再获取天气' }[r.reason] || '天气暂未获取，已知数据保留，可稍后重试');
+      else if (!r.ok) msg = ({ upstream: '实况资料尚未完整返回，已知数据保留，可稍后重试', timeout: '获取超时，已知数据保留，可稍后重试', offline: '当前离线，显示已保存天气', noauth: '会话待验证，已保存天气保留', account_changed: '账号已变化，请返回核对', sync_required: '地块修改尚未生效，完成后再获取天气' }[r.reason] || '天气暂未获取，已知数据保留，可稍后重试');
       this.setData({ wxLoading: false, wxMsg: msg });
       if (force) wx.showToast({ title: r.ok ? '数据已刷新' : restored ? '已恢复自动来源，实况待获取' : '未完整获取，原数据保留', icon: r.ok ? 'success' : 'none' });
       this.render();
@@ -231,7 +231,7 @@ Page({
     if (!stage) return;
     wx.showModal({ title: '确认现场观察', content: '将这一季阶段校准为「' + stage.name + '」。仅记录你的观察，不代表农技诊断或自动执行作业。', confirmText: '校准', success: result => {
       if (!result.confirm) return;
-      try { checkSeason(target, this.data.id); const outcome = store.executeBusiness('stage.calibrate', { seasonId: target.id, observedStage: stage.key, date: U.today() }); if (!outcome.ok) return U.toast('校准未保存'); this.render(); U.toast('观察已存本机'); }
+      try { checkSeason(target, this.data.id); const outcome = store.executeBusiness('stage.calibrate', { seasonId: target.id, observedStage: stage.key, date: U.today() }); if (!outcome.ok) return U.toast('校准未保存'); this.render(); U.toast('观察已保存'); }
       catch (error) { U.toast('校准未保存，原阶段保留'); }
     } });
   },

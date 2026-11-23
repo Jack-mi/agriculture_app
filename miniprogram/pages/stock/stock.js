@@ -97,7 +97,7 @@ Page({
     try {
       const outcome = store.stock.updateMovement({ itemId: edit.itemId, eventId: edit.eventId, patch: { occurredOn: edit.occurredOn, unitCostDecimal: edit.unitCostDecimal || null }, reason: edit.reason.trim() });
       if (!outcome.ok) return U.toast('更正未完成，原流水保留');
-      this.closeMovement(); this.render(); U.toast('流水更正已存本机');
+      this.closeMovement(); this.render(); U.toast('流水更正已保存');
     } catch (error) { U.toast('更正未完成，请核对日期与单价'); }
   },
   pickMovementSequence(e) { this.setData({ 'move.daySequence': e.detail.value }); },
@@ -117,7 +117,7 @@ Page({
       try {
         const result = store.executeBusiness('stock.item.create', { id: U.uid('stock'), name: m.name.trim(), baseUnit: m.unit });
         if (!result.ok) return U.toast('品项未保存，输入保留');
-        this.closeSheet(); this.render(); U.toast('品项已存本机，未改变实物数量');
+        this.closeSheet(); this.render(); U.toast('品项已保存，未改变实物数量');
       } catch (error) { U.toast('品项未保存，请核对重名和单位'); }
       return;
     }
@@ -146,7 +146,7 @@ Page({
           if (!store.seasons.all().length) U.toast('库存已存；需有种植季才能归属采购');
           else wx.navigateTo({ url: '/pages/cost-edit/cost-edit?chooseSeason=1&date=' + m.date + '&cat=' + this.data.pickCat + '&amount=' + U.money(Number(m.qty) * Number(m.price)).replace(/,/g, '') + '&note=' + encodeURIComponent(m.name + ' ' + m.qty + m.unit) });
         }
-        this.setData({ sheet: '' }); this.render(); U.toast('库存已存本机');
+        this.setData({ sheet: '' }); this.render(); U.toast('库存已保存');
       } catch (error) { U.toast('库存未保存，请核对起点、单位或可用量'); }
       return;
     }
@@ -179,7 +179,7 @@ Page({
   saveItemThreshold() {
     const item = this.data.itemDetail;
     if (!item || item.warnAt === '' || !Number.isFinite(Number(item.warnAt)) || Number(item.warnAt) < 0) return U.toast('请明确阈值，0表示不设');
-    try { store.executeBusiness('stock.item.update', { itemId: item.id, patch: { warnAt: Number(item.warnAt) } }); this.closeItem(); this.render(); U.toast('阈值已存本机'); }
+    try { store.executeBusiness('stock.item.update', { itemId: item.id, patch: { warnAt: Number(item.warnAt) } }); this.closeItem(); this.render(); U.toast('阈值已保存'); }
     catch (error) { U.toast('阈值未保存，原值保留'); }
   },
   moveFromItem(e) { const name = this.data.itemDetail.name; this.closeItem(); this.startMove(e.currentTarget.dataset.dir, name); },

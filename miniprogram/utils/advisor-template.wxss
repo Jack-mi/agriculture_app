@@ -35,6 +35,9 @@
 .scope-globe { display: flex; align-items: center; justify-content: center; background: var(--green-l); color: var(--green); font-size: 24rpx; font-weight: 700; }
 .scope-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 29rpx; font-weight: 700; }
 .scope-arrow { flex-shrink: 0; color: var(--sub); font-size: 26rpx; }
+.advisor-shell.standalone .scope-selector { margin-right: 144rpx; }
+.history-entry { position: absolute; top: 18rpx; right: 28rpx; z-index: 2; display: flex; align-items: center; justify-content: center; gap: 8rpx; width: 104rpx; height: 88rpx; box-sizing: border-box; border: 2rpx solid var(--line); border-radius: 18rpx; background: var(--card); color: var(--green); font-size: 24rpx; }
+.history-entry image { width: 30rpx; height: 30rpx; }
 
 .body { flex: 1; min-height: 0; height: 0; overflow: hidden; }
 .pad { padding: 20rpx 28rpx 40rpx; }

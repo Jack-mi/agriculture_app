@@ -21,7 +21,7 @@ let guestDrafts = {};
 let guestGeneration;
 
 const definition = {
-  data: { head: null, msgs: [], typing: false, text: '', recording: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, syncPending: 0, syncError: '', hasMore: false, legacyQuarantined: false, keyboardHeight: 0, voiceReview: false, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [] },
+  data: { head: null, msgs: [], typing: false, text: '', recording: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [] },
 
   onLoad(q) {
     this._sessionGeneration = (this._sessionGeneration || 0) + 1;
@@ -57,10 +57,11 @@ const definition = {
     if (rc.task) head = { kind: 'task', lv: advisor.bucketOf(rc.task), title: rc.task.title, sub: (rc.plot || {}).name || '' };
     else if (rc.season) head = { kind: 'season', title: (rc.plot || {}).name + ' · ' + C.cropOf(rc.season.crop).name + (rc.season.variety ? ' ' + rc.season.variety : ''), icon: C.cropOf(rc.season.crop).icon, cls: C.cropOf(rc.season.crop).cls };
     let local;
-    try { local = chatlog.load(this.ctx); this.setData({ legacyQuarantined: chatlog.legacyStatus().quarantined }); } catch (error) { this.setData({ syncError: '本机保存失败，请勿退出或清缓存' }); }
+    try { local = chatlog.load(this.ctx); } catch (error) { this.setData({ syncError: '暂时无法保存，请保留当前页面并重试' }); }
     if (local && local.msgs && local.msgs.length) this.applyPack(local);
     else this.setHello(rc);
     this.setData({ head, chips: chat.chipsFor(this.ctx), contextLabel: entry.contextLabel(this.ctx) });
+    if (chatlog.legacyStatus().quarantined) this.reviewLegacyOwnership();
     if (this.ctx.sourcePage === 'plot-detail') this.setData({ plotExamples: chat.chipsFor(this.ctx) });
     try { const text = chatlog.loadDraft(this.ctx); this.setData({ text, typing: this.data.typing || !!text }); }
     catch (error) { this.setData({ syncError: '输入读取失败，请勿清缓存' }); }
@@ -148,37 +149,37 @@ const definition = {
       chatlog.save(this.ctx, { msgs: this.data.msgs, history: this.history, cards: this.cards });
       this.updateSync();
       return true;
-    } catch (error) { this.setData({ syncError: '本机保存失败，请勿退出或清缓存' }); return false; }
+    } catch (error) { this.setData({ syncError: '暂时无法保存，请保留当前页面并重试' }); return false; }
   },
   updateSync() {
-    try { const state = chatlog.status(); this.setData({ syncPending: state.pending, syncError: state.error ? state.error === 'local_storage' ? '本机保存失败，请勿退出或清缓存' : '历史待上传，可只重试保存' : '' }); }
-    catch (error) { this.setData({ syncError: '本机保存失败，请勿退出或清缓存' }); }
+    try { const state = chatlog.status(); this.setData({ syncPending: state.pending, syncError: state.error ? '暂时无法读取全部会话，稍后会自动重试' : '' }); }
+    catch (error) { this.setData({ syncError: '暂时无法保存，请保留当前页面并重试' }); }
     this.setData({ msgs: this.data.msgs.map(message => message.cards ? Object.assign({}, message, { cards: message.cards.map(card => Object.assign({}, card, { saveState: card.state === 'done' ? this.cardSaveState(this.cards[card.id]) : '' })) }) : message) });
   },
   async retrySync() {
     try { if (!this.persist()) return; await chatlog.retry(); this.updateSync(); await activity.flush(); }
-    catch (error) { this.setData({ syncError: '保存失败，输入和回答仍留在页面，请勿清缓存' }); }
+    catch (error) { this.setData({ syncError: '保存未完成，输入和回答仍保留，请稍后重试' }); }
   },
-  restoreLegacy() {
+  reviewLegacyOwnership() {
+    const snapshot = auth.requireSession();
     wx.showModal({
-      title: '如何处理旧对话',
-      content: '旧对话没有可信账号归属，默认继续隔离且不上传。只有确认属于当前微信后才并入。',
-      confirmText: '核对归属',
-      confirmColor: '#c04848',
-      cancelText: '继续隔离',
-      success: result => {
-        if (!result.confirm) return;
-        wx.showModal({
-          title: '确认并入当前微信？',
-          content: '旧对话将上传到当前微信账号；若不属于你，请返回并选择继续隔离。',
-          confirmText: '确认并入',
-          confirmColor: '#c04848',
-          success: async second => {
-            if (!second.confirm) return;
-            try { await chatlog.confirmLegacyOwnership(); this.setData({ legacyQuarantined: false }); const pack = chatlog.load(this.ctx); if (pack) this.applyPack(pack); this.updateSync(); }
-            catch (error) { this.setData({ syncError: '旧对话恢复待同步，请勿清缓存' }); }
-          }
-        });
+      title: '带入之前的对话？',
+      content: '发现之前在这台手机上的参谋对话。带入当前账号前会保留副本，不会删除现有对话。',
+      confirmText: '带入',
+      cancelText: '暂不带入',
+      success: async result => {
+        try {
+          auth.check(snapshot);
+          if (result.confirm) {
+            await chatlog.confirmLegacyOwnership();
+            auth.check(snapshot);
+            const pack = chatlog.load(this.ctx);
+            if (pack) this.applyPack(pack);
+            this.updateSync();
+          } else if (result.cancel) chatlog.keepLegacySeparate();
+        } catch (error) {
+          if (!['account_changed', 'noauth'].includes(error.code)) wx.showToast({ title: '旧对话暂未恢复，请稍后重试', icon: 'none' });
+        }
       }
     });
   },
@@ -193,7 +194,7 @@ const definition = {
       await this.recoverRequests();
       await this.reconcileCards();
       this.updateSync();
-    } catch (error) { this.setData({ syncError: '历史待上传或读取失败，可重试保存' }); }
+    } catch (error) { this.setData({ syncError: '暂时无法读取全部会话，稍后会自动重试' }); }
   },
   async loadOlder() {
     const generation = this._sessionGeneration;
@@ -218,6 +219,7 @@ const definition = {
     } catch (error) { wx.showToast({ title: '历史读取失败，可重试', icon: 'none' }); }
   },
   closeHistory() { this.setData({ historyOpen: false }); },
+  goAdvisorMemory() { wx.navigateTo({ url: '/pages/advisor-settings/advisor-settings' }); },
   chooseHistory(e) {
     const thread = this.data.threadList.find(item => item.key === e.currentTarget.dataset.key);
     if (!thread) return;
@@ -339,11 +341,11 @@ const definition = {
         return wx.showToast({ title: '已核对尚未执行，可重试本卡', icon: 'none' });
       }
       const ids = (result.action && result.action.targets || []).map(target => target.entityId).join('、');
-      wx.showModal({ title: '核对执行结果', content: '目标记录：' + (ids || '尚未准备') + '。请先在原设备联网同步，再核对。不能因云端未找到就再次记账。若原设备尚未执行，可返回原设备重试本卡。', showCancel: false });
+      wx.showModal({ title: '确认执行结果', content: '目标记录：' + (ids || '尚未准备') + '。请先打开原设备联网，再查看结果。找不到原记录时不要再次记账。', showCancel: false });
     } catch (error) { if (current()) wx.showToast({ title: '核对失败，稍后再试', icon: 'none' }); }
   },
   deleteHistory() {
-    wx.showModal({ title: '删除本段对话？', content: '删除云端及本机问答，不删除账本；保留最少确认回执防止重复记账。备份按保留期限清除。', success: async result => {
+    wx.showModal({ title: '删除本段对话？', content: '只删除这段问答，不影响你的账本。', success: async result => {
       if (!result.confirm) return;
       const oldContext = JSON.parse(JSON.stringify(this.ctx));
       this._sessionGeneration = (this._sessionGeneration || 0) + 1;
@@ -355,7 +357,7 @@ const definition = {
       try {
         await chatlog.deleteThread(oldContext);
         this.updateSync();
-      } catch (error) { this.setData({ syncError: '删除待同步，可重试保存' }); }
+      } catch (error) { this.setData({ syncError: '删除未完成，请稍后重试' }); }
     } });
   },
 
@@ -409,7 +411,7 @@ const definition = {
     if (this._sessionGuest || this._authGeneration !== undefined && this._authGeneration !== auth.state().generation) return;
     if (!this._account || wx.getStorageSync('guyuji_openid') !== this._account) return;
     try { chatlog.saveDraft(this.ctx, this.data.text || ''); }
-    catch (error) { this.setData({ syncError: '输入未能保存本机，请勿退出' }); }
+    catch (error) { this.setData({ syncError: '输入暂未保存，请保留当前页面并重试' }); }
   },
   onKeyboardHeight(e) {
     this.setData({ keyboardHeight: Math.max(0, e.detail.height || 0) });
@@ -510,7 +512,7 @@ const definition = {
     if (!this.data.sending) return;
     this.stopThinkTimer();
     this.stopProgressPoll();
-    const msgs = this.data.msgs.map(message => message.thinking ? Object.assign({}, message, { thinking: false, status: 'running', reqId: this._activeReqId, text: '已停止本页等待，云端可能仍在处理。稍后查询结果。' }) : message);
+    const msgs = this.data.msgs.map(message => message.thinking ? Object.assign({}, message, { thinking: false, status: 'running', reqId: this._activeReqId, text: '已停止本页等待，处理可能仍在继续，稍后查询结果。' }) : message);
     this.setData({ msgs, sending: false });
     this.persist();
   },
@@ -580,7 +582,7 @@ const definition = {
       const thinking = this.push({ role: 'ai', thinking: true, thinkOpen: true });
       this.startThinkTimer(thinking);
       if (!this.persist()) { this.setData({ sending: false }); return; }
-      try { chatlog.trackRequest(this.ctx, reqId, 'ai'); } catch (error) { this.setData({ sending: false, syncError: '本机保存失败，请勿退出' }); return; }
+      try { chatlog.trackRequest(this.ctx, reqId, 'ai'); } catch (error) { this.setData({ sending: false, syncError: '暂时无法保存，请保留当前页面并重试' }); return; }
       let b64 = '';
       try { b64 = wx.getFileSystemManager().readFileSync(path, 'base64'); } catch (e) {}
       if (!b64) return this.reply({ reply: '照片读不出来，再拍一次？', cards: [], status: 'failed' }, thinking, reqId);
@@ -674,7 +676,7 @@ const definition = {
     if (!this.ctx.homeConversation) this.history.push({ role: 'user', content: text });
     if (this.history.length > 12) this.history = this.history.slice(-12);
     if (!this.persist()) { this.stopThinkTimer(); this.setData({ sending: false }); return; }
-    try { chatlog.trackRequest(this.ctx, reqId, source); } catch (error) { this.stopThinkTimer(); this.setData({ sending: false, syncError: '本机保存失败，请勿退出' }); return; }
+    try { chatlog.trackRequest(this.ctx, reqId, source); } catch (error) { this.stopThinkTimer(); this.setData({ sending: false, syncError: '暂时无法保存，请保留当前页面并重试' }); return; }
     this.setData({ text: '', voiceReview: false, homeFocus: false });
     this.saveDraft();
     this.startProgressPoll(thinking, reqId);
@@ -759,7 +761,7 @@ const definition = {
     if (r.interaction && r.interaction.kind === 'clarify') activity.record('ai_clarification_shown', { source: 'ai', reqId: reqId || '', status: 'pending', entityType: 'request', entityId: r.interaction.slot || 'unknown' });
     cards.forEach(card => activity.record('ai_draft_created', { source: 'ai', reqId: card.reqId || reqId || '', status: 'created', entityType: 'action', entityId: card.type }));
     this.persist();
-    chatlog.flush().then(() => this.updateSync()).catch(() => this.setData({ syncError: '保存失败，请勿退出或清缓存' }));
+    chatlog.flush().then(() => this.updateSync()).catch(() => this.setData({ syncError: '保存未完成，请保留当前页面并重试' }));
     if (!r.status || ['succeeded', 'failed', 'timed_out'].includes(r.status)) activity.record(r.status === 'succeeded' ? 'ai_succeeded' : 'ai_failed', { source: 'ai', reqId: reqId || '', status: r.status || 'succeeded' });
   },
   toggleReason(e) {
@@ -861,9 +863,15 @@ const definition = {
       if (sid && card.type !== 'log.create' && card.type !== 'plot.create') advisor.onSeasonChanged(sid);
   },
   trackActionCompletion(card) {
-    const state = this.cardSaveState(card);
-    const status = /云端已同步|记录已云同步|云端已完成/.test(state) ? 'synced' : /待上传|待核对/.test(state) ? 'pending' : 'completed';
     const receipt = chatlog.actionReceipt(card);
+    let status = 'completed';
+    if (receipt && receipt.commandId) {
+      const command = store.business.entry(receipt.commandId);
+      status = command && command.status === 'cloudApplied' ? 'synced' : 'pending';
+    } else if (receipt) {
+      const current = sync.status();
+      status = receipt.status === 'completed' && current.enabled && current.syncedAt && !current.dirty ? 'synced' : 'pending';
+    }
     const target = receipt && receipt.targets && receipt.targets[0] || {};
     activity.record('ai_action_completed', { source: 'ai', reqId: card.reqId || '', status, entityType: target.entityType || card.type.split('.')[0], entityId: target.entityId || card.id });
   },
@@ -920,17 +928,17 @@ const definition = {
     const receipt = chatlog.actionReceipt(card);
     if (receipt && receipt.commandId) {
       const command = store.business.entry(receipt.commandId);
-      if (command && command.status === 'cloudApplied') return '本机已存 · 云端已同步';
-      if (command && command.status === 'conflict') return '本机已存 · 云端有冲突待核对';
-      if (command) return '本机已存 · 待上传';
-      return receipt.status === 'cloudApplied' ? '云端已完成 · 本机记录待读取' : '确认草稿 · 尚未存入本机';
+      if (command && command.status === 'cloudApplied') return '已保存';
+      if (command && command.status === 'conflict') return '已保存';
+      if (command) return '已保存';
+      return receipt.status === 'cloudApplied' ? '已保存' : '待确认';
     }
     const targets = receipt && receipt.targets || [];
     const pending = store.outbox();
-    if (!targets.length) return '已确认 · 记录状态待核对';
-    if (targets.some(target => pending.some(item => item.id === target.entityId))) return '已存本机 · 记录待上传';
+    if (!targets.length) return '已确认';
+    if (targets.some(target => pending.some(item => item.id === target.entityId))) return '已保存';
     const status = sync.status();
-    return receipt.status === 'completed' && status.enabled && status.syncedAt && !status.dirty ? '记录已云同步' : '已存本机 · 云同步待核对';
+    return '已保存';
   },
   requireLogin() {
     if (auth.isAuthenticated()) return true;
@@ -959,7 +967,7 @@ const definition = {
   },
   openReference(e) {
     const reference = (this.data.msgs || []).flatMap(message => message.references || []).find(item => item.id === e.currentTarget.dataset.id);
-    if (!reference || !store.costs.get(reference.id)) return wx.showToast({ title: '原记录不在本机，先同步后核对', icon: 'none' });
+    if (!reference || !store.costs.get(reference.id)) return wx.showToast({ title: '原记录暂不可见，请先查看原设备', icon: 'none' });
     wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + encodeURIComponent(reference.id) });
   },
   edit(e) {

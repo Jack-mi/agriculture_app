@@ -1,6 +1,6 @@
 <view class="wrap">
   <view class="card flat">
-    <view class="muted">这些设置只存在这台手机上，不进云端备份，换手机回默认。改完回记一笔立刻生效。</view>
+    <view class="muted">键盘设置仅在这台手机生效，换手机后需重新设置。改完回记一笔立刻生效。</view>
   </view>
 
   <view class="sec-title">预设</view>

@@ -114,7 +114,7 @@
   <view wx:if="{{recent.length}}" class="card recent">
     <view class="sec-title">最近记录</view>
     <view wx:for="{{recent}}" wx:key="key" class="rc" bindtap="goRecent" data-kind="{{item.kind}}" data-id="{{item.id}}">
-      <text class="rc-d muted">{{item.date}}</text><view class="flex1"><view class="rc-t">{{item.title}}</view><text class="muted">{{item.saveState}}</text></view><text>{{item.amount}}</text>
+      <text class="rc-d muted">{{item.date}}</text><view class="flex1"><view class="rc-t">{{item.title}}</view></view><text>{{item.amount}}</text>
     </view>
   </view>
   <view wx:else class="muted recent-empty">还没有记录，记一笔账或今天的活会出现在这里。</view>

@@ -205,7 +205,7 @@ Page({
       const result = store.executeBusiness('harvest.upsert', payload);
       if (!result.ok) return U.toast(result.message || '保存失败，请核对原记录与到账金额');
       this._committed = true;
-      wx.showModal({ title: '已存本机', content: '收获写回对应原季。' + (d.withIncome ? '本次销售及到账分别保存。' : '原卖粮账和到账记录不变。') + '云端状态在我的查看。', showCancel: false, confirmText: '好的', success: () => wx.navigateBack() });
+      wx.showModal({ title: '已保存', content: '收获已写回对应原季。' + (d.withIncome ? '本次销售及到账分别保存。' : '原卖粮账和到账记录不变。'), showCancel: false, confirmText: '好的', success: () => wx.navigateBack() });
     } catch (error) { U.toast('保存失败，输入保留，请核对金额和原记录'); }
     finally { this.setData({ saving: false }); }
     return;

@@ -191,7 +191,7 @@ Page({
     if (pendingPosition) {
       this._request = (this._request || 0) + 1;
       this._forecastKey = '';
-      return this.setData({ wxError: '地块位置待同步，暂不使用旧位置的云端预报。', weatherMeta: '待同步', hourly: [], forecastDays: [], hour: null, current: null, forecastTime: '' });
+      return this.setData({ wxError: '地块位置正在更新，暂不使用旧位置的天气预报。', weatherMeta: '更新中', hourly: [], forecastDays: [], hour: null, current: null, forecastTime: '' });
     }
     if (!force && this._forecastKey === key && Date.now() - this._forecastAt < 900000) return;
     if (this._forecastKey !== key) this.setData({ hourly: [], forecastDays: [], hour: null, current: null, forecastTime: '' });
@@ -215,7 +215,7 @@ Page({
       this.setData({ hourly, hourIndex: 0, hour: hourly[0] || null, forecastDays, current, weatherMeta, forecastTime: U.dt(result.fetchedAt), wxError: hourly.length ? '' : '逐时资料暂未返回，以下为已获取预报。' });
     } catch (error) {
       if (this._request !== request) return;
-      this.setData({ weatherMeta: '重试', wxError: error.code === 'coordinate_unverified' ? '地块坐标基准未核验，请重新选择地块位置；已保存记录不受影响。' : ['plot_unavailable', 'nolocation'].includes(error.code) ? '云端未找到地块或定位，请先同步，已保存记录不受影响。' : '预报刷新失败，可重试；不影响已保存的逐日记录。' });
+      this.setData({ weatherMeta: '重试', wxError: error.code === 'coordinate_unverified' ? '地块坐标基准未核验，请重新选择地块位置；已保存记录不受影响。' : ['plot_unavailable', 'nolocation'].includes(error.code) ? '未找到地块或定位，请先保存地块位置，其他记录不受影响。' : '预报刷新失败，可重试；不影响已保存的逐日记录。' });
     }
   }
 });

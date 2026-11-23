@@ -64,8 +64,7 @@ Page({
       pending: attach.pendingCount(c),
       settlementSummary: ({ unknown: '还没核对结款', unpaid: inc ? '还没收到' : '还没付', partial: '已结一部分', paid: '全部结清' }[settlement.state] || '') + ' · 已结 ¥' + U.money(domain.paidCents(c) / 100) + (remaining === null ? ' · 剩余未知' : ' · 剩余 ¥' + U.money(remaining / 100)),
       payments: (c.settlements || []).map(payment => ({ id: payment.id, date: payment.occurredOn || payment.date || '日期未明', amount: U.money(payment.amountCents === undefined ? payment.amount : payment.amountCents / 100), account: store.accounts.name(payment.accountKey || payment.account) || '未挂账户', time: payment.occurredAt || '' })),
-      soldQtySummary: c.cat === 'grain' && inc ? allocs.map(allocation => { const quantity = domain.grainQuantity(c, allocation.seasonId); return allocation.name + ' ' + (quantity.known ? quantity.quantity + '斤' : '售出斤数待核对'); }).join(' · ') : '',
-      saveState: store.business.recordState('costs', c.id)
+      soldQtySummary: c.cat === 'grain' && inc ? allocs.map(allocation => { const quantity = domain.grainQuantity(c, allocation.seasonId); return allocation.name + ' ' + (quantity.known ? quantity.quantity + '斤' : '售出斤数待核对'); }).join(' · ') : ''
     });
     if (atts.some(a => a.fileID)) this.loadAttachments(atts, generation);
   },

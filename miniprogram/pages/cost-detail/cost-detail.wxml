@@ -1,5 +1,4 @@
 <view class="wrap">
-  <view class="muted">{{saveState}}</view>
   <view class="card">
     <view wx:if="{{soldQtySummary}}" class="kv"><text class="muted">实际售出</text><text>{{soldQtySummary}}</text></view>
     <view class="kv" bindtap="goDebt"><text class="muted">结款摘要</text><text>{{settlementSummary}} ›</text></view>
@@ -45,18 +44,13 @@
         <view wx:for="{{atts}}" wx:key="name" class="thumb" bindtap="openAtt" data-i="{{index}}">
           <image wx:if="{{item.src}}" src="{{item.src}}" mode="aspectFill" class="thumb-img" binderror="onAttachmentError" data-i="{{index}}" data-src="{{item.src}}" />
           <view wx:else class="thumb-ph">图</view>
-          <view wx:if="{{item.pending}}" class="thumb-badge">待传</view>
-          <view wx:elif="{{item.loading}}" class="thumb-badge">加载中</view>
-          <view wx:elif="{{item.error}}" class="thumb-badge">未加载</view>
+          <view wx:if="{{item.loading}}" class="thumb-badge">加载中</view>
+          <view wx:if="{{item.error}}" class="thumb-badge">未加载</view>
         </view>
       </view>
       <view wx:if="{{fileReadError}}" class="row between" style="margin-top:12rpx">
         <text class="muted" style="font-size:24rpx">部分附件加载失败，原文件未删除</text>
         <text class="link" bindtap="retryFileRead">重试加载</text>
-      </view>
-      <view wx:if="{{pending}}" class="row between" style="margin-top:12rpx">
-        <text class="muted" style="font-size:24rpx">有 {{pending}} 张还没传上去，联网后自动传</text>
-        <text class="link" bindtap="retryUpload">重试</text>
       </view>
     </view>
   </view>

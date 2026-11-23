@@ -852,7 +852,7 @@ Page({
         if (!outcome.ok) return U.toast(outcome.message || '保存失败，输入保留，请核对原账');
         const reference = (outcome.changes || []).find(change => change.collection === 'costs');
         saved = outcome.costId ? store.costs.get(outcome.costId) : reference ? store.costs.get(reference.id) : (outcome.records || []).map(id => store.costs.get(id)).find(Boolean);
-        if (!saved) { U.toast('已存本机，请从账本核对回执'); return; }
+        if (!saved) { U.toast('保存结果待确认，请先到账本核对，避免重复记账'); return; }
         this._originalCost = JSON.parse(JSON.stringify(saved));
       } catch (error) { U.toast(error.code === 'INSTALLMENT_AMOUNT_MISMATCH' ? '金额与本期不符，输入保留，请先更正分期规则' : '保存失败，输入保留，请核对金额、结款或分摊'); return; }
       finally { this._saving = false; }

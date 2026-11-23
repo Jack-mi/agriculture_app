@@ -89,7 +89,7 @@ Page({
     const recent = startupTrace.measure('home.recent', () => store.db().costs.filter(record => !record.deletedAt).map(record => ({ kind: 'cost', key: 'cost_' + record.id, id: record.id, date: record.date, title: record.sub || C.catOf(record.cat).name, amount: (store.dirOf(record) === 'in' ? '＋' : '−') + '¥' + store.allocTotal(record), updatedAt: record.updatedAt || record.createdAt || 0 }))
       .concat(store.db().logs.filter(record => !record.deletedAt).map(record => ({ kind: 'log', key: 'log_' + record.id, id: record.id, date: record.date, title: record.text || (record.ops || []).join('、') || '农事记录', amount: '', updatedAt: record.updatedAt || record.createdAt || 0 })))
       .sort((first, second) => String(second.date).localeCompare(String(first.date)) || second.updatedAt - first.updatedAt).slice(0, 5)
-      .map(record => Object.assign(record, { saveState: store.business.recordState(record.kind === 'cost' ? 'costs' : 'logs', record.id) })));
+      );
     const hasPlots = store.plots.all().length > 0;
     const briefing = homeInsight.build({
       guest: !auth.isAuthenticated(), sample, hasPlots, seasons: growing, plots: store.plots.all(), stages: v.stages, tasks: homeTasks, today: t,

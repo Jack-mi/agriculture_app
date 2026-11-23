@@ -1,0 +1,28 @@
+<view class="privacy-page">
+  <view class="privacy-hero">
+    <view class="privacy-icon"><image src="/assets/icons/shield_green.svg" mode="aspectFit" /></view>
+    <view class="privacy-kicker">田祖记 · 数据与隐私</view>
+    <view class="privacy-title">你的记录，只属于你的账号</view>
+    <view class="privacy-subtitle">保存、恢复和清理自动完成，不需要你处理技术细节。</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">内容怎么保存</view>
+    <view class="privacy-card-copy">地块、账目、农事和参谋问答按微信账号隔离保存，用于换机后恢复。其他微信账号无法查看。</view>
+  </view>
+  <view class="privacy-card">
+    <view class="privacy-card-title">自动保存与恢复</view>
+    <view class="privacy-card-copy">内容变化会自动保存，联网后自动恢复，不需要手动处理。网络异常时，已输入的内容仍会保留。</view>
+  </view>
+  <view class="privacy-card">
+    <view class="privacy-card-title">故障诊断</view>
+    <view class="privacy-card-copy">仅记录操作类型、状态、时间和必要的错误信息，用于排查问题；不保存原始语音、密钥或内部推理全文。诊断会定期清理。</view>
+  </view>
+  <view class="privacy-card">
+    <view class="privacy-card-title">你可以管理什么</view>
+    <view class="privacy-card-copy">对话页可以删除会话和参谋记忆，不影响账本。下方可单独清除使用记录，不会删除任何业务内容。</view>
+  </view>
+
+  <view wx:if="{{canUse}}" class="privacy-action" bindtap="clearRecords" role="button">清除使用记录</view>
+  <view wx:else class="privacy-note">登录后可清除使用记录。</view>
+</view>

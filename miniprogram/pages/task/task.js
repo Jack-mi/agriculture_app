@@ -55,7 +55,7 @@ Page({
           const outcome = store.executeBusiness('task.complete', { taskId: id, date: U.today() });
           if (!outcome.ok) return U.toast('完成失败，原待办保留');
         }
-        this.render(); U.toast('已存本机 · 待上传');
+        this.render(); U.toast('已保存');
       } catch (error) { U.toast('完成失败，原待办保留'); }
     } });
   },

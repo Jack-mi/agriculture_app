@@ -10,7 +10,8 @@ const js = page('js');
 test('boundary page keeps the approved header, three modes, map, panels and fixed actions', () => {
   assert.match(wxml, /圈出\{\{plotName\}\}/);
   assert.match(wxml, /status-chip/);
-  assert.match(wxml, /pending \? '待同步'/);
+  assert.match(wxml, /busy \? '正在保存'/);
+  assert.doesNotMatch(wxml, /待同步|草稿已存本机/);
   assert.deepEqual([...wxml.matchAll(/class="mode-tab[^"]*" data-mode="(draw|walk|import)"/g)].map(match => match[1]), ['draw', 'walk', 'import']);
   assert.match(wxml, /<map id="boundary-map"/);
   assert.match(wxml, /class="action-grid"/);

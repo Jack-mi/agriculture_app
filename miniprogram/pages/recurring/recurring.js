@@ -278,7 +278,7 @@ Page({
         if (!result.ok) return U.toast('未释放，原期次保留');
         this.render();
         wx.navigateTo({ url: '/pages/cost-edit/cost-edit?recurring=' + encodeURIComponent(rule.id) + '&recurringDate=' + occurrence.date });
-      } catch (error) { U.toast('未释放，原期次保留，请先核对同步状态'); }
+      } catch (error) { U.toast('未释放，原期次保留，请稍后重试'); }
     } }, () => { require('../../utils/business-domain.js').execute(store.db(), command, { today: U.today() }); });
   },
   goDebt() { wx.navigateTo({ url: '/pages/debt/debt' }); }

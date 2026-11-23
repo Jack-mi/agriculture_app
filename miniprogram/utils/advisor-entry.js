@@ -114,7 +114,7 @@ function recordReviewResult(token, result) {
   const command = result.command || require('./chatlog.js').actionReceipt({ actionId: review.actionId, id: review.cardId })?.command || review.command;
   const targets = (result.changes || []).map(change => ({ entityType: { plots: 'plot', seasons: 'season', costs: 'cost', logs: 'log', tasks: 'task', memory: 'memory', tags: 'tags', weather: 'weather' }[change.collection], entityId: change.id }));
   try { require('./chatlog.js').prepareLocal({ actionId: review.actionId, id: review.cardId }, { commandId: command.commandId, command, targets, status: result.status === 'cloudApplied' ? 'cloudApplied' : 'localSavedAwaitingSync', dedicatedReview: true }); }
-  catch (error) { require('./util.js').toast('业务已存，回执待核对'); }
+  catch (error) { require('./util.js').toast('业务已保存，请核对结果'); }
 }
 
 async function executeReview(token, type) {

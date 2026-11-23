@@ -117,7 +117,7 @@ Page({
         this._source = local && local.source || 'manual';
         const vertices = local && local.vertices || [];
         this.setData({ pending: !!(local && local.command), dirty: !!local, hasBoundary: !!(local && local.hadBoundary), canEdit: !(local && local.command),
-          notice: local && local.command ? '边界待同步，可重试' : '', mode: modeForSource(this._source) });
+          notice: local && local.command ? '边界读取异常，可重试' : '', mode: modeForSource(this._source) });
         this.renderBoundary(vertices, -1, true);
         return;
       }
@@ -128,7 +128,7 @@ Page({
       this._conflict = !!(local && local.version !== result.version);
       this._history = [];
       this.setData({ pending: false, dirty: !!local, hasBoundary: !!result.boundary, canEdit: !this._conflict, canReload: this._conflict,
-        notice: this._conflict ? '另一台设备已修改边界。草稿仍在本机，重新读取前需确认放弃草稿。' : '', mode: modeForSource(this._source) });
+        notice: this._conflict ? '另一台设备已修改边界。草稿仍保留，重新读取前需确认放弃草稿。' : '', mode: modeForSource(this._source) });
       this.renderBoundary(local ? local.vertices : result.boundary ? result.boundary.ring.slice(0, -1) : [], -1, true);
     } catch (error) {
       if (!this.active()) return;
@@ -141,8 +141,8 @@ Page({
       const canContinue = !!(local && !this._conflict && error.code === 'offline');
       this.setData({ canEdit: canContinue, dirty: !!local, hasBoundary: !!(local && local.hadBoundary), canReload: true,
         mode: local ? modeForSource(this._source) : this.data.mode,
-        notice: error.code === 'PLOT_UNAVAILABLE' ? '云端无此地块，可能尚未同步或已删除' :
-          canContinue ? '当前离线，编辑只保留在本机，联网后可重试' : '暂时读不到已保存的边界，本机草稿不会丢失' });
+        notice: error.code === 'PLOT_UNAVAILABLE' ? '地块不存在或已删除' :
+          canContinue ? '当前离线，修改会先保留为草稿，联网后可继续保存' : '暂时读不到已保存的边界，当前草稿不会丢失' });
     } finally {
       if (this.active()) this.setData({ loading: false });
     }
@@ -203,7 +203,7 @@ Page({
       this.data.filePreview || this.data.walking || this._samples.length) return;
     const local = { vertices, version: this._version, source: this._source, hadBoundary: this.data.hasBoundary };
     try { boundary.write(this._session, this._id, local); }
-    catch (error) { return U.toast('本机空间不足，未更改草稿'); }
+    catch (error) { return U.toast('存储空间不足，未更改草稿'); }
     this._local = local;
     this.setData({ dirty: true });
     if (undo) this._history.pop();
@@ -254,7 +254,7 @@ Page({
             if (!this.active()) return;
             const parsed = imported.parse(read.data);
             if (parsed.error) return finish('无法导入：需要 WGS 84 单地块闭合边界，不支持内洞或自交');
-            wx.showModal({ title: '导入指定地块的边界？', content: '请确认文件是 WGS 84，且对应当前地块。仅预览和估算，不核定测量精度；确认保存前不替换云端边界。',
+            wx.showModal({ title: '导入指定地块的边界？', content: '请确认文件是 WGS 84，且对应当前地块。仅预览和估算，不核定测量精度；确认保存前不替换已保存的边界。',
               confirmText: '预览边界', success: answer => {
                 if (!answer.confirm || !this.active() || this._local !== baseline || !this.data.canEdit) return;
                 const next = { vertices: parsed.vertices, version: this._version, source: 'geojson_import', hadBoundary: this.data.hasBoundary };
@@ -277,7 +277,7 @@ Page({
     if (!this.active() || !this.data.filePreview || !this.data.available || !this.data.canEdit ||
       this.data.busy || this.data.importing) return;
     const current = this._vertices;
-    wx.showModal({ title: '重新手绘边界？', content: '文件坐标不会带到卫星图。新边界确认保存前，云端原边界不变。', confirmText: '开始手绘',
+    wx.showModal({ title: '重新手绘边界？', content: '文件坐标不会带到卫星图。新边界确认保存前，原边界不变。', confirmText: '开始手绘',
       success: result => {
         if (!result.confirm || !this.active() || this._vertices !== current || !this.data.canEdit ||
           this.data.busy || this.data.importing) return;
@@ -303,7 +303,7 @@ Page({
   startWalk() {
     if (!walk || !this.data.available || !this.data.canEdit || this.data.busy || this.data.importing || this.data.filePreview || this._stopWalk) return;
     if (this._samples.length) return this.beginWalk();
-    wx.showModal({ title: '开始手机绕地？', content: '仅在此页前台采集位置，用于估算边界；原始点只暂存在本机，确认生成边界或放弃后清除。请沿田边步行，注意安全。', confirmText: '同意开始',
+    wx.showModal({ title: '开始手机绕地？', content: '仅在此页前台采集位置，用于估算边界；原始点只暂存，确认生成边界或放弃后清除。请沿田边步行，注意安全。', confirmText: '同意开始',
       success: result => { if (result.confirm && this.active() && !this._stopWalk) this.beginWalk(); } });
   },
 
@@ -357,7 +357,7 @@ Page({
     if (this._stopWalk) this._stopWalk();
     this._stopWalk = null;
     clearTimeout(this._sampleTimer);
-    if (this.active()) this.setData({ walking: false, walkNotice: typeof message === 'string' ? message : '已暂停，草稿只在本机' });
+    if (this.active()) this.setData({ walking: false, walkNotice: typeof message === 'string' ? message : '已暂停，草稿已保留' });
   },
 
   finishWalk() {
@@ -506,7 +506,7 @@ Page({
 
   async sendPending() {
     if (!this.active() || this.data.busy) return;
-    this.setData({ busy: true, pending: true, canEdit: false, notice: '正在同步边界…' });
+    this.setData({ busy: true, pending: true, canEdit: false, notice: '正在保存边界…' });
     try {
       const pending = boundary.draft(this._session, this._id);
       if (pending && pending.basePlotPending) await require('../../utils/sync.js').flush();
@@ -519,14 +519,14 @@ Page({
       this._source = result.boundary ? result.boundary.source : 'manual';
       this.renderBoundary(result.boundary ? result.boundary.ring.slice(0, -1) : [], -1, false);
       this.setData({ pending: false, dirty: false, hasBoundary: !!result.boundary, canEdit: true, mode: modeForSource(this._source),
-        notice: result.duplicate && result.appliedVersion !== result.version ? '本次曾同步，当前已显示较新的边界版本' : '边界已同步' });
+        notice: result.duplicate && result.appliedVersion !== result.version ? '已显示较新的边界版本' : '边界已保存' });
     } catch (error) {
       if (!this.active()) return;
       if (error.code === 'VERSION_CONFLICT') {
         this._conflict = true;
-        this.setData({ pending: false, canReload: true, notice: '另一台设备已修改，未覆盖。草稿仍在本机。' });
+        this.setData({ pending: false, canReload: true, notice: '另一台设备已修改，未覆盖。草稿仍保留。' });
       } else {
-        this.setData({ notice: '边界未确认同步，草稿已留在本机，可重试' });
+        this.setData({ notice: '边界保存未完成，草稿已保留，可重试' });
       }
     } finally {
       if (this.active()) this.setData({ busy: false });

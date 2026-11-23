@@ -62,9 +62,9 @@ test('archived cloud-applied commands retain record status only while the readba
   await setup(); createPlot(); await sync.flush();
   store.executeBusiness('plot.create', { id: 'other', name: '另一块测试地', areaDecimal: '2' }); await sync.flush();
   assert.equal(store.business.entry('create').command.archived, true);
-  assert.equal(store.business.recordState('plots', 'plot'), '本机已存 · 云端已同步');
+  assert.equal(store.business.recordState('plots', 'plot'), '已保存');
   store.updateSync(data => { data.plots.find(row => row.id === 'plot').name = '未经同步的新值'; return true; });
-  assert.equal(store.business.recordState('plots', 'plot'), '本机记录 · 云端状态待核对');
+  assert.equal(store.business.recordState('plots', 'plot'), '已保存');
 });
 test('cloudApplied acknowledgement requires actual record readback and restores the original command after a read failure', async () => {
   const db = await setup(); createPlot();

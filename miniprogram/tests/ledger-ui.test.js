@@ -70,15 +70,14 @@ test('账本页面顺序、头图和真实动作与设计契约一致', () => {
   assert.match(wxss, /\.ledger-content \{[^}]*margin-top: -144rpx/);
   assert.ok(wxml.indexOf('class="ledger-hero"') < wxml.indexOf('class="overview-card"'));
   assert.ok(wxml.indexOf('class="overview-card"') < wxml.indexOf('class="ledger-toolbar"'));
-  for (const handler of ['pickScope', 'goReport', 'goDebt', 'askLedger', 'goDue', 'syncNow', 'onSearch', 'openFilter', 'setView', 'goCatchup', 'addCost', 'openCost']) {
+  for (const handler of ['pickScope', 'goReport', 'goDebt', 'askLedger', 'goDue', 'onSearch', 'openFilter', 'setView', 'goCatchup', 'addCost', 'openCost']) {
     assert.match(wxml, new RegExp('bindtap="' + handler + '"'), handler);
   }
   assert.match(wxml, /bindtap="quickSettlement" data-k="unknown"/);
   assert.match(wxml, /待收[\s\S]*待付[\s\S]*结款未知/);
   assert.match(source, /k: 'list', n: '列表'[\s\S]*k: 'cal', n: '月历'[\s\S]*k: 'week', n: '周历'/);
   assert.doesNotMatch(source, /guest-sample|demo|mock/i);
-  assert.match(source, /const syncStatus = sync\.status\(\)/);
-  assert.match(source, /sync\.flush\(\)/);
+  assert.doesNotMatch(source, /syncNow|sync\.flush\(\)|syncIssueCount|unsynced/);
   assert.match(wxss, /\.overview-actions \{[^}]*grid-template-columns: 1fr 1fr 1\.55fr/);
   assert.match(wxss, /\.overview-action \{[^}]*box-sizing: border-box/);
   assert.match(wxss, /\.status-summary \{[^}]*box-sizing: border-box/);
@@ -91,6 +90,7 @@ test('账本页面顺序、头图和真实动作与设计契约一致', () => {
   assert.match(wxml, /<view class="record-button" bindtap="addCost"/);
   assert.match(wxml, /<view class="filter-button/);
   assert.doesNotMatch(wxml, /disabled="\{\{guest\}"/);
+  assert.doesNotMatch(wxml, /待同步|同步问题|立即同步|去核对/);
 });
 
 test('结款未知与未结款快捷筛选使用真实账目和范围汇总', () => {
@@ -102,7 +102,7 @@ test('结款未知与未结款快捷筛选使用真实账目和范围汇总', ()
   assert.equal(page.data.total.count, 1);
   assert.equal(page.data.days[0].items[0].id, 'unknown');
   assert.equal(page.data.days[0].items[0].badge.text, '结款未知');
-  assert.equal(page.data.unsynced >= store.outbox().length, true);
+  assert.equal(page.data.statusCount, 0);
   page.quickSettlement(event({ k: 'pending' }));
   assert.equal(page.data.total.count, 1);
   assert.equal(page.data.days[0].items[0].id, 'pending');

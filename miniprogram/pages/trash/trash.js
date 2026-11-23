@@ -52,7 +52,7 @@ Page({
         const messages = { growing_season_conflict: '这块地已有在种季，不能同时恢复另一在种季', RESTORE_CONFLICT: '原地块、在种季或关联账目已变动，请核对后恢复', restore_expired: '已超过30天恢复期限', RESTORE_EXPIRED: '已过恢复期限，或需要先恢复所属种植季', restore_plot_missing: '原地块不存在，暂时不能恢复', RECORD_NOT_FOUND: '原记录或关联记录不存在，请核对', restore_cost_conflict: '关联账目已变动，请先核对', restore_allocation_conflict: '该季份额已存在，请先核对', restore_season_first: '请先恢复所属种植季' };
         return U.toast(messages[error.message] || '恢复失败，原数据未改动');
       }
-      U.toast('已恢复到本机，待同步', 'success');
+      U.toast('已恢复', 'success');
       this.render();
     } });
   },
@@ -68,7 +68,7 @@ Page({
     try { expected = deletionSnapshot(rows, reviewed); } catch (error) { return U.toast('记录已变化，请刷新后核对'); }
     const record = (store.db()[d.col] || []).find(item => item.id === d.id);
     const title = (store.trash.all().find(item => item.col === d.col && item.id === d.id) || {}).title || '这条记录';
-    const impact = d.col === 'seasons' ? record.deletionInfo && record.deletionInfo.version === 2 ? '该季及随季删除的农事、任务不再恢复；真实原账和结款保留，该季份额转为未归属，其他季份额不动。' : '该季及随季删除的农事、任务和旧版专属账目不再恢复；其他季及共用账的其他份额不动。' : '这条记录将从本机删除并待云端同步，删除后不能恢复。';
+    const impact = d.col === 'seasons' ? record.deletionInfo && record.deletionInfo.version === 2 ? '该季及随季删除的农事、任务不再恢复；真实原账和结款保留，该季份额转为未归属，其他季份额不动。' : '该季及随季删除的农事、任务和旧版专属账目不再恢复；其他季及共用账的其他份额不动。' : '这条记录将被永久删除，删除后不能恢复。';
     U.confirmIrreversible({
       title: '彻底删除', content: '删除「' + title + '」。' + impact,
       confirmText: '彻底删除', confirmColor: '#B3372B',
@@ -80,7 +80,7 @@ Page({
           if (this._reviewToken) require('../../utils/advisor-entry.js').readReview(this._reviewToken, reviewed.command.commandType);
           const result = reviewed ? await require('../../utils/advisor-entry.js').executeReview(this._reviewToken, reviewed.command.commandType) : d.col === 'seasons' ? store.trash.purge(d.col, d.id) : store.executeBusiness('recycle.purge', { collection: d.col, id: d.id });
           if (result && result.ok === false) return U.toast('删除未完成，请核对原记录');
-          U.toast('本机已删除，待同步'); this.render();
+          U.toast('已删除'); this.render();
         } catch (error) { if (error.code !== 'account_changed' && error.code !== 'noauth') U.toast('删除未完成，请刷新核对原记录'); }
       }
     }, () => { if (deletionSnapshot(rows, reviewed) !== expected) throw new Error('impact_changed'); });
@@ -106,13 +106,13 @@ Page({
             require('../../utils/advisor-entry.js').readReview(this._reviewToken, 'recycle.empty');
             const result = await require('../../utils/advisor-entry.js').executeReview(this._reviewToken, 'recycle.empty');
             if (!result.ok) throw new Error('purge_failed');
-            U.toast('本次记录已删除，待同步'); this.render(); return;
+            U.toast('本次记录已删除'); this.render(); return;
           }
           rows.filter(row => row.col === 'seasons').forEach(row => { const result = store.trash.purge(row.col, row.id); if (result && result.ok === false) throw new Error('purge_failed'); });
           const records = rows.filter(row => row.col !== 'seasons');
           if (records.length) { const result = store.executeBusiness('recycle.empty', { targets: records.map(row => ({ collection: row.col, id: row.id })) }); if (!result.ok) throw new Error('purge_failed'); }
-          U.toast('本次记录已删除，待同步'); this.render();
-        } catch (error) { if (error.code !== 'account_changed' && error.code !== 'noauth') { U.toast('尚未全部完成，请核对原记录和回执'); this.render(); } }
+            U.toast('本次记录已删除'); this.render();
+        } catch (error) { if (error.code !== 'account_changed' && error.code !== 'noauth') { U.toast('部分操作未完成，请查看原记录'); this.render(); } }
       }
     }, () => { if (deletionSnapshot(rows, reviewed) !== expected) throw new Error('impact_changed'); });
   }

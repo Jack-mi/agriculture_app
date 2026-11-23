@@ -121,7 +121,7 @@ test('pending or removed position cancels old forecast and never queries unsynce
   plot.lat = 38;
   store.business.pending = () => [{ changes: [{ collection: 'plots', id: 'east', previous: { lat: 37, lng: 116 }, next: plot }] }];
   await page.retryForecast();
-  assert.match(page.data.wxError, /位置待同步/);
+  assert.match(page.data.wxError, /位置正在更新/);
   complete({ result: { ok: true, days: [{ date: '2026-11-21' }], hourly: [{ time: '2026-11-21T15:00' }] } });
   await first;
   assert.equal(page.data.hourly.length, 0);

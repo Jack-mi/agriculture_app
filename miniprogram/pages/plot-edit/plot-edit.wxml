@@ -38,7 +38,7 @@
     <view class="row between loc" bindtap="openBoundary" hover-class="btn-hover">
       <view class="flex1">
         <view class="label">地块边界 · 可选</view>
-        <view class="muted">{{boundaryPending ? '本机草稿，未同步' : '在卫星图上画边界，不影响填报亩数'}}</view>
+        <view class="muted">{{boundaryPending ? '有未确认的边界草稿' : '在卫星图上画边界，不影响填报亩数'}}</view>
       </view>
       <text>打开 ›</text>
     </view>

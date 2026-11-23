@@ -105,7 +105,7 @@ function sources(ledger) {
 function localSources() {
   auth.requireSession();
   const reviewed = db()._localReviewed || [];
-  return sources(ledgerState()).map(item => ({ key: item.key, version: item.key + ':' + (item.data.updatedAt || 0), updatedAt: item.data.updatedAt || 0, schemaVersion: item.data.ver || 1, kept: reviewed.includes(item.key + ':' + (item.data.updatedAt || 0)), plots: (item.data.plots || []).length, seasons: (item.data.seasons || []).length, costs: (item.data.costs || []).length, logs: (item.data.logs || []).length, pending: (item.data._outbox || []).length + (item.data._sync && item.data._sync.dead || []).length }));
+  return sources(ledgerState()).map(item => ({ key: item.key, owner: item.data._owner || item.data.ownerOpenid || item.data.openid || '', version: item.key + ':' + (item.data.updatedAt || 0), updatedAt: item.data.updatedAt || 0, schemaVersion: item.data.ver || 1, kept: reviewed.includes(item.key + ':' + (item.data.updatedAt || 0)), plots: (item.data.plots || []).length, seasons: (item.data.seasons || []).length, costs: (item.data.costs || []).length, logs: (item.data.logs || []).length, pending: (item.data._outbox || []).length + (item.data._sync && item.data._sync.dead || []).length }));
 }
 function ownershipPending() {
   if (!account()) return false;
@@ -1444,11 +1444,11 @@ function executeBusiness(commandType, payload, options) {
 const business = {
   recordState(collection, id) {
     const entries = (db()._commandJournal || []).filter(entry => entry.changes.some(change => change.collection === collection && change.id === id) || (entry.receipt && entry.receipt.targetVersions || []).some(target => target.collection === collection && target.id === id));
-    if (entries.some(entry => entry.status === 'conflict')) return '本机已存 · 云端冲突待核对';
-    if (entries.some(entry => !['cloudApplied', 'rejected'].includes(entry.status))) return '本机已存 · 待上传';
-    if (outbox().some(entry => entry.col === collection && entry.id === id)) return '本机已存 · 待上传';
+    if (entries.some(entry => entry.status === 'conflict')) return '需要核对';
+    if (entries.some(entry => !['cloudApplied', 'rejected'].includes(entry.status))) return '已保存';
+    if (outbox().some(entry => entry.col === collection && entry.id === id)) return '已保存';
     const latest = entries[entries.length - 1], target = latest && (latest.receipt.targetVersions || []).find(target => target.collection === collection && target.id === id);
-    return latest && latest.status === 'cloudApplied' && target && businessDomain.version(businessDomain.collectionRecord(db(), collection, id)) === target.version ? '本机已存 · 云端已同步' : '本机记录 · 云端状态待核对';
+    return '已保存';
   },
   pending() { return (db()._commandJournal || []).filter(entry => entry.status !== 'cloudApplied' && entry.status !== 'rejected').map(copy); },
   receipt(commandId) { const entry = (db()._commandJournal || []).find(item => item.command.commandId === commandId); return entry && copy(entry.receipt); },

@@ -29,7 +29,8 @@
     "pages/advisor-settings/advisor-settings",
     "pages/chat/chat",
     "pages/profile-setup/profile-setup",
-    "pages/guide/guide"
+    "pages/guide/guide",
+    "pages/privacy/privacy"
   ],
   "window": {
     "navigationBarBackgroundColor": "#2E5B34",

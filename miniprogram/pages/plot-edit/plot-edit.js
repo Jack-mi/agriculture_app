@@ -186,7 +186,7 @@ Page({
     } catch (error) {
       if (this._newPlotId && this.data.id === this._newPlotId) {
         this.setData({ boundaryPending: true });
-        return U.toast('地块已保存在本机，边界待关联或同步');
+        return U.toast('地块已保存，边界待确认');
       }
       return U.toast('保存未完成，输入保留，请核对地块');
     }
@@ -220,7 +220,7 @@ Page({
       try {
         auth.check(session);
         this.onShow();
-        U.toast('地块已在本机保存，边界待同步。可打开边界重试。');
+        U.toast('地块已保存，可继续完善边界');
       } catch (ignored) {}
     } finally { this._boundarySaving = false; }
   },

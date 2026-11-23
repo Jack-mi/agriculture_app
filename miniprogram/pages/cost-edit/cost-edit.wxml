@@ -131,7 +131,7 @@
           <view class="thumb-del" catchtap="delAtt" data-i="{{index}}">✕</view>
         </view>
       </view>
-      <view wx:if="{{attachments.length}}" class="muted" style="font-size:23rpx;margin-top:8rpx">原图先存本机（离线也能看），联网后自动传云端</view>
+      <view wx:if="{{attachments.length}}" class="muted" style="font-size:23rpx;margin-top:8rpx">附件随账目一起保存</view>
     </view>
 
     <view wx:if="{{dir === 'in' && cat === 'grain'}}" class="inline">

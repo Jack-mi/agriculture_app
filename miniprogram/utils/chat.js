@@ -523,7 +523,7 @@ function responseResult(res, ctx) {
 const retryingRequests = {};
 let homeScopeVerified;
 function homeScopeUnavailable(reqId) {
-  return { reply: '当前云端未启用首页地块范围，无法提供此回答。可先去地块详情或手动填写。', reqId, status: 'failed', reason: 'home_scope_unavailable', cards: [] };
+  return { reply: '当前首页地块范围暂不可用，可先去地块详情或手动填写。', reqId, status: 'failed', reason: 'home_scope_unavailable', cards: [] };
 }
 async function checkHomeScope(cf) {
   const session = require('./auth.js').state();
@@ -569,7 +569,7 @@ function askAgent(text, ctx, imageBase64, history, reqId, source, pendingInterac
   } catch (ignored) {}
   const input = JSON.parse(JSON.stringify({ message: text, image: imageBase64 || undefined, context: lightContext(ctx), history: history || [], pendingInteraction: pendingInteraction || undefined, reqId: reqId || '', ctxKey: chatlog.threadKey(ctx), source: recordSource, expectedOpenid: wx.getStorageSync('guyuji_openid') || '' }));
   try { if (reqId) chatlog.trackRequest(ctx, reqId, recordSource, input); }
-  catch (error) { return Promise.resolve({ reply: '本机保存失败，请勿退出或清缓存。', reqId, status: 'failed', reason: error.code || error.message, cards: [] }); }
+  catch (error) { return Promise.resolve({ reply: '暂时无法保存，请保留当前内容并重试。', reqId, status: 'failed', reason: error.code || error.message, cards: [] }); }
   return sendRequest(input, ctx);
 }
 function retryRequest(reqId, ctx) {
@@ -908,7 +908,7 @@ function confirmationError(error) {
     PAYLOAD_CHANGED: '确认内容与草稿不一致，请返回修改草稿后再确认',
     SCOPE_VIOLATION: '操作不在当前地块或种植季范围，请先核对范围',
     LEGACY_REVIEW_REQUIRED: '旧卡只有历史展示依据，请重新拟好并核对，未写入业务',
-    ATTACHMENT_PENDING: '附件还未上传，请等附件完成后再确认',
+    ATTACHMENT_PENDING: '照片还没准备好，请稍等再确认',
     GROWING_SEASON_CONFLICT: '这块地已有在种季，请先核对，未开第二季',
     PAID_EXCEEDS_TOTAL: '新金额低于已结款，请先核对实际收付款',
     INSUFFICIENT_STOCK: '用量超过库存，请核对数量或选择只记录',

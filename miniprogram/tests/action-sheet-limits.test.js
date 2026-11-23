@@ -174,39 +174,3 @@ test('log correction pages preserve the absolute applied-item index', () => {
   assert.equal(fixture.modals.length, 0);
   assert.equal(fixture.writes.length, 0);
 });
-
-function mineFixture(count) {
-  const sources = Array.from({ length: count }, (_, index) => ({
-    key: 'source-' + index,
-    plots: index + 1,
-    costs: index + 2
-  }));
-  const sheets = [];
-  const opened = [];
-  const page = loadPage('mine', {
-    '../../utils/store.js': { localSources: () => sources },
-    '../../utils/util.js': { toast() {} }
-  }, {
-    getStorageSync: key => key === 'guyuji_openid' ? 'one' : '',
-    showActionSheet: options => sheets.push(options)
-  });
-  page.openSource = source => opened.push(source);
-  return { page, sources, sheets, opened };
-}
-
-test('local source pages open the selected original source', () => {
-  for (const count of COUNTS) {
-    for (let selected = 0; selected < count; selected++) {
-      const fixture = mineFixture(count);
-      fixture.page.reviewLocalData();
-      if (count === 1) assert.equal(fixture.sheets.length, 0);
-      else choose(fixture.sheets, selected);
-      assert.equal(fixture.opened.length, 1);
-      assert.equal(fixture.opened[0], fixture.sources[selected], count + '/' + selected);
-    }
-  }
-  const fixture = mineFixture(7);
-  fixture.page.reviewLocalData();
-  cancel(fixture.sheets);
-  assert.equal(fixture.opened.length, 0);
-});

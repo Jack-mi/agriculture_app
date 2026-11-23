@@ -71,7 +71,7 @@ test('mine nickname save sends the editing profileVersion and keeps dedicated se
   assert.equal(f.page.data.profile.avatarUrl, 'cloud://fixture/avatar');
   assert.equal(f.page._profileTarget, null); assert.equal(f.page._profileDraft, null);
   assert.equal(f.page.data.profileSaving, false);
-  assert.match(f.messages.at(-1), /已存云端和本机/);
+  assert.match(f.messages.at(-1), /昵称已保存/);
 });
 
 test('nickname confirm followed by blur and avatar callback never submit twice', async () => {
@@ -139,7 +139,7 @@ test('server version conflict and cloud-saved cache failure never report success
     assert.equal(f.page.data.profileSaving, false);
     assert.equal(f.sync.profile().nickName, 'Saved');
     assert.ok(!f.messages.some(message => /已存云端和本机/.test(message)));
-    assert.match(f.messages.at(-1), error.cloudStatus === 'saved' ? /云端已保存.*本机回读失败/ : /资料已变化/);
+    assert.match(f.messages.at(-1), error.cloudStatus === 'saved' ? /昵称已保存.*显示失败/ : /资料已变化/);
   }
 });
 

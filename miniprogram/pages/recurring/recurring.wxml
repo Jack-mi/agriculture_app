@@ -51,7 +51,7 @@
     </view>
   </view>
 
-  <view class="muted" style="font-size:24rpx;margin:8rpx">周期账存在本机并随类型一起云备份，不新增云端集合；到期判断也在本机做，不依赖定时任务。</view>
+  <view class="muted" style="font-size:24rpx;margin:8rpx">周期账会随记账设置一起保存，到期自动提醒。</view>
 </view>
 
 <view class="fixed-bar">

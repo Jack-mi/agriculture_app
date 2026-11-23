@@ -362,6 +362,7 @@ test('shared advisor keeps only the scope selector, conversation and unified com
   assert.match(template, /class="scope-selector" bindtap="chooseScope"/);
   assert.match(template, /class="tin"/);
   assert.match(template, /class="advisor-composer"/);
+  assert.doesNotMatch(template, /legacyQuarantined|syncError|retrySync|待上传|待同步|回执/);
 });
 
 test('legacy opening cards never render ahead of the first real user query', () => {
@@ -505,6 +506,45 @@ test('standalone history selection reports the chosen thread back to the homepag
   assert.equal(event.context.returnState.scrollTop, 240);
 });
 
+test('standalone history loads real pages and opens advisor memory from the same sheet', async () => {
+  reset();
+  const page = instance();
+  page.requireLogin = () => true;
+  const original = chatlog.call;
+  const calls = [];
+  chatlog.call = async (action, input) => {
+    calls.push({ action, input });
+    return input.cursor ? { items: [{ threadKey: 's_two', title: '西地', messageCount: 4 }] } : { items: [{ threadKey: 's_one', title: '东地', messageCount: 2 }], nextCursor: 'next' };
+  };
+  let destination;
+  wx.navigateTo = value => { destination = value.url; };
+  try {
+    await page.openHistory();
+    assert.equal(page.data.historyOpen, true);
+    assert.deepEqual(page.data.threadList.map(item => item.key), ['s_one', 's_two']);
+    assert.deepEqual(calls.map(call => call.input.cursor), [undefined, 'next']);
+    page.goAdvisorMemory();
+    assert.equal(destination, '/pages/advisor-settings/advisor-settings');
+  } finally { chatlog.call = original; }
+});
+
+test('legacy conversations use one plain-language ownership decision', async () => {
+  reset();
+  memory[chatlog.LEGACY_KEY] = { g: { msgs: [{ id: 'old', role: 'me', text: '旧问题' }], cards: {}, updatedAt: 1 } };
+  const page = instance();
+  page.ctx = {};
+  const modals = [];
+  wx.showModal = value => modals.push(value);
+  page.reviewLegacyOwnership();
+  assert.equal(modals.length, 1);
+  assert.match(modals[0].content, /带入当前账号/);
+  assert.doesNotMatch(modals[0].content, /上传|同步|回执|隔离/);
+  modals[0].success({ cancel: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(chatlog.legacyStatus().quarantined, false);
+  assert.equal(memory.guyuji_chat_legacy_owner, undefined);
+});
+
 test('stop waiting leaves a queryable request and never invokes cancellation', () => {
   reset();
   const page = instance();
@@ -515,7 +555,7 @@ test('stop waiting leaves a queryable request and never invokes cancellation', (
   assert.equal(page.data.sending, false);
   assert.equal(page.data.msgs[0].status, 'running');
   assert.equal(page.data.msgs[0].reqId, 'req');
-  assert.match(page.data.msgs[0].text, /云端可能仍在处理/);
+  assert.match(page.data.msgs[0].text, /处理可能仍在继续/);
 });
 
 test('voice recognition fills a reviewable draft and denied permission returns to text', () => {

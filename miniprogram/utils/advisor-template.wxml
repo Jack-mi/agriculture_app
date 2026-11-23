@@ -9,6 +9,7 @@
     <text class="scope-title">{{head ? head.title : (contextLabel || '全部地块和账本')}}</text>
     <text class="scope-arrow">▾</text>
   </view>
+  <view wx:if="{{!embedded && !conversationScope}}" class="history-entry" bindtap="openHistory" role="button" aria-label="会话历史"><image src="/assets/icons/clock_green.svg" mode="aspectFit" /><text>历史</text></view>
 
   <scroll-view scroll-y class="body" data-advisor-surface="messages" bindtouchstart="onAdvisorTouchStart" bindtouchmove="onAdvisorTouchMove" bindtouchend="onAdvisorTouchEnd" bindtouchcancel="onAdvisorTouchCancel" scroll-into-view="{{scrollTo}}" bindscroll="onMessageScroll" scroll-with-animation>
     <view class="pad">
@@ -56,13 +57,13 @@
             <text>查看依据（{{item.evidenceRefs.length}}）</text><text class="reason-act">{{item.evidenceOpen ? '收起' : '展开'}}</text>
           </view>
           <view wx:if="{{item.evidenceRefs && item.evidenceOpen}}" class="steps">
-            <view wx:for="{{item.evidenceRefs}}" wx:for-item="reference" wx:key="id" class="step"><text class="sdot sub"></text><text>{{reference.label}} · {{reference.source === 'cloud' ? '已读取' : '本机快照'}}</text></view>
+          <view wx:for="{{item.evidenceRefs}}" wx:for-item="reference" wx:key="id" class="step"><text class="sdot sub"></text><text>{{reference.label}}</text></view>
           </view>
           <view wx:if="{{item.reqId && item.status === 'succeeded' && item.interaction && item.interaction.kind !== 'clarify'}}" class="record-state">
             <text wx:if="{{item.feedback}}">已记录：{{item.feedback === 'helpful' ? '有用' : '不准'}}</text>
             <block wx:else><text class="record-retry" bindtap="feedback" data-req="{{item.reqId}}" data-value="helpful">有用</text><text>　</text><text class="record-retry" bindtap="feedback" data-req="{{item.reqId}}" data-value="unhelpful">不准</text></block>
           </view>
-          <view wx:for="{{item.references}}" wx:for-item="reference" wx:key="id" class="record-retry" bindtap="openReference" data-id="{{reference.id}}">原账 {{reference.id}} · {{reference.source === 'cloud' ? '云端读取' : reference.source === 'local_pending_upload' ? '本机快照，待上传' : '本机发送时快照'}}</view>
+          <view wx:for="{{item.references}}" wx:for-item="reference" wx:key="id" class="record-retry" bindtap="openReference" data-id="{{reference.id}}">查看原账 {{reference.id}}</view>
           <view wx:if="{{item.status === 'running'}}" class="record-retry" bindtap="queryResult" data-req="{{item.reqId}}">查询结果</view>
           <view wx:elif="{{item.status === 'retryable'}}" class="record-retry" bindtap="retryOriginal" data-req="{{item.reqId}}">重试原问题</view>
           <view wx:elif="{{item.status === 'needs_image'}}" class="record-retry" bindtap="photo">重新选择照片</view>
@@ -97,10 +98,10 @@
               <view wx:if="{{c.editable}}" class="btn ghost small-b draft-edit-btn" bindtap="edit" data-id="{{c.id}}">修改</view>
               <view class="btn small-b pri draft-confirm-btn" bindtap="confirm" data-id="{{c.id}}">{{c.ok || '确认'}}</view>
             </view>
-            <view wx:elif="{{c.state === 'done'}}" class="done">✓ {{c.saveState || '已确认 · 记录状态待核对'}}</view>
+            <view wx:elif="{{c.state === 'done'}}" class="done">✓ {{c.saveState || '已确认'}}</view>
             <view wx:elif="{{c.state === 'confirming'}}" class="record-state">正在核对并保存…请勿重复确认</view>
             <view wx:elif="{{c.state === 'edit'}}" class="muted" style="font-size:24rpx;margin-top:8rpx">已打开编辑页</view>
-            <view wx:elif="{{c.state === 'uncertain'}}" class="record-retry" bindtap="reconcileCard" data-id="{{c.id}}">结果待核对 · 点此核对</view>
+            <view wx:elif="{{c.state === 'uncertain'}}" class="record-retry" bindtap="reconcileCard" data-id="{{c.id}}">结果尚未确认 · 点这里查询</view>
             <view wx:elif="{{c.taskPreview && c.state === 'closed'}}" class="record-retry" bindtap="reopenTaskPreview" data-id="{{c.id}}">草稿未执行 · 重新核对</view>
             <view wx:else class="muted" style="font-size:24rpx;margin-top:8rpx">已作废</view>
           </view>
@@ -113,7 +114,7 @@
   <view wx:if="{{embedded}}" class="embedded-composer-context">
     <view wx:if="{{conversationScope && homeManualKind && !sending}}" class="record-retry" bindtap="openManual" data-kind="{{homeManualKind}}">手动填写</view>
     <view wx:if="{{voiceReview}}" class="record-state">语音已转成文字，请核对或修改后点发送。</view>
-    <view wx:if="{{sending}}" class="record-retry" bindtap="stopWaiting">停止等待（不取消云端处理）</view>
+    <view wx:if="{{sending}}" class="record-retry" bindtap="stopWaiting">停止等待，稍后查询结果</view>
   </view>
 
   <view class="advisor-composer" style="{{embedded && keyboardHeight ? 'bottom:' + keyboardHeight + 'px;' : ''}}">
@@ -126,7 +127,7 @@
     <block wx:if="{{!embedded}}">
     <view wx:if="{{conversationScope && homeManualKind && !sending}}" class="record-retry" bindtap="openManual" data-kind="{{homeManualKind}}">手动填写</view>
     <view wx:if="{{voiceReview}}" class="record-state">语音已转成文字，请核对或修改后点发送。</view>
-    <view wx:if="{{sending}}" class="record-retry" bindtap="stopWaiting">停止等待（不取消云端处理）</view>
+    <view wx:if="{{sending}}" class="record-retry" bindtap="stopWaiting">停止等待，稍后查询结果</view>
     </block>
     <view class="composer-row">
       <block wx:if="{{embedded}}">
@@ -170,12 +171,11 @@
   <view wx:if="{{historyOpen}}" class="sheet-mask" catchtap="closeHistory">
     <view class="scope-sheet" catchtap="stopTap">
       <view class="sheet-title">会话历史</view>
-      <view wx:if="{{legacyQuarantined}}" class="record-state">旧版对话归属未确认，已隔离且未上传。<text class="record-retry" bindtap="restoreLegacy">确认是我的旧对话并恢复</text></view>
-      <view wx:if="{{syncError}}" class="record-state"><text>{{syncError}}</text><text class="record-retry" bindtap="retrySync">重试保存</text></view>
       <scroll-view scroll-y class="scope-options">
-        <view wx:if="{{!threadList.length}}" class="muted">暂无已同步会话</view>
+        <view wx:if="{{!threadList.length}}" class="muted">暂无会话记录</view>
         <view wx:for="{{threadList}}" wx:key="key" class="scope-option" bindtap="chooseHistory" data-key="{{item.key}}"><text class="flex1">{{item.title}}</text><text class="muted">{{item.count}}</text></view>
       </scroll-view>
+      <view class="sheet-action" bindtap="goAdvisorMemory">参谋记忆</view>
       <view wx:if="{{hasMore}}" class="sheet-action" bindtap="loadOlder">加载当前会话的更早记录</view>
       <view class="sheet-action danger" bindtap="deleteHistory">删除当前会话</view>
     </view>
