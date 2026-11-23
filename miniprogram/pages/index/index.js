@@ -22,7 +22,7 @@ startupTrace.mark('index.module_ready');
 Page({
   // showAI：参谋入口前端总开关（true=正常展示跟参谋说卡片；曾按 2026-10-08 要求临时隐藏）
   data: { showAI: true, todayText: '', week: '', hasPlots: false, growing: 0, online: true, wxLine: '', month: '0', v: null, showLater: false, tpls: [], loading: false,
-    nick: '', lm: null, advisorContext: { sourcePage: 'index', scopeType: 'allPlots', homeConversation: true, threadKey: 'home-advisor' }, homeScrollTop: 0, recent: [], homeTaskRows: [], homeTaskCount: 0, homeTaskExpanded: false, sample, sampleOpen: false,
+    nick: '', lm: null, advisorContext: { sourcePage: 'index', scopeType: 'allPlots', homeConversation: true, threadKey: 'home-advisor' }, homeScrollTop: 0, recent: [], homeTaskRows: [], homeTaskCount: 0, homeTaskExpanded: false, sample, sampleOpen: false, homeNav: { paddingTop: 20, height: 64, side: 24 },
     money: {}, stock: {}, dueCount: 0, showWeek: false, weekShow: [], weekRest: 0, tutorialPreview: false, tutorialModel: { visible: false }, homeInsight: null, homeInsightEvidenceOpen: false },
 
   onShareAppMessage() {
@@ -34,6 +34,15 @@ Page({
 
   onShow() {
     if (wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: '田祖记：种粮大户的 AI 参谋' });
+    if (!this._homeNavMeasured) {
+      this._homeNavMeasured = true;
+      const info = wx.getWindowInfo ? wx.getWindowInfo() : typeof wx.getSystemInfoSync === 'function' ? wx.getSystemInfoSync() : { windowWidth: 375, statusBarHeight: 20 };
+      const menu = wx.getMenuButtonBoundingClientRect ? wx.getMenuButtonBoundingClientRect() : null;
+      const paddingTop = info.statusBarHeight || 20;
+      const height = menu ? menu.top + menu.height + 8 : paddingTop + 44;
+      const side = menu ? Math.max(16, info.windowWidth - menu.left + 8) : 24;
+      this.setData({ homeNav: { paddingTop, height, side } });
+    }
     this.render();
     homeWeather.start();
     if (!this._weatherSubscription) this._weatherSubscription = homeWeather.subscribe(value => {
