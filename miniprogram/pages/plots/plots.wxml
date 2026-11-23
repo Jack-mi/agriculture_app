@@ -35,9 +35,9 @@
       <view class="plots-section-head"><view class="section-title">我的地块</view><view wx:if="{{list.length}}" class="view-toggle"><view class="{{!showMap ? 'on' : ''}}" bindtap="setView" data-view="list">清单</view><view class="{{showMap ? 'on' : ''}}" bindtap="setView" data-view="map">地图</view></view></view>
       <view wx:if="{{!list.length}}" class="empty-plots"><view class="empty-icon"><image src="/assets/icons/home_land.svg" mode="aspectFit" /></view><view class="empty-title">还没有地块</view><view class="empty-desc">先添加一块地，填好面积就能开始记账和问参谋。</view><view class="empty-add" bindtap="addPlot">＋ 添加第一块地</view></view>
       <block wx:elif="{{showMap}}">
-        <map wx:if="{{markers.length}}" class="plots-map" latitude="{{mapLat}}" longitude="{{mapLng}}" markers="{{markers}}" bindmarkertap="markPlot" binderror="mapError" />
+        <map wx:if="{{markers.length}}" class="plots-map" latitude="{{mapLat}}" longitude="{{mapLng}}" markers="{{markers}}" include-points="{{mapPoints}}" bindmarkertap="markPlot" binderror="mapError" />
         <view wx:else class="map-no-location">还没有已定位的地块，可在清单中进入地块详情补充位置。</view>
-        <view wx:for="{{list}}" wx:key="id" wx:if="{{!item.hasLoc}}" class="unlocated-row" bindtap="openPlot" data-id="{{item.id}}"><text class="unlocated-icon">⊘</text><text class="unlocated-text">{{item.name}}（{{item.area}} 亩）未定位，暂不显示在地图上</text><text class="unlocated-action">去定位</text></view>
+        <view wx:for="{{list}}" wx:key="id" wx:if="{{!item.hasLoc}}" class="unlocated-row"><view class="unlocated-text" bindtap="openPlot" data-id="{{item.id}}" role="button">{{item.name}}（{{item.area}} 亩）未定位，仅不显示地图标记</view><view class="unlocated-action" bindtap="locatePlot" data-id="{{item.id}}" role="button">去定位</view></view>
       </block>
       <view wx:else class="plot-groups">
         <view wx:for="{{groups}}" wx:key="key" wx:for-item="group" class="plot-group">

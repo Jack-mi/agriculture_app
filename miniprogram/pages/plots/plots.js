@@ -8,7 +8,7 @@ const tutorial = require('../../utils/tutorial.js');
 const sync = require('../../utils/sync.js');
 
 Page({
-  data: { list: [], groups: [], markers: [], showMap: false, selectedPlot: '', mapLat: 0, mapLng: 0, totalArea: 0, activePlots: 0, fallowPlots: 0, farmLocation: '', historyOpen: {}, sample, tutorialModel: { visible: false } },
+  data: { list: [], groups: [], markers: [], mapPoints: [], showMap: false, selectedPlot: '', mapLat: 0, mapLng: 0, totalArea: 0, activePlots: 0, fallowPlots: 0, farmLocation: '', historyOpen: {}, sample, tutorialModel: { visible: false } },
 
   onShow() {
     let totalArea = 0;
@@ -30,11 +30,12 @@ Page({
     const located = list.filter(plot => plot.hasLoc);
     const center = located.find(plot => plot.id === this.data.selectedPlot) || located[0];
     const markers = located.map((plot, index) => ({ id: index + 1, plotId: plot.id, latitude: plot.lat, longitude: plot.lng, title: plot.name, iconPath: '/assets/icons/tab_plots_selected.png', width: 22, height: 22 }));
+    const mapPoints = located.map(plot => ({ latitude: plot.lat, longitude: plot.lng }));
     const addresses = [...new Set(list.map(plot => plot.address.trim()).filter(Boolean))];
     const guest = !auth.isAuthenticated();
     const farmLocation = guest ? '登录后显示你的田块位置' : addresses.length === 1 ? addresses[0] : addresses.length > 1 ? addresses[0] + ' 等 ' + addresses.length + ' 个位置' : located.length ? located.length + ' 块地已定位' : list.length ? '尚未填写地块位置' : '添加地块后显示田块位置';
     const groups = [{ key: 'planting', label: '种植中', plots: list.filter(plot => plot.cur) }, { key: 'fallow', label: '休耕', plots: list.filter(plot => !plot.cur) }].filter(group => group.plots.length).map(group => ({ ...group, area: Math.round(group.plots.reduce((sum, plot) => sum + (+plot.area || 0), 0) * 10) / 10 }));
-    this.setData({ list, markers, mapLat: center ? center.lat : 0, mapLng: center ? center.lng : 0, groups, activePlots: list.filter(plot => plot.cur).length, fallowPlots: list.filter(plot => !plot.cur).length, farmLocation, totalArea: Math.round(totalArea * 10) / 10, guest }, () => this.maybeStartTutorial());
+    this.setData({ list, markers, mapPoints, mapLat: center ? center.lat : 0, mapLng: center ? center.lng : 0, groups, activePlots: list.filter(plot => plot.cur).length, fallowPlots: list.filter(plot => !plot.cur).length, farmLocation, totalArea: Math.round(totalArea * 10) / 10, guest }, () => this.maybeStartTutorial());
   },
 
   addPlot() { wx.navigateTo({ url: '/pages/plot-edit/plot-edit' }); },
@@ -62,6 +63,10 @@ Page({
   openPlot(e) {
     const id = e.currentTarget.dataset.id;
     if (auth.isAuthenticated() && store.plots.get(id)) wx.navigateTo({ url: '/pages/plot-detail/plot-detail?plotId=' + encodeURIComponent(id) });
+  },
+  locatePlot(e) {
+    const id = e.currentTarget.dataset.id;
+    if (auth.isAuthenticated() && store.plots.get(id)) wx.navigateTo({ url: '/pages/plot-edit/plot-edit?id=' + encodeURIComponent(id) + '&focus=location' });
   },
   editPlot(e) { wx.navigateTo({ url: '/pages/plot-edit/plot-edit?id=' + e.currentTarget.dataset.id }); },
   goSeason(e) { wx.navigateTo({ url: '/pages/season/season?id=' + e.currentTarget.dataset.id }); },

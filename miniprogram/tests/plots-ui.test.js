@@ -51,6 +51,9 @@ test('plots overview uses real area, groups, location and scoped routes', () => 
   page.setView({ currentTarget: { dataset: { view: 'map' } } });
   page.markPlot({ detail: { markerId: 1 } });
   assert.equal(routes[1], '/pages/plot-detail/plot-detail?plotId=east');
+  page.locatePlot({ currentTarget: { dataset: { id: 'west' } } });
+  assert.equal(routes[2], '/pages/plot-edit/plot-edit?id=west&focus=location');
+  assert.equal(JSON.stringify(page.data.mapPoints), JSON.stringify([{ latitude: 37, longitude: 116 }]));
   page.mapError();
   assert.equal(page.data.showMap, false);
   assert.match(messages[0], /地图暂不可用/);
@@ -65,6 +68,8 @@ test('plots keeps the redesigned hierarchy and optimized hero asset', () => {
   assert.ok(wxml.indexOf('stats-card') < wxml.indexOf('我的地块'));
   assert.match(wxml, /bindtap="askAdvisor"/);
   assert.match(wxml, /bindtap="openPlot"/);
+  assert.match(wxml, /include-points="\{\{mapPoints\}\}"/);
+  assert.match(wxml, /bindtap="locatePlot"/);
   assert.doesNotMatch(wxml, /advisor-launcher|小王庄村|演示中/);
   const hero = fs.statSync(require.resolve('../assets/heroes/plots-hero.webp'));
   assert.ok(hero.size > 0 && hero.size < 100 * 1024);
