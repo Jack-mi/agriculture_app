@@ -632,7 +632,7 @@ test('plot, growing-only and global scopes each send matching model metadata and
 test('homepage renders the live weather hero and keeps tutorial fallback scrolling', () => {
   const home = read('pages/index/index.wxml');
   assert.match(home, /class="hero-guide-link" catchtap="openGuide"[^>]*aria-label="应用使用教程"/);
-  assert.match(home, /class="farm-weather-place" bindtap="weatherPosition"[^>]*>\{\{weatherPlace\}\}/);
+  assert.match(home, /class="farm-weather-place" bindtap="weatherPosition"[^>]*>\s*<image[^>]*\/><text>\{\{weatherPlace\}\}<\/text>/);
   assert.match(home, /scroll-y class="home-scroll"/);
   assert.equal((home.match(/<advisor-panel /g) || []).length, 1);
   assert.match(home, /class="ai-hero" bindtap="talk"/);

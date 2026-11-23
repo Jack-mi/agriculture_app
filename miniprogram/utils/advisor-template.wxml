@@ -1,4 +1,8 @@
 <view class="advisor-shell {{embedded ? 'embedded' : 'standalone'}} {{expanded ? 'expanded' : ''}} {{msgs.length <= 1 ? 'fresh' : ''}}" style="{{!embedded && keyboardHeight ? 'padding-bottom:' + keyboardHeight + 'px' : ''}}">
+  <view wx:if="{{embedded && conversationScope}}" class="embedded-advisor-head">
+    <view class="embedded-advisor-title">参谋</view>
+    <view class="embedded-advisor-scope"><image src="/assets/icons/layers_green.svg" mode="aspectFit" /><text>生效范围：<text class="embedded-scope-value">{{contextLabel === '全部地块' ? '全部地块和账本' : (contextLabel || '全部地块和账本')}}</text></text></view>
+  </view>
   <view wx:if="{{!conversationScope}}" class="scope-selector" bindtap="chooseScope">
     <image wx:if="{{head && head.icon}}" class="scope-icon" src="{{head.icon}}" mode="aspectFit" />
     <view wx:else class="scope-icon scope-globe">田</view>
@@ -106,17 +110,35 @@
     </view>
   </scroll-view>
 
-  <view class="advisor-composer">
-    <scroll-view wx:if="{{!keyboardHeight && !sending && plotExamples.length}}" scroll-x class="home-suggestions" aria-label="地块示例问题">
-      <view wx:for="{{plotExamples}}" wx:key="*this" class="home-suggestion plot-example" bindtap="tapPrompt" role="button" data-t="{{item}}">{{item}} ›</view>
-    </scroll-view>
-    <scroll-view wx:if="{{conversationScope && !keyboardHeight && !sending && homeSuggestions.length}}" scroll-x class="home-suggestions" aria-label="接着问">
-      <view wx:for="{{homeSuggestions}}" wx:key="*this" class="home-suggestion" bindtap="tapPrompt" role="button" data-t="{{item}}" data-req="{{latestHomeRequest}}">{{item}} ›</view>
-    </scroll-view>
+  <view wx:if="{{embedded}}" class="embedded-composer-context">
     <view wx:if="{{conversationScope && homeManualKind && !sending}}" class="record-retry" bindtap="openManual" data-kind="{{homeManualKind}}">手动填写</view>
     <view wx:if="{{voiceReview}}" class="record-state">语音已转成文字，请核对或修改后点发送。</view>
     <view wx:if="{{sending}}" class="record-retry" bindtap="stopWaiting">停止等待（不取消云端处理）</view>
+  </view>
+
+  <view class="advisor-composer" style="{{embedded && keyboardHeight ? 'bottom:' + keyboardHeight + 'px;' : ''}}">
+    <scroll-view wx:if="{{!keyboardHeight && !sending && plotExamples.length}}" scroll-x class="home-suggestions" aria-label="地块示例问题">
+      <view wx:for="{{plotExamples}}" wx:key="*this" class="home-suggestion plot-example" bindtap="tapPrompt" role="button" data-t="{{item}}">{{item}}<text wx:if="{{!embedded}}"> ›</text></view>
+    </scroll-view>
+    <scroll-view wx:if="{{conversationScope && !keyboardHeight && !sending && homeSuggestions.length}}" scroll-x class="home-suggestions" aria-label="接着问">
+      <view wx:for="{{homeSuggestions}}" wx:key="*this" class="home-suggestion" bindtap="tapPrompt" role="button" data-t="{{item}}" data-req="{{latestHomeRequest}}">{{item}}<text wx:if="{{!embedded}}"> ›</text></view>
+    </scroll-view>
+    <block wx:if="{{!embedded}}">
+    <view wx:if="{{conversationScope && homeManualKind && !sending}}" class="record-retry" bindtap="openManual" data-kind="{{homeManualKind}}">手动填写</view>
+    <view wx:if="{{voiceReview}}" class="record-state">语音已转成文字，请核对或修改后点发送。</view>
+    <view wx:if="{{sending}}" class="record-retry" bindtap="stopWaiting">停止等待（不取消云端处理）</view>
+    </block>
     <view class="composer-row">
+      <block wx:if="{{embedded}}">
+        <view class="ib embedded-icon" bindtap="photo" role="button" aria-label="拍照或选一张照片"><image src="/assets/icons/cam_green.svg" class="ii" mode="aspectFit" /></view>
+        <view wx:if="{{hasVoice}}" class="ib embedded-icon" bindtap="toggleType" role="button" aria-label="{{typing ? '切换语音' : '切换文字'}}"><image src="{{typing ? '/assets/icons/mic_green.svg' : '/assets/icons/kb_green.svg'}}" class="ii" mode="aspectFit" /></view>
+        <block wx:if="{{typing || !hasVoice}}">
+          <input class="tin embedded-tin" value="{{text}}" focus="{{homeFocus}}" bindinput="onInput" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="{{homePrompt || '问参谋，或说一笔账、一件农活'}}" placeholder-class="ph" />
+          <view class="embedded-send {{!text || sending ? 'disabled' : ''}}" bindtap="sendText" role="button" aria-label="发送"><image src="/assets/icons/send_white.svg" class="ii" mode="aspectFit" /></view>
+        </block>
+        <view wx:else class="hold embedded-hold {{recording ? 'on' : ''}}" bindtouchstart="holdStart" bindtouchend="holdEnd" bindtouchcancel="holdEnd">{{recording ? '松开转文字' : '按住说话'}}</view>
+      </block>
+      <block wx:else>
       <view class="ib" bindtap="photo" role="button" aria-label="拍照或选一张照片"><image src="/assets/icons/cam_sub.svg" class="ii" /></view>
       <block wx:if="{{typing || !hasVoice}}">
         <input class="tin" value="{{text}}" focus="{{homeFocus}}" bindinput="onInput" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="{{homePrompt || '问参谋，或记一笔…'}}" placeholder-class="ph" />
@@ -126,6 +148,7 @@
         <image src="{{embedded ? '/assets/icons/mic_sub.svg' : '/assets/icons/mic_w.svg'}}" class="ii" style="margin-right:8rpx" />{{recording ? '松开转文字' : '按住说话'}}
       </view>
       <view wx:if="{{hasVoice}}" class="ib type-toggle" bindtap="toggleType" role="button" aria-label="{{typing ? '切换语音' : '切换文字'}}"><image src="{{typing ? '/assets/icons/mic_sub.svg' : '/assets/icons/kb_sub.svg'}}" class="ii" /></view>
+      </block>
     </view>
   </view>
 

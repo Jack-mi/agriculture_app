@@ -113,7 +113,8 @@ test('仅剩开场消息的本地会话恢复后仍显示可点击问题', () =>
   instance.applyPack({ msgs: [{ id: 'm0', role: 'ai', text: '' }], cards: {} });
   assert.equal(instance.data.msgs.length, 1);
   assert.equal(instance.data.msgs[0].id, 'm0');
-  assert.ok(instance.data.msgs[0].prompts.length > 0);
+  assert.ok(instance.data.homeSuggestions.length > 0);
+  assert.match(instance.data.msgs[0].text, /我是你的AI参谋/);
 });
 
 test('首页恢复不展示无范围凭据的旧回答、引用或确认卡', () => {
@@ -128,7 +129,8 @@ test('首页恢复不展示无范围凭据的旧回答、引用或确认卡', ()
   assert.match(instance.data.msgs[1].text, /无法核对/);
   assert.equal(instance.data.msgs[1].cards, undefined);
   assert.equal(instance.data.msgs[1].references, undefined);
-  assert.deepEqual(instance.data.homeSuggestions, []);
+  assert.ok(!instance.data.homeSuggestions.includes('旧建议'));
+  assert.ok(instance.data.homeSuggestions.includes('这几块地怎么管'));
   assert.deepEqual(instance.history, []);
 });
 

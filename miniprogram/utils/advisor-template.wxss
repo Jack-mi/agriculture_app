@@ -1,14 +1,31 @@
 :host { display: block; height: 100%; min-height: 0; }
 .advisor-shell { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: var(--card); }
-.advisor-shell.embedded { background: #f4f1e8; }
-.advisor-shell.embedded .bub.ai, .advisor-shell.embedded .prompt { background: rgba(255,253,247,.72); border-color: #d8d5c8; }
-.advisor-shell.embedded .bub.ai { background: transparent; border: 0; padding-left: 0; padding-right: 0; }
-.advisor-shell.embedded .advisor-composer { background: #f4f1e8; border-top: 0; padding-bottom: 12rpx; }
-.advisor-shell.embedded .tin, .advisor-shell.embedded .ib { background: #fffdf7; border-color: #d8d5c8; }
-.advisor-shell.embedded .hold, .advisor-shell.embedded .send { background: #e2e9dc; border: 1rpx solid #cbd7c6; color: #244e35; }
-.advisor-shell.embedded .hold.on { background: #cbd9c6; color: #244e35; }
-.advisor-shell.embedded .bub.me { background: #e5ebdf; border: 1rpx solid #d2dccc; color: #244e35; }
-.advisor-shell.embedded.fresh .pad { padding-top: 16rpx; padding-bottom: 14rpx; }
+.advisor-shell.embedded { display: block; height: auto; margin: 24rpx 24rpx 0; padding: 20rpx 24rpx 24rpx; border-radius: 32rpx; background: rgba(236,231,216,.6); }
+.embedded-advisor-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 0 8rpx; }
+.embedded-advisor-title { flex-shrink: 0; color: #1f2a1f; font-size: 30rpx; font-weight: 600; }
+.embedded-advisor-scope { display: flex; align-items: center; gap: 8rpx; min-width: 0; padding: 8rpx 20rpx; border-radius: 999rpx; background: #fffdf7; color: #2e5b34; font-size: 24rpx; line-height: 1.5; }
+.embedded-advisor-scope > image { width: 28rpx; height: 28rpx; flex-shrink: 0; }
+.embedded-scope-value { color: #1f2a1f; font-weight: 500; }
+.advisor-shell.embedded .body { flex: none; height: auto; min-height: 0; overflow: visible; }
+.advisor-shell.embedded .pad { padding: 20rpx 0 0; }
+.advisor-shell.embedded .bub { max-width: 82%; padding: 20rpx 28rpx; border-radius: 32rpx; font-size: 30rpx; line-height: 46rpx; }
+.advisor-shell.embedded .bub.ai, .advisor-shell.embedded .prompt { background: #fffdf7; border-color: #e5dfcd; }
+.advisor-shell.embedded .bub.ai { border: 0; border-top-left-radius: 12rpx; color: #1f2a1f; }
+.advisor-shell.embedded .bub.me { border: 0; border-top-right-radius: 12rpx; background: #2e5b34; color: #fff; }
+.advisor-shell.embedded .bub.wide { max-width: 100%; }
+.advisor-shell.embedded .advisor-composer { position: fixed; z-index: 60; right: 0; bottom: 0; left: 0; padding: 16rpx 16rpx calc(16rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid #e5dfcd; background: #f4f1e8; }
+.embedded-composer-context { padding: 0; }
+.advisor-shell.embedded .home-suggestions { margin-bottom: 0; padding: 0 8rpx; box-sizing: border-box; }
+.advisor-shell.embedded .home-suggestion { display: inline-flex; align-items: center; height: 72rpx; margin-right: 16rpx; padding: 0 24rpx; border: 2rpx solid #e5dfcd; border-radius: 999rpx; background: #fffdf7; color: #2e5b34; font-size: 26rpx; line-height: 1; }
+.advisor-shell.embedded .composer-row { gap: 12rpx; margin-top: 16rpx; }
+.advisor-shell.embedded .ib { width: 88rpx; height: 88rpx; border: 0; background: transparent; color: #2e5b34; }
+.advisor-shell.embedded .tin { height: 88rpx; margin: 0; padding: 0 32rpx; border: 2rpx solid #e5dfcd; border-radius: 999rpx; background: #fffdf7; color: #1f2a1f; font-size: 30rpx; }
+.advisor-shell.embedded .hold { height: 88rpx; margin: 0; border: 2rpx solid #e5dfcd; border-radius: 999rpx; background: #fffdf7; color: #1f2a1f; font-size: 30rpx; font-weight: 500; letter-spacing: 0; }
+.advisor-shell.embedded .hold.on { background: #2e5b34; color: #fff; }
+.embedded-send { display: flex; align-items: center; justify-content: center; width: 88rpx; height: 88rpx; flex-shrink: 0; border-radius: 50%; background: #2e5b34; color: #fff; }
+.embedded-send.disabled { opacity: .35; }
+.embedded-send .ii { width: 40rpx; height: 40rpx; }
+.advisor-shell.embedded.fresh .pad { padding-top: 20rpx; padding-bottom: 0; }
 .advisor-shell.embedded.fresh .prompt { padding-top: 16rpx; padding-bottom: 16rpx; margin-bottom: 12rpx; }
 .b { font-weight: 700; }
 

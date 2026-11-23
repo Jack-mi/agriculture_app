@@ -29,6 +29,7 @@ test('homepage requests the user current GPS position once and never a plot name
   assert.equal(f.calls[0].resolvePlace,true);
   assert.equal(f.calls[0].lat,31.2);
   assert.match(f.weather.state().line,/当前位置.*-5–8℃.*雨量缺测/);
+  assert.equal(f.weather.state().range, '-5–8℃');
   assert.doesNotMatch(f.weather.state().line,/测试位置|东地|无雨/);
 });
 test('denied location stays actionable without re-prompting on every page show and retries on click',async()=>{

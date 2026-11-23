@@ -26,6 +26,7 @@ const definition = {
   onLoad(q) {
     this._sessionGeneration = (this._sessionGeneration || 0) + 1;
     this.ctx = entry.normalizeContext(q);
+    if (this.ctx.homeConversation) this.setData({ typing: true });
     this._activeReqId = '';
     if (!this._scopeOrigin) this._scopeOrigin = this.ctx;
     this.setData({ contextLabel: entry.contextLabel(this.ctx), conversationScope: this.ctx.homeConversation === true, scopeOpen: false, scopeOptions: [] });
@@ -95,7 +96,9 @@ const definition = {
     this.history = [];
     this.cards = {};
     const prompts = this.ctx.sourcePage === 'plot-detail' ? [] : this.ctx.scopeType === 'ledger' ? ['本月收支怎么样', '哪些账还没结', '查一笔农资支出'] : chat.chipsFor(this.ctx);
-    this.setData({ msgs: [{ id: 'm0', role: 'ai', text: '', prompts }], ...(this.ctx.homeConversation ? { homeSuggestions: [], latestHomeRequest: '' } : {}) });
+    const scopeLabel = entry.contextLabel(this.ctx) === '全部地块' ? '全部地块和账本' : entry.contextLabel(this.ctx);
+    const greeting = this.ctx.homeConversation ? '我是你的AI参谋，已接入' + scopeLabel + '。可以问怎么管地，也可以直接说一笔账或农活，我先生成草稿给你确认。' : '';
+    this.setData({ msgs: [{ id: 'm0', role: 'ai', text: greeting, nodes: greeting ? md.mdNodes(greeting) : null, prompts: this.ctx.homeConversation ? [] : prompts }], ...(this.ctx.homeConversation ? { homeSuggestions: prompts, latestHomeRequest: '' } : {}) });
   },
   applyPack(pack) {
     const persisted = (pack.msgs || []).filter(message => message.id !== 'm0');
@@ -124,7 +127,7 @@ const definition = {
     this.setData({ msgs, hasMore: !!pack.hasMore, scrollTo: this._following === false ? '' : msgs.length ? msgs[msgs.length - 1].id : '' });
     if (this.ctx.homeConversation) {
       const latest = msgs.find(message => message.role === 'ai' && message.reqId === this._latestHomeRequest);
-      this.setData({ homeSuggestions: latest?.prompts || [] });
+      this.setData({ homeSuggestions: latest?.prompts?.length ? latest.prompts : chat.chipsFor(this.ctx) });
     }
   },
   applyHomeTranscript(messages) {
@@ -711,7 +714,7 @@ const definition = {
         Object.assign(already, { effectiveScope: r.effectiveScope, scopeLabel: r.effectiveScope.label, ...(latest ? { interaction: r.interaction, prompts: r.suggestions || [] } : {}) });
         if (latest) {
           this.applyHomeTranscript(this.data.msgs);
-          this.setData({ homeSuggestions: r.suggestions || [] });
+        this.setData({ homeSuggestions: r.suggestions?.length ? r.suggestions : chat.chipsFor(this.ctx) });
         }
         this.setData({ msgs: this.data.msgs.slice() });
         repaired = true;
@@ -746,7 +749,7 @@ const definition = {
     if (r.ask) this.push({ role: 'ai', text: r.ask, nodes: md.mdNodes(r.ask) });
     if (this.ctx.homeConversation && latest && r.status === 'succeeded') {
       this.applyHomeTranscript(this.data.msgs);
-      this.setData({ homeSuggestions: r.suggestions || [] });
+      this.setData({ homeSuggestions: r.suggestions?.length ? r.suggestions : chat.chipsFor(this.ctx) });
     }
     if (!this.ctx.homeConversation) {
       if (r.interaction) this.pending = r.interaction.kind === 'clarify' ? r.interaction : null;

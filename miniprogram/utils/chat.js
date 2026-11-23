@@ -1091,7 +1091,10 @@ function fillCard(card, fill) {
 
 // 输入框上方的常用说法（按上下文）
 function chipsFor(ctx) {
-  if (ctx?.homeConversation) return ['哪些地块现在在种', '查看本月地块支出', '这周哪些农事要留意'];
+  if (ctx?.homeConversation) {
+    const plot = store.plots.all()[0];
+    return ['这几块地怎么管', '记今天的活', plot ? plot.name + '这季花了多少' : '本月地块支出'];
+  }
   const rc = resolveCtx(ctx);
   if (rc.task) return ['已经干过了', '往后推几天', '这块地不用'];
   if (rc.season) return ['接下来该干啥', '这季花了多少', '上回打药哪天'];

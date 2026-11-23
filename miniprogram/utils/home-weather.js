@@ -1,7 +1,7 @@
 const auth = require('./auth.js');
 const U = require('./util.js');
 const startupTrace = require('./startup-trace.js');
-let view = { status: 'idle', line: '正在获取当前位置天气', position: null, current: null, fetchedAt: 0 };
+let view = { status: 'idle', line: '正在获取当前位置天气', position: null, current: null, range: '', fetchedAt: 0 };
 let task, sequence = 0, lastOwner;
 const listeners = new Set();
 const valid = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
@@ -28,12 +28,16 @@ function lineFor(days, position) {
   const dry = future.length === 7 && future.every(day => valid(day.p) && Number(day.p) === 0);
   return name + ' · 预报 ' + temperature + ' · ' + rain + (dry ? ' · 未来7天无雨' : '');
 }
+function rangeFor(days) {
+  const today = days.find(day => day.date === U.today());
+  return today && valid(today.tmin) && valid(today.tmax) ? Math.round(today.tmin) + '–' + Math.round(today.tmax) + '℃' : '';
+}
 async function forecast(position, current) {
   if (!valid(position.latitude) || !valid(position.longitude) || Math.abs(Number(position.latitude)) > 90 || Math.abs(Number(position.longitude)) > 180) throw new Error('invalid_location');
   if (current !== sequence) return state();
   const samePosition = view.position && view.position.latitude === position.latitude && view.position.longitude === position.longitude && view.position.coordinateSystem === position.coordinateSystem;
   if (samePosition && !position.name && view.position.name) position = { ...position, name: view.position.name };
-  update({ status: 'weather', position, current: samePosition ? view.current : null, fetchedAt: samePosition ? view.fetchedAt : 0, line: (position.name || (position.mode === 'manual' ? '所选位置' : '当前位置')) + ' · 正在获取天气' });
+  update({ status: 'weather', position, current: samePosition ? view.current : null, range: samePosition ? view.range : '', fetchedAt: samePosition ? view.fetchedAt : 0, line: (position.name || (position.mode === 'manual' ? '所选位置' : '当前位置')) + ' · 正在获取天气' });
   const response = await auth.publicForecast({ lat: Number(position.latitude), lng: Number(position.longitude), coordinateSystem: position.coordinateSystem, includeCurrent: true, ...(position.mode === 'auto' ? { resolvePlace: true } : {}) });
   if (current !== sequence) return state();
   const label = response.result?.place?.label;
@@ -42,7 +46,7 @@ async function forecast(position, current) {
     update({ position: named });
     throw new Error('weather_failed');
   }
-  update({ status: 'ready', position: named, line: lineFor(response.result.days, named), current: response.result.current || null, fetchedAt: response.result.fetchedAt || Date.now() });
+  update({ status: 'ready', position: named, line: lineFor(response.result.days, named), current: response.result.current || null, range: rangeFor(response.result.days), fetchedAt: response.result.fetchedAt || Date.now() });
   return state();
 }
 function start(options = {}) {
@@ -50,7 +54,7 @@ function start(options = {}) {
   if (lastOwner !== undefined && owner !== lastOwner) {
     sequence++;
     task = null;
-    update({ status: 'idle', line: '正在获取当前位置天气', position: null, current: null, fetchedAt: 0 });
+    update({ status: 'idle', line: '正在获取当前位置天气', position: null, current: null, range: '', fetchedAt: 0 });
   }
   lastOwner = owner;
   if (task && !options.force) return task;

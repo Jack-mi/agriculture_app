@@ -40,7 +40,7 @@ Page({
       const current = value.current;
       const scene = weatherScene.scene(current);
       const place = value.position && (value.position.name || value.position.address || (value.status === 'locationFailed' ? '定位未成功' : '当前位置')) || (value.status === 'locationFailed' ? '定位未成功' : '选择天气位置');
-      this.setData({ wxLine: value.line, weatherScene: scene, weatherPlace: place, weatherTemp: current && Number.isFinite(current.temperatureC) ? Math.round(current.temperatureC) + '°' : '—', weatherCondition: weatherScene.label(current, scene), weatherTime: current && current.time ? current.time.slice(11, 16) + ' 更新' : '', weatherNotice: value.status === 'ready' ? '' : '点击重新获取' });
+      this.setData({ wxLine: value.line, weatherScene: scene, weatherPlace: place, weatherTemp: current && Number.isFinite(current.temperatureC) ? Math.round(current.temperatureC) + '°' : '—', weatherCondition: weatherScene.label(current, scene), weatherRange: value.range || '', weatherTime: current && current.time ? current.time.slice(11, 16) + ' 更新' : '', weatherNotice: value.status === 'ready' ? '' : '点击重新获取' });
     });
     if (!auth.isAuthenticated()) return;
     this.setData({ loading: true });
