@@ -1,0 +1,286 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const domain = require('../utils/business-domain');
+const geometry = require('../utils/plot-geometry');
+const importer = require('../utils/plot-import');
+const { createDatabase, createAuthenticatedService } = require('./ai-records-db');
+
+const field = [[117, 34], [117.001, 34], [117.001, 34.001], [117, 34.001]];
+const geojson = JSON.stringify({ type: 'Feature', properties: { fieldVerified: true, areaM2: 1 }, geometry: {
+  type: 'Polygon', coordinates: [[...field, field[0]]]
+} });
+
+test('GeoJSON importer accepts one closed WGS 84 exterior and rejects ambiguous or invalid geometry', () => {
+  assert.deepEqual(importer.parse(geojson), { vertices: field });
+  const preview = importer.outline(field);
+  assert.equal(preview.length, 4);
+  assert.ok(preview.every(edge => edge.width > 0 && edge.x >= 0 && edge.y >= 0));
+  const parsed = JSON.parse(geojson);
+  const ring = parsed.geometry.coordinates[0];
+  for (const [value, error] of [
+    [{ ...parsed, crs: { name: 'CGCS2000' } }, 'crs'],
+    [{ type: 'FeatureCollection', features: [parsed] }, 'shape'],
+    [{ type: 'Polygon', coordinates: [ring, ring] }, 'shape'],
+    [{ type: 'Polygon', coordinates: [field] }, 'open'],
+    [{ type: 'Polygon', coordinates: [ring.map(point => [...point, 9])] }, 'vertices'],
+    [{ type: 'Polygon', coordinates: [[field[0], field[2], field[1], field[3], field[0]]] }, 'invalid']
+  ]) assert.equal(importer.parse(JSON.stringify(value)).error, error);
+  assert.equal(importer.parse(' '.repeat(importer.MAX_FILE_BYTES + 1)).error, 'size');
+});
+
+test('geometry matches across runtimes, including reversed orientation; rejects invalid rings', () => {
+  const result = geometry.measure(field);
+  assert.ok(result.areaM2 > 10200 && result.areaM2 < 10350);
+  assert.ok(result.perimeterM > 400 && result.perimeterM < 410);
+  assert.deepEqual(result.ring[0], result.ring.at(-1));
+  assert.ok(Math.abs(geometry.measure([...field].reverse()).areaM2 - result.areaM2) < 0.001);
+  assert.equal(geometry.measure([field[0], field[2], field[1], field[3]]).error, 'self_intersection');
+  for (const invalid of [field.slice(0, 2), [...field, field[0]], [...field, [NaN, 0]], [...field, [0, 91]], [[0, 1], [0.001, 1], [0.002, 1]]]) {
+    assert.ok(geometry.measure(invalid).error);
+  }
+  assert.equal(fs.readFileSync(require.resolve('../utils/plot-geometry'), 'utf8'),
+    fs.readFileSync(require.resolve('../../cloudfunctions/userRecords/plot-geometry'), 'utf8'));
+});
+
+test('draw, refine, undo, retry with the same command, reopen and remove through the page', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db);
+  await db.collection('plots').doc('p1').set({ data: { _openid: 'owner', id: 'p1', lat: 34, lng: 117, area: 20 } });
+  const session = { openid: 'owner' }, local = new Map(), calls = [];
+  let offline = false, definition, missingSatellite = false;
+  const auth = {
+    requireSession: () => session, check: () => session, error: code => Object.assign(new Error(code), { code }),
+    subscribe: () => () => {},
+    async call({ data }) {
+      calls.push(data);
+      if (offline) throw auth.error('offline');
+      return { result: await service.dispatch('owner', data) };
+    }
+  };
+  function load(file, globals, requires) {
+    const module = { exports: {} };
+    vm.runInNewContext(fs.readFileSync(file, 'utf8'), { module, ...globals, require: requires });
+    return module.exports;
+  }
+  const util = { recordQuery: value => value, uid: () => 'boundary_' + calls.length, toast() {} };
+  const storage = {
+    getStorageSync: key => local.get(key), setStorageSync: (key, value) => local.set(key, structuredClone(value)),
+    removeStorageSync: key => local.delete(key)
+  };
+  const client = load(require.resolve('../utils/plot-boundary'), { wx: storage }, name => name === './auth.js' ? auth : util);
+  const modules = {
+    'auth.js': auth, 'store.js': { plots: { get: () => ({ name: '东大块', area: 20, lat: 34, lng: 117 }) } },
+    'util.js': util, 'plot-boundary.js': client, 'plot-geometry.js': geometry, 'plot-walk.js': null,
+    'plot-track.js': require('../utils/plot-track'), 'plot-import.js': importer
+  };
+  const modal = [];
+  let fileData = geojson;
+  const wx = {
+    canIUse: name => !missingSatellite || name !== 'map.enable-satellite',
+    createMapContext: () => ({
+      getScale: args => args.success({ scale: 17 }),
+      getCenterLocation: args => { args.success({ latitude: 34.0001, longitude: 117 }); args.complete(); }
+    }),
+    showModal: value => modal.push(value),
+    chooseMessageFile: args => args.success({ tempFiles: [{ path: 'fixture', size: fileData.length }] }),
+    getFileSystemManager: () => ({ readFile: args => args.success({ data: fileData }) })
+  };
+  load(require.resolve('../pages/plot-boundary/plot-boundary'), { wx, Page: value => { definition = value; } }, name => modules[name.split('/').at(-1)]);
+  const makePage = async () => {
+    const page = { ...definition, data: structuredClone(definition.data), setData: patch => Object.assign(page.data, patch) };
+    page.onLoad({ id: 'p1' });
+    page.onReady();
+    await new Promise(resolve => setImmediate(resolve));
+    return page;
+  };
+  const page = await makePage();
+  assert.equal(page.data.plotName, '东大块');
+  assert.equal(page.data.reportedArea, '20');
+  assert.equal(page.data.walkAvailable, false);
+  page.switchMode({ currentTarget: { dataset: { mode: 'walk' } } });
+  page.mapTap({ detail: { longitude: 117, latitude: 34 } });
+  assert.equal(page.data.count, 0);
+  page.switchMode({ currentTarget: { dataset: { mode: 'import' } } });
+  assert.equal(page.data.mode, 'import');
+  page.switchMode({ currentTarget: { dataset: { mode: 'draw' } } });
+  for (const [longitude, latitude] of field) {
+    page.mapTap({ detail: { longitude, latitude } });
+  }
+  assert.equal(page.data.count, 4);
+  assert.ok(Number(page.data.area) > 15);
+  assert.match(page.data.areaDiff, /^估算少 /);
+  page.selectVertex({ detail: { markerId: 1 } });
+  page.useCenter();
+  assert.notEqual(page._vertices[0][1], field[0][1]);
+  page.undo();
+  assert.equal(page._vertices[0][1], field[0][1]);
+  offline = true;
+  page.confirmBoundary();
+  assert.equal(page.data.confirmSheet, true);
+  page.closeConfirm();
+  assert.equal(page.data.confirmSheet, false);
+  page.confirmBoundary();
+  await page.saveBoundary();
+  assert.equal(page.data.confirmSheet, false);
+  assert.equal(page.data.pending, true);
+  assert.equal(page.data.canEdit, false);
+  const requestId = calls.at(-1).commandId;
+  page.onUnload();
+  offline = false;
+  const resumed = await makePage();
+  assert.equal(resumed.data.pending, true);
+  await resumed.saveBoundary();
+  assert.equal(calls.at(-1).commandId, requestId);
+  assert.equal(resumed.data.hasBoundary, true);
+  assert.equal(local.size, 0);
+  resumed.onUnload();
+  const reopened = await makePage();
+  assert.equal(reopened.data.count, 4);
+  reopened.selectVertex({ detail: { markerId: 1 } });
+  reopened.deleteVertex();
+  assert.equal(reopened.data.count, 3);
+  assert.equal(reopened.data.dirty, true);
+  reopened.discardDraft();
+  assert.equal(reopened.data.discardSheet, true);
+  reopened.closeDiscard();
+  assert.equal(local.size, 1);
+  reopened.discardDraft();
+  reopened.confirmDiscard();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reopened.data.count, 4);
+  assert.equal(reopened.data.dirty, false);
+  assert.equal(local.size, 0);
+  reopened.removeBoundary();
+  modal.pop().success({ confirm: true });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(reopened.data.hasBoundary, false);
+  assert.equal(db.dump('plots')[0].area, 20);
+  assert.equal(Object.hasOwn(db.dump('plotBoundaries')[0], 'ring'), false);
+  missingSatellite = true;
+  const older = await makePage();
+  assert.equal(older.data.available, false);
+  older.mapTap({ detail: { longitude: 117, latitude: 34 } });
+  assert.equal(older.data.count, 0);
+  fileData = '{"type":"LineString","coordinates":[]}';
+  older.importFile();
+  assert.equal(older.data.importing, false);
+  assert.equal(older.data.filePreview, false);
+  fileData = geojson;
+  older.importFile();
+  const confirmImport = modal.pop();
+  confirmImport.success({ confirm: true });
+  confirmImport.complete();
+  assert.equal(older.data.filePreview, true);
+  assert.equal(older.data.outline.length, 4);
+  assert.equal(older.data.polygons.length, 0);
+  assert.equal(older.data.mode, 'import');
+  assert.equal(db.dump('plotBoundaries')[0].ring, undefined);
+  older.confirmBoundary();
+  assert.equal(older.data.confirmSheet, true);
+  await older.saveBoundary();
+  const saved = db.dump('plotBoundaries')[0];
+  assert.equal(saved.crs, 'wgs84');
+  assert.equal(saved.quality.fieldVerified, false);
+  assert.equal(saved.areaM2, geometry.measure(field).areaM2);
+  const importedAgain = await makePage();
+  assert.equal(importedAgain.data.filePreview, true);
+  assert.equal(importedAgain.data.polygons.length, 0);
+  assert.equal(db.dump('plots')[0].area, 20);
+});
+
+test('walking filter does not bridge long gaps or accept a missing accuracy', () => {
+  const track = require('../utils/plot-track');
+  const location = ([longitude, latitude]) => ({ longitude, latitude, horizontalAccuracy: 4 });
+  const start = track.sample(null, location(field[0]), 1000, false);
+  assert.deepEqual(start.point, field[0]);
+  assert.equal(track.sample(start, { ...location(field[1]), horizontalAccuracy: undefined }, 1400, false).reason, 'weak');
+  assert.equal(track.sample(start, location(field[1]), 2200, false).reason, 'jump');
+  assert.equal(track.sample(start, location(field[1]), 22000, false).reason, 'gap');
+  assert.equal(track.sample(start, location(field[0]), 22000, true).reason, 'anchor');
+  const points = field.map(point => ({ point }));
+  assert.equal(track.finish(points).error, 'not_closed');
+  assert.deepEqual(track.finish([...points, points[0]]).vertices, field);
+});
+
+test('pilot detaches immediately when hidden before native start completes', () => {
+  const adapters = [], stopped = [], points = [], active = new Set();
+  const wx = {
+    startLocationUpdate: options => adapters.push(options),
+    onLocationChange: listener => active.add(listener),
+    offLocationChange: listener => active.delete(listener),
+    stopLocationUpdate: options => { stopped.push(true); options.complete(); }
+  };
+  const module = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../../scripts/plot-walk-pilot'), 'utf8'), { module, wx });
+  const adapter = module.exports;
+  const stop = adapter.start(value => points.push(value), () => assert.fail());
+  const listener = [...active][0];
+  stop();
+  assert.equal(active.size, 0);
+  listener({ latitude: 34 });
+  assert.equal(points.length, 0);
+  assert.equal(adapter.start(() => {}, () => {}), null);
+  adapters[0].success();
+  assert.equal(stopped.length, 1);
+  const stopAgain = adapter.start(() => {}, () => {});
+  adapters[1].success();
+  stopAgain();
+  assert.equal(stopped.length, 2);
+});
+
+test('boundary writes are owner-scoped, conditional, idempotent and leave the base plot intact', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db);
+  const plot = { _openid: 'one', id: 'p1', name: '地', lat: 34, lng: 117, area: 20 };
+  await db.collection('plots').doc('p1').set({ data: plot });
+  const send = event => service.dispatch('one', { plotId: 'p1', ...event });
+  const initial = await send({ action: 'getPlotBoundary' });
+  assert.equal(initial.version, 0);
+  assert.equal(initial.boundary, null);
+  const save = { action: 'savePlotBoundary', expectedVersion: 0, commandId: 'm1', vertices: field, source: 'manual' };
+  await assert.rejects(service.dispatch('two', { ...save, plotId: 'p1' }), { code: 'PLOT_UNAVAILABLE' });
+  await assert.rejects(send({ ...save, source: 'rtk' }), { code: 'badargs' });
+  const result = await send({ ...save, _openid: 'two', areaM2: 7 });
+  assert.equal(result.boundary.areaM2, geometry.measure(field).areaM2);
+  assert.equal(result.boundary.crs, 'gcj02');
+  assert.equal(result.version, 1);
+  assert.equal(Object.hasOwn(result.boundary, '_openid'), false);
+  assert.deepEqual(db.dump('plots')[0], { ...plot, _id: 'p1' });
+  await assert.rejects(send({ ...save, commandId: 'm2' }), { code: 'VERSION_CONFLICT' });
+  assert.equal((await send(save)).duplicate, true);
+  await assert.rejects(send({ ...save, vertices: field.slice(1) }), { code: 'id_conflict' });
+  const removed = await send({ action: 'removePlotBoundary', commandId: 'm3', expectedVersion: 1 });
+  assert.equal(removed.version, 2);
+  assert.equal(removed.boundary, null);
+  assert.equal(Object.hasOwn(db.dump('plotBoundaries')[0], 'ring'), false);
+  const replay = await send(save);
+  assert.equal(replay.appliedVersion, 1);
+  assert.equal(replay.boundary, null);
+  await assert.rejects(send({ ...save, commandId: 'm4', expectedVersion: 1 }), { code: 'VERSION_CONFLICT' });
+  const stored = await send({ ...save, commandId: 'm5', expectedVersion: 2 });
+  assert.equal(stored.version, 3);
+  const { record } = await service.dispatch('one', { action: 'readBusiness', collection: 'plots', id: 'p1' });
+  const snapshot = { plots: [record] };
+  const impact = domain.plotRemovalImpact(snapshot, 'p1');
+  const payload = { plotId: 'p1', impactReceiptId: 'impact', affectedRecordIds: impact.affectedRecordIds };
+  await service.dispatch('one', { action: 'applyBusinessCommand', command: { contractVersion: 2, commandId: 'remove-plot',
+    commandType: 'plot.remove', expectedVersions: impact.references, payload, payloadHash: domain.fingerprint(payload) } });
+  assert.equal(db.dump('plots').length, 0);
+  assert.equal(db.dump('plotBoundaries').length, 0);
+  await assert.rejects(send({ ...save, commandId: 'm6', expectedVersion: 3 }), { code: 'PLOT_UNAVAILABLE' });
+});
+
+test('one boundary per plot, up to 50 plots for each of 50 isolated accounts', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db);
+  for (let account = 0; account < 50; account++) {
+    const owner = 'farm_' + account;
+    for (let index = 0; index < 50; index++) {
+      const plotId = owner + '_' + index;
+      await db.collection('plots').doc(plotId).set({ data: { _openid: owner } });
+      await service.dispatch(owner, { action: 'savePlotBoundary', plotId, commandId: 'm' + index, expectedVersion: 0, source: 'manual', vertices: field });
+      if (index === 49) assert.equal((await service.dispatch(owner, { action: 'getPlotBoundary', plotId })).boundary.plotId, plotId);
+    }
+  }
+  assert.equal(db.dump('plotBoundaries').length, 2500);
+  await assert.rejects(service.dispatch('farm_0', { action: 'getPlotBoundary', plotId: 'farm_49_49' }), { code: 'PLOT_UNAVAILABLE' });
+});

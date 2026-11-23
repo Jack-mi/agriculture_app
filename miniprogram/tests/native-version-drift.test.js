@@ -5,10 +5,10 @@ const path = require('node:path');
 const vm = require('node:vm');
 const domain = require('../utils/business-domain');
 
-function harness(name, create = false) {
+function harness(name, create = false, options = {}) {
   const session = { openid: 'one', generation: 1, token: 'original' };
   const records = {
-    plots: { plot: { id: 'plot', name: 'Field', area: 10, address: '', lat: '', lng: '' } },
+    plots: options.plots || { plot: { id: 'plot', name: 'Field', area: 10, address: '', lat: '', lng: '' } },
     seasons: { season: { id: 'season', plotId: 'plot', sowDate: '2026-06-01', harvestDate: '2026-09-01' } }
   };
   const writes = [], locations = [], fills = [], messages = [];
@@ -35,7 +35,7 @@ function harness(name, create = false) {
   const filename = path.join(__dirname, '../pages', name, name + '.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     Page: value => { definition = value; },
-    require: request => request.endsWith('/store.js') ? store : request.endsWith('/auth.js') ? auth : request.endsWith('/business-domain.js') ? domain : request.endsWith('/util.js') ? { recordQuery: value => value, uid: prefix => prefix + (++nextId), today: () => '2026-11-10', toast: text => messages.push(text) } : request.endsWith('/weather.js') ? { fillSeason: season => new Promise((resolve, reject) => fills.push({ season: structuredClone(season), resolve, reject })) } : {},
+    require: request => request.endsWith('/store.js') ? store : request.endsWith('/auth.js') ? auth : request.endsWith('/business-domain.js') ? domain : request.endsWith('/plot-boundary.js') ? options.boundaries || { draft: () => null } : request.endsWith('/plot-geometry.js') ? require('../utils/plot-geometry') : request.endsWith('/sync.js') ? options.sync : request.endsWith('/util.js') ? { recordQuery: value => value, uid: prefix => prefix + (++nextId), today: () => '2026-11-10', toast: text => messages.push(text) } : request.endsWith('/weather.js') ? { fillSeason: season => new Promise((resolve, reject) => fills.push({ season: structuredClone(season), resolve, reject })) } : {},
     wx: { setNavigationBarTitle() {}, chooseLocation: options => locations.push(options), getLocation: options => locations.push(options) },
     setTimeout: () => 0
   }, { filename });
@@ -44,7 +44,7 @@ function harness(name, create = false) {
     setData(patch) { Object.assign(this.data, patch); },
     render() { this.renders = (this.renders || 0) + 1; this.data.season = structuredClone(records.seasons[this.data.id]); this._seasonVersion = domain.version(records.seasons[this.data.id]); }
   });
-  if (name === 'plot-edit') page.onLoad(create ? {} : { id: 'plot' });
+  if (name === 'plot-edit') page.onLoad(create ? {} : { id: options.plotId || 'plot' });
   else { page.data.id = 'season'; page._visible = true; page.render(); }
   return { page, records, session, writes, locations, fills, messages, failLocate() { failLocate = true; } };
 }
@@ -90,6 +90,68 @@ test('plot update remains retryable after locate fails without adopting later ex
   const f = harness('plot-edit'); f.page.pickLoc(); f.locations[0].success({ latitude: 31, longitude: 121 });
   f.failLocate(); f.page.save(); assert.equal(f.page._plotVersion, domain.version(f.records.plots.plot));
   f.records.plots.plot.name = 'external'; const count = f.writes.length; f.page.save(); assert.equal(f.writes.length, count);
+});
+
+test('a saved new plot resumes its boundary write after restart without a second plot or command', async () => {
+  const vertices = [[117, 34], [117.001, 34], [117.001, 34.001]];
+  const drafts = new Map([['@new', { vertices, confirmed: true, version: 0, source: 'manual' }]]);
+  const submitted = [];
+  let commands = 0, offline = true, storageFull = false;
+  const boundaries = {
+    NEW: '@new',
+    draft: (session, id) => drafts.get(id) || null,
+    read: async () => ({ boundary: null }),
+    write(session, id, value) {
+      if (storageFull && id !== '@new' && value) throw new Error('storage full');
+      if (value) drafts.set(id, value);
+      else drafts.delete(id);
+    },
+    prepare: id => ({ commandId: 'boundary-' + (++commands), plotId: id }),
+    async submit(session, id) {
+      const pending = drafts.get(id);
+      if (!pending) return null;
+      submitted.push({ id, commandId: pending.command.commandId });
+      if (offline) throw new Error('offline');
+      drafts.delete(id);
+      return { ok: true };
+    }
+  };
+  const sync = { flush: async () => {} };
+  const first = harness('plot-edit', true, { boundaries, sync });
+  Object.assign(first.page.data, { name: '田边', area: '20' });
+  await first.page.save();
+  const id = first.page.data.id;
+  assert.equal(first.writes.filter(write => write.type === 'plot.create').length, 1);
+  assert.equal(drafts.has('@new'), false);
+  assert.equal(drafts.get(id).command.plotId, id);
+  assert.equal(first.page.data.boundaryPending, true);
+
+  offline = false;
+  const restarted = harness('plot-edit', false, { plotId: id, plots: first.records.plots, boundaries, sync });
+  restarted.page.onShow();
+  await restarted.page.save();
+  assert.equal(restarted.writes.some(write => write.type === 'plot.create'), false);
+  assert.equal(restarted.records.plots[id].area, 20);
+  assert.deepEqual(submitted, [{ id, commandId: 'boundary-1' }, { id, commandId: 'boundary-1' }]);
+  assert.equal(drafts.has(id), false);
+
+  const otherPlotId = 'reserved-plot';
+  drafts.set('@new', { vertices, confirmed: true, version: 0, source: 'manual', plotId: otherPlotId });
+  const second = harness('plot-edit', true, { boundaries, sync, plots: first.records.plots });
+  Object.assign(second.page.data, { name: '另一片田', area: '30' });
+  storageFull = true;
+  await second.page.save();
+  assert.equal(second.page.data.id, otherPlotId);
+  assert.equal(second.page.data.boundaryPending, true);
+  assert.equal(drafts.get('@new').plotId, otherPlotId);
+  assert.equal(drafts.has(otherPlotId), false);
+  storageFull = false;
+  const recovered = harness('plot-edit', false, { plotId: otherPlotId, plots: second.records.plots, boundaries, sync });
+  await recovered.page.save();
+  assert.equal(recovered.writes.some(write => write.type === 'plot.create'), false);
+  assert.equal(recovered.records.plots[otherPlotId].area, 30);
+  assert.equal(submitted.at(-1).id, otherPlotId);
+  assert.equal(drafts.size, 0);
 });
 
 test('sow date rejects changed displayed season, target redirection and deletion before writing', () => {

@@ -1,41 +1,90 @@
-<view class="wrap">
-  <view wx:if="{{!plot}}" class="card"><view class="big">{{unavailable || '地块不可用'}}</view><button size="mini" bindtap="closeUnavailable">返回地块</button></view>
-  <block wx:elif="{{view === 'detail'}}">
-    <view class="plot-map-card">
-      <map wx:if="{{hasLocation && !mapUnavailable}}" id="plot-map" class="plot-map" latitude="{{latitude}}" longitude="{{longitude}}" markers="{{markers}}" scale="{{scale}}" enable-satellite binderror="mapError" />
-      <view wx:else class="map-empty">{{hasLocation ? '地图暂不可用，仍可查看地块信息' : '还没有地块定位'}}</view>
-      <view wx:if="{{!mapUnavailable}}" class="map-controls"><button size="mini" bindtap="centerMap">{{hasLocation ? '定位' : '补位置'}}</button><button wx:if="{{hasLocation}}" size="mini" bindtap="zoom" data-delta="1" aria-label="放大">＋</button><button wx:if="{{hasLocation}}" size="mini" bindtap="zoom" data-delta="-1" aria-label="缩小">－</button></view>
-      <view class="map-actions"><button size="mini" disabled>画地块</button><button size="mini" bindtap="record" data-mode="patrol">巡田</button></view>
-    </view>
-    <view class="card">
-      <view class="row between"><view><view class="big">{{plot.name}}</view><view class="muted">{{plot.area}} 亩 · {{brief ? brief.cropFull : '暂无当前季'}}</view></view><button wx:if="{{brief}}" size="mini" type="primary" bindtap="record">记一笔</button></view>
-      <view wx:if="{{plot.address}}" class="muted">{{plot.address}}</view>
-      <button wx:if="{{!brief}}" size="mini" bindtap="newSeason">开始新一季</button>
-      <view wx:if="{{brief}}" class="row between sub-row" bindtap="openCurrent" role="button" aria-label="查看当前种植季"><view>已记投入<view>¥{{brief.costText}}</view></view><view>已知积温<view>{{brief.gdd}} ℃·天</view></view><view>已知降雨<view>{{brief.rain}} mm</view></view><text>›</text></view>
-      <view wx:for="{{links}}" wx:key="key" class="sub-row row between" bindtap="link" data-view="{{item.key}}" role="button"><text>{{item.title}}</text><text>›</text></view>
-      <button size="mini" bindtap="editPlot">编辑地块</button>
-    </view>
-  </block>
+<view class="detail-page">
+  <view wx:if="{{!plot}}" class="unavailable-card"><view class="unavailable-title">{{unavailable || '地块不可用'}}</view><view class="secondary-button" bindtap="closeUnavailable">返回地块</view></view>
   <block wx:else>
-    <view class="card row between"><text>{{plot.name}}</text><text class="muted">{{brief ? brief.cropFull : '暂无当前季'}}</text></view>
-    <view wx:if="{{view === 'activity'}}" class="card"><view class="sec-title">农事时间线</view>
-      <view wx:if="{{!logs.length}}" class="muted">{{brief ? '暂无本季农事记录' : '这块地暂无当前种植季'}}</view>
-      <view wx:for="{{logs}}" wx:key="id" class="sub-row"><view bindtap="toggleLog" data-id="{{item.id}}" role="button">{{item.date}} · {{item.title}} ›</view><view wx:if="{{openLog === item.id}}" class="muted"><view wx:if="{{item.occurredAt}}">发生于 {{item.occurredAt}}</view><view>{{item.materials || '未登记用量'}}</view><view>{{item.linked === '' ? '未关联花费' : '关联花费 ¥' + item.linked}}</view><button size="mini" bindtap="editLog" data-id="{{item.id}}">编辑原记录</button></view></view>
-      <view wx:if="{{brief}}" class="row activity-actions"><button size="mini" type="primary" bindtap="record">记今天的农事</button><picker mode="date" value="{{dateEnd}}" end="{{dateEnd}}" bindchange="recordAt"><button size="mini">选日期补记</button></picker></view>
+    <view class="plot-map-hero">
+      <map wx:if="{{hasLocation && !mapUnavailable}}" id="plot-map" class="plot-map" latitude="{{latitude}}" longitude="{{longitude}}" markers="{{markers}}" scale="{{scale}}" enable-satellite binderror="mapError" />
+      <view wx:else class="map-fallback"></view>
+      <view class="map-fade"></view>
+      <view wx:if="{{hasLocation && !mapUnavailable}}" class="map-plot-label"><text class="map-label-dot"></text><text class="map-label-name">{{plot.name}}</text><text class="map-label-area">{{plot.area}} 亩</text></view>
+      <view class="map-controls"><view class="map-control" bindtap="centerMap" aria-label="{{hasLocation ? '定位到地块' : '补充地块位置'}}">◎</view><view wx:if="{{hasLocation && !mapUnavailable}}" class="map-zoom"><view bindtap="zoom" data-delta="1" aria-label="放大">＋</view><view bindtap="zoom" data-delta="-1" aria-label="缩小">－</view></view></view>
+      <view wx:if="{{!hasLocation || mapUnavailable}}" class="map-message"><view class="map-message-icon">⌖</view><view class="map-message-title">{{hasLocation ? '地图暂时无法加载' : '还没有地块定位'}}</view><view class="map-message-desc">{{hasLocation ? '地块信息、天气和账本仍可正常使用，可稍后重试。' : '补充位置后可看地图与天气；农事和账本不受影响。'}}</view><view wx:if="{{hasLocation}}" class="map-message-button" bindtap="retryMap">重新加载</view><view wx:else class="map-message-button" bindtap="centerMap">补充位置</view></view>
+      <view class="map-actions"><view class="patrol-button" bindtap="record" data-mode="patrol">♙ 巡田</view><view class="boundary-button" bindtap="drawBoundary">✎ 画地块</view></view>
     </view>
-    <block wx:elif="{{view === 'weather'}}">
-      <view class="card"><view class="sec-title">地块预报</view>
-        <view wx:if="{{forecastTime}}" class="muted">获取于 {{forecastTime}}</view>
-        <view wx:if="{{current}}" class="muted">{{current.temperatureC === null ? '气温缺测' : current.temperatureC + '℃'}} · {{current.time}} 更新</view>
-        <view wx:if="{{wxError}}" class="muted">{{wxError}}</view>
-        <scroll-view wx:if="{{hourly.length}}" scroll-x class="plot-hours"><button wx:for="{{hourly}}" wx:key="time" class="hour-button" size="mini" type="{{index === hourIndex ? 'primary' : 'default'}}" bindtap="selectHour" data-index="{{index}}">{{item.label}}</button></scroll-view>
-        <view wx:if="{{hour}}" class="sub-row">{{hour.time}} · {{hour.temperatureC === null ? '气温缺测' : hour.temperatureC + '℃'}}<view>雨量 {{hour.precipMm === null ? '缺测' : hour.precipMm + ' mm'}} · 降雨概率 {{hour.precipProbabilityPct === null ? '缺测' : hour.precipProbabilityPct + '%'}}</view><view>湿度 {{hour.humidityPct === null ? '缺测' : hour.humidityPct + '%'}} · 风速 {{hour.windKmh === null ? '缺测' : hour.windKmh + ' km/h'}} · 风向 {{hour.windDirectionDeg === null ? '缺测' : hour.windDirectionDeg + '°'}}</view></view>
-        <view wx:for="{{forecastDays}}" wx:key="date" class="sub-row">{{item.date}} · {{item.tmin === null || item.tmax === null ? '气温缺测' : item.tmin + '～' + item.tmax + '℃'}} · {{item.p === null ? '雨量缺测' : item.p + ' mm'}}</view>
-        <button wx:if="{{hasLocation}}" size="mini" bindtap="retryForecast">重新获取</button><button wx:else size="mini" bindtap="editPlot">补地块位置</button>
+
+    <view class="plot-heading">
+      <view class="plot-title">{{plot.name}}</view>
+      <view class="plot-badges"><text class="area-badge">{{plot.area}} 亩</text><text wx:if="{{brief}}" class="season-badge">{{seasonName}}</text><text wx:else class="season-badge empty">暂无种植季</text></view>
+      <view class="plot-address"><text class="address-pin">●</text><text>{{plot.address}}</text></view>
+      <view class="plot-actions"><view class="edit-button" bindtap="editPlot">✎ 编辑地块</view><view class="record-button" bindtap="record">＋ 记一笔</view></view>
+    </view>
+
+    <view class="detail-top">
+      <view wx:if="{{brief}}" class="season-card">
+        <view class="season-head" bindtap="openCurrent" role="button"><view class="season-heading"><view class="season-eyebrow">当前种植季</view><view class="season-title">{{seasonName}} <text>第 {{brief.dayN}} 天</text></view></view><view class="season-link">进入种植季 ›</view></view>
+        <view class="season-metrics"><view class="season-metric"><view class="metric-label">已记投入</view><view class="metric-value">¥{{brief.costText}}</view><view class="metric-sub">{{brief.logCount}} 次农事 · {{ledger.expenseCount}} 笔</view></view><view class="season-metric divided"><view class="metric-label">已知积温</view><view class="metric-value">{{brief.gdd}} <text>℃·天</text></view><view class="metric-sub">自 {{brief.sowDate}}</view></view><view class="season-metric divided"><view class="metric-label">已知降雨</view><view class="metric-value">{{brief.rain}} <text>mm</text></view><view class="metric-sub">缺测不补零</view></view></view>
+        <view wx:if="{{seasonStage}}" class="season-stage"><view class="stage-labels"><text>{{seasonStage.current}}</text><text>{{seasonStage.next}}</text></view><view class="stage-track"><text wx:for="{{seasonStage.segments}}" wx:key="key" class="stage-segment {{item.state}}"></text></view></view>
       </view>
-      <view class="card"><view class="sec-title">种植季实况</view><view wx:if="{{brief}}">已知积温 {{brief.gdd}} ℃·天 · 已知降雨 {{brief.rain}} mm</view><view wx:else class="muted">这块地暂无当前种植季</view><view class="muted">缺测不补零，手工修正保留来源。</view><button wx:if="{{brief}}" size="mini" bindtap="historyWeather">逐日记录</button></view>
-    </block>
-    <view wx:elif="{{view === 'history'}}" class="card"><view class="sec-title">已结束的种植季</view><view wx:if="{{!history.length}}" class="muted">暂无往期记录</view><view wx:for="{{history}}" wx:key="id" class="sub-row" bindtap="openPast" data-id="{{item.id}}" role="button"><view>{{item.yearLabel}} · {{item.cropFull}} ›</view><view class="muted">投入 ¥{{item.costText}} · 产量 {{item.yieldJin === null || item.yieldJin === undefined || item.yieldJin === '' ? '未登记' : item.yieldJin + ' 斤'}}</view></view></view>
-    <view wx:else class="card"><view class="sec-title">本季账本</view><view class="muted">这块地暂无当前种植季，不显示全局账本。</view></view>
+      <view wx:else class="season-card empty-season"><view class="empty-season-main"><view class="empty-season-icon">♧</view><view><view class="empty-season-title">还没有当前种植季</view><view class="empty-season-desc">开始新一季后，投入、积温和降雨只按本地块当前季统计。</view></view></view><view class="record-button full" bindtap="newSeason">开始新一季</view></view>
+
+      <view class="entry-grid">
+        <view wx:for="{{links}}" wx:key="key" class="entry-item {{segment === item.key ? 'active' : ''}}" bindtap="link" data-view="{{item.key}}" role="button">
+          <view class="entry-icon {{item.key === 'advisor' ? 'advisor' : ''}}"><image src="{{item.icon}}" mode="aspectFit" /></view><view class="entry-title">{{item.title}}</view>
+          <view wx:if="{{item.key === 'farm'}}" class="entry-meta">{{brief ? logs.length + ' 条' : '暂无'}}</view><view wx:elif="{{item.key === 'weather'}}" class="entry-meta">{{weatherMeta}}</view><view wx:elif="{{item.key === 'advisor'}}" class="entry-meta">问一问</view><view wx:elif="{{item.key === 'history'}}" class="entry-meta">{{history.length}} 季</view><view wx:else class="entry-meta">{{brief ? '¥' + ledger.totalText : '未开始'}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view id="plot-segment" class="segment-anchor"></view>
+    <view class="segment-panels">
+      <block wx:if="{{segment === 'overview'}}">
+        <view class="advisor-reminder" bindtap="link" data-view="advisor" role="button"><text class="reminder-icon">✦</text><view class="reminder-copy"><view class="reminder-label">参谋提醒</view><view class="reminder-text">结合本地块当前季、农事和天气提问，建议由 AI 参谋实时生成。</view></view><text class="reminder-arrow">›</text></view>
+
+        <view class="panel-card">
+          <view class="panel-head"><view class="panel-title">最近农事</view><view wx:if="{{logs.length}}" class="panel-link" bindtap="link" data-view="farm">全部 {{logs.length}} 条 ›</view></view>
+          <view wx:if="{{!recentLogs.length}}" class="panel-empty"><view>{{brief ? '本季还没有农事记录，干了什么随手记一笔。' : '暂无当前种植季，往期农事可在「往期记录」查看。'}}</view><view wx:if="{{brief}}" class="outline-button" bindtap="record">记今天的农事</view><view wx:else class="outline-button" bindtap="newSeason">开始新一季</view></view>
+          <view wx:else><view wx:for="{{recentLogs}}" wx:key="id" class="overview-log"><view class="log-date"><view>{{item.dateLabel}}</view><text>{{item.weekday}}</text></view><view class="overview-log-main"><view class="overview-log-title">{{item.title}}</view><view class="overview-log-material">{{item.materialText || '未登记用量'}}</view></view><view class="overview-log-cost">{{item.linked === '' ? '—' : '¥' + item.linked}}</view></view></view>
+        </view>
+
+        <view class="panel-card weather-overview">
+          <view class="panel-head"><view class="panel-title">地块天气</view><view class="panel-link" bindtap="link" data-view="weather">完整天气 ›</view></view>
+          <view wx:if="{{current}}" class="overview-current"><view class="overview-temp">{{current.temperatureC === null || current.temperatureC === undefined ? '缺测' : current.temperatureC + '℃'}}</view><view class="overview-weather-copy"><view>{{current.conditionLabel}}</view><view>体感 {{current.apparentTemperatureC === null || current.apparentTemperatureC === undefined ? '缺测' : current.apparentTemperatureC + '℃'}}</view></view></view>
+          <view wx:else class="weather-missing">{{wxError || '天气资料待获取'}}</view>
+          <view wx:if="{{hourly.length}}" class="overview-hours"><view wx:for="{{hourly}}" wx:key="time" wx:if="{{index < 6}}" class="overview-hour"><text>{{item.label}}</text><text>{{item.temperatureC === null || item.temperatureC === undefined ? '—' : item.temperatureC + '°'}}</text><text>雨 {{item.precipProbabilityPct === null || item.precipProbabilityPct === undefined ? '缺测' : item.precipProbabilityPct + '%'}}</text></view></view>
+        </view>
+      </block>
+
+      <block wx:elif="{{segment === 'farm'}}">
+        <view wx:if="{{brief}}">
+          <view class="farm-actions"><view class="record-button" bindtap="record">＋ 记今天</view><picker mode="date" value="{{dateEnd}}" end="{{dateEnd}}" bindchange="recordAt"><view class="edit-button">▣ 选日期补记</view></picker></view>
+          <view wx:if="{{!logs.length}}" class="empty-panel">{{seasonName}}还没有农事记录</view>
+          <view wx:else class="farm-timeline"><view wx:for="{{logs}}" wx:key="id" class="timeline-row"><view class="timeline-date"><view>{{item.dateLabel}}</view><text>{{item.weekday}}</text></view><view class="timeline-content"><view class="timeline-line"></view><view class="timeline-dot"></view><view class="farm-card"><view class="farm-card-head" bindtap="toggleLog" data-id="{{item.id}}"><view class="farm-title-line"><text class="farm-category">{{item.category}}</text><text class="farm-title">{{item.title}}</text><text class="farm-chevron">{{openLog === item.id ? '⌃' : '⌄'}}</text></view><view wx:if="{{!item.materials.length}}" class="farm-no-material">未登记用量</view><view wx:if="{{item.materials.length > 0}}" class="farm-material" wx:for="{{item.materials}}" wx:for-item="material" wx:key="name"><text>{{material.name}}</text><text>{{material.amount}}</text></view><view class="farm-cost"><text>关联花费 · {{item.linkedCount}} 笔</text><text>{{item.linked === '' ? '—' : '¥' + item.linked}}</text></view></view><view wx:if="{{openLog === item.id}}" class="farm-detail"><view wx:if="{{item.occurredAt}}">发生于 {{item.occurredAt}}</view><view>作业人 {{item.operator}}</view><view wx:if="{{item.note}}">备注 {{item.note}}</view><view class="edit-log-button" bindtap="editLog" data-id="{{item.id}}">✎ 编辑原记录</view></view></view></view></view></view>
+        </view>
+        <view wx:else class="empty-season panel-empty"><view class="empty-season-title">暂无当前种植季</view><view class="empty-season-desc">农事记录归属到种植季，开始新一季后即可记录。</view><view class="record-button full" bindtap="newSeason">开始新一季</view></view>
+      </block>
+
+      <block wx:elif="{{segment === 'weather'}}">
+        <view class="panel-card current-weather-card"><view class="weather-card-top"><view class="weather-updated">按地块位置获取{{forecastTime ? ' · ' + forecastTime + ' 更新' : ''}}</view><view wx:if="{{hasLocation}}" class="weather-refresh" bindtap="retryForecast">↻ 重新获取</view><view wx:else class="weather-refresh" bindtap="editPlot">补地块位置</view></view><view wx:if="{{current}}" class="current-weather-main"><view class="current-temp">{{current.temperatureC === null || current.temperatureC === undefined ? '缺测' : current.temperatureC + '℃'}}</view><view class="current-weather-copy"><view>{{current.conditionLabel}}</view><view>体感 {{current.apparentTemperatureC === null || current.apparentTemperatureC === undefined ? '缺测' : current.apparentTemperatureC + '℃'}}</view><view wx:if="{{forecastDays.length}}">今日 {{forecastDays[0].tmax === null || forecastDays[0].tmax === undefined ? '缺测' : forecastDays[0].tmax + '℃'}} / {{forecastDays[0].tmin === null || forecastDays[0].tmin === undefined ? '缺测' : forecastDays[0].tmin + '℃'}}</view></view></view><view wx:if="{{wxError}}" class="weather-error">{{wxError}}</view></view>
+
+        <view wx:if="{{hourly.length}}" class="panel-card hourly-card"><view class="panel-head hourly-title"><view class="panel-title">逐小时</view><view class="panel-hint">点选时段看详情</view></view><scroll-view scroll-x class="hour-scroll"><view class="hour-list"><view wx:for="{{hourly}}" wx:key="time" class="hour-item {{index === hourIndex ? 'active' : ''}}" bindtap="selectHour" data-index="{{index}}"><text>{{item.label}}</text><text class="hour-temp">{{item.temperatureC === null || item.temperatureC === undefined ? '—' : item.temperatureC + '°'}}</text><text>{{item.precipProbabilityPct === null || item.precipProbabilityPct === undefined ? '缺测' : item.precipProbabilityPct + '%'}}</text></view></view></scroll-view><view wx:if="{{hour}}" class="hour-detail"><view class="hour-detail-title">{{hour.time}} · {{hour.temperatureC === null || hour.temperatureC === undefined ? '气温缺测' : hour.temperatureC + '℃'}}</view><view class="hour-detail-grid"><view><text>雨量</text><view>{{hour.precipMm === null || hour.precipMm === undefined ? '缺测' : hour.precipMm + ' mm'}}</view></view><view><text>降水概率</text><view>{{hour.precipProbabilityPct === null || hour.precipProbabilityPct === undefined ? '缺测' : hour.precipProbabilityPct + '%'}}</view></view><view><text>相对湿度</text><view>{{hour.humidityPct === null || hour.humidityPct === undefined ? '缺测' : hour.humidityPct + '%'}}</view></view><view><text>风速风向</text><view>{{hour.windKmh === null || hour.windKmh === undefined ? '风速缺测' : hour.windKmh + ' km/h'}}</view><text>{{hour.windDirectionDeg === null || hour.windDirectionDeg === undefined ? '风向缺测' : hour.windDirectionDeg + '°'}}</text></view></view></view></view>
+
+        <view class="panel-card forecast-card"><view class="weather-mode"><view class="{{weatherMode === 'forecast' ? 'on' : ''}}" bindtap="setWeatherMode" data-mode="forecast">未来 7 天</view><view class="{{weatherMode === 'log' ? 'on' : ''}}" bindtap="setWeatherMode" data-mode="log">逐日记录</view></view>
+          <block wx:if="{{weatherMode === 'forecast'}}"><view wx:if="{{!forecastDays.length}}" class="inline-empty">暂无逐日预报</view><view wx:for="{{forecastDays}}" wx:key="date" class="forecast-row"><view class="forecast-date"><view>{{item.label}}</view><text>{{item.dateLabel}}</text></view><view class="forecast-condition"><view>{{item.condition}}</view><text>{{item.prob === null || item.prob === undefined ? '降水概率缺测' : '降水 ' + item.prob + '%'}}{{item.p === null || item.p === undefined ? ' · 雨量缺测' : ' · ' + item.p + ' mm'}}</text></view><view class="forecast-temp">{{item.tmin === null || item.tmin === undefined ? '—' : item.tmin + '°'}} / {{item.tmax === null || item.tmax === undefined ? '—' : item.tmax + '°'}}</view></view></block>
+          <block wx:else><view class="weather-log-summary">{{brief ? '自 ' + brief.sowDate + ' 播种累计积温 ' + brief.gdd + ' ℃·天，降雨 ' + brief.rain + ' mm；缺测不补零。' : '暂无当前种植季，不显示其他季记录。'}}</view><view wx:if="{{!weatherDays.length}}" class="inline-empty">暂无已保存的逐日天气</view><view wx:else class="weather-log-table"><view class="weather-log-head"><text>日期</text><text>高 / 低</text><text>降雨</text><text>当日积温</text></view><view wx:for="{{weatherDays}}" wx:key="date" class="weather-log-row"><view><text>{{item.dateLabel}}</text><text>{{item.weekday}}</text></view><text>{{item.high === null ? '缺测' : item.high + '°'}} / {{item.low === null ? '缺测' : item.low + '°'}}</text><text>{{item.p === null ? '缺测' : item.p + ' mm'}}</text><text>{{item.dayGdd === null ? '缺测' : '+' + item.dayGdd}}</text></view></view></block>
+        </view>
+      </block>
+
+      <block wx:elif="{{segment === 'history'}}">
+        <view class="history-count">共 {{history.length}} 季记录</view><view wx:if="{{!history.length}}" class="empty-panel">暂无往期记录</view>
+        <view wx:for="{{history}}" wx:key="id" class="history-card" bindtap="openPast" data-id="{{item.id}}" role="button"><view class="history-head"><view><view class="history-season">{{item.yearLabel}}</view><view class="history-crop">{{item.cropFull}}</view></view><view class="history-period">{{item.period}}</view></view><view class="history-metrics"><view><text>投入</text><view>¥{{item.costText}}</view><text>{{item.perMuText ? '¥' + item.perMuText + '/亩' : '每亩缺测'}}</text></view><view><text>亩产</text><view>{{item.yieldPerMuText ? item.yieldPerMuText + ' 斤' : '未记录'}}</view></view><view><text>总产</text><view>{{item.totalYieldText ? item.totalYieldText + ' 斤' : '未记录'}}</view></view></view></view>
+      </block>
+
+      <block wx:elif="{{segment === 'ledger'}}">
+        <view wx:if="{{!brief}}" class="empty-season panel-empty"><view class="empty-season-title">{{plot.name}}暂无本季账本</view><view class="empty-season-desc">开始新一季后，这里只显示本地块当前季分摊的账目，不带入其他地块。</view><view class="record-button full" bindtap="newSeason">开始新一季</view></view>
+        <block wx:else>
+          <view class="panel-card ledger-summary"><view class="ledger-scope">仅统计 {{plot.name}} · {{seasonName}}</view><view class="ledger-total-line"><view class="ledger-total">¥{{ledger.totalText}}</view><view class="ledger-per-mu">¥{{ledger.perMuText}}/亩 · {{ledger.summary.count}} 笔</view></view><view wx:if="{{ledger.summary.income > 0}}" class="ledger-income">本季收入 ¥{{ledger.incomeText}}，账面净额不等同现金余额。</view><view wx:if="{{ledger.cats.length}}" class="ledger-stack"><view wx:for="{{ledger.cats}}" wx:key="key" style="{{item.barStyle}}"></view></view><view class="ledger-cats"><view wx:for="{{ledger.cats}}" wx:key="key"><text class="ledger-cat-dot" style="background:{{item.color}}"></text><text>{{item.name}}</text><text>¥{{item.totalText}}</text></view></view></view>
+          <view class="panel-card ledger-list"><view class="panel-head ledger-list-head"><view class="panel-title">明细</view><view class="small-add" bindtap="addCost">＋ 记一笔</view></view><view wx:if="{{!ledger.records.length}}" class="inline-empty">本季还没有账目记录。</view><view wx:for="{{ledger.records}}" wx:key="id" class="ledger-row" bindtap="openCost" data-id="{{item.id}}" role="button"><view class="ledger-row-main"><view class="ledger-row-title">{{item.title}}</view><view class="ledger-row-meta">{{item.dateLabel}} · {{item.category}}{{item.linkedTitle ? ' · 来自「' + item.linkedTitle + '」' : ''}}</view></view><view class="ledger-row-amount {{item.dir}}">{{item.dir === 'in' ? '+' : '−'}}¥{{item.amountText}}</view><text class="ledger-row-arrow">›</text></view></view>
+        </block>
+      </block>
+    </view>
   </block>
 </view>

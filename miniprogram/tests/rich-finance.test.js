@@ -302,7 +302,7 @@ test('删地弹窗绑定展示时的影响快照，弹窗期间新增农事不�
   const editor = page('plot-edit', { id: 'p1' });
   editor.del();
   const prompt = state.modals.at(-1);
-  assert.match(prompt.content, /永久删除「东地」及 1 个种植季/);
+  assert.match(prompt.content, /永久删除「东地」、地块边界及 1 个种植季/);
   assert.match(prompt.content, /真实交易保留/);
   store.logs.save({ id: 'late-log', seasonId: 's1', date: '2026-11-03', ops: ['巡田'], text: '确认期间新增' });
   prompt.success({ confirm: true });

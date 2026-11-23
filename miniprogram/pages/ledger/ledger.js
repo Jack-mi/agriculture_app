@@ -8,7 +8,7 @@ const auth = require('../../utils/auth.js');
 const ledgerRange = require('../../utils/ledger-range.js');
 const pref = require('../../utils/pref.js');
 const advisorEntry = require('../../utils/advisor-entry.js');
-const sample = require('../../utils/guest-sample.js');
+const sync = require('../../utils/sync.js');
 
 const VIEWS = [{ k: 'list', n: '列表' }, { k: 'cal', n: '月历' }, { k: 'week', n: '周历' }];
 const TIMES = [{ k: 'month', n: '本月' }, { k: 'year', n: '今年' }, { k: 'all', n: '全部时间' }];
@@ -18,7 +18,7 @@ const AMT_PRESETS = [
   { n: '¥1,000–1万', min: '1000', max: '10000' },
   { n: '¥1 万以上', min: '10000', max: '' }
 ];
-const EMPTY = { dir: 'all', cats: [], subs: [], amtMin: '', amtMax: '', from: '', to: '', onlyDebt: false, onlyAttach: false, onlyLinked: false, plotId: '', account: '' };
+const EMPTY = { dir: 'all', cats: [], subs: [], amtMin: '', amtMax: '', from: '', to: '', onlyDebt: false, onlyUnknown: false, onlyAttach: false, onlyLinked: false, plotId: '', account: '' };
 const SIMPLE_CATS = [
   { key: 'agri', name: '农资', dir: 'out' }, { key: 'mach', name: '农机', dir: 'out' },
   { key: 'labor', name: '雇工', dir: 'out' }, { key: 'grain', name: '卖粮', dir: 'in' },
@@ -33,7 +33,8 @@ Page({
     filterCats: simpleCatsFor('all'), subList: [], plots: [], scopeName: '全部地块',
     days: [], total: {}, chips: [], itemCount: 0,
     cal: null, calYm: '', wk: null, wkStart: '',
-    due: [], offline: false, unsynced: 0, hub: {}, sheet: '', scrollTop: 0, sample
+    due: [], offline: false, unsynced: 0, statusOpen: false, statusCount: 0, statusSummary: '', syncing: false,
+    sheet: '', filterSection: 'dir', scrollTop: 0, day: null, dayRows: [], weekDays: []
   },
 
   onLoad(q) {
@@ -63,12 +64,40 @@ Page({
     return ledgerRange.normalize(filter, this.data.q);
   },
 
+  rangeRows(range) {
+    const rows = ledgerRange.rows(range || this.range());
+    return this.data.f.onlyUnknown ? rows.filter(cost => store.businessDomain.settlementOf(cost).state === 'unknown') : rows;
+  },
+
+  mondayCells(cells) {
+    const result = [];
+    for (let i = 0; i < cells.length; i += 7) result.push(...cells.slice(i + 1, i + 7), cells[i]);
+    return result.filter(Boolean);
+  },
+
+  groupDays(list, range) {
+    const map = {};
+    list.forEach(c => {
+      const g = map[c.date] || (map[c.date] = { date: c.date, items: [], income: 0, expense: 0 });
+      if (store.isIncome(c)) g.income += ledgerRange.amountFor(c, range); else g.expense += ledgerRange.amountFor(c, range);
+      g.items.push(this.row(c));
+    });
+    return Object.keys(map).sort().reverse().map(date => {
+      const g = map[date];
+      g.dateText = U.cnDate(date); g.week = U.weekday(date);
+      g.incomeText = g.income ? U.money(g.income) : '';
+      g.expenseText = g.expense ? U.money(g.expense) : '';
+      g.bothText = !!(g.income && g.expense);
+      return g;
+    });
+  },
+
   onScroll(e) { this._scrollTop = e.detail.scrollTop; },
   rememberPosition(position) {
     if (position === undefined) { this.setData({ scrollTop: this._scrollTop || 0 }); return; }
     const request = this._positionRequest = (this._positionRequest || 0) + 1;
     if (!this.createSelectorQuery) { this.setData({ scrollTop: position }); return; }
-    this.createSelectorQuery().select('.ledger-scroll').boundingClientRect().select('.ledger-scroll > .wrap').boundingClientRect().exec(rectangles => {
+    this.createSelectorQuery().select('.ledger-scroll').boundingClientRect().select('.ledger-scroll > .ledger-scroll-body').boundingClientRect().exec(rectangles => {
       if (request !== this._positionRequest || !rectangles[0] || !rectangles[1]) return;
       const scrollTop = Math.min(position, Math.max(0, rectangles[1].height - rectangles[0].height));
       this._scrollTop = scrollTop;
@@ -77,10 +106,42 @@ Page({
   },
   askLedger() {
     this.rememberPosition();
+    const range = this.range();
     advisorEntry.open({
-      sourcePage: 'ledger', scopeType: 'ledger',
+      sourcePage: 'ledger', ledgerRange: range, rangeSnapshot: ledgerRange.snapshot(range),
       returnState: { view: this.data.view, calYm: this.data.calYm, wkStart: this.data.wkStart, scrollTop: this._scrollTop || 0 }
     });
+  },
+
+  requestLogin() { auth.requestLogin('pages/ledger/ledger', this._authQuery || {}); },
+  clearSearch() { this.setData({ q: '', searchText: '' }); this.render(); },
+  toggleStatus() { this.setData({ statusOpen: !this.data.statusOpen }); },
+  syncNow() {
+    if (this.data.offline) return U.toast('当前无网络，记录已保存在本机');
+    if (this._syncing) return;
+    this._syncing = true;
+    this.setData({ syncing: true });
+    sync.flush().then(() => {
+      this.render();
+      const remaining = this.data.unsynced + this.data.syncIssueCount;
+      U.toast(remaining ? '同步未完成，请核对' : '同步完成', remaining ? 'none' : 'success');
+    }).catch(() => U.toast('同步未完成，记录已保留')).finally(() => {
+      this._syncing = false;
+      this.setData({ syncing: false });
+    });
+  },
+
+  goMine() { wx.switchTab({ url: '/pages/mine/mine' }); },
+
+  quickSettlement(e) {
+    const unknown = e.currentTarget.dataset.k === 'unknown';
+    const current = this.data.f;
+    const f = Object.assign({}, EMPTY, {
+      plotId: current.plotId || '', seasonId: current.seasonId || '', currentGrowing: !!current.currentGrowing,
+      onlyDebt: !unknown, onlyUnknown: unknown
+    });
+    this.setData({ f, q: '', searchText: '', view: 'list', day: null, dayRows: [] });
+    this.render();
   },
 
   // 行渲染
@@ -93,6 +154,11 @@ Page({
       if (p && p.name && plots.indexOf(p.name) < 0) plots.push(p.name);
     });
     const d = c.debt || {};
+    const settlement = store.businessDomain.settlementOf(c);
+    const debtOpen = store.isDebtOpen(c);
+    const badge = debtOpen ? { text: inc ? '待收' : '待付', kind: 'pending' }
+      : settlement.state === 'unknown' ? { text: '结款未知', kind: 'unknown' }
+        : d.party && d.settled ? { text: '已结', kind: 'settled' } : null;
     const acct = store.accounts.name(c.account);
     const bits = [];
     if (plots.length) bits.push(plots.join('、'));
@@ -112,6 +178,7 @@ Page({
       linked: !!(c.logId && store.logs.get(c.logId)),
       acct: store.accounts.name(c.account),
       debt: d.party ? { party: d.party, open: !d.settled, text: d.settled ? '已结' : '待' + (inc ? '收' : '付') } : null,
+      badge,
       thumbs: (c.attachments || []).slice(0, 3)
     };
   },
@@ -119,47 +186,32 @@ Page({
   render() {
     const position = this._scrollTop || 0;
     const range = this.range();
-    const list = ledgerRange.rows(range);
+    const list = this.rangeRows(range);
     const today = U.today();
-    // 合计
-    let income = 0, expense = 0;
-    list.forEach(c => { if (store.isIncome(c)) income += Math.round(ledgerRange.amountFor(c, range) * 100); else expense += Math.round(ledgerRange.amountFor(c, range) * 100); });
-    income /= 100; expense /= 100;
+    const summary = ledgerRange.summary(range, list);
     const total = {
-      count: list.length, income, expense, net: Math.round((income - expense) * 100) / 100,
-      incomeText: U.money(income), expenseText: U.money(expense), netText: U.money(Math.abs(income - expense))
+      count: list.length, income: summary.income, expense: summary.expense, net: summary.net,
+      incomeText: U.money(summary.income), expenseText: U.money(summary.expense), netText: U.money(Math.abs(summary.net))
     };
-    // 列表：按日分组
-    const map = {};
-    list.forEach(c => {
-      const g = map[c.date] || (map[c.date] = { date: c.date, items: [], income: 0, expense: 0 });
-      if (store.isIncome(c)) g.income += ledgerRange.amountFor(c, range); else g.expense += ledgerRange.amountFor(c, range);
-      g.items.push(this.row(c));
-    });
-    const days = Object.keys(map).sort().reverse().map(d => {
-      const g = map[d];
-      g.dateText = U.cnDate(d); g.week = U.weekday(d);
-      g.incomeText = g.income ? U.money(g.income) : '';
-      g.expenseText = g.expense ? U.money(g.expense) : '';
-      g.bothText = !!(g.income && g.expense);
-      return g;
-    });
+    const days = this.groupDays(list, range);
     // 日历/周历
     const opt = this.calOpt();
     const calYm = this.data.calYm || today.slice(0, 7);
     const cal = stats.costMonth({ sowDate: '1900-01-01' }, calYm, opt);
+    cal.cells = this.mondayCells(cal.cells);
+    cal.title = cal.title.replace(/\s/g, '');
     const wkStart = this.data.wkStart || stats.weekStartOf(today);
     const wk = stats.costWeek({ sowDate: '1900-01-01' }, wkStart, opt);
+    wk.cells = this.mondayCells(wk.cells).map((cell, index) => Object.assign(cell, { weekday: '一二三四五六日'[index] }));
+    const shortDate = date => (+date.slice(5, 7)) + '月' + (+date.slice(8)) + '日';
+    wk.title = shortDate(wk.cells[0].date) + ' – ' + shortDate(wk.cells[6].date);
+    const weekDates = wk.cells.map(cell => cell.date);
+    const weekDays = this.groupDays(list.filter(cost => weekDates.includes(cost.date)), range);
+    const dayRows = this.data.day ? list.filter(cost => cost.date === this.data.day.date).map(cost => this.row(cost)) : [];
     // 周期账待记 + 离线
     const due = stats.recurringDue(today);
     const app = getApp() || {};
     const gd = app.globalData || {};
-    const ds = stats.debtSummary();
-    const hub = {
-      report: { n: '收支报表', s: '看收入、花费和差额' },
-      debt: ds.hasAny ? { n: '欠款', s: (ds.receivable.count ? '待收 ¥' + ds.receivable.totalText : '') + (ds.payable.count ? (ds.receivable.count ? ' · ' : '') + '待付 ¥' + ds.payable.totalText : ''), warn: ds.receivable.overdueCount + ds.payable.overdueCount > 0 }
-        : { n: '欠款', s: '没有欠款' }
-    };
     // 生效筛选 chip
     const chips = [];
     const f = this.data.f;
@@ -169,6 +221,7 @@ Page({
     if (f.amtMin !== '' || f.amtMax !== '') chips.push({ k: 'amt', n: '¥' + (f.amtMin || '0') + '–' + (f.amtMax || '不限') });
     if (f.from || f.to) chips.push({ k: 'time', n: (f.from || '') + ' 起' + (f.to ? ' 至 ' + f.to : '') });
     if (f.onlyDebt) chips.push({ k: 'onlyDebt', n: '只看赊账' });
+    if (f.onlyUnknown) chips.push({ k: 'onlyUnknown', n: '结款未知' });
     if (f.onlyAttach) chips.push({ k: 'onlyAttach', n: '只看带附件' });
     if (f.onlyLinked) chips.push({ k: 'onlyLinked', n: '只看关联记事' });
     if (f.account) chips.push({ k: 'account', n: '账户 · ' + store.accounts.name(f.account) });
@@ -176,18 +229,29 @@ Page({
     const subs = [];
     store.costs.all().forEach(c => { if (c.sub && subs.indexOf(c.sub) < 0) subs.push(c.sub); });
     const plots = store.plots.all().map(p => ({ id: p.id, name: p.name }));
-    const scopeName = ledgerRange.title(range);
+    const scopeName = ledgerRange.title(range) + (f.onlyUnknown ? ' · 结款未知' : '');
+    const syncStatus = sync.status();
+    const unsynced = (syncStatus.pending || 0) + (syncStatus.attachments || 0);
+    const syncIssueCount = (syncStatus.failed || 0) + (syncStatus.dead || 0) + (syncStatus.conflicts || 0) + (syncStatus.pullError ? 1 : 0) + (syncStatus.storageError ? 1 : 0);
+    const offline = gd.online === false;
+    const hasSyncStatus = offline || unsynced > 0 || syncIssueCount > 0;
+    const statusParts = [];
+    if (due.length) statusParts.push('周期账到期 ' + due.length);
+    if (hasSyncStatus) statusParts.push((offline ? '当前无网络 · ' : '') + unsynced + ' 项待同步');
+    if (syncIssueCount) statusParts.push(syncIssueCount + ' 项同步问题待核对');
     this.setData({
-      days, total, hub, due, chips, subList: subs, plots, scopeName, acctList: store.accounts.items(), filterCats: simpleCatsFor(f.dir),
-      cal, calYm, wk, wkStart,
-      offline: gd.online === false, unsynced: store.outbox().length,
-      itemCount: list.length, guest: !auth.isAuthenticated(), unsettled: ledgerRange.summary(range), noGrowing: !!range.filter.currentGrowing && !store.seasons.growing().length
+      days, total, due, chips, subList: subs, plots, scopeName, acctList: store.accounts.items(), filterCats: simpleCatsFor(f.dir),
+      cal, calYm, wk, wkStart, weekDays, dayRows,
+      offline, unsynced, syncIssueCount, statusCount: due.length + (hasSyncStatus ? 1 : 0), statusSummary: statusParts.join(' · '),
+      itemCount: list.length, guest: !auth.isAuthenticated(),
+      unsettled: Object.assign({}, summary, { receivableText: U.money(summary.receivable), payableText: U.money(summary.payable), settlementUnknownText: U.money(summary.settlementUnknown) }),
+      noGrowing: !!range.filter.currentGrowing && !store.seasons.growing().length
     }, () => this.rememberPosition(position));
   },
 
   calOpt() {
     const range = this.range();
-    const list = ledgerRange.rows(range);
+    const list = this.rangeRows(range);
     const entries = list.map(c => ({ date: c.date, amount: ledgerRange.amountFor(c, range), dir: store.dirOf(c) }));
     const logged = [];
     store.db().logs.forEach(l => { if (!l.deletedAt && logged.indexOf(l.date) < 0) logged.push(l.date); });
@@ -200,7 +264,7 @@ Page({
   // ---------- 搜索 / 导航 ----------
   onQ(e) { this.setData({ searchText: e.detail.value }); },
   onSearch() { this.setData({ q: this.data.searchText.trim() }); this.render(); },
-  setView(e) { const position = this._scrollTop || 0; this.setData({ view: e.currentTarget.dataset.v }, () => this.rememberPosition(position)); },
+  setView(e) { const position = this._scrollTop || 0; this.setData({ view: e.currentTarget.dataset.v, day: null, dayRows: [] }, () => this.rememberPosition(position)); },
   openCost(e) { this.rememberPosition(); wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + e.currentTarget.dataset.id + '&range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
   editCost(e) { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + e.currentTarget.dataset.id }); },
   addCost() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit' }); },
@@ -241,15 +305,16 @@ Page({
   },
 
   // ---------- 日历翻页 ----------
-  calPrev() { if (this.data.cal.canPrev) { this.setData({ calYm: stats.shiftYm(this.data.calYm, -1) }); this.render(); } },
-  calNext() { if (this.data.cal.canNext) { this.setData({ calYm: stats.shiftYm(this.data.calYm, 1) }); this.render(); } },
-  weekPrev() { this.setData({ wkStart: U.addDays(this.data.wkStart, -7) }); this.render(); },
-  weekNext() { this.setData({ wkStart: U.addDays(this.data.wkStart, 7) }); this.render(); },
+  calPrev() { if (this.data.cal.canPrev) { this.setData({ calYm: stats.shiftYm(this.data.calYm, -1), day: null, dayRows: [] }); this.render(); } },
+  calNext() { if (this.data.cal.canNext) { this.setData({ calYm: stats.shiftYm(this.data.calYm, 1), day: null, dayRows: [] }); this.render(); } },
+  weekPrev() { this.setData({ wkStart: U.addDays(this.data.wkStart, -7), day: null, dayRows: [] }); this.render(); },
+  weekNext() { this.setData({ wkStart: U.addDays(this.data.wkStart, 7), day: null, dayRows: [] }); this.render(); },
   openDay(e) {
     const i = e.currentTarget.dataset.i;
     const cell = (this.data.view === 'week' ? this.data.wk : this.data.cal).cells[i];
-    if (!cell) return;
-    const rows = ledgerRange.rows(this.range()).filter(cost => cost.date === cell.date).map(cost => this.row(cost));
+    if (!cell || !cell.inMonth || cell.future) return;
+    if (this.data.day && this.data.day.date === cell.date) return this.closeDay();
+    const rows = this.rangeRows().filter(cost => cost.date === cell.date).map(cost => this.row(cost));
     this.setData({ day: cell, dayRows: rows });
   },
   closeDay() { this.setData({ day: null, dayRows: [] }); },
@@ -257,7 +322,11 @@ Page({
   editFromDay(e) { this.openCost(e); },
 
   // ---------- 筛选弹层 ----------
-  openFilter() { this.rememberPosition(); this._filterBefore = JSON.parse(JSON.stringify(this.data.f)); this._timeBefore = this.data.timeKey; this.setData({ sheet: 'filter' }); },
+  openFilter() { this.rememberPosition(); this._filterBefore = JSON.parse(JSON.stringify(this.data.f)); this._timeBefore = this.data.timeKey; this.setData({ sheet: 'filter', filterSection: 'dir' }); },
+  toggleFilterSection(e) {
+    const section = e.currentTarget.dataset.k;
+    this.setData({ filterSection: this.data.filterSection === section ? '' : section });
+  },
   closeSheet() {
     const patch = { sheet: '' };
     if (this._filterBefore) Object.assign(patch, { f: this._filterBefore, timeKey: this._timeBefore });
@@ -272,6 +341,10 @@ Page({
   fPickCat(e) {
     const key = e.currentTarget.dataset.k;
     this.setData({ f: Object.assign({}, this.data.f, { cats: this.data.f.cats[0] === key ? [] : [key] }) });
+  },
+  fSettlement(e) {
+    const value = e.currentTarget.dataset.k;
+    this.setData({ f: Object.assign({}, this.data.f, { onlyDebt: value === 'pending', onlyUnknown: value === 'unknown' }) });
   },
   fToggleCat(e) {
     const k = e.currentTarget.dataset.k;
@@ -308,7 +381,13 @@ Page({
     const k = e.currentTarget.dataset.k;
     this.setData({ f: Object.assign({}, this.data.f, { [k]: !this.data.f[k] }) });
   },
-  fClear() { this.setData({ f: Object.assign({}, EMPTY), timeKey: 'all', filterCats: simpleCatsFor('all') }); },
+  fClear() {
+    const current = this.data.f;
+    this.setData({
+      f: Object.assign({}, EMPTY, { plotId: current.plotId || '', seasonId: current.seasonId || '', currentGrowing: !!current.currentGrowing }),
+      timeKey: 'all', filterCats: simpleCatsFor('all')
+    });
+  },
   pickAcct(e) { this.setData({ f: Object.assign({}, this.data.f, { account: e.currentTarget.dataset.k }) }); },
   fApply() {
     const filter = this.data.f;

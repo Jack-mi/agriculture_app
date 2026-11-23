@@ -150,7 +150,7 @@ test('cleanup removes only the deleted account, attachments and rate limits', as
   const cleanup = loadCloudFunction('accountCleanup', '', db, { deleteFile: async ({ fileList }) => { deletedFiles.push(...fileList); return {}; } });
   await db.collection('users').add({ data: { _openid: 'target', status: 'closing', deletionScheduledAt: 1, avatarUrl: 'cloud://avatar' } });
   await db.collection('users').add({ data: { _openid: 'other', status: 'active' } });
-  const owned = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'weather', 'tags', 'advisorThreads', 'advisorMessages', 'advisorRequests', 'advisorActions', 'userEvents'];
+  const owned = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'weather', 'tags', 'advisorThreads', 'advisorMessages', 'advisorRequests', 'advisorActions', 'userEvents', 'plotBoundaries'];
   for (const name of owned) {
     await db.collection(name).add({ data: { _openid: 'target', attachments: [{ fileID: 'cloud://attachment' }] } });
     await db.collection(name).add({ data: { _openid: 'other' } });

@@ -1,29 +1,49 @@
 const store = require('../../utils/store.js');
 const auth = require('../../utils/auth.js');
 const stats = require('../../utils/stats.js');
+const ledgerRange = require('../../utils/ledger-range.js');
+const C = require('../../utils/const.js');
 const U = require('../../utils/util.js');
 const advisorEntry = require('../../utils/advisor-entry.js');
+const weatherScene = require('../../utils/weather-scene.js');
+const { coordinateSystemForPlot } = require('../../utils/weather-position.js');
+const growth = require('../../utils/growth.js');
+const advisor = require('../../utils/advisor.js');
 
-const links = [{ key: 'activity', title: '最近农事' }, { key: 'weather', title: '天气' }, { key: 'advisor', title: 'AI 参谋' }, { key: 'history', title: '往期记录' }, { key: 'ledger', title: '账本' }];
-const titles = { detail: '地块详情', activity: '最近农事', weather: '地块天气', ledger: '本季账本', history: '往期记录' };
+const links = [
+  { key: 'farm', title: '最近农事', icon: '/assets/icons/note_green.svg' },
+  { key: 'weather', title: '地块天气', icon: '/assets/icons/rain_green.svg' },
+  { key: 'advisor', title: 'AI 参谋', icon: '/assets/icons/advisor-ai-fab.png' },
+  { key: 'history', title: '往期记录', icon: '/assets/icons/clock_green.svg' },
+  { key: 'ledger', title: '本季账本', icon: '/assets/icons/book_green.svg' }
+];
+const deepLinks = { detail: 'overview', overview: 'overview', activity: 'farm', farm: 'farm', weather: 'weather', history: 'history', ledger: 'ledger' };
 const coordinate = (value, limit) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) && Math.abs(Number(value)) <= limit;
+const available = value => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
+const shortDate = date => date ? date.slice(5) : '';
+const weekday = date => date ? ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][U.parse(date).getDay()] : '';
 
 Page({
-  data: { view: 'detail', plot: null, brief: null, markers: [], scale: 15, logs: [], history: [], hourly: [], forecastDays: [], wxError: '', hourIndex: 0, links, openLog: '' },
+  data: { segment: 'overview', plot: null, brief: null, markers: [], scale: 15, logs: [], recentLogs: [], history: [], weatherDays: [], hourly: [], forecastDays: [], wxError: '', weatherMeta: '待获取', weatherMode: 'forecast', hourIndex: 0, links, openLog: '', ledger: null },
+
   onLoad(query) {
     const route = U.recordQuery(query);
     this.plotId = route.plotId;
     this.requestedSeasonId = route.seasonId || '';
-    const view = Object.hasOwn(titles, route.view) ? route.view : 'detail';
-    this.setData({ view });
-    wx.setNavigationBarTitle({ title: titles[view] });
+    this.setData({ segment: deepLinks[route.view] || 'overview' });
+    wx.setNavigationBarTitle({ title: '地块详情' });
   },
-  onShow() { if (this.render() && this.data.view === 'weather') return this.loadForecast(); },
+  onShow() { if (this.render()) return this.loadForecast(); },
   onHide() { this._request = (this._request || 0) + 1; },
   onUnload() { this.onHide(); },
+
   render() {
     const plot = auth.isAuthenticated() && store.plots.get(this.plotId);
-    if (!plot || plot.deletedAt) { this.onHide(); this.setData({ plot: null, unavailable: '地块不可用', hourly: [], forecastDays: [], hour: null, current: null, forecastTime: '' }); return false; }
+    if (!plot || plot.deletedAt) {
+      this.onHide();
+      this.setData({ plot: null, unavailable: '地块不可用', hourly: [], forecastDays: [], hour: null, current: null, forecastTime: '', weatherMeta: '不可用' });
+      return false;
+    }
     const season = store.seasons.current(plot.id);
     if (this.requestedSeasonId && season?.id !== this.requestedSeasonId) {
       this.onHide();
@@ -33,22 +53,81 @@ Page({
     this.seasonId = season && season.id || '';
     const hasLocation = coordinate(plot.lat, 90) && coordinate(plot.lng, 180);
     const latitude = hasLocation ? Number(plot.lat) : 0, longitude = hasLocation ? Number(plot.lng) : 0;
-    const data = { plot: { id: plot.id, name: plot.name, area: plot.area, address: plot.address || '' }, brief: season ? stats.seasonBrief(season) : null, dateEnd: U.today(), hasLocation, latitude, longitude, markers: hasLocation ? [{ id: 1, latitude, longitude, title: plot.name, iconPath: '/assets/icons/tab_plots_selected.png', width: 22, height: 22 }] : [] };
-    if (this.data.view === 'history') data.history = store.seasons.byPlot(plot.id).filter(item => item.status === 'done').sort((first, second) => String(second.harvestDate || second.sowDate).localeCompare(String(first.harvestDate || first.sowDate))).map(item => ({ ...stats.seasonBrief(item), id: item.id, yieldJin: item.yieldJin }));
-    if (this.data.view === 'activity') {
-      const byLog = new Map();
-      if (season) store.costs.bySeason(season.id).forEach(cost => { if (cost.logId && cost.dir !== 'in') byLog.set(cost.logId, (byLog.get(cost.logId) || 0) + store.costs.amountFor(cost, season.id)); });
-      data.logs = season ? store.logs.bySeason(season.id).map(log => ({ id: log.id, date: log.date, occurredAt: ['minute', 'second'].includes(log.timePrecision) ? log.occurredAt : '', title: log.text || (log.ops || []).join('、') || '农事记录', materials: store.logs.materialsOf(log).map(item => [item.name, item.rate, item.unit].filter(value => value !== '' && value !== undefined).join(' ')).join('；'), linked: byLog.has(log.id) ? U.money(byLog.get(log.id)) : '' })) : [];
-    }
+    const brief = season ? stats.seasonBrief(season) : null;
+    const stage = season ? growth.current(season, advisor.forecastOf(plot.id, plot)) : null;
+    const seasonStage = stage ? {
+      current: stage.stage.name,
+      next: stage.next ? '下一阶段：' + stage.next.name : '已到当前生育模型末季',
+      segments: stage.list.map((item, index) => ({ key: item.key, state: index < stage.idx ? 'done' : index === stage.idx ? 'current' : 'next' }))
+    } : null;
+    const range = season ? { filter: { seasonId: season.id } } : null;
+    const seasonCosts = season ? ledgerRange.rows(range) : [];
+    const ledgerSummary = season ? ledgerRange.summary(range, seasonCosts) : null;
+
+    const byLog = new Map();
+    if (season) store.costs.bySeason(season.id).forEach(cost => {
+      if (!cost.logId || cost.dir === 'in') return;
+      const current = byLog.get(cost.logId) || { amount: 0, count: 0 };
+      current.amount += store.costs.amountFor(cost, season.id);
+      current.count++;
+      byLog.set(cost.logId, current);
+    });
+    const logs = season ? store.logs.bySeason(season.id).map(log => {
+      const linked = byLog.get(log.id);
+      const title = log.text || (log.ops || []).join('、') || '农事记录';
+      return {
+        id: log.id, date: log.date, dateLabel: shortDate(log.date), weekday: weekday(log.date),
+        occurredAt: ['minute', 'second'].includes(log.timePrecision) ? log.occurredAt : '',
+        category: (log.ops || [])[0] || '农事', title,
+        materials: store.logs.materialsOf(log).map(item => ({ name: item.name, amount: [item.rate, item.unit].filter(value => value !== '' && value !== undefined).join(' ') })),
+        materialText: store.logs.materialsOf(log).map(item => [item.name, item.rate, item.unit].filter(value => value !== '' && value !== undefined).join(' ')).join('，'),
+        linked: linked ? U.money(linked.amount) : '', linkedCount: linked ? linked.count : 0,
+        operator: log.operator || '未填写', note: log.text && log.text !== title ? log.text : log.note || ''
+      };
+    }) : [];
+
+    const history = store.seasons.byPlot(plot.id).filter(item => item.status === 'done').sort((first, second) => String(second.harvestDate || second.sowDate).localeCompare(String(first.harvestDate || first.sowDate))).map(item => {
+      const itemBrief = stats.seasonBrief(item);
+      const hasYield = available(item.yieldJin);
+      return { ...itemBrief, id: item.id, period: (item.sowDate || '未登记') + ' 至 ' + (item.harvestDate || '未登记'), yieldJin: item.yieldJin, yieldPerMuText: hasYield && +plot.area > 0 ? U.money(Math.round(+item.yieldJin / +plot.area)) : '', totalYieldText: hasYield ? U.money(+item.yieldJin) : '' };
+    });
+    const weatherDays = season ? stats.weatherSeries(season).rows.slice().reverse().slice(0, 7).map(row => ({ ...row, dateLabel: shortDate(row.date), weekday: weekday(row.date), high: available(row.tmax) ? row.tmax : null, low: available(row.tmin) ? row.tmin : null, dayGdd: available(row.t) ? row.t : null })) : [];
+    const costStats = season ? stats.costSummary(season.id) : null;
+    const ledger = season ? {
+      range,
+      summary: ledgerSummary,
+      totalText: U.money(ledgerSummary.expense),
+      incomeText: U.money(ledgerSummary.income),
+      perMuText: +plot.area > 0 ? U.money(Math.round(ledgerSummary.expense / +plot.area)) : '缺测',
+      expenseCount: seasonCosts.filter(cost => !store.isIncome(cost)).length,
+      cats: costStats.cats.filter(cat => cat.total > 0).slice().sort((a, b) => b.total - a.total).map(cat => ({ ...cat, barStyle: 'width:' + cat.pct + '%;background:' + cat.color })),
+      records: seasonCosts.map(cost => {
+        const category = C.catOf(cost.cat);
+        const linkedLog = cost.logId && store.logs.get(cost.logId);
+        return { id: cost.id, title: cost.note || cost.sub || category.name, dateLabel: shortDate(cost.date), category: category.name + (cost.sub ? ' · ' + cost.sub : ''), linkedTitle: linkedLog ? linkedLog.text || (linkedLog.ops || []).join('、') : '', dir: store.dirOf(cost), amountText: U.money(ledgerRange.amountFor(cost, range)) };
+      })
+    } : null;
+    const data = {
+      plot: { id: plot.id, name: plot.name, area: plot.area, address: plot.address || '未填写地块地址' }, brief,
+      seasonName: brief ? brief.yearLabel + ' ' + brief.cropFull : '', seasonStage, dateEnd: U.today(), hasLocation, latitude, longitude,
+      markers: hasLocation ? [{ id: 1, latitude, longitude, title: plot.name, iconPath: '/assets/icons/tab_plots_selected.png', width: 22, height: 22 }] : [],
+      logs, recentLogs: logs.slice(0, 3), history, weatherDays, ledger
+    };
     this.setData(data);
     return true;
   },
+
+  goSegment(segment) {
+    if (!Object.values(deepLinks).includes(segment) || !this.render()) return;
+    this.setData({ segment }, () => { if (wx.pageScrollTo) wx.pageScrollTo({ selector: '#plot-segment', duration: 200 }); });
+  },
   link(e) {
     const view = e.currentTarget.dataset.view;
-    if (!this.render()) return;
-    if (view === 'advisor') return advisorEntry.open({ sourcePage: 'plot-detail', plotId: this.plotId, seasonId: this.seasonId });
-    if (view === 'ledger' && this.seasonId) return this.openSeason(this.seasonId, 'ledger');
-    if (Object.hasOwn(titles, view) && view !== 'detail') wx.navigateTo({ url: '/pages/plot-detail/plot-detail?plotId=' + encodeURIComponent(this.plotId) + '&view=' + view + (this.seasonId && view !== 'history' ? '&seasonId=' + encodeURIComponent(this.seasonId) : '') });
+    if (view === 'advisor') {
+      if (this.render()) advisorEntry.open({ sourcePage: 'plot-detail', plotId: this.plotId, seasonId: this.seasonId });
+      return;
+    }
+    this.goSegment(view);
   },
   openSeason(id, tab) {
     const season = store.seasons.get(id);
@@ -57,7 +136,8 @@ Page({
   },
   openPast(e) { this.openSeason(e.currentTarget.dataset.id); },
   openCurrent() { if (this.render() && this.seasonId) this.openSeason(this.seasonId, 'overview'); },
-  historyWeather() { if (this.seasonId) this.openSeason(this.seasonId, 'weather'); },
+  historyWeather() { this.setData({ weatherMode: 'log' }); this.goSegment('weather'); },
+  setWeatherMode(e) { this.setData({ weatherMode: e.currentTarget.dataset.mode === 'log' ? 'log' : 'forecast' }); },
   toggleLog(e) { const id = e.currentTarget.dataset.id; this.setData({ openLog: this.data.openLog === id ? '' : id }); },
   editLog(e) {
     const log = store.logs.get(e.currentTarget.dataset.id);
@@ -74,9 +154,19 @@ Page({
     this.openLogForm('&date=' + encodeURIComponent(date));
   },
   openLogForm(query) { wx.navigateTo({ url: '/pages/log-edit/log-edit?seasonId=' + encodeURIComponent(this.seasonId) + query }); },
+  addCost() {
+    if (!this.render() || !this.seasonId) return U.toast('这块地暂无当前种植季');
+    wx.navigateTo({ url: '/pages/cost-edit/cost-edit?seasonId=' + encodeURIComponent(this.seasonId) + '&allocationMode=season' });
+  },
+  openCost(e) {
+    if (!this.render() || !this.seasonId) return;
+    wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + encodeURIComponent(e.currentTarget.dataset.id) + '&range=' + encodeURIComponent(JSON.stringify({ filter: { seasonId: this.seasonId } })) });
+  },
   editPlot() { if (this.render()) wx.navigateTo({ url: '/pages/plot-edit/plot-edit?id=' + encodeURIComponent(this.plotId) }); },
   newSeason() { if (this.render() && !this.seasonId) wx.navigateTo({ url: '/pages/season-new/season-new?plotId=' + encodeURIComponent(this.plotId) }); },
+  drawBoundary() { if (this.render()) wx.navigateTo({ url: '/pages/plot-boundary/plot-boundary?plotId=' + encodeURIComponent(this.plotId) }); },
   mapError() { this.setData({ mapUnavailable: true }); },
+  retryMap() { this.setData({ mapUnavailable: false }); },
   centerMap() {
     if (!this.data.hasLocation) return this.editPlot();
     if (wx.createMapContext) wx.createMapContext('plot-map').moveToLocation({ latitude: this.data.latitude, longitude: this.data.longitude });
@@ -85,24 +175,26 @@ Page({
   closeUnavailable() { wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/plots/plots' }) }); },
   selectHour(e) { const index = Number(e.currentTarget.dataset.index); if (this.data.hourly[index]) this.setData({ hourIndex: index, hour: this.data.hourly[index] }); },
   retryForecast() { if (this.render()) return this.loadForecast(true); },
+
   async loadForecast(force) {
     if (!this.data.hasLocation) {
       this._request = (this._request || 0) + 1;
       this._forecastKey = '';
-      return this.setData({ wxError: '地块未定位；已保存的逐日记录仍可查看。', hourly: [], forecastDays: [], hour: null, current: null, forecastTime: '' });
+      return this.setData({ wxError: '地块未定位；已保存的逐日记录仍可查看。', weatherMeta: '未定位', hourly: [], forecastDays: [], hour: null, current: null, forecastTime: '' });
     }
+    const plot = store.plots.get(this.plotId);
     const session = auth.requireSession();
-    const key = [session.openid, session.generation, 'Open-Meteo', 'Asia/Shanghai', 'hourly', this.plotId, this.data.latitude, this.data.longitude].join(':');
+    const key = [session.openid, session.generation, 'Open-Meteo', 'Asia/Shanghai', 'hourly', this.plotId, this.data.latitude, this.data.longitude, coordinateSystemForPlot(plot)].join(':');
     const pendingPosition = store.outbox().some(item => item.col === 'plots' && item.id === this.plotId) || store.business.pending().some(item => item.changes.some(change => change.collection === 'plots' && change.id === this.plotId && (!change.previous || Number(change.previous.lat) !== Number(change.next?.lat) || Number(change.previous.lng) !== Number(change.next?.lng))));
     if (pendingPosition) {
       this._request = (this._request || 0) + 1;
       this._forecastKey = '';
-      return this.setData({ wxError: '地块位置待同步，暂不使用旧位置的云端预报。', hourly: [], forecastDays: [], hour: null, current: null, forecastTime: '' });
+      return this.setData({ wxError: '地块位置待同步，暂不使用旧位置的云端预报。', weatherMeta: '待同步', hourly: [], forecastDays: [], hour: null, current: null, forecastTime: '' });
     }
     if (!force && this._forecastKey === key && Date.now() - this._forecastAt < 900000) return;
     if (this._forecastKey !== key) this.setData({ hourly: [], forecastDays: [], hour: null, current: null, forecastTime: '' });
     const request = this._request = (this._request || 0) + 1;
-    this.setData({ wxError: '正在获取地块预报…' });
+    this.setData({ wxError: '正在获取地块预报…', weatherMeta: '获取中' });
     try {
       const { result } = await auth.call({ name: 'weatherForecast', data: { plotId: this.plotId, includeHourly: true, includeCurrent: true } });
       auth.check(session);
@@ -110,12 +202,18 @@ Page({
       if (this._request !== request || !plot || Number(plot.lat) !== this.data.latitude || Number(plot.lng) !== this.data.longitude) return;
       if (!result || !result.ok) throw Object.assign(new Error('天气不可用'), { code: result && result.reason });
       const hourly = (result.hourly || []).map(hour => ({ ...hour, label: hour.time.slice(11, 16) }));
+      const forecastDays = (result.days || []).slice(0, 7).map((day, index) => {
+        const scene = weatherScene.scene({ weatherCode: day.weatherCode, isDay: true, windKmh: available(day.wind) ? day.wind * 3.6 : null });
+        return { ...day, label: index === 0 ? '今天' : weekday(day.date), dateLabel: shortDate(day.date), condition: weatherScene.label({ weatherCode: day.weatherCode, isDay: true }, scene), prob: available(day.precipProbabilityPct) ? day.precipProbabilityPct : available(day.prob) ? day.prob : null };
+      });
+      const current = result.current ? { ...result.current, conditionLabel: weatherScene.label(result.current, weatherScene.scene(result.current)) } : null;
+      const weatherMeta = current && available(current.temperatureC) ? current.temperatureC + '℃' : forecastDays[0] && available(forecastDays[0].tmax) ? forecastDays[0].tmax + '℃' : '缺测';
       this._forecastKey = key;
       this._forecastAt = Date.now();
-      this.setData({ hourly, hourIndex: 0, hour: hourly[0] || null, forecastDays: result.days.slice(0, 4), current: result.current || null, forecastTime: U.dt(result.fetchedAt), wxError: hourly.length ? '' : '逐时资料暂未返回，以下为已获取预报。' });
+      this.setData({ hourly, hourIndex: 0, hour: hourly[0] || null, forecastDays, current, weatherMeta, forecastTime: U.dt(result.fetchedAt), wxError: hourly.length ? '' : '逐时资料暂未返回，以下为已获取预报。' });
     } catch (error) {
       if (this._request !== request) return;
-      this.setData({ wxError: ['plot_unavailable', 'nolocation'].includes(error.code) ? '云端未找到地块或定位，请先同步，已保存记录不受影响。' : '预报刷新失败，可重试；不影响已保存的逐日记录。' });
+      this.setData({ weatherMeta: '重试', wxError: error.code === 'coordinate_unverified' ? '地块坐标基准未核验，请重新选择地块位置；已保存记录不受影响。' : ['plot_unavailable', 'nolocation'].includes(error.code) ? '云端未找到地块或定位，请先同步，已保存记录不受影响。' : '预报刷新失败，可重试；不影响已保存的逐日记录。' });
     }
   }
 });

@@ -35,9 +35,9 @@ Page({
     q = U.recordQuery(q);
     const s = store.seasons.get(q.id);
     // 在种的季默认打开「参谋」；已收获的季默认「账本」
-    this.setData({ id: q.id, tab: q.tab === 'overview' || !q.tab ? 'advisor' : q.tab === 'weather' ? 'wx' : q.tab === 'ledger' ? 'cost' : q.tab });
+    this.setData({ id: q.id, singleMode: q.single === '1' && ['weather', 'ledger'].includes(q.tab), tab: q.tab === 'overview' || !q.tab ? 'advisor' : q.tab === 'weather' ? 'wx' : q.tab === 'ledger' ? 'cost' : q.tab });
   },
-  onShow() { this._visible = true; this.render(); const plot = store.plots.get(this.data.season.plotId) || {}; wx.setNavigationBarTitle({ title: (plot.name || '地块') + ' · ' + this.data.brief.crop }); this.loadWeather(); },
+  onShow() { this._visible = true; if (!store.seasons.get(this.data.id)) return wx.navigateBack(); this.render(); const plot = store.plots.get(this.data.season.plotId) || {}; wx.setNavigationBarTitle({ title: this.data.singleMode ? this.data.tab === 'wx' ? '逐日天气' : '本季账本' : (plot.name || '地块') + ' · ' + this.data.brief.crop }); if (!this.data.singleMode) this.loadWeather(); },
   onHide() { this._visible = false; this._weatherRequest = (this._weatherRequest || 0) + 1; },
   onUnload() { this._visible = false; this._weatherRequest = (this._weatherRequest || 0) + 1; },
 
@@ -45,7 +45,7 @@ Page({
     const s = store.seasons.get(this.data.id);
     if (!s) { wx.navigateBack(); return; }
     const plot = store.plots.get(s.plotId) || {};
-    if (s.status === 'growing') advisor.refreshSeason(s);
+    if (!this.data.singleMode && s.status === 'growing') advisor.refreshSeason(s);
     this.setData({ adv: advisor.seasonPanel(s) });
     const brief = stats.seasonBrief(s);
 
@@ -209,7 +209,7 @@ Page({
     } });
   },
   closeDay() { this.setData({ daySheet: null }); },
-  addCostAt(e) { const d = e.currentTarget.dataset.date; this.setData({ daySheet: null }); wx.navigateTo({ url: '/pages/cost-edit/cost-edit?seasonId=' + this.data.id + '&date=' + d }); },
+  addCostAt(e) { const d = e.currentTarget.dataset.date; this.setData({ daySheet: null }); wx.navigateTo({ url: '/pages/cost-edit/cost-edit?seasonId=' + this.data.id + '&date=' + d + (this.data.singleMode && this.data.tab === 'cost' ? '&allocationMode=season' : '') }); },
   addLogAtDay(e) { const d = e.currentTarget.dataset.date; this.setData({ daySheet: null }); wx.navigateTo({ url: '/pages/log-edit/log-edit?seasonId=' + this.data.id + '&date=' + d }); },
   editCostFromDay(e) { this.setData({ daySheet: null }); this.openCost(e); },
   editLogFromDay(e) { this.setData({ daySheet: null }); this.editLog(e); },
@@ -239,7 +239,7 @@ Page({
   setTab(e) { this.setData({ tab: e.currentTarget.dataset.t }); },
   toggleCat(e) { const k = e.currentTarget.dataset.k; this.setData({ openCat: this.data.openCat === k ? '' : k }); },
 
-  addCost() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?seasonId=' + this.data.id }); },
+  addCost() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?seasonId=' + this.data.id + (this.data.singleMode && this.data.tab === 'cost' ? '&allocationMode=season' : '') }); },
   openCost(e) { wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + e.currentTarget.dataset.id + '&range=' + encodeURIComponent(JSON.stringify(this._costRange || { filter: { seasonId: this.data.id } })) }); },
   editCost(e) { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + e.currentTarget.dataset.id }); },
   addLog() { wx.navigateTo({ url: '/pages/log-edit/log-edit?seasonId=' + this.data.id }); },

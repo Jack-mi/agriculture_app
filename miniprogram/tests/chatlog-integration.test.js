@@ -74,6 +74,44 @@ test('double tap confirmation shares one admitted local execution', async () => 
   assert.ok(results.every(result => result.ok));
   assert.equal(store.plots.all().length, 1);
 });
+test('one confirmation saves the shown farm log and linked expense atomically', async () => {
+  reset();
+  const plot = { id: 'east', name: '东地', area: 12 };
+  const season = { id: 'east-season', plotId: plot.id, crop: 'wheat', status: 'growing', sowDate: '2026-10-01' };
+  store.replaceAll({ _owner: 'one', plots: [plot], seasons: [season] });
+  await db.collection('plots').doc(plot.id).set({ data: { ...plot, _openid: 'one' } });
+  await db.collection('seasons').doc(season.id).set({ data: { ...season, _openid: 'one' } });
+  const records = createRecords(db);
+  const event = { reqId: 'home-linked', ctxKey: 'home-advisor', message: '东地巡田，花了80元' };
+  const home = await require('../../cloudfunctions/advisorAgent/home-scope').resolveHomeScope(db, 'one', event.message, {});
+  await records.begin('one', event, [], home);
+  const log = { seasonIds: [season.id], date: '2026-11-05', ops: ['巡田'], stockChoice: 'recordOnly', materials: [] };
+  const cost = { seasonIds: [season.id], date: log.date, dir: 'out', cat: 'mach', sub: '巡查费用', money: { mode: 'fixed', amount: 80 }, settlement: { state: 'unknown' } };
+  const remote = await records.finish('one', event.reqId, { ok: true, reply: '核对农事和费用', actions: [{ type: 'log.create', log, cost }] }, 'fixture');
+  const ctx = { homeConversation: true, threadKey: event.ctxKey, plotId: plot.id };
+  const { cards: [card] } = chat.responseResult(remote, ctx);
+  assert.equal(card.payload.cost.money.amount, 80);
+  chatlog.save(ctx, { msgs: [{ id: 'ai:' + event.reqId, reqId: event.reqId, role: 'ai', status: 'succeeded', text: remote.reply, cards: [card] }], cards: { [card.id]: card } });
+  await chatlog.flush();
+  const restored = (await chatlog.pull(ctx)).cards[card.id];
+  assert.equal(restored.payload.cost.money.amount, 80);
+  assert.equal(store.logs.bySeason(season.id).length, 0);
+  assert.equal(store.costs.bySeason(season.id).length, 0);
+  const result = await chat.executeConfirmed(restored);
+  assert.equal(result.ok, true);
+  const [savedLog] = store.logs.bySeason(season.id);
+  const [savedCost] = store.costs.bySeason(season.id);
+  assert.equal(savedCost.logId, savedLog.id);
+  assert.equal(savedCost.totalCents, 8000);
+  assert.equal(savedCost.settlement.state, 'unknown');
+  assert.deepEqual(result.targets.map(target => target.entityType), ['log', 'cost']);
+  const confirmed = (await service.dispatch('one', { action: 'getAction', actionId: card.actionId })).action.confirmedCommand;
+  const first = await service.dispatch('one', { action: 'applyBusinessCommand', command: confirmed });
+  assert.equal(first.status, 'cloudApplied');
+  assert.equal((await service.dispatch('one', { action: 'applyBusinessCommand', command: confirmed })).duplicate, true);
+  assert.equal(db.dump('logs').length, 1);
+  assert.equal(db.dump('costs').length, 1);
+});
 test('crash after prepared checkpoint resumes only original device; other device cannot claim', async () => {
   reset();
   const card = await prepare();
@@ -276,6 +314,69 @@ test('image retries never persist base64 and require reselection when the server
   assert.ok(!JSON.stringify(memory).includes('private_image_base64'));
   assert.equal(chatlog.requestInput(ctx, 'image_req'), null);
   await assert.rejects(chat.retryRequest('image_req', ctx), /original_image_required/);
+});
+test('homepage never sends the question or image to a cloud version without plot scope', async () => {
+  reset();
+  const seen = [];
+  wx.cloud.callFunction = async ({ data }) => { seen.push(data); return { result: { ok: false, reason: 'badargs' } }; };
+  const ctx = { homeConversation: true, threadKey: 'home-advisor' };
+  const text = await chat.ask('不发给旧版函数', ctx, null, [], 'home-offline');
+  assert.equal(text.reason, 'home_scope_unavailable');
+  assert.equal(text.status, 'retryable');
+  const image = await chat.askImage('不发给旧版函数', 'aW1hZ2U=', ctx, 'home-image');
+  assert.equal(image.reason, 'home_scope_unavailable');
+  assert.equal(image.status, 'needs_image');
+  assert.deepEqual(seen, [{ action: 'capabilities' }, { action: 'capabilities' }]);
+  assert.equal(chatlog.requestInput(ctx, 'home-image'), null);
+  assert.equal(chatlog.requestInput(ctx, 'home-offline').message, '不发给旧版函数');
+});
+
+test('an unsent homepage question can be retried with the same request after the server is ready', async () => {
+  reset();
+  const normal = wx.cloud.callFunction;
+  const records = createRecords(db);
+  const ctx = { homeConversation: true, threadKey: 'home-advisor' };
+  const reqId = 'home-upgrade-retry';
+  const inference = [];
+  let ready = false;
+  wx.cloud.callFunction = async args => {
+    if (args.name !== 'advisorAgent') return normal(args);
+    if (args.data.action === 'capabilities') return { result: ready ? { ok: true, homeScopeVersion: 1 } : { ok: false, reason: 'badargs' } };
+    inference.push(args.data);
+    const home = await require('../../cloudfunctions/advisorAgent/home-scope').resolveHomeScope(db, 'one', args.data.message, args.data.context);
+    await records.begin('one', args.data, [], home);
+    return { result: await records.finish('one', args.data.reqId, { ok: true, reply: '暂无地块' }, 'fixture') };
+  };
+  const first = await chat.ask('查看我的地块', ctx, null, [], reqId);
+  assert.equal(first.status, 'retryable');
+  const original = chatlog.requestInput(ctx, reqId);
+  assert.equal(inference.length, 0);
+  ready = true;
+  const retried = await chat.retryRequest(reqId, ctx);
+  assert.equal(retried.status, 'succeeded');
+  assert.equal(retried.effectiveScope.scopeType, 'allPlots');
+  assert.deepEqual(inference, [original]);
+  assert.equal((await chat.retryRequest(reqId, ctx)).status, 'succeeded');
+  assert.equal(inference.length, 1);
+});
+
+test('homepage sends one scoped request after the handshake and drops unscoped successes', async () => {
+  reset();
+  const ctx = { homeConversation: true, threadKey: 'home-advisor' };
+  const seen = [];
+  wx.cloud.callFunction = async ({ data }) => {
+    seen.push(data);
+    if (data.action === 'capabilities') return { result: { ok: true, homeScopeVersion: 1 } };
+    return { result: { ok: true, reqId: data.reqId, status: 'succeeded', reply: '范围未核实', actions: [] } };
+  };
+  const reply = await chat.ask('有哪些地块', ctx, null, [], 'home-msg');
+  assert.equal(reply.reason, 'home_scope_unavailable');
+  assert.equal(seen.at(-1).context.homeConversation, true);
+  assert.equal(seen.at(-1).reqId, 'home-msg');
+  assert.notEqual(reply.reply, '范围未核实');
+  const calls = seen.length;
+  await chat.ask('换一个问题', ctx, null, [], 'home-after-rollback');
+  assert.deepEqual(seen[calls], { action: 'capabilities' });
 });
 test('retry cannot cross accounts while waiting for server query', async () => {
   reset();

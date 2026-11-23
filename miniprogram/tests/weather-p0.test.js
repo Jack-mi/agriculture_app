@@ -125,3 +125,13 @@ test('subscription weather distinguishes missing, invalid, zero and known light 
   assert.equal(buildWeather('2026-11-23', plot, { ...base, p: 0.2 }).thing6.value, '约0.2毫米');
   assert.equal(buildWeather('2026-11-23', plot, { ...base, p: 5 }).thing6.value, '约5毫米');
 });
+
+test('history weather keeps nullable high and low temperatures without inventing values', () => {
+  const { toMap } = require('../../cloudfunctions/weatherBackfill/meteo');
+  const rows = toMap({ time: ['2026-11-22', '2026-11-23'], temperature_2m_mean: [10, 11], temperature_2m_max: [15], temperature_2m_min: [5], precipitation_sum: [0, null] });
+  assert.equal(rows['2026-11-22'].tmax, 15);
+  assert.equal(rows['2026-11-22'].tmin, 5);
+  assert.equal(rows['2026-11-23'].tmax, undefined);
+  assert.equal(rows['2026-11-23'].tmin, undefined);
+  assert.equal(rows['2026-11-23'].p, null);
+});

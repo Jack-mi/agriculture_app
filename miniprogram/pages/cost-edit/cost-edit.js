@@ -142,13 +142,14 @@ Page({
       const cat = q.cat || (sameDir ? last.cat : '') || C.catsFor(dir)[0].key;
       const sub = q.sub ? decodeURIComponent(q.sub) : (q.cat ? '' : (sameDir && last.cat === cat ? last.sub : ''));
       const firstGrowing = store.seasons.growing()[0];
-      const picked = q.seasonId ? (dir === 'out' ? [(store.seasons.get(q.seasonId) || {}).plotId].filter(Boolean) : [q.seasonId]) : q.chooseSeason || q.recurring ? [] : (dir === 'out' && firstGrowing ? [firstGrowing.plotId] : firstGrowing ? [firstGrowing.id] : []);
+      const allocationMode = dir === 'out' && !(q.allocationMode === 'season' && q.seasonId) ? 'plot' : 'season';
+      const picked = q.seasonId ? (allocationMode === 'plot' ? [(store.seasons.get(q.seasonId) || {}).plotId].filter(Boolean) : [q.seasonId]) : q.chooseSeason || q.recurring ? [] : (dir === 'out' && firstGrowing ? [firstGrowing.plotId] : firstGrowing ? [firstGrowing.id] : []);
       // 收入类型自带默认算法（卖粮=按斤×价）；支出：雇工默认按人天，带亩数则按亩
       const mode = C.catOf(cat).mode || (dir === 'out' && cat === 'labor' ? 'perDay' : (q.mu ? 'perMu' : 'fixed'));
       this.setData({
         dir, logId: q.logId || '', cat, sub: dir === 'in' ? (sub || store.tags.income()[0] || '卖粮') : sub,
         date: q.date || (this.data.batch ? this.data.date : today), note: q.note ? decodeURIComponent(q.note) : '',
-        picked, allocationMode: dir === 'out' ? 'plot' : 'season', mode, field: fieldOf(mode),
+        picked, allocationMode, mode, field: fieldOf(mode),
         muExpr: q.mu ? K.fromNumber(q.mu) : '', muTouched: !!q.mu,
         amountExpr: q.amount ? K.fromNumber(q.amount) : ''
       });

@@ -3,6 +3,7 @@ const auth = require('./auth');
 const { AsyncLocalStorage } = require('async_hooks');
 const { createBusiness } = require('./business');
 const { createCommands, operationTargets, runTransaction } = require('./business-command');
+const { createBoundaries } = require('./plot-boundaries');
 const errorInfo = require('./error-info');
 const DIAGNOSTIC_RETENTION_MS = 14 * 86400000;
 const STARTUP_RETENTION_MS = 30 * 86400000;
@@ -19,7 +20,7 @@ ACTION_TYPES.push(...Object.keys(require('./business-domain').AI_COMMAND_SCHEMAS
 const CARD_KEYS = ['id', 'type', 'canonicalCommand', 'tag', 'tagCls', 'title', 'rows', 'warn', 'ok', 'state', 'reqId', 'actionId', 'payload', 'draftVersion', 'draftHash', 'scopeDigest'];
 const PAYLOAD_KEYS = ['plotId', 'plotIds', 'seasonId', 'seasonIds', 'allocationMode', 'taskId', 'logId', 'costId', 'id', 'name', 'area', 'address', 'crop', 'sowDate', 'variety', 'seedRate', 'tillage', 'date', 'yieldJin', 'note', 'dir', 'cat', 'sub', 'allocations', 'calc', 'split', 'account', 'debt', 'title', 'dueStart', 'dueEnd', 'ops', 'source', 'why', 'steps', 'ref', 'matType', 'target', 'key', 'reason', 'remember', 'text', 'machine', 'materials', 'areaMu', 'amount', 'freq', 'day', 'month', 'unit', 'qty', 'price', 't', 'p', 'wind', 'stage', 'actionId', 'reqId'];
 const SAFE_NESTED_KEYS = new Set(PAYLOAD_KEYS.concat(['type', 'mode', 'unitPrice', 'mu', 'people', 'rate', 'party', 'dueDate', 'settled', 'paidAmount', 'old', 'now']));
-['phase', 'stockChoice', 'baseUnit'].forEach(field => SAFE_NESTED_KEYS.add(field));
+['phase', 'stockChoice', 'baseUnit', 'cost', 'money'].forEach(field => SAFE_NESTED_KEYS.add(field));
 ['patch', 'settlement', 'state', 'paidCents', 'totalCents', 'category', 'subtypeName', 'splitMode', 'allocationKind', 'allocationLedger', 'originSeasonId', 'originPlotId', 'attributionState', 'amountCents', 'accountKey', 'grainAllocations', 'quantityJinDecimal', 'soldQtyJinDecimal', 'unitPriceDecimal', 'areaMuDecimal', 'quantityDecimal', 'quantityBasis', 'initialPayments', 'occurredOn', 'timePrecision'].forEach(field => SAFE_NESTED_KEYS.add(field));
 ['attachments', 'fileID', 'size', 'expr', 'occurredAt', 'method', 'openingInclusion', 'openingRevision', 'included'].forEach(field => SAFE_NESTED_KEYS.add(field));
 
@@ -232,6 +233,7 @@ function createService(db, clock, storage) {
   db.runTransaction = callback => raw.runTransaction(callback);
   const business = createBusiness(db, storage);
   const commands = createCommands(db);
+  const boundaries = createBoundaries(raw, runTransaction);
   async function read(col, docId, database) {
     try { const result = await (database || db).collection(col).doc(docId).get(); return Array.isArray(result.data) ? result.data[0] || null : result.data || null; }
     catch (error) { if (error.errCode === -502005 || error.code === 'DOCUMENT_NOT_FOUND' || /document.*(?:not exist|not found)/i.test(error.message || '')) return null; throw error; }
@@ -571,6 +573,7 @@ function createService(db, clock, storage) {
   }
   async function authenticatedDispatch(openid, event) {
     await auth.verify(db, openid, event);
+    if (['getPlotBoundary', 'savePlotBoundary', 'removePlotBoundary'].includes(event.action)) return boundaries(openid, event);
     if (['applyBusinessCommand', 'getBusinessCommand', 'getBusinessReview', 'prepareBusinessAction', 'reviseBusinessDraft', 'beginBusinessAction', 'markBusinessLocalSaved', 'cancelBusinessAction'].includes(event.action)) return commands.dispatch(openid, event);
     if (['readBusiness', 'writeBusiness', 'listBusiness', 'registerSubscriptions', 'prepareFile', 'commitFile', 'getFileURLs'].includes(event.action)) return business.dispatch(openid, event);
     return context.run({ openid, event }, async () => {

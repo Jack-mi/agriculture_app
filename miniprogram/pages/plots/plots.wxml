@@ -1,69 +1,57 @@
-<view class="wrap">
-  <view wx:if="{{guest}}" class="card">
-    <view class="tag" style="margin-left:0">{{sample.badge}}</view>
-    <view class="big" style="margin-top:16rpx">{{sample.plot}} · {{sample.area}} 亩 · {{sample.crop}}</view>
-    <view class="muted">播种后第 {{sample.dayN}} 天</view>
-    <view class="muted" style="margin-top:16rpx">{{sample.later}}</view>
-    <view id="tutorial-add-plot" class="btn" style="margin-top:32rpx" hover-class="btn-hover" bindtap="addPlot">＋ 添加</view>
-  </view>
-  <view wx:if="{{!guest}}" class="row between" style="margin:8rpx 8rpx 24rpx">
-    <view><text class="num big-n">{{list.length}}</text><text class="muted"> 块地 · 共 </text><text class="num big-n">{{totalArea}}</text><text class="muted"> 亩</text></view>
-    <view id="tutorial-add-plot" class="btn small" hover-class="btn-hover" bindtap="addPlot">＋ 添加</view>
-  </view>
-
-  <view class="card stock-entry" bindtap="goStock" hover-class="btn-hover">
-    <view class="stock-entry-icon"><image src="/assets/icons/box_green.svg" mode="aspectFit" /></view>
-    <view class="flex1">
-      <view class="stock-entry-title">农资与粮食</view>
-      <view class="muted">查看全部库存和出入库记录</view>
+<view class="plots-page">
+  <view class="plots-hero">
+    <image class="plots-hero-image" src="/assets/heroes/plots-hero.webp" mode="aspectFill" />
+    <view class="plots-hero-fade" />
+    <view class="plots-brand"><image src="/assets/icons/home_land.svg" mode="aspectFit" /><text>田祖记</text></view>
+    <view class="plots-hero-copy">
+      <view class="plots-hero-title">地块</view>
+      <view class="plots-location"><text class="location-pin">●</text><text>{{farmLocation}}</text></view>
     </view>
-    <view class="stock-entry-action">查看 ›</view>
   </view>
 
-  <view wx:if="{{!guest && !list.length}}" class="card empty">
-    <view class="big">还没有地块</view>
-    <view class="muted">点右上角「添加」开始</view>
-  </view>
-
-  <view wx:for="{{list}}" wx:key="id" class="card plot">
-    <view class="row between" bindtap="editPlot" data-id="{{item.id}}">
-      <view>
-        <view class="p-name">{{item.name}}</view>
-        <view class="muted">{{item.area}} 亩 · {{item.hasLoc ? (item.address || '已定位') : '未定位（无法自动获取天气）'}}</view>
+  <view class="plots-content">
+    <view class="capability-grid">
+      <view class="capability-card ai-card" bindtap="askAdvisor" role="button" aria-label="问 AI 参谋，按地块问农事">
+        <view class="capability-icon ai-icon"><image src="/assets/icons/ai_spark_white.svg" mode="aspectFit" /></view>
+        <view class="capability-copy"><view class="capability-title">问 AI 参谋</view><view class="capability-sub">按地块问农事</view></view><text class="capability-arrow">›</text>
       </view>
-      <view class="muted edit">编辑 ›</view>
-    </view>
-
-    <view wx:if="{{item.cur}}" class="cur" bindtap="goSeason" data-id="{{item.cur.id}}" hover-class="btn-hover">
-      <view class="crop sm {{item.cur.cropCls}}"><image class="crop-img" src="{{item.cur.cropIcon}}" mode="aspectFit" /></view>
-      <view class="flex1" style="margin-left:20rpx">
-        <view style="font-weight:700">{{item.cur.yearLabel}} {{item.cur.cropFull}}<text class="tag">在种 · 第{{item.cur.dayN}}天</text></view>
-        <view class="muted">查看本季农事、账本与天气</view>
-      </view>
-      <view class="muted" style="font-size:44rpx">›</view>
-    </view>
-    <view wx:if="{{item.cur}}" class="plot-metrics">
-      <view><text>已记投入</text><view>¥{{item.cur.costText}}</view></view>
-      <view><text>已知积温</text><view>{{item.hasLoc ? item.cur.gdd : '待定位'}}</view></view>
-      <view><text>已知降雨</text><view>{{item.hasLoc ? item.cur.rain + 'mm' : '待定位'}}</view></view>
-    </view>
-    <view wx:if="{{item.cur && item.cur.missing}}" class="muted" style="margin-top:12rpx">{{item.cur.missing}} 天天气未完整记录，积温与降雨仅是已知值。</view>
-    <view wx:if="{{!item.cur}}" class="btn ghost" style="margin-top:24rpx" hover-class="btn-hover" bindtap="newSeason" data-id="{{item.id}}">＋ 在这块地开始新一季</view>
-    <view class="ai-hero" style="margin-top:24rpx;margin-bottom:0" bindtap="askPlot" data-id="{{item.id}}" hover-class="btn-hover">
-      <view class="ai-ribbon">✨ AI</view>
-      <view class="ai-mic ai-mic-glow"><image src="/assets/icons/mic_w.svg" class="ai-mic-img" mode="aspectFit" /></view>
-      <view class="flex1"><view class="ai-t">问这块地</view><view class="ai-s"><text class="ai-spark">✨ </text><text class="ai-s-ai">AI 农事参谋</text> · {{item.cur ? '当前季' : '含往季记录'}} · 问建议 · 记农活</view></view>
-      <text class="ai-go">›</text>
-    </view>
-
-    <view wx:if="{{item.history.length}}" class="his">
-      <view class="history-toggle" bindtap="toggleHistory" data-id="{{item.id}}">往季 {{item.history.length}} 季 · {{item.history[0].label}} <text>{{historyOpen[item.id] ? '收起' : '展开'}}</text></view>
-      <view wx:for="{{item.history}}" wx:for-item="h" wx:key="id" wx:if="{{historyOpen[item.id] || index === 0}}" class="his-row" bindtap="goSeason" data-id="{{h.id}}">
-        <image class="his-ic" src="{{h.icon}}" mode="aspectFit" /><text style="font-weight:600">{{h.label}}</text>
-        <text class="muted"> ¥{{h.cost}} · 积温{{h.gdd}}{{h.yieldJin ? ' · 产量' + h.yieldJin + '斤' : ''}}</text>
+      <view class="card stock-entry" bindtap="goStock" role="button" aria-label="农资与粮食，查看全部库存和出入库记录">
+        <view class="capability-icon supplies-icon"><image src="/assets/icons/box_green.svg" mode="aspectFit" /></view>
+        <view class="capability-copy"><view class="capability-title">农资与粮食</view><view class="capability-sub">买农资 · 卖余粮</view></view><text class="capability-arrow">›</text>
       </view>
     </view>
+
+    <view wx:if="{{guest}}" class="guest-card">
+      <view class="guest-main"><view class="guest-icon"><image src="/assets/icons/home_land.svg" mode="aspectFit" /></view><view class="guest-copy"><view class="guest-title">登录后管理你的地块</view><view class="guest-desc">记录每块地的面积、种植季与位置，参谋会按地块给建议。</view></view></view>
+      <view id="tutorial-add-plot" class="primary-button" bindtap="addPlot">微信一键登录</view>
+    </view>
+
+    <block wx:else>
+      <view class="stats-card">
+        <view class="stats-head"><view><view class="stats-label">总面积</view><view class="stats-area"><text>{{totalArea}}</text><text class="stats-unit">亩</text></view></view><view id="tutorial-add-plot" class="add-button" bindtap="addPlot"><text>＋</text> 添加地块</view></view>
+        <view class="stats-grid"><view><text class="stat-dot total-dot"></text><text class="stat-value">{{list.length}}</text><text class="stat-label">块地</text></view><view><text class="stat-dot planting-dot"></text><text class="stat-value">{{activePlots}}</text><text class="stat-label">在种</text></view><view><text class="stat-dot fallow-dot"></text><text class="stat-value">{{fallowPlots}}</text><text class="stat-label">休耕</text></view></view>
+      </view>
+
+      <view class="plots-section-head"><view class="section-title">我的地块</view><view wx:if="{{list.length}}" class="view-toggle"><view class="{{!showMap ? 'on' : ''}}" bindtap="setView" data-view="list">清单</view><view class="{{showMap ? 'on' : ''}}" bindtap="setView" data-view="map">地图</view></view></view>
+      <view wx:if="{{!list.length}}" class="empty-plots"><view class="empty-icon"><image src="/assets/icons/home_land.svg" mode="aspectFit" /></view><view class="empty-title">还没有地块</view><view class="empty-desc">先添加一块地，填好面积就能开始记账和问参谋。</view><view class="empty-add" bindtap="addPlot">＋ 添加第一块地</view></view>
+      <block wx:elif="{{showMap}}">
+        <map wx:if="{{markers.length}}" class="plots-map" latitude="{{mapLat}}" longitude="{{mapLng}}" markers="{{markers}}" bindmarkertap="markPlot" binderror="mapError" />
+        <view wx:else class="map-no-location">还没有已定位的地块，可在清单中进入地块详情补充位置。</view>
+        <view wx:for="{{list}}" wx:key="id" wx:if="{{!item.hasLoc}}" class="unlocated-row" bindtap="openPlot" data-id="{{item.id}}"><text class="unlocated-icon">⊘</text><text class="unlocated-text">{{item.name}}（{{item.area}} 亩）未定位，暂不显示在地图上</text><text class="unlocated-action">去定位</text></view>
+      </block>
+      <view wx:else class="plot-groups">
+        <view wx:for="{{groups}}" wx:key="key" wx:for-item="group" class="plot-group">
+          <view class="group-head"><text class="group-dot {{group.key}}"></text><text class="group-title">{{group.label}}</text><text class="group-meta">{{group.plots.length}} 块 · {{group.area}} 亩</text></view>
+          <view class="plot-list-card">
+            <view wx:for="{{group.plots}}" wx:key="id" class="plot-row" bindtap="openPlot" data-id="{{item.id}}" role="button" aria-label="查看{{item.name}}详情">
+              <view class="plot-icon {{group.key}}"><image wx:if="{{item.cur}}" src="{{item.cur.cropIcon}}" mode="aspectFit" /><image wx:else src="/assets/icons/home_land.svg" mode="aspectFit" /></view>
+              <view class="plot-copy"><view class="plot-name-line"><text class="plot-name">{{item.name}}</text><text class="plot-area">{{item.area}} 亩</text></view><view class="plot-season {{item.cur ? 'growing' : ''}}">{{item.cur ? item.cur.yearLabel + ' ' + item.cur.cropFull : '暂无当前季'}}</view><view class="plot-address">{{item.hasLoc ? (item.address || '已定位') : '未定位'}}</view></view>
+              <view class="plot-detail-link">详情 <text>›</text></view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </block>
   </view>
 </view>
-<advisor-launcher id="advisor-launcher" source="plots" />
 <coach-guide model="{{tutorialModel}}" bind:next="onTutorialNext" bind:skip="onTutorialSkip" />

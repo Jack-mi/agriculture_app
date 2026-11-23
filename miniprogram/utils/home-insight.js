@@ -27,12 +27,10 @@ function empty(kind, title, detail, primaryText) {
 
 function build(input) {
   if (input.guest) {
-    const sample = input.sample || {};
     return {
-      kind: 'guest', title: '示例：AI参谋结合地块和天气给建议', detail: sample.answer || '登录后，这里会结合你的地块、天气和待办给出解读。',
-      focusText: [sample.plot, sample.area + ' 亩', sample.crop, sample.dayN ? '播种第 ' + sample.dayN + ' 天' : ''].filter(Boolean).join(' · '),
-      sample: true, evidence: [{ label: '示例地块', text: [sample.plot, sample.area + ' 亩', sample.crop].filter(Boolean).join(' · ') }, { label: '示例问题', text: sample.ask || '' }].filter(item => item.text),
-      taskId: '', primaryText: '用我的地开始', primaryKind: 'start', followUp: sample.ask || ''
+      kind: 'guest', title: '登录后，参谋按你的地块给出解读', detail: '添加地块和种植季后，这里会结合真实天气、生育期和待办给出建议。',
+      focusText: '', sample: false, evidence: [{ label: '使用方式', text: '先添加地块和作物，再查看有依据的参谋解读。' }],
+      taskId: '', primaryText: '用我的地开始', primaryKind: 'start', followUp: ''
     };
   }
   if (!input.hasPlots) return empty('addPlot', '先添加第一块地', '有了地块和种植季，AI参谋才能结合天气、生育期和待办给出解读。', '添加地块');

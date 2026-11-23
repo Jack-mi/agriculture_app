@@ -2,7 +2,7 @@
 const https = require('https');
 const { upstreamPosition } = require('./weather-position');
 
-const DAILY = 'temperature_2m_mean,precipitation_sum,wind_speed_10m_max';
+const DAILY = 'temperature_2m_mean,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max';
 
 // WMO weathercode → 中文天气短语（订阅消息 phrase 字段限 5 字）
 const WX_CODES = [
@@ -65,6 +65,9 @@ async function fetchRange(lat, lng, start, end, coordinateSystem) {
     if (d < start || d > end) return;
     const temp = (daily.temperature_2m_mean || [])[i];
     out[d] = { t: round1(temp), p: round1((daily.precipitation_sum || [])[i]) };
+    const tmax = (daily.temperature_2m_max || [])[i], tmin = (daily.temperature_2m_min || [])[i];
+    if (tmax !== null && tmax !== undefined) out[d].tmax = round1(tmax);
+    if (tmin !== null && tmin !== undefined) out[d].tmin = round1(tmin);
     const w = (daily.wind_speed_10m_max || [])[i];
     if (w !== null && w !== undefined) out[d].wind = round1(w);
   });

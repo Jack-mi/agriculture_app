@@ -1,6 +1,7 @@
 const auth = require('./auth');
 const domain = require('./business-domain');
 const crypto = require('crypto');
+const { removeForPlot } = require('./plot-boundaries');
 
 const REVIEW_TYPES = ['plot.remove', 'season.purge', 'recycle.purge', 'recycle.empty', 'recurring.releaseOccurrence'];
 
@@ -104,7 +105,7 @@ function createCommands(db) {
     const filter = record.scopeRange && record.scopeRange.filter || {};
     const restricted = !!(filter.seasonId || filter.plotId || Array.isArray(filter.seasonIds));
     const allowed = new Set(snapshot.seasons.filter(season => (!filter.seasonId || season.id === filter.seasonId) && (!filter.plotId || season.plotId === filter.plotId) && (!Array.isArray(filter.seasonIds) || filter.seasonIds.includes(season.id))).map(season => season.id));
-    const allowedPlots = new Set(snapshot.seasons.filter(season => allowed.has(season.id)).map(season => season.plotId));
+    const allowedPlots = new Set(Array.isArray(filter.plotIds) ? filter.plotIds : snapshot.seasons.filter(season => allowed.has(season.id)).map(season => season.plotId));
     if (filter.plotId) allowedPlots.add(filter.plotId);
     const costSeasons = cost => [...new Set(domain.ledgerOf(cost).flatMap(item => [item.seasonId, item.originSeasonId]).filter(Boolean))];
     const costPlots = cost => [...new Set(domain.ledgerOf(cost).flatMap(item => [item.plotId, item.originPlotId]).filter(Boolean))];
@@ -113,12 +114,13 @@ function createCommands(db) {
       if (!target) auth.fail('SCOPE_VIOLATION');
       const ids = collection === 'costs' ? costSeasons(target) : collection === 'seasons' ? [target.id] : [target.seasonId, target.deletedWithSeason].filter(Boolean);
       const plots = collection === 'costs' ? costPlots(target) : [];
-      const byPlot = collection === 'costs' && target.allocationKind === 'plot' && filter.plotId;
+      const byPlot = collection === 'costs' && target.allocationKind === 'plot' && !filter.seasonId && (filter.plotId || Array.isArray(filter.plotIds));
       const candidates = byPlot ? plots : ids;
       const allowedIds = byPlot ? allowedPlots : allowed;
       if (restricted && (!candidates.length || (allShares ? candidates.some(id => !allowedIds.has(id)) : !candidates.some(id => allowedIds.has(id))))) auth.fail('SCOPE_VIOLATION');
       return target;
     };
+    const newLogs = new Map();
     for (const operation of operations) {
       const payload = operation.payload, value = payload.patch || payload;
       if (operation.commandType.startsWith('recycle.')) {
@@ -156,6 +158,7 @@ function createCommands(db) {
         if (scope.seasonId && !season || scope.plotId && !snapshot.plots.some(item => item.id === scope.plotId && !item.deletedAt) || season && scope.plotId && season.plotId !== scope.plotId) auth.fail('SCOPE_VIOLATION');
       }
       if (!restricted) continue;
+      if (operation.commandType === 'plot.update' && Array.isArray(filter.plotIds) && !allowedPlots.has(payload.id)) auth.fail('SCOPE_VIOLATION');
       const ids = (value.allocationLedger || []).flatMap(item => [item.seasonId, item.originSeasonId]).concat(value.seasonId || payload.seasonId || []);
       const plotIds = (value.allocationLedger || []).flatMap(item => [item.plotId, item.originPlotId]).concat(value.plotId || payload.plotId || [], value.plotIds || []);
       if (ids.some(id => id && !allowed.has(id)) || (value.plotId || payload.plotId) && !allowedPlots.has(value.plotId || payload.plotId)) auth.fail('SCOPE_VIOLATION');
@@ -171,8 +174,13 @@ function createCommands(db) {
       for (const [field, collection] of [['costId', 'costs'], ['logId', 'logs'], ['taskId', 'tasks']]) {
         const id = payload[field] || (collection === 'costs' && operation.commandType === 'cost.update' ? payload.id : null);
         if (!id) continue;
-        checkTarget(collection, id);
+        if (collection === 'logs' && operation.commandType === 'cost.create' && newLogs.has(id)) {
+          if (!allowed.has(newLogs.get(id))) auth.fail('SCOPE_VIOLATION');
+          continue;
+        }
+        checkTarget(collection, id, collection === 'costs' && Array.isArray(filter.plotIds));
       }
+      if (operation.commandType === 'log.create') newLogs.set(payload.id, payload.seasonId);
     }
   }
   async function reviseDraft(owner, event) {
@@ -262,7 +270,10 @@ function createCommands(db) {
             if (!known && (!ticket || ticket._openid !== owner || ticket.costId !== change.id || !ticket.verified)) auth.fail('forbidden');
           }
           await txn.collection(change.collection).doc(id).set({ data: Object.assign({}, next, { _openid: owner, updatedAt: Date.now() }) });
-        } else if (original) await txn.collection(change.collection).doc(id).remove();
+        } else if (original) {
+          if (change.collection === 'plots') await removeForPlot(txn, owner, id);
+          await txn.collection(change.collection).doc(id).remove();
+        }
       }
       const receipt = Object.assign({}, result.receipt, { localStatus: 'notObserved', syncStatus: 'synced', actionStatus: 'cloudApplied', source: 'verified_cloud', appliedAt: Date.now() });
       const changedRefs = result.changes.map(change => ({ collection: change.collection, id: change.id, version: domain.version(change.next) }));

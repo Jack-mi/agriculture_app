@@ -26,6 +26,7 @@
   <view class="farm-weather-depth" wx:if="{{weatherScene && weatherScene !== 'sun'}}" aria-hidden="true" />
   <view class="farm-weather-ripple" wx:if="{{weatherScene === 'storm' || weatherScene === 'rain'}}" aria-hidden="true" />
   <view class="farm-weather-bolt" wx:if="{{weatherScene === 'storm'}}" aria-hidden="true" />
+  <view class="farm-weather-shade" aria-hidden="true" />
   <view class="farm-weather-fade" />
   <view class="farm-weather-content">
     <view class="farm-weather-topline"><view class="farm-weather-place" bindtap="weatherPosition" role="button">{{weatherPlace}} ▾</view><view class="farm-guide" bindtap="openGuide" role="button" aria-label="应用使用教程">使用教程</view></view>
@@ -34,7 +35,7 @@
   </view>
 </view>
 <view wx:if="{{homeInsight}}" class="home-insight">
-  <view class="home-insight-heading"><text class="home-insight-label">AI参谋解读</text><view class="home-insight-focus">{{homeInsight.focusText}}<text wx:if="{{homeInsight.sample}}" class="home-insight-sample">示例</text></view></view>
+  <view class="home-insight-heading"><view class="home-insight-label"><text class="home-insight-dot" />参谋解读</view><view class="home-insight-focus">{{homeInsight.focusText}}</view></view>
   <view class="home-insight-title">{{homeInsight.title}}</view>
   <view class="home-insight-detail">{{homeInsight.detail}}</view>
   <view wx:if="{{homeInsightEvidenceOpen}}" class="home-insight-evidence">
@@ -42,7 +43,7 @@
   </view>
   <view class="home-insight-actions">
     <view class="home-insight-action" bindtap="toggleHomeInsight" role="button" aria-expanded="{{homeInsightEvidenceOpen}}">{{homeInsightEvidenceOpen ? '收起依据' : '查看依据'}}</view>
-    <view wx:if="{{!homeInsight.sample}}" class="home-insight-action" bindtap="homeInsightFollow" role="button">接着问</view>
+    <view wx:if="{{homeInsight.followUp}}" class="home-insight-action" bindtap="homeInsightFollow" role="button">接着问</view>
     <view class="home-insight-action primary" bindtap="homeInsightPrimary" role="button">{{homeInsight.primaryText}} ›</view>
   </view>
 </view>

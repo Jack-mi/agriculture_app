@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const auth = require('./auth');
+const { removeForPlot } = require('./plot-boundaries');
 const domain = require('./business-domain');
 const COLLECTIONS = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'weather', 'tags'];
 function canonical(value) {
@@ -145,7 +146,10 @@ function createBusiness(db, storage) {
         if (!existing && (!file || file._openid !== openid || file.kind !== 'attachments' || file.costId !== id || !file.verified)) auth.fail('forbidden');
       }
       if (next) await txn.collection(col).doc(id).set({ data: Object.assign({}, next, { _openid: openid }) });
-      else if (previous) await txn.collection(col).doc(id).remove();
+      else if (previous) {
+        if (col === 'plots') await removeForPlot(txn, openid, id);
+        await txn.collection(col).doc(id).remove();
+      }
       return { ok: true, _id: id };
     });
   }

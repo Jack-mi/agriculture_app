@@ -6,7 +6,7 @@ const db = cloud.database();
 
 const OWNER_COLLECTIONS = [
   'plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'weather', 'tags',
-  'advisorThreads', 'advisorMessages', 'advisorRequests', 'advisorActions', 'userEvents'
+  'advisorThreads', 'advisorMessages', 'advisorRequests', 'advisorActions', 'userEvents', 'plotBoundaries'
 ];
 
 function notFound(error) {
@@ -60,7 +60,13 @@ async function cleanupUser(user) {
   });
   if (!claimed) return { openid, deleted: false, skipped: true };
   const fileIds = claimed;
-  for (const collection of OWNER_COLLECTIONS) await removeOwned(collection, openid);
+  for (const collection of OWNER_COLLECTIONS) {
+    try { await removeOwned(collection, openid); }
+    catch (error) {
+      if (collection !== 'plotBoundaries' || !(error.errCode === -501009 || error.code === 'COLLECTION_NOT_FOUND' ||
+        /(?:collection|table).*not (?:exist|found)/i.test(error.errMsg || error.message || ''))) throw error;
+    }
+  }
   await removeDoc('config', 'advisor_ai_' + openid);
   await removeDoc('advisorProgress', openid);
   await db.collection('config').where({

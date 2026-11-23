@@ -189,8 +189,9 @@ test('late saved-avatar preview never overwrites a selected avatar or another ac
 
 test('native controls capture session before input and disable editing while saving', () => {
   const wxml = fs.readFileSync(path.join(__dirname, '../pages/mine/mine.wxml'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '../pages/mine/mine.js'), 'utf8');
   assert.match(wxml, /open-type="chooseAvatar"[^>]*bindtap="beginProfileEdit"/);
   assert.match(wxml, /disabled="\{\{profileSaving\}\}"/);
-  assert.match(wxml, /bindfocus="beginProfileEdit"[^>]*bindinput="onNickInput"/);
-  assert.match(wxml, /disabled="\{\{!canUse \|\| profileSaving\}\}"/);
+  assert.match(wxml, /class="nick" bindtap="editProfile"/);
+  assert.match(js, /editProfile\(\) \{[\s\S]*?this\.goProfile\(\)/);
 });

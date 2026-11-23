@@ -280,8 +280,8 @@ function installPages() {
 }
 const BROWSE_METHODS = {
   index: ['weatherPosition', 'toggleLater', 'toggleWeek', 'toggleHomeTasks', 'talk', 'goTpl', 'goStock', 'goReport', 'goBudget', 'goDue', 'openGuide', 'peekSample', 'startMine', 'maybeStartTutorial', 'measureTutorialStep', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial'],
-  ledger: ['predicate', 'row', 'calOpt', 'onQ', 'onSearch', 'setView', 'goReport', 'goDebt', 'goStock', 'goBudget', 'goFunds', 'goBalance', 'goTags', 'goRecurring', 'goKeypanel', 'goTrash', 'goDue', 'goAll', 'pickScope', 'calPrev', 'calNext', 'weekPrev', 'weekNext', 'openDay', 'closeDay', 'openFilter', 'closeSheet', 'fPickDir', 'fPickCat', 'fToggleCat', 'fToggleSub', 'fAmt', 'fAmtPreset', 'fTime', 'fDate', 'fPlot', 'fFlag', 'fClear', 'pickAcct', 'fApply', 'dropChip'],
-  plots: ['askPlot', 'goStock', 'closeAdvisor', 'maybeStartTutorial', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial'],
+  ledger: ['predicate', 'row', 'calOpt', 'rangeRows', 'groupDays', 'mondayCells', 'onQ', 'onSearch', 'clearSearch', 'toggleStatus', 'quickSettlement', 'setView', 'goReport', 'goDebt', 'goStock', 'goBudget', 'goFunds', 'goBalance', 'goTags', 'goRecurring', 'goKeypanel', 'goTrash', 'goDue', 'goAll', 'pickScope', 'calPrev', 'calNext', 'weekPrev', 'weekNext', 'openDay', 'closeDay', 'openFilter', 'closeSheet', 'toggleFilterSection', 'fPickDir', 'fPickCat', 'fToggleCat', 'fToggleSub', 'fAmt', 'fAmtPreset', 'fTime', 'fDate', 'fPlot', 'fFlag', 'fSettlement', 'fClear', 'pickAcct', 'fApply', 'dropChip'],
+  plots: ['askPlot', 'goStock', 'setView', 'markPlot', 'openPlot', 'closeAdvisor', 'maybeStartTutorial', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial'],
   chat: ['setHello', 'toggleType', 'onInput', 'toggleThink', 'toggleReason', 'toggleSteps'],
   report: ['setScope', 'goLedger', 'goDebt', 'goBudget', 'goFunds', 'goBalance'],
   debt: ['setTab', 'closeSheet'],

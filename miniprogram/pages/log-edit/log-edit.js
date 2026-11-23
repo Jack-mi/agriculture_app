@@ -67,6 +67,7 @@ Page({
     } else {
       s = store.seasons.get(q.seasonId);
       this.setData({ seasonId: q.seasonId, date: q.date || U.today() });
+      if (q.date && q.date !== U.today()) wx.setNavigationBarTitle({ title: '补记农事' });
       // 来自任务 / 对话的预填：活的类型、农资、面积、文字
       const pre = {};
       if (q.ops) { const ops = {}; decodeURIComponent(q.ops).split(',').filter(Boolean).forEach(o => { ops[o] = true; }); pre.ops = ops; }

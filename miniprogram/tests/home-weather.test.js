@@ -123,7 +123,7 @@ function cloudFixture(platformContext = {OPENID:'platform-owner'}, options = {})
   const calls = [];
   const cloud={init(){},database:()=>({}),getWXContext:()=>platformContext};
   const auth={verify:async()=>{verifications++;if(!options.authenticated)throw Object.assign(new Error('noauth'),{code:'noauth'});},read:async(_,collection,id)=>collection==='plots'&&options.plots?.[id]};
-  const https={get(url,callback){requestedUrl=url;calls.push(url);const req=new EventEmitter();req.destroy=error=>req.emit('error',error);process.nextTick(()=>{const res=new EventEmitter();const geocoder=url.startsWith('https://apis.map.qq.com/');res.statusCode=geocoder&&options.placeStatus||200;callback(res);res.emit('data',Buffer.from(JSON.stringify(geocoder?options.place:{daily:{time:['2026-11-07'],temperature_2m_min:[-5],temperature_2m_max:[2],wind_speed_10m_max:[10]},...options.meteo})));res.emit('end');});return req;}};
+  const https={get(url,callback){requestedUrl=url;calls.push(url);const req=new EventEmitter();req.destroy=error=>req.emit('error',error);process.nextTick(()=>{const res=new EventEmitter();const geocoder=url.startsWith('https://apis.map.qq.com/');res.statusCode=geocoder&&options.placeStatus||200;callback(res);res.emit('data',Buffer.from(JSON.stringify(geocoder?options.place:{...options.meteo,daily:{time:['2026-11-07'],temperature_2m_min:[-5],temperature_2m_max:[2],wind_speed_10m_max:[10],...((options.meteo||{}).daily||{})}})));res.emit('end');});return req;}};
   const nativeRequire = createRequire(path.join(__dirname, '../../cloudfunctions/weatherForecast/index.js'));
   const exports={};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../cloudfunctions/weatherForecast/index.js'),'utf8'),{exports,require:name=>name==='wx-server-sdk'?cloud:name==='./auth'?auth:name==='./weather-position'?nativeRequire(name):https,Buffer,URLSearchParams,process:{env:options.env||{}},setTimeout,clearTimeout,console});
   return {main:exports.main,url:()=>requestedUrl,verifications:()=>verifications,calls};
@@ -154,7 +154,7 @@ test('server reverse geocoding sends rounded GCJ-02, returns only an administrat
 test('current and hourly data preserve missing values and use the owned plot coordinates only', async () => {
   const f = cloudFixture({ OPENID: 'platform-owner' }, { authenticated: true,
     plots: { owned: { _openid: 'platform-owner', lat: 60, lng: 110, coordinateSystem: 'wgs84' }, foreign: { _openid: 'other', lat: 31, lng: 121 }, unset: { _openid: 'platform-owner' } },
-    meteo: { current: { time: '2026-11-07T07:00', temperature_2m: -1, weather_code: 0, is_day: 0, wind_speed_10m: 10 }, hourly: { time: ['2026-11-07T07:00'], precipitation_probability: [null], relative_humidity_2m: [74], wind_speed_10m: [10] } }
+    meteo: { current: { time: '2026-11-07T07:00', temperature_2m: -1, apparent_temperature: -3, weather_code: 0, is_day: 0, wind_speed_10m: 10 }, daily: { weather_code: [61], precipitation_probability: [70] }, hourly: { time: ['2026-11-07T07:00'], precipitation_probability: [null], relative_humidity_2m: [74], wind_speed_10m: [10] } }
   });
   assert.equal((await f.main({ plotId: 'foreign', includeHourly: true })).reason, 'plot_unavailable');
   assert.equal((await f.main({ plotId: 'unset', includeHourly: true })).reason, 'nolocation');
@@ -165,7 +165,10 @@ test('current and hourly data preserve missing values and use the owned plot coo
   assert.equal(params.get('latitude'), '60');
   assert.equal(params.get('forecast_hours'), '24');
   assert.equal(result.current.isDay, false);
+  assert.equal(result.current.apparentTemperatureC, -3);
   assert.equal(result.current.windKmh, 36);
+  assert.equal(result.days[0].weatherCode, 61);
+  assert.equal(result.days[0].precipProbabilityPct, 70);
   assert.equal(result.days[0].wind, 10);
   assert.equal(result.hourly[0].windKmh, 36);
   assert.equal(result.hourly[0].precipProbabilityPct, null);

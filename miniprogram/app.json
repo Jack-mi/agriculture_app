@@ -15,6 +15,7 @@
     "pages/mine/mine",
     "pages/plot-edit/plot-edit",
     "pages/plot-detail/plot-detail",
+    "pages/plot-boundary/plot-boundary",
     "pages/season-new/season-new",
     "pages/season/season",
     "pages/cost-edit/cost-edit",

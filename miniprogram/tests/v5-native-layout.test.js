@@ -70,23 +70,24 @@ test('home opens standalone chat with all plots and ledger while preserving work
   assert.equal(home.data.advisorExpanded, undefined);
 });
 
-test('ledger advisor uses the complete ledger rather than the current filter', () => {
+test('ledger advisor carries the current range and a matching local snapshot', () => {
   const source = read('pages/ledger/ledger.js');
   const method = source.slice(source.indexOf('askLedger()'), source.indexOf('// 行渲染'));
-  assert.match(method, /scopeType:\s*'ledger'/);
-  assert.doesNotMatch(method, /ledgerRange|rangeSnapshot|this\.range\(/);
+  assert.match(method, /const range = this\.range\(\)/);
+  assert.match(method, /ledgerRange: range/);
+  assert.match(method, /rangeSnapshot: ledgerRange\.snapshot\(range\)/);
 });
 
 test('ledger scope stays ahead of the simplified core actions without changing the picker', () => {
   const markup = read('pages/ledger/ledger.wxml');
-  assert.match(markup, /class="ledger-scope" bindtap="pickScope"/);
+  assert.match(markup, /class="scope-button" bindtap="pickScope"/);
   assert.match(markup, /账本范围/);
-  assert.match(markup, /切换 ›/);
-  assert.doesNotMatch(markup, /class="chip" bindtap="pickScope"/);
-  assert.match(read('pages/ledger/ledger.wxss'), /\.ledger-scope \{[^}]*min-height:\s*88rpx/);
-  assert.match(markup, /class="money-links"/);
+  assert.match(markup, /class="overview-card"/);
+  assert.doesNotMatch(markup, /class="ledger-scope"/);
+  assert.match(read('pages/ledger/ledger.wxss'), /\.scope-button \{[^}]*min-height:\s*88rpx/);
+  assert.match(markup, /class="overview-actions"/);
   assert.doesNotMatch(markup, /class="hub ledger-tools"/);
-  assert.ok(markup.indexOf('class="ledger-scope"') < markup.indexOf('class="ai-hero"'));
+  assert.ok(markup.indexOf('class="scope-button"') < markup.indexOf('class="overview-action ai-action"'));
 });
 
 test('standalone scope changes update the home reentry scope without resetting scroll', () => {
@@ -123,16 +124,17 @@ test('mine opens an independent advisor settings page without inline expansion',
   assert.ok(mine.indexOf('参谋设置') < mine.indexOf('数据与隐私</view>'));
 });
 
-test('other native tabs retain the launcher and advisor stays accessible from plot details', () => {
-  for (const [page, source] of [['ledger', 'ledger'], ['plots', 'plots'], ['mine', 'mine']]) {
-    const markup = read(`pages/${page}/${page}.wxml`);
-    assert.match(markup, new RegExp(`<advisor-launcher id="advisor-launcher" source="${source}"`));
-    assert.equal(JSON.parse(read(`pages/${page}/${page}.json`)).usingComponents['advisor-launcher'], '/components/advisor-launcher/advisor-launcher');
+test('native tabs avoid duplicate launchers and advisor stays accessible from plot details', () => {
+  for (const page of ['ledger', 'plots', 'mine']) {
+    assert.doesNotMatch(read(`pages/${page}/${page}.wxml`), /advisor-launcher/);
+    assert.equal(JSON.parse(read(`pages/${page}/${page}.json`)).usingComponents['advisor-launcher'], undefined);
   }
+  assert.match(read('pages/plots/plots.wxml'), /class="capability-card ai-card" bindtap="askAdvisor"/);
+  assert.doesNotMatch(read('pages/plots/plots.wxml'), /advisor-launcher/);
   assert.match(read('components/advisor-launcher/advisor-launcher.wxml'), /advisor-ai-fab\.png/);
   assert.match(read('components/advisor-launcher/advisor-launcher.wxss'), /border-radius:\s*50%/);
-  assert.match(read('pages/ledger/ledger.wxml'), /class="ai-hero" bindtap="askLedger"/);
-  assert.match(read('pages/plot-detail/plot-detail.js'), /if \(view === 'advisor'\) return advisorEntry.open/);
+  assert.match(read('pages/ledger/ledger.wxml'), /class="overview-action ai-action" bindtap="askLedger"/);
+  assert.match(read('pages/plot-detail/plot-detail.js'), /if \(view === 'advisor'\)/);
   assert.doesNotMatch(read('pages/ledger/ledger.wxml'), /advisor-panel/);
   assert.doesNotMatch(read('pages/plots/plots.wxml'), /advisor-panel/);
 });

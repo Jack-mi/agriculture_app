@@ -14,12 +14,13 @@ const base = {
   observedOf: () => null
 };
 
-test('guest briefing is explicitly a sample and cannot open a real task', () => {
+test('guest briefing explains real setup without inventing plot data or a follow-up', () => {
   const view = insight.build({ guest: true, sample: { plot: '东地', area: 12, crop: '小麦', dayN: 40, ask: '要浇水吗', answer: '示例回答' } });
-  assert.equal(view.sample, true);
+  assert.equal(view.sample, false);
   assert.equal(view.primaryKind, 'start');
   assert.equal(view.taskId, '');
-  assert.match(view.title, /示例/);
+  assert.equal(view.followUp, '');
+  assert.doesNotMatch(JSON.stringify(view), /东地|示例回答|要浇水吗/);
 });
 
 test('missing plots and growing seasons expose their real setup actions', () => {
@@ -84,7 +85,8 @@ test('homepage markup preserves the field hero and orders briefing, four entries
   assert.doesNotMatch(markup, /农事参谋 <text class="cap-ai"/);
   assert.match(markup, /scroll-y class="home-context-scroll"/);
   assert.equal(app.window.navigationBarTitleText, '田祖记：种粮大户的 AI 参谋');
-  assert.match(styles, /\.home-insight \{[^}]*margin: 20rpx 24rpx/);
+  assert.match(styles, /\.home-insight \{[^}]*margin: 24rpx/);
+  assert.match(styles, /\.farm-weather \{[^}]*height: 336rpx/);
   assert.match(styles, /\.home-context-scroll \{[^}]*overflow: hidden/);
   assert.match(styles, /\.home-advisor-panel \{[^}]*overflow: hidden/);
 });

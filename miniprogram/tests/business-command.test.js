@@ -44,6 +44,26 @@ async function claimDraft(db, service, snapshot, draft, reqId, context = {}) {
 test('客户端与云端业务计算和默认值逐字一致', () => {
   for (const file of ['business-domain.js', 'business-defaults.js']) for (const root of ['userRecords', 'advisorAgent']) assert.equal(fs.readFileSync(require.resolve('../utils/' + file), 'utf8'), fs.readFileSync(require.resolve('../../cloudfunctions/' + root + '/' + file), 'utf8'));
 });
+test('home todo confirmation uses the frozen plot scope and applies its command only once', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db);
+  const snapshot = fixture();
+  snapshot.plots.push({ id: 'other', name: '另一块地', area: 5 });
+  snapshot.seasons.push({ ...snapshot.seasons[0], id: 'other-season', plotId: 'other' });
+  await seed(db, 'owner', snapshot);
+  const context = { ledgerRange: { filter: { plotId: 'plot', plotIds: ['plot'], seasonIds: ['season'] } } };
+  const draft = { type: 'task.create', seasonId: 'season', title: '巡田', date: '2026-11-22' };
+  const invalid = await claimDraft(db, service, snapshot, { ...draft, seasonId: 'other-season' }, 'home-task-outside', context);
+  await assert.rejects(service.dispatch('owner', { ...invalid.base, action: 'prepareBusinessAction', command: invalid.command }), { code: 'SCOPE_VIOLATION' });
+  const { base, command } = await claimDraft(db, service, snapshot, draft, 'home-task-in-scope', context);
+  assert.equal(db.dump('tasks').length, 0);
+  const prepared = await service.dispatch('owner', { ...base, action: 'prepareBusinessAction', command });
+  await service.dispatch('owner', { ...base, action: 'beginBusinessAction', executionGeneration: prepared.generation });
+  assert.equal((await service.dispatch('owner', { action: 'applyBusinessCommand', command })).status, 'cloudApplied');
+  assert.equal((await service.dispatch('owner', { action: 'applyBusinessCommand', command })).duplicate, true);
+  const saved = await service.dispatch('owner', { action: 'readBusiness', collection: 'tasks', id: command.payload.id });
+  assert.equal(saved.record.seasonId, 'season');
+  assert.equal(db.dump('tasks').length, 1);
+});
 test('旧写入不能覆盖新归属和分笔结款，但完整兼容的备注更正仍可同步', async () => {
   const db = createDatabase(), service = createAuthenticatedService(db);
   const snapshot = fixture();

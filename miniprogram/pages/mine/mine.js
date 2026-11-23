@@ -35,7 +35,7 @@ function pickSource(items, onPick) {
 }
 
 Page({
-  data: { sync: { state: '', ok: false }, profile: { nickName: '', avatarUrl: '' }, profileSaving: false, avatarSrc: '', avatarState: '', login: { state: '', ok: false }, accountLifecycle: { status: 'active' }, subState: '', localPreview: null, syncing: false },
+  data: { sync: { state: '', ok: false }, profile: { nickName: '', avatarUrl: '' }, profileSaving: false, profileFocus: false, profileInitial: '田', avatarSrc: '', avatarState: '', login: { state: '', ok: false }, accountLifecycle: { status: 'active' }, isGuest: true, sessionChecking: false, subState: '', subHint: '', claimHint: '无', claimBadge: '', deletionHint: '', localPreview: null, localSources: [], syncing: false },
 
   onShow() {
     this._profileClosed = false;
@@ -70,8 +70,16 @@ Page({
       : { state: '游客浏览 · 点此登录', ok: false };
     const sb = submsg.credits();
     const subState = '剩 ' + (sb.weather || 0) + ' 条天气 · ' + (sb.alert || 0) + ' 条预警 · ' + (sb.task || 0) + ' 条任务提醒；自动推送暂未开启' + (sync.subscriptionStatus().pending ? '；授权待登记' : '');
+    const subHint = '天气 ' + (sb.weather || 0) + ' · 预警 ' + (sb.alert || 0) + ' · 任务 ' + (sb.task || 0) + (subscriptions.pending ? ' · 待登记' : '');
+    const canUse = auth.isAuthenticated();
+    const localSources = canUse ? store.localSources() : [];
+    const localPendingCount = localSources.reduce((total, source) => total + ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory'].reduce((count, key) => count + (Number(source[key]) || 0), 0), 0);
+    const profile = Object.assign({}, sync.profile(), this._profileDraft && this._profileDraft.nickname !== undefined ? { nickName: this._profileDraft.nickname } : {});
+    const deletionHint = accountLifecycle.deletionScheduledAt ? U.dt(accountLifecycle.deletionScheduledAt) + ' 到期；在此之前可撤销' : '处理期内可撤销，到期后云端数据将永久删除';
     this.setData({
-      sync: { state, ok }, login, accountLifecycle, profile: Object.assign({}, sync.profile(), this._profileDraft && this._profileDraft.nickname !== undefined ? { nickName: this._profileDraft.nickname } : {}), profileSaving: !!this._profileSaving, subState, canUse: auth.isAuthenticated(), localSources: auth.isAuthenticated() ? store.localSources() : []
+      sync: { state, ok }, login, accountLifecycle, profile, profileInitial: (profile.nickName || '').trim().slice(0, 1) || '田', profileSaving: !!this._profileSaving, subState, subHint, canUse,
+      isGuest: !login.ok && accountLifecycle.status === 'active' && session.status !== 'checking', sessionChecking: session.status === 'checking',
+      claimHint: canUse ? '无' : '登录后核对', claimBadge: canUse && localPendingCount ? localPendingCount + ' 条待认领' : '', deletionHint, localSources
     });
     const avatarGeneration = this._avatarGeneration = (this._avatarGeneration || 0) + 1;
     const avatar = this._profileDraft && this._profileDraft.avatarUrl || this.data.profile.avatarUrl;
@@ -164,12 +172,16 @@ Page({
     if (this._profileSaving || this._profileClosed) return;
     this._profileTarget = { session: auth.requireSession(), profileVersion: auth.userCache().version };
   },
+  editProfile() {
+    if (!this.data.canUse || this._profileSaving) return;
+    this.goProfile();
+  },
   onNickInput(e) {
     if (this._profileSaving || this._profileClosed || !this._profileTarget) return;
     try { auth.check(this._profileTarget.session); }
     catch (error) { return; }
     this._profileDraft = { nickname: e.detail.value || '' };
-    this.setData({ profile: Object.assign({}, this.data.profile, { nickName: this._profileDraft.nickname }) });
+    this.setData({ profile: Object.assign({}, this.data.profile, { nickName: this._profileDraft.nickname }), profileInitial: this._profileDraft.nickname.trim().slice(0, 1) || '田' });
   },
   onChooseAvatar(e) {
     if (this._profileSaving || this._profileClosed || !this._profileTarget) return;
@@ -180,6 +192,7 @@ Page({
   },
 
   onNickBlur(e) {
+    this.setData({ profileFocus: false });
     const nickName = (e.detail.value || '').trim();
     if (this._profileSaving || this._profileClosed || !this._profileTarget) return;
     if (nickName === sync.profile().nickName) return;
@@ -196,7 +209,7 @@ Page({
       return;
     }
     this._profileDraft = Object.assign({}, patch);
-    if (patch.nickname !== undefined) this.setData({ profile: Object.assign({}, this.data.profile, { nickName: patch.nickname }) });
+    if (patch.nickname !== undefined) this.setData({ profile: Object.assign({}, this.data.profile, { nickName: patch.nickname }), profileInitial: patch.nickname.trim().slice(0, 1) || '田' });
     if (patch.avatarUrl) this.setData({ avatarSrc: patch.avatarUrl, avatarState: '' });
     const saving = this._profileSave = { target };
     this._profileSaving = true;
@@ -247,10 +260,11 @@ Page({
   },
 
   reviewLocalData(e) {
+    if (this.data.canUse === false) return U.toast(this.data.isGuest ? '请先登录，再确认数据归属' : this.data.login.state);
     const owner = wx.getStorageSync('guyuji_openid') || '';
     if (!owner) return U.toast('请先登录，再确认数据归属');
     const sources = store.localSources();
-    if (!sources.length) return this.onShow();
+    if (!sources.length) return U.toast('没有待认领的本机数据');
     const key = e && e.currentTarget && e.currentTarget.dataset.key;
     if (key) return this.openSource(sources.find(source => source.key === key));
     if (sources.length > 1) return pickSource(sources, source => this.openSource(source));

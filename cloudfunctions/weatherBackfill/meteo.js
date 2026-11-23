@@ -4,7 +4,7 @@
 const https = require('https');
 const { upstreamPosition } = require('./weather-position');
 
-const DAILY = 'temperature_2m_mean,precipitation_sum,wind_speed_10m_max';
+const DAILY = 'temperature_2m_mean,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max';
 
 function getJSON(url) {
   return new Promise((resolve, reject) => {
@@ -44,6 +44,9 @@ function toMap(daily) {
     const w = (daily.wind_speed_10m_max || [])[i];
     if (round1(t) === null && round1(p) === null && round1(w) === null) return;
     map[d] = { t: round1(t), p: round1(p) };
+    const tmax = (daily.temperature_2m_max || [])[i], tmin = (daily.temperature_2m_min || [])[i];
+    if (tmax !== null && tmax !== undefined) map[d].tmax = round1(tmax);
+    if (tmin !== null && tmin !== undefined) map[d].tmin = round1(tmin);
     if (w !== null && w !== undefined) map[d].wind = round1(w);
   });
   return map;

@@ -22,7 +22,7 @@ function getJSON(url, timeout = 8000) {
 }
 const r1 = n => (n === null || n === undefined || n === '' || !Number.isFinite(Number(n)) ? null : Math.round(Number(n) * 10) / 10);
 const publicRequests = new Map();
-const currentFields = 'temperature_2m,weather_code,is_day,wind_speed_10m';
+const currentFields = 'temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m';
 const hourlyFields = 'temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation_probability,precipitation,weather_code';
 async function currentPlace(position) {
   const key = process.env.TENCENT_LBS_WEB_SERVICE_KEY;
@@ -71,7 +71,7 @@ exports.main = async (event = {}) => {
   try { ({ lat, lng } = upstreamPosition(position.lat, position.lng, position.coordinateSystem)); }
   catch (error) { return { ok: false, reason: error.code || 'badargs', parameterIssue: error.code === 'invalid_position' ? 'invalid_position' : 'invalid_coordinate_system', days: [] }; }
   const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lng +
-    '&daily=temperature_2m_mean,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max' +
+    '&daily=temperature_2m_mean,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,weather_code,precipitation_probability' +
     '&timezone=Asia%2FShanghai&wind_speed_unit=ms&forecast_days=16' +
     (includeCurrent ? '&current=' + currentFields : '') + (includeHourly ? '&hourly=' + hourlyFields + '&forecast_hours=24' : '');
   const placeTask = publicLocation && includeCurrent && event.resolvePlace === true ? currentPlace(position) : null;
@@ -81,14 +81,15 @@ exports.main = async (event = {}) => {
     const d = r.daily || {};
     const days = (d.time || []).map((date, i) => ({
       date, t: r1((d.temperature_2m_mean || [])[i]), tmax: r1((d.temperature_2m_max || [])[i]), tmin: r1((d.temperature_2m_min || [])[i]),
-      p: r1((d.precipitation_sum || [])[i]), wind: r1((d.wind_speed_10m_max || [])[i])
+      p: r1((d.precipitation_sum || [])[i]), wind: r1((d.wind_speed_10m_max || [])[i]),
+      weatherCode: r1((d.weather_code || [])[i]), precipProbabilityPct: r1((d.precipitation_probability || [])[i])
     }));
     const result = { ok: days.length > 0, days };
     const toKmh = value => r1(value) === null ? null : r1(Number(value) * 3.6);
     if (includeCurrent || includeHourly) Object.assign(result, { timezone: r.timezone || 'Asia/Shanghai', source: 'Open-Meteo', fetchedAt: Date.now() });
     if (includeCurrent) {
       const current = r.current;
-      result.current = current && typeof current.time === 'string' ? { time: current.time, temperatureC: r1(current.temperature_2m), weatherCode: r1(current.weather_code), isDay: current.is_day === 0 ? false : current.is_day === 1 ? true : null, windKmh: toKmh(current.wind_speed_10m) } : null;
+      result.current = current && typeof current.time === 'string' ? { time: current.time, temperatureC: r1(current.temperature_2m), apparentTemperatureC: r1(current.apparent_temperature), weatherCode: r1(current.weather_code), isDay: current.is_day === 0 ? false : current.is_day === 1 ? true : null, windKmh: toKmh(current.wind_speed_10m) } : null;
     }
     if (placeTask) result.place = await placeTask;
     if (includeHourly) {

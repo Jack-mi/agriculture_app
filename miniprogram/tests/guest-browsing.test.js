@@ -227,12 +227,13 @@ test('guest opens the guide from home and returns without a login redirect', () 
   assert.equal(harness.state.cloudCalls.length, 0);
 });
 
-test('guest can expand sample evidence and start plot creation through the insight primary action', async () => {
+test('guest can expand real setup guidance and start plot creation through the insight primary action', async () => {
   const harness = setup();
   const home = harness.page('index');
   home.toggleHomeInsight();
   assert.equal(home.data.homeInsightEvidenceOpen, true);
-  assert.equal(home.data.homeInsight.sample, true);
+  assert.equal(home.data.homeInsight.sample, false);
+  assert.match(home.data.homeInsight.evidence[0].text, /先添加地块和作物/);
   assert.equal(harness.state.routes.length, 0);
   home.homeInsightPrimary();
   const mine = harness.page('mine');
