@@ -80,6 +80,7 @@ test('账本页面顺序、头图和真实动作与设计契约一致', () => {
   assert.match(source, /const syncStatus = sync\.status\(\)/);
   assert.match(source, /sync\.flush\(\)/);
   assert.match(wxss, /\.overview-actions \{[^}]*grid-template-columns: 1fr 1fr 1\.55fr/);
+  assert.match(wxss, /\.overview-action \{[^}]*box-sizing: border-box/);
   assert.match(wxss, /\.status-summary \{[^}]*box-sizing: border-box/);
   assert.match(wxml, /<view class="status-summary" bindtap="toggleStatus" role="button"/);
   assert.match(wxss, /\.srch \{[^}]*font-size: 28rpx/);

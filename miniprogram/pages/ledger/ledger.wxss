@@ -56,7 +56,7 @@ button:active:not([disabled]) { transform: scale(.97); }
 .settlement-value { margin-top: 4rpx; color: var(--ink); font-size: 28rpx; font-weight: 600; white-space: nowrap; }
 .settlement-value.emphasis { color: #8A6420; }
 .overview-actions { display: grid; grid-template-columns: 1fr 1fr 1.55fr; gap: 16rpx; margin-top: 24rpx; }
-.overview-action { display: flex; align-items: center; justify-content: center; gap: 8rpx; width: 100%; min-width: 0; height: 80rpx; padding: 0 16rpx; overflow: hidden; border: 2rpx solid var(--line); border-radius: 24rpx; background: var(--card); color: var(--ink); font-size: 26rpx; font-weight: 500; line-height: 1; white-space: nowrap; }
+.overview-action { display: flex; align-items: center; justify-content: center; gap: 8rpx; width: 100%; min-width: 0; height: 80rpx; box-sizing: border-box; padding: 0 16rpx; overflow: hidden; border: 2rpx solid var(--line); border-radius: 24rpx; background: var(--card); color: var(--ink); font-size: 26rpx; font-weight: 500; line-height: 1; white-space: nowrap; }
 .overview-action image { width: 32rpx; height: 32rpx; flex-shrink: 0; }
 .overview-action.ai-action { gap: 12rpx; border-color: var(--green-l); background: var(--green-l); color: var(--green); font-weight: 600; }
 
