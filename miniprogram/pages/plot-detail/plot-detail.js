@@ -11,11 +11,11 @@ const growth = require('../../utils/growth.js');
 const advisor = require('../../utils/advisor.js');
 
 const links = [
-  { key: 'farm', title: '最近农事', icon: '/assets/icons/note_green.svg' },
-  { key: 'weather', title: '地块天气', icon: '/assets/icons/rain_green.svg' },
-  { key: 'advisor', title: 'AI 参谋', icon: '/assets/icons/advisor-ai-fab.png' },
-  { key: 'history', title: '往期记录', icon: '/assets/icons/clock_green.svg' },
-  { key: 'ledger', title: '本季账本', icon: '/assets/icons/book_green.svg' }
+  { key: 'farm', title: '最近农事', icon: '/assets/icons/clipboard_list_green.svg' },
+  { key: 'weather', title: '地块天气', icon: '/assets/icons/cloud_sun_green.svg' },
+  { key: 'advisor', title: 'AI 参谋', icon: '/assets/icons/sparkles_wheat.svg' },
+  { key: 'history', title: '往期记录', icon: '/assets/icons/history_green.svg' },
+  { key: 'ledger', title: '本季账本', icon: '/assets/icons/receipt_text_green.svg' }
 ];
 const deepLinks = { detail: 'overview', overview: 'overview', activity: 'farm', farm: 'farm', weather: 'weather', history: 'history', ledger: 'ledger' };
 const coordinate = (value, limit) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value)) && Math.abs(Number(value)) <= limit;

@@ -22,6 +22,9 @@ test('plot detail keeps the 352px map and enables the existing boundary route', 
 
 test('plot detail exposes all five entries and all in-page panels', () => {
   for (const title of ['最近农事', '地块天气', 'AI 参谋', '往期记录', '本季账本']) assert.ok(js.includes(title));
+  for (const icon of ['clipboard_list_green.svg', 'cloud_sun_green.svg', 'sparkles_wheat.svg', 'history_green.svg', 'receipt_text_green.svg']) assert.ok(js.includes(icon));
+  assert.doesNotMatch(js, /advisor-ai-fab\.png|rain_green\.svg|clock_green\.svg|book_green\.svg|note_green\.svg/);
+  assert.match(wxss, /\.entry-icon image, \.entry-icon\.advisor image \{ width: 40rpx; height: 40rpx/);
   for (const segment of ['overview', 'farm', 'weather', 'history', 'ledger']) assert.match(wxml, new RegExp(`segment === '${segment}'`));
   assert.match(wxml, /class="season-card"/);
   assert.match(wxml, /class="panel-card ledger-summary"/);
