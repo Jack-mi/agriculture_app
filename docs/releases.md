@@ -6,6 +6,16 @@
 
 当前包内版本的唯一入口是 `miniprogram/utils/build-version.js`，每次从实际文件读取，不使用本文的历史编号。日志使用该值；后续上传统一走本项目 `scripts/wxrun.sh`，上传前检查工程路径和版本一致，拒绝再次用0.9.5旧编号上传当前源码。
 
+## 2026-11-24 新版 UI 与功能介绍 0.16.0（已上传，提审预检查阻断）
+
+- 全部源码及开发 MAS CLI、适配和文档已 commit + push 到 `origin/main`，上传候选提交 `d79939d`。已删除 6 个 idle continuation 文件、131 个无引用临时截图及取消的 logo 候选，约释放 15.3 MB；凭据、原始数据、发布回执和必要回滚包未删除或入库。`.runtime/` 已排除 Git。
+- 包内版本 `0.16.0`；完整本地测试 1266/1266，MAS CLI 契约及 SDK 伪 CLI 17/17，31 页面静态与真实 WXML/WXSS 编译、KB 同步、四 Tab 截图通过。四 Tab 前后业务及旧待执行 journal 指纹一致。本轮未跑全产品 59 项真实 AI/写入矩阵或真机；不冒充完整 G0-G3 验收。按用户当前版本上传授权使用 scoped `AGRICULTURE_UPLOAD_GATE=0`，保留真实验收范围和失败记录。
+- 既有定位命令已在云端提交无变化，但老记录缺少坐标系、与本地语义不同；仍保留 1 条 `RESULT_UNKNOWN` 待核对，不认领、清空、选冲突版本或覆盖地块。同步修复经 MAS 独立复核：合法无变化可查询原命令并回读确认，真实差异及并发新冲突不被旧证明清除。
+- `login`、`userRecords`、`advisorAgent`、`advisorChat`、`accountCleanup`、`weatherBackfill`、`weatherForecast`、`weatherDaily` 均在生产环境 `cloud1-d5gzevmwkdff99eb5` 读回 Active，当前本地文件分别 4/12/28/5/4/6/4/7 一致；实际 timeout 分别 20/30/120/30/60/20/10/120 秒。未改 ACL 或重新创建定时任务。教程 55 用户重置已完成；后续模拟器正常看完导致 1 账号重新标记，不重复清零该用户。
+- 唯一上传任务 `confirmation_upload_182c774a-69ee-4713-8a6f-27641c00ba31`：success / execution_success，内部 success=true，完整包 1,957,056 字节。后台开发版本读回 `0.16.0 · 体验版`，提交时间 2026-11-24 00:46:03（北京时间）。上传输入 SHA256 `f7e7258e3c4ef20d18eb354a5e680dcff2ea08fc222d4fcade8832dc3397684a`。
+- 按常规审核进入提审一次，2026-11-24 00:46 后的平台 `/wxamp/cgi/category/selfCheck` 返回 HTTP 200、`ret:0`、`success:false`、`isGrayUser:false`，未给具体失败原因。按发布协议停止，没有确认下一步、重提或直接访问表单绕过。账号认证/备案有效，记账/日历/备忘录/天气/AI问答类目已设置，`chooseLocation/getLocation` 已开通；没有接受放弃定位能力的选项，没有消耗加急额度。
+- 审核区仍为空，线上仍 `0.15.8`（发布时间 2026-11-21 15:25:40）。**0.16.0 尚未提审成功、尚未正式上线。** 需先解决公众平台预检查失败；上传成功不是审核成功。
+
 ## 2026-11-20 使用说明箭头修正 0.15.7（开发体验版已核验）
 
 - 候选提交 `f1e5d03`，仅修正说明页四张图片的箭头头方向，使其沿箭头线指向目标；教程功能不变。版本门与 `git diff --check` 通过，未重复跑业务测试。
