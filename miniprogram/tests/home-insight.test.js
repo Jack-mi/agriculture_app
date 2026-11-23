@@ -89,4 +89,7 @@ test('homepage markup preserves the field hero and orders briefing, four entries
   assert.match(styles, /\.farm-weather \{[^}]*height: 336rpx/);
   assert.match(styles, /\.home-context-scroll \{[^}]*overflow: hidden/);
   assert.match(styles, /\.home-advisor-panel \{[^}]*overflow: hidden/);
+  assert.match(styles, /\.home-capability \.cap-icon \{[^}]*align-items: center;[^}]*justify-content: center;[^}]*line-height: 0/);
+  assert.match(styles, /\.home-capability \.cap-icon image \{[^}]*display: block;[^}]*margin: auto/);
+  assert.equal((markup.match(/class="cap-icon"><image [^>]*mode="aspectFit"/g) || []).length, 4);
 });
