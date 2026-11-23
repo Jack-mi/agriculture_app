@@ -171,7 +171,8 @@ Page({
     const name = e.currentTarget.dataset.n;
     const item = store.stock.find(name);
     if (!item) return;
-    this.setData({ itemDetail: { id: item.id, name: item.name, unit: item.unit, onHand: String(item.onHand), warnAt: item.warnAt === undefined ? '' : String(item.warnAt), openingOn: item.openingOn || '', openingQtyDecimal: item.openingQtyDecimal, price: item.lastPrice, quality: item.valuationQuality || '历史余量参考' } });
+    const quality = item.valuationQuality === 'complete' ? '成本与顺序已明确' : item.valuationQuality === 'partial' ? '成本或顺序待核对' : '历史余量参考';
+    this.setData({ itemDetail: { id: item.id, name: item.name, unit: item.unit, onHand: String(item.onHand), warnAt: item.warnAt === undefined ? '' : String(item.warnAt), openingOn: item.openingOn || '', openingQtyDecimal: item.openingQtyDecimal, price: item.lastPrice, quality } });
   },
   closeItem() { this.setData({ itemDetail: null }); },
   onItemThreshold(e) { this.setData({ 'itemDetail.warnAt': e.detail.value }); },
