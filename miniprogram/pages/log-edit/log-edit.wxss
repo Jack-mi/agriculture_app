@@ -1,6 +1,8 @@
 @import "../../utils/home-alignment.wxss";
 
 .log-edit-page { padding-bottom: 220rpx; }
+page .log-edit-page > .card:not(.legacy-card) { margin: 0 8rpx 40rpx; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+page .log-edit-page .label { color: var(--ink); }
 .page-intro { margin: 0 8rpx 32rpx; }
 .page-intro-title { color: var(--ink); font-size: 44rpx; font-weight: 600; line-height: 1.35; }
 .page-intro-copy { margin-top: 12rpx; color: var(--sub); font-size: 28rpx; line-height: 1.6; }
@@ -81,7 +83,7 @@
 .sec { background: var(--card); }
 .from { display: inline-block; margin-left: 10rpx; padding: 3rpx 12rpx; border-radius: 10rpx; background: var(--green-l); color: var(--green-d); font-size: 21rpx; font-weight: 500; vertical-align: 3rpx; }
 .from:empty { display: none; }
-.mat-row { margin-bottom: 20rpx; padding: 24rpx; border: 2rpx solid var(--line); border-radius: 24rpx; background: #F8F6EE; }
+.mat-row { margin-bottom: 20rpx; padding: 24rpx; border: 2rpx solid var(--line); border-radius: 24rpx; background: var(--card); }
 .mat-head, .mat-quantity { display: flex; align-items: center; }
 .mat-head { margin-bottom: 16rpx; }
 .mat-type { flex: 0 0 164rpx; width: 164rpx; }
@@ -117,6 +119,8 @@
 .edit-actions .btn { width: 100%; margin-bottom: 16rpx; }
 
 .log-edit-bar { gap: 20rpx; }
+page .log-edit-bar { background: var(--paper); }
+page .log-edit-bar .cancel-log { border-color: var(--line); background: var(--card); color: var(--ink); }
 .log-edit-bar .btn { min-width: 0; letter-spacing: 0; }
 .log-edit-bar .btn + .btn { margin-left: 0; }
 .log-edit-bar .cancel-log { flex: 0 0 188rpx; padding: 0 20rpx; }
