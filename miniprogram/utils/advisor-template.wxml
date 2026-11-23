@@ -65,9 +65,9 @@
           <view wx:if="{{item.evidenceRefs && item.evidenceOpen}}" class="steps">
           <view wx:for="{{item.evidenceRefs}}" wx:for-item="reference" wx:key="id" class="step"><text class="sdot sub"></text><text>{{reference.label}}</text></view>
           </view>
-          <view wx:if="{{item.reqId && item.status === 'succeeded' && item.interaction && item.interaction.kind !== 'clarify'}}" class="record-state">
-            <text wx:if="{{item.feedback}}">已记录：{{item.feedback === 'helpful' ? '有用' : '不准'}}</text>
-            <block wx:else><text class="record-retry" bindtap="feedback" data-req="{{item.reqId}}" data-value="helpful">有用</text><text>　</text><text class="record-retry" bindtap="feedback" data-req="{{item.reqId}}" data-value="unhelpful">不准</text></block>
+          <view wx:if="{{item.reqId && item.status === 'succeeded' && item.interaction && item.interaction.kind !== 'clarify'}}" class="answer-feedback">
+            <view class="feedback-button {{item.feedback === 'helpful' ? 'selected' : ''}}" role="button" aria-label="{{item.feedback === 'helpful' ? '有用，已选择' : '有用'}}" aria-pressed="{{item.feedback === 'helpful'}}" aria-disabled="{{!!item.feedback}}" bindtap="feedback" data-req="{{item.reqId}}" data-value="helpful"><image src="/assets/icons/thumb_up_green.svg" class="feedback-icon" mode="aspectFit" /></view>
+            <view class="feedback-button {{item.feedback === 'unhelpful' ? 'selected' : ''}}" role="button" aria-label="{{item.feedback === 'unhelpful' ? '不准，已选择' : '不准'}}" aria-pressed="{{item.feedback === 'unhelpful'}}" aria-disabled="{{!!item.feedback}}" bindtap="feedback" data-req="{{item.reqId}}" data-value="unhelpful"><image src="/assets/icons/thumb_down_green.svg" class="feedback-icon" mode="aspectFit" /></view>
           </view>
           <view wx:for="{{item.references}}" wx:for-item="reference" wx:key="id" class="record-retry" bindtap="openReference" data-id="{{reference.id}}">查看原账 {{reference.id}}</view>
           <view wx:if="{{item.status === 'running'}}" class="record-retry" bindtap="queryResult" data-req="{{item.reqId}}">查询结果</view>
@@ -90,17 +90,13 @@
           </view>
           <view wx:for="{{item.cards}}" wx:for-item="c" wx:key="id" class="act {{c.state}}">
             <view class="row" style="margin-bottom:6rpx"><text class="lv {{c.tagCls}}">{{c.tag}}</text><text class="act-t">{{c.title}}</text></view>
-            <view wx:if="{{c.state === 'open'}}" class="muted" style="font-size:23rpx">草稿 v{{c.draftVersion}} · 还未记入账本或农事，请核对下面内容</view>
+            <view wx:if="{{c.state === 'open'}}" class="muted" style="font-size:23rpx">待确认，确认后才保存</view>
             <view wx:for="{{c.rows}}" wx:for-item="r" wx:key="*this" class="act-r">
               <block wx:if="{{r.old !== undefined}}"><text class="old">{{r.old}}</text> → <text class="b">{{r.now}}</text></block>
               <text wx:else>{{r.text}}</text>
             </view>
-            <view class="record-retry" bindtap="originalRecord" data-id="{{c.id}}">查看原记录</view>
             <view wx:if="{{c.warn}}" class="warn">{{c.warn}}</view>
             <view wx:if="{{c.state === 'open'}}" class="row act-b">
-              <view class="btn ghost small-b draft-check-btn" bindtap="checkCard" data-id="{{c.id}}">核对</view>
-              <view wx:if="{{c.taskPreview}}" class="btn ghost small-b" bindtap="closeTaskPreview" data-id="{{c.id}}">取消</view>
-              <view wx:else class="btn ghost small-b draft-reject-btn" bindtap="reject" data-id="{{c.id}}">不采用</view>
               <view wx:if="{{c.editable}}" class="btn ghost small-b draft-edit-btn" bindtap="edit" data-id="{{c.id}}">修改</view>
               <view class="btn small-b pri draft-confirm-btn" bindtap="confirm" data-id="{{c.id}}">{{c.ok || '确认'}}</view>
             </view>
@@ -110,6 +106,15 @@
             <view wx:elif="{{c.state === 'uncertain'}}" class="record-retry" bindtap="reconcileCard" data-id="{{c.id}}">结果尚未确认 · 点这里查询</view>
             <view wx:elif="{{c.taskPreview && c.state === 'closed'}}" class="record-retry" bindtap="reopenTaskPreview" data-id="{{c.id}}">草稿未执行 · 重新核对</view>
             <view wx:else class="muted" style="font-size:24rpx;margin-top:8rpx">已作废</view>
+            <view wx:if="{{c.state === 'open' || c.hasOriginal || c.state === 'done'}}" class="draft-more" role="button" aria-label="{{c.moreOpen ? '收起更多操作' : c.taskPreview ? '更多操作，含取消' : '更多操作'}}" aria-expanded="{{c.moreOpen}}" bindtap="toggleCardMore" data-id="{{c.id}}">{{c.moreOpen ? '收起' : '更多'}}{{c.taskPreview && !c.moreOpen ? ' · 取消' : ''}}</view>
+            <view wx:if="{{c.moreOpen}}" class="draft-secondary">
+              <view wx:if="{{c.state === 'open'}}" class="row act-b">
+                <view class="btn ghost small-b draft-check-btn" bindtap="checkCard" data-id="{{c.id}}">核对</view>
+                <view wx:if="{{c.taskPreview}}" class="btn ghost small-b" bindtap="closeTaskPreview" data-id="{{c.id}}">取消</view>
+                <view wx:else class="btn ghost small-b draft-reject-btn" bindtap="reject" data-id="{{c.id}}">不采用</view>
+              </view>
+              <view wx:if="{{c.hasOriginal}}" class="record-retry" bindtap="originalRecord" data-id="{{c.id}}">查看原记录</view>
+            </view>
           </view>
           </block>
         </view>

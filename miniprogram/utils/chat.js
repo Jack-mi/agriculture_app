@@ -1095,11 +1095,53 @@ function chipsFor(ctx) {
     const plot = store.plots.all()[0];
     return ['这几块地怎么管', '记今天的活', plot ? plot.name + '这季花了多少' : '本月地块支出'];
   }
+  ctx = ctx || {};
+  const visible = record => record && !record.deletedAt && !record.hidden;
+  const missing = ['如何确认当前所选地块和种植季', '当前范围缺少哪些地块资料', '如何补齐当前范围的第一条农事'];
+  if (ctx.ledgerRange || ctx.rangeSnapshot || ctx.scopeType === 'ledger') {
+    const ledger = require('./ledger-range.js');
+    const range = ledger.normalize(ctx.ledgerRange || ctx.rangeSnapshot?.range || { filter: { plotId: ctx.plotId || '', seasonId: ctx.seasonId || ctx.currentSeasonId || '' } });
+    const filter = range.filter;
+    const season = filter.seasonId && store.seasons.get(filter.seasonId);
+    const plot = (filter.plotId || season?.plotId) && store.plots.get(filter.plotId || season.plotId);
+    if (filter.seasonId && !visible(season) || (filter.plotId || season?.plotId) && !visible(plot) || season && filter.plotId && season.plotId !== filter.plotId) return missing;
+    if (Array.isArray(filter.seasonIds) && filter.seasonIds.some(id => {
+      const selected = store.seasons.get(id);
+      return !visible(selected) || !visible(store.plots.get(selected.plotId));
+    })) return missing;
+    const label = ledger.title(range);
+    const rows = ledger.rows(range).filter(visible);
+    return [label + '的投入主要花在哪些类型',
+      label + (rows.some(store.isDebtOpen) ? '有哪些未结款记录需要先处理' : '哪些记录的结款情况需要核对'),
+      label + (rows.length ? '有哪些日期或归属值得核对' : '第一笔账需要补齐哪些信息')];
+  }
+  const plots = store.plots.all().filter(visible);
+  const growing = store.seasons.growing().filter(season => visible(season) && plots.some(plot => plot.id === season.plotId));
+  const openTasks = store.tasks.open().filter(task => visible(task) && task.title && growing.some(season => season.id === task.seasonId && (!task.plotId || task.plotId === season.plotId)));
+  if (ctx.scopeType === 'allPlots' || !ctx.plotId && !ctx.seasonId && !ctx.taskId) {
+    if (!plots.length) return ['第一块地需要补齐哪些位置资料', '记录作物和播种日需要哪些信息', '第一条农事需要记哪些内容'];
+    const task = openTasks[0];
+    const taskPlot = task && plots.find(plot => plot.id === growing.find(season => season.id === task.seasonId).plotId);
+    return [growing.length ? '比较在种地块的作物，下一步各应重点检查什么' : '各地块的作物和播种日还需要补齐什么',
+      task ? '比较各地块待办，' + taskPlot.name + '的「' + task.title + '」是否该优先做' : '各地块最近的农事记录还需要补齐什么',
+      '汇总全部地块本月投入，主要花在哪些类型'];
+  }
   const rc = resolveCtx(ctx);
-  if (rc.task) return ['已经干过了', '往后推几天', '这块地不用'];
-  if (rc.season) return ['接下来该干啥', '这季花了多少', '上回打药哪天'];
-  if (ctx?.sourcePage === 'plot-detail') return ['这块地有哪些往季', '看看这块地的天气', '这块地之前记了什么农事'];
-  return ['提醒我…', '今天干了啥活', '你记住了啥'];
+  if (ctx.taskId && (!visible(rc.task) || !visible(rc.season) || rc.task.plotId && rc.task.plotId !== rc.season.plotId) || ctx.seasonId && (!visible(rc.season) || rc.season.id !== ctx.seasonId) || ctx.plotId && (!visible(store.plots.get(ctx.plotId)) || rc.plot?.id !== ctx.plotId)) return missing;
+  const plot = rc.plot;
+  if (!visible(plot)) return missing;
+  const season = rc.season || store.seasons.current(plot.id) || store.seasons.byPlot(plot.id).find(visible);
+  if (season && (!visible(season) || season.plotId !== plot.id)) return missing;
+  const name = plot.name;
+  if (!season) return [name + '需要补齐什么作物和播种日', name + '的位置怎么补齐才能看天气', name + '第一条农事应该记哪些内容'];
+  const crop = C.CROPS.some(record => record.key === season.crop) ? C.cropOf(season.crop).name : '作物（待补齐）';
+  const scope = name + (season.status === 'done' ? '往季' : '本季') + crop;
+  if (rc.task) return [name + '的「' + rc.task.title + '」执行前要准备什么', name + '的「' + rc.task.title + '」需要核对什么天气窗口', name + '的「' + rc.task.title + '」完成后应记录什么'];
+  const log = store.logs.bySeason(season.id).find(record => visible(record) && record.date && record.date <= U.today() && (record.ops || []).length);
+  const task = openTasks.find(record => record.seasonId === season.id);
+  return [season.sowDate ? scope + '（' + season.sowDate + '播种）' + (season.status === 'done' ? '复盘时应重点检查什么' : '下一步应重点检查什么') : scope + '的播种日需要怎样补齐',
+    log ? scope + '在' + log.date + '记录的「' + log.ops.join('、') + '」后应核对哪些观察记录' : scope + '最近的农事日期和内容需要补齐什么',
+    task ? name + '的待办「' + task.title + '」执行前要准备什么' : scope + '投入主要花在哪些类型'];
 }
 
 module.exports = { confirmationError, dedicatedRoute, ask, askImage, retryRequest, resumeRequest, execute, executeConfirmed, executeReviewed, cancelConfirmed, responseResult, businessSnapshot, prepareCard, cardOperations, fillCard, chipsFor, resolveCtx, fromLLM, ACTIONS, AI_MODELS, AI_MODEL_KEY, modelChoice };

@@ -7,6 +7,35 @@ const wxml = page('wxml');
 const wxss = page('wxss');
 const js = page('js');
 
+test('native map zoom text centers without flex and undo keeps its original event and guard', () => {
+  const zoom = wxss.match(/\.map-zoom > cover-view \{([^}]+)\}/)[1];
+  for (const declaration of ['height: 68rpx;', 'line-height: 68rpx;', 'text-align: center;']) assert.ok(zoom.includes(declaration), declaration);
+  assert.doesNotMatch(zoom, /display: flex/);
+  const explicitZoom = wxss.match(/\.boundary-page \.map-zoom \.map-zoom-button \{([^}]+)\}/)[1];
+  for (const declaration of ['width: 72rpx;', 'height: 68rpx;', 'line-height: 68rpx;', 'text-align: center;', 'padding: 0;', 'box-sizing: border-box;']) assert.ok(explicitZoom.includes(declaration), declaration);
+  assert.doesNotMatch(explicitZoom, /display: flex/);
+  assert.match(wxml, /<cover-view class="map-zoom-button" bindtap="zoomIn" aria-label="放大">＋<\/cover-view>/);
+  assert.match(wxml, /<cover-view class="map-zoom-button" bindtap="zoomOut" aria-label="缩小">−<\/cover-view>/);
+  assert.match(wxml, /id="boundary-undo" class="action-button" bindtap="undo" disabled="{{!canEdit \|\| !count \|\| busy \|\| walking \|\| samples}}"><image class="action-icon-image" src="\/assets\/icons\/undo_sub.svg" mode="aspectFit" \/>撤销/);
+  const icon = fs.readFileSync(require.resolve('../assets/icons/undo_sub.svg'), 'utf8');
+  assert.match(icon, /viewBox="0 0 24 24"/);
+  assert.match(icon, /fill="none"/);
+  assert.match(icon, /m8 4-5 5 5 5M3 9h11/);
+});
+
+test('native action buttons outrank intrinsic width and disabled surfaces remain opaque', () => {
+  const equalRule = wxss.match(/\.boundary-page \.mode-tabs > \.mode-tab,[^{}]+\{([^}]+)\}/);
+  assert.ok(equalRule);
+  for (const selector of ['.boundary-page .action-grid > button', '.boundary-page .walk-actions > button', '.boundary-page .import-empty > button', '.boundary-page .boundary-content button.primary-button', '.boundary-page .boundary-content button.secondary-button', '.boundary-page .boundary-content button.soft-button']) assert.ok(equalRule[0].includes(selector), selector);
+  for (const declaration of ['width: 100%;', 'min-width: 0;', 'max-width: 100%;', 'box-sizing: border-box;', 'margin: 0;']) assert.ok(equalRule[1].includes(declaration), declaration);
+  assert.match(wxss, /\.boundary-page \.file-card > button \{ width: auto; min-width: 0; max-width: 100%; box-sizing: border-box; margin: 0;/);
+  assert.match(wxss, /\.boundary-page \.bottom-actions > button, \.boundary-sheet \.sheet-actions > button \{ width: 0; min-width: 0; max-width: 100%; box-sizing: border-box; margin: 0;/);
+  assert.match(wxss, /\.boundary-page \.bottom-actions > \.discard-button, \.boundary-sheet \.sheet-actions > \.discard-button \{ width: 224rpx;/);
+  assert.match(wxss, /\.confirm-button \{ flex: 1;/);
+  assert.match(wxss, /\.boundary-page button\[disabled\], \.boundary-mask button\[disabled\] \{ opacity: 1; border-color: #E4DFD1; background: #E8E4D6; color: #676A5C;/);
+  assert.doesNotMatch(wxss, /button\[disabled\][^}]+opacity: \.|\.confirm-button\[disabled\]/);
+});
+
 test('boundary page keeps the approved header, three modes, map, panels and fixed actions', () => {
   assert.match(wxml, /圈出\{\{plotName\}\}/);
   assert.match(wxml, /status-chip/);

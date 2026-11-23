@@ -1,20 +1,19 @@
 .kp {
-  background: #E9E3D3; padding: 12rpx 12rpx calc(12rpx + env(safe-area-inset-bottom));
-  display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 100rpx; gap: 12rpx;
+  background: #F4F1E8; padding: 12rpx 12rpx calc(12rpx + env(safe-area-inset-bottom));
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 100rpx; gap: 10rpx;
 }
 .k {
-  background: #fff; border-radius: 16rpx; display: flex; align-items: center; justify-content: center;
-  font-size: 48rpx; font-weight: 600; color: #1E241C; box-shadow: 0 2rpx 0 rgba(0,0,0,.12);
+  box-sizing: border-box; min-width: 0; background: #FCFBF5; border-radius: 16rpx; display: flex; align-items: center; justify-content: center;
+  font-size: 48rpx; font-weight: 600; color: #23291F; box-shadow: 0 1rpx 0 #E4DFCF;
   font-family: "DIN Alternate", "Helvetica Neue", Arial, sans-serif;
 }
-.k.fn { background: #D8D0BC; font-size: 44rpx; }
+.k.fn { background: #E4EBDC; font-size: 44rpx; }
 .k.sm { font-size: 30rpx; font-family: inherit; font-weight: 700; }
-.k.ok { background: #C98B1E; color: #fff; font-size: 38rpx; font-weight: 700; letter-spacing: 4rpx; font-family: inherit; }
+.k.ok { background: #2E5B34; color: #fff; font-size: 38rpx; font-weight: 700; letter-spacing: 0; font-family: inherit; }
 /* 长文案（如「保存并下一天」）换两行，别撑出格子 */
-.k.ok.long { font-size: 26rpx; letter-spacing: 0; line-height: 1.2; padding: 0 6rpx; text-align: center; white-space: nowrap; }
-.k.dis { opacity: .45; }
+.k.ok.long { font-size: 28rpx; letter-spacing: 0; line-height: 1.3; padding: 0 6rpx; text-align: center; white-space: normal; }
 /* 按压反馈：只改透明度。不用 filter/transform——iOS 上 filter 会让整个键盘重绘，看起来在抖 */
 .k-on { opacity: .62; }
 
 .k.ok.in { background: var(--green); border-color: var(--green); }
-.kp{background:#E9E3D3;gap:10rpx}.k{border-radius:16rpx;min-height:100rpx;box-shadow:0 1rpx 0 #CBC3B1}.k.ok{background:#775014;letter-spacing:0}.k.ok.long{white-space:normal;line-height:1.3;font-size:28rpx}
+.k.dis, .k.ok.dis { background: #E4DFCF; color: #6C7062; }

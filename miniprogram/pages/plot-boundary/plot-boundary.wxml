@@ -43,7 +43,7 @@
       <cover-view class="map-chip">{{mode === 'walk' ? (walking ? '采点中' : samples ? '已暂停' : sourceKey === 'phone_walk' && area ? '边界已生成' : '轨迹会显示在这里') : selected >= 0 ? '已选角点 ' + (selected + 1) : count + ' 个角点'}}</cover-view>
       <cover-view wx:if="{{mode === 'draw' && canEdit && !walking && !samples}}" class="map-crosshair">＋</cover-view>
       <cover-view class="map-locate" bindtap="locateMap" aria-label="在地图上找田">◎</cover-view>
-      <cover-view class="map-zoom"><cover-view bindtap="zoomIn" aria-label="放大">＋</cover-view><cover-view bindtap="zoomOut" aria-label="缩小">−</cover-view></cover-view>
+      <cover-view class="map-zoom"><cover-view class="map-zoom-button" bindtap="zoomIn" aria-label="放大">＋</cover-view><cover-view class="map-zoom-button" bindtap="zoomOut" aria-label="缩小">−</cover-view></cover-view>
       <cover-view class="map-crs">卫星图 · GCJ-02</cover-view>
     </map>
   </view>
@@ -75,7 +75,7 @@
       <view wx:else class="action-grid">
         <button class="action-button primary" bindtap="useCenter" disabled="{{!canEdit || centering || busy || walking || samples}}"><text class="action-icon">＋</text>在准星处加点</button>
         <button class="action-button" bindtap="selectLast" disabled="{{!canEdit || !count || busy || walking || samples}}"><text class="action-icon">↗</text>调整最后一点</button>
-        <button id="boundary-undo" class="action-button" bindtap="undo" disabled="{{!canEdit || !count || busy || walking || samples}}"><text class="action-icon">↶</text>撤销</button>
+        <button id="boundary-undo" class="action-button" bindtap="undo" disabled="{{!canEdit || !count || busy || walking || samples}}"><image class="action-icon-image" src="/assets/icons/undo_sub.svg" mode="aspectFit" />撤销</button>
       </view>
     </block>
 

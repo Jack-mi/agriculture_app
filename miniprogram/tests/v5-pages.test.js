@@ -512,6 +512,31 @@ test('saving one catchup date restores the next unsaved date rather than overwri
   editor.onUnload();const restored=page('cost-edit',query);
   assert.equal(restored.data.amountExpr,'20');assert.equal(restored.data.note,'第二天');
 });
+
+test('ordinary and catchup keypad completion retain arithmetic, manual allocation and actual settlement', async () => {
+  for (const batch of [false, true]) {
+    seed(); store.seasons.save({ id: 's1', sowDate: '2026-11-04' });
+    const editor = page('cost-edit', { seasonId: 's1', ...(batch ? { batch: '1' } : {}) });
+    editor.onKey({ detail: { expr: '10+20', value: 30 } });
+    editor.setData({ picked: ['p1', 'p2'], split: 'manual', manual: { p1: '10', p2: '20' }, settlementState: 'partial', paidAmountText: '5', paymentDate: '2026-11-04', party: '供货人' });
+    editor.recalc();
+    const save = editor.save;
+    let completion;
+    editor.save = function(again) { completion = save.call(this, again); return completion; };
+    const date = editor.data.date;
+    editor.onKeyDone();
+    await completion;
+    const saved = store.costs.all()[0];
+    assert.ok(saved, state.messages.join(' / '));
+    assert.equal(saved.totalCents, 3000);
+    assert.equal(saved.date, date);
+    assert.deepEqual(saved.allocationLedger.map(item => item.amountCents), [1000, 2000]);
+    assert.equal(domain.paidCents(saved), 500);
+    assert.equal(saved.settlements[0].occurredOn, '2026-11-04');
+    assert.equal(store.costs.all().length, 1);
+    if (batch) assert.equal(editor.data.date, '2026-11-05');
+  }
+});
 test('catchup storage failure leaves current input intact and externally recorded days do not consume unsaved drafts', () => {
   seed();store.seasons.save({id:'s1',sowDate:'2026-11-01'});
   const query={seasonId:'s1',batch:'1'},editor=page('cost-edit',query);

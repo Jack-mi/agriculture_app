@@ -5,6 +5,54 @@ const path = require('node:path');
 
 const read = relative => fs.readFileSync(path.join(__dirname, '..', relative), 'utf8');
 
+test('home insight evidence uses fixed aligned labels and wrapping content without changing its data', () => {
+  const styles = read('pages/index/index.wxss');
+  const markup = read('pages/index/index.wxml');
+  assert.match(styles, /\.home-insight-evidence-row \{[^}]*align-items: flex-start[^}]*line-height: 1.5/);
+  assert.match(styles, /\.home-insight-evidence-row > text \{ width: 120rpx; flex: 0 0 120rpx;/);
+  assert.match(styles, /\.home-insight-evidence-row > view \{ flex: 1; min-width: 0; overflow-wrap: break-word;/);
+  assert.match(markup, /wx:for="{{homeInsight.evidence}}" wx:key="label" class="home-insight-evidence-row"><text>{{item.label}}<\/text><view>{{item.text}}<\/view>/);
+  assert.match(markup, /bindtap="toggleHomeInsight" role="button" aria-expanded="{{homeInsightEvidenceOpen}}"/);
+});
+
+test('cost entry removes stacked legacy size overrides while retaining keypad and compact category space', () => {
+  const styles = read('pages/cost-edit/cost-edit.wxss');
+  const markup = read('pages/cost-edit/cost-edit.wxml');
+  assert.ok(styles.includes('@import "../../utils/home-alignment.wxss";'));
+  assert.equal((styles.match(/\.amtbox\s*\{/g) || []).length, 1);
+  assert.match(styles, /\.amtbox \{ height: 138rpx; overflow: hidden;/);
+  assert.match(styles, /\.mode \{[^}]*height: 54rpx/);
+  assert.match(styles, /\.pchip \{[^}]*height: 60rpx/);
+  assert.doesNotMatch(styles, /min-height:\s*88rpx|height:\s*190rpx|#FFFDF7|#F5F0E4/);
+  assert.match(styles, /\.paybar \{[^}]*flex-shrink: 0[^}]*overflow: hidden/);
+  assert.match(styles, /\.seg \{[^}]*flex-wrap: nowrap[^}]*white-space: nowrap/);
+  for (const handler of ['pickDir', 'batchPrev', 'batchNext', 'onDate', 'pickMode', 'openAlloc', 'openDebt', 'confirmDebt']) assert.ok(markup.includes('="' + handler + '"'));
+  assert.match(markup, /batch \? '保存并下一天'/);
+  for (const handler of ['onKey', 'onKeyDone', 'onKeyAgain', 'onKeyFn']) assert.ok(markup.includes('="' + handler + '"'));
+  const keypad = read('components/keypad/keypad.wxss');
+  assert.match(keypad, /grid-template-columns: repeat\(4, minmax\(0, 1fr\)\); grid-auto-rows: 100rpx/);
+  for (const color of ['#F4F1E8', '#FCFBF5', '#2E5B34']) assert.ok(keypad.includes(color));
+  assert.match(keypad, /\.k\.ok\.long \{[^}]*white-space: normal/);
+  assert.ok(keypad.indexOf('.k.ok.dis') > keypad.indexOf('.k.ok.in'), 'disabled income keys must not regain the active green background');
+});
+
+test('ledger settings shares current cards and keeps four real routes with matching icons', () => {
+  const styles = read('pages/ledger-settings/ledger-settings.wxss');
+  const markup = read('pages/ledger-settings/ledger-settings.wxml');
+  const source = read('pages/ledger-settings/ledger-settings.js');
+  assert.ok(styles.includes('@import "../../utils/home-alignment.wxss";'));
+  assert.doesNotMatch(styles, /page\s*\{|#FFFDF7|#F5F0E4|\.textarea|\.input/);
+  assert.match(styles, /page \.card\.list \{ padding: 4rpx 28rpx/);
+  assert.match(styles, /\.list \.item \{[^}]*gap: 24rpx[^}]*padding: 24rpx 0/);
+  assert.match(styles, /\.it \{ font-size: 28rpx/);
+  assert.match(styles, /\.it-ic \{ width: 64rpx; height: 64rpx; border-radius: 20rpx/);
+  assert.equal((markup.match(/class="it-ic"/g) || []).length, 4);
+  for (const handler of ['goTemplates', 'goTags', 'goKeypanel', 'goTrash']) {
+    assert.ok(markup.includes('bindtap="' + handler + '"'));
+    assert.ok(source.includes(handler + '()'));
+  }
+});
+
 test('ledger settlement labels and amounts share a centered baseline', () => {
   const styles = read('pages/ledger/ledger.wxss');
   assert.match(styles, /\.settlement-stat \{[^}]*display: flex[^}]*flex-direction: column[^}]*align-items: center[^}]*justify-content: center/);

@@ -12,8 +12,51 @@ test('empty prompt and list arrays do not stretch message bubbles', () => {
   assert.match(template, /wx:if="\{\{item\.list && item\.list\.length\}\}" class="mlist"/);
 });
 
-test('message feedback remains inline instead of adding two block rows', () => {
-  assert.match(styles, /\.record-state > \.record-retry \{[^}]*display: inline-block;[^}]*width: auto;/);
+test('message feedback uses compact accessible local icons without native button widths', () => {
+  const feedback = template.slice(template.indexOf('class="answer-feedback"'), template.indexOf('wx:for="{{item.references}}"'));
+  assert.equal((feedback.match(/role="button"/g) || []).length, 2);
+  assert.equal((feedback.match(/bindtap="feedback" data-req="{{item.reqId}}"/g) || []).length, 2);
+  for (const [value, icon, label] of [['helpful', 'up', '有用'], ['unhelpful', 'down', '不准']]) {
+    assert.ok(feedback.includes('data-value="' + value + '"'));
+    assert.ok(feedback.includes("item.feedback === '" + value + "' ? 'selected' : ''"));
+    assert.ok(feedback.includes('aria-label="{{item.feedback === \'' + value + "' ? '" + label + "，已选择' : '" + label + "'}}"));
+    const svg = fs.readFileSync(path.join(__dirname, '../assets/icons/thumb_' + icon + '_green.svg'), 'utf8');
+    assert.match(svg, /viewBox="0 0 24 24"/);
+    assert.match(svg, /fill="none" stroke="#2E5B34"/);
+    assert.match(svg, /stroke-width="1.8"/);
+  }
+  assert.doesNotMatch(feedback, /<button|<text/);
+  assert.match(styles, /\.answer-feedback \{[^}]*display: flex/);
+  assert.match(styles, /\.feedback-icon \{ width: 18px; height: 18px; \}/);
+  assert.match(styles, /\.feedback-button\.selected \{[^}]*border-color: var\(--green\)[^}]*background: var\(--green-l\)/);
+});
+
+test('drafts keep primary actions separate from expandable secondary operations', () => {
+  const primary = template.slice(template.indexOf('class="row act-b"'), template.indexOf("c.state === 'done'"));
+  assert.match(primary, /c.editable[^>]*bindtap="edit" data-id="{{c.id}}"/);
+  assert.match(primary, /bindtap="confirm" data-id="{{c.id}}"/);
+  assert.doesNotMatch(primary, /checkCard|reject|originalRecord|closeTaskPreview/);
+  const secondary = template.slice(template.indexOf('wx:if="{{c.moreOpen}}"'));
+  for (const handler of ['checkCard', 'reject', 'closeTaskPreview', 'originalRecord']) assert.ok(secondary.includes('bindtap="' + handler + '" data-id="{{c.id}}"'));
+  assert.match(secondary, /wx:if="{{c.hasOriginal}}" class="record-retry" bindtap="originalRecord"/);
+  assert.match(template, /aria-expanded="{{c.moreOpen}}" bindtap="toggleCardMore" data-id="{{c.id}}"/);
+  assert.ok(template.includes('更多操作，含取消'));
+  assert.ok(template.includes('待确认，确认后才保存'));
+  assert.doesNotMatch(template, /草稿 v|c.draftVersion/);
+  assert.match(template, /wx:if="{{c.warn}}" class="warn"/);
+  for (const state of ['done', 'confirming', 'edit', 'uncertain', 'closed']) assert.ok(template.includes("c.state === '" + state + "'"));
+});
+
+test('message and suggestion boxes retain inset padding and short embedded bubbles do not grow', () => {
+  assert.match(styles, /\.bub \{[^}]*box-sizing: border-box;[^}]*min-width: 0;[^}]*padding: 20rpx 24rpx;/);
+  assert.match(styles, /\.advisor-shell\.standalone\.fresh \.bub \{ padding: 20rpx 24rpx; \}/);
+  for (const selector of ['prompts', 'prompt']) {
+    const rule = styles.match(new RegExp('^\\.' + selector + ' \\{([^}]+)\\}', 'm'))[1];
+    for (const declaration of ['box-sizing: border-box;', 'width: 100%;', 'min-width: 0;', 'max-width: 100%;']) assert.ok(rule.includes(declaration), selector + declaration);
+  }
+  assert.match(styles, /\.prompt \{[^}]*padding: 20rpx 24rpx/);
+  assert.match(styles, /\.prompt-a \{[^}]*flex-shrink: 0[^}]*margin-left: 16rpx/);
+  assert.match(styles, /\.advisor-shell\.embedded \.bub\.wide \{[^}]*flex: 0 1 auto/);
 });
 
 test('layout fix preserves standalone scrolling and existing centered card actions', () => {

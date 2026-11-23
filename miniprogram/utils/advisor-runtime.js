@@ -96,7 +96,7 @@ const definition = {
   setHello(rc) {
     this.history = [];
     this.cards = {};
-    const prompts = this.ctx.sourcePage === 'plot-detail' ? [] : this.ctx.scopeType === 'ledger' ? ['本月收支怎么样', '哪些账还没结', '查一笔农资支出'] : chat.chipsFor(this.ctx);
+    const prompts = chat.chipsFor(this.ctx);
     const scopeLabel = entry.contextLabel(this.ctx) === '全部地块' ? '全部地块和账本' : entry.contextLabel(this.ctx);
     const greeting = this.ctx.homeConversation ? '我是你的AI参谋，已接入' + scopeLabel + '。可以问怎么管地，也可以直接说一笔账或农活，我先生成草稿给你确认。' : '';
     this.setData({ msgs: [{ id: 'm0', role: 'ai', text: greeting, nodes: greeting ? md.mdNodes(greeting) : null, prompts: this.ctx.homeConversation ? [] : prompts }], ...(this.ctx.homeConversation ? { homeSuggestions: prompts, latestHomeRequest: '' } : {}) });
@@ -781,8 +781,22 @@ const definition = {
   },
   // 卡片视图：rows 里 {old, now} 显示为「改前 → 改后」
   viewCard(c) {
+    const card = this.cards[c.id] || c;
+    const receipt = chatlog.actionReceipt(card);
+    const target = receipt?.targets?.[0];
+    const type = card.type || '';
+    const aliases = { stage: 'season', harvest: 'season', debt: 'cost', grainSale: 'cost' };
+    const kind = aliases[type.split('.')[0]] || type.split('.')[0];
+    const targetKind = aliases[target?.entityType] || target?.entityType;
+    const hasOriginal = !!(target && ['cost', 'log', 'task', 'season', 'plot'].includes(targetKind) && target.entityId && (!type.endsWith('.create') || ['completed', 'cloudApplied', 'localSavedAwaitingSync'].includes(receipt.status)) || !type.endsWith('.create') && ['cost', 'log', 'task', 'season', 'plot'].includes(kind) && card.payload?.[kind + 'Id']);
     return { editable: /^(cost|log)\.(create|update)$/.test(c.type), taskPreview: this.ctx.homeConversation && c.type === 'task.create', id: c.id, tag: c.tag, tagCls: c.tagCls, title: c.title, ok: this.ctx.homeConversation && c.type === 'task.create' ? '确认加入' : c.ok, warn: c.warn || '', state: c.state || 'open', draftVersion: c.draftVersion || 1,
+      moreOpen: !!c.moreOpen, hasOriginal,
       rows: (c.rows || []).map(r => (typeof r === 'string' ? { text: r } : r.text !== undefined ? r : { old: r.old, now: r.now })) };
+  },
+  toggleCardMore(e) {
+    const id = e.currentTarget.dataset.id;
+    const msgs = this.data.msgs.map(message => message.cards ? Object.assign({}, message, { cards: message.cards.map(card => card.id === id ? Object.assign({}, card, { moreOpen: !card.moreOpen, hasOriginal: this.viewCard(this.cards[id] || card).hasOriginal }) : card) }) : message);
+    this.setData({ msgs });
   },
   replaceCard(nc) {
     const v = this.viewCard(nc);

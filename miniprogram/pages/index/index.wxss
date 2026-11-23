@@ -63,9 +63,9 @@ page { display: flex; flex-direction: column; height: 100%; background: #f4f1e8;
 .home-insight-title { margin-top: 16rpx; font-size: 36rpx; font-weight: 700; line-height: 1.4; }
 .home-insight-detail { margin-top: 8rpx; font-size: 28rpx; line-height: 44rpx; color: #6b6a5e; }
 .home-insight-evidence { margin-top: 24rpx; padding: 24rpx 0 0; border-top: 1rpx solid #e5dfcd; }
-.home-insight-evidence-row { display: flex; align-items: center; gap: 20rpx; padding: 12rpx 0; font-size: 26rpx; line-height: 1.5; }
-.home-insight-evidence-row > text { flex-shrink: 0; color: #777566; }
-.home-insight-evidence-row > view { flex: 1; min-width: 0; }
+.home-insight-evidence-row { display: flex; align-items: flex-start; gap: 20rpx; padding: 12rpx 0; font-size: 26rpx; line-height: 1.5; }
+.home-insight-evidence-row > text { width: 120rpx; flex: 0 0 120rpx; color: #777566; }
+.home-insight-evidence-row > view { flex: 1; min-width: 0; overflow-wrap: break-word; }
 .home-insight-actions { display: flex; align-items: center; gap: 16rpx; margin-top: 16rpx; padding-top: 8rpx; border-top: 2rpx solid #e5dfcd; }
 .home-insight-action { display: flex; align-items: center; gap: 8rpx; min-height: 88rpx; padding: 0 16rpx; font-size: 26rpx; font-weight: 500; color: #2e5b34; }
 .home-insight-action.primary { margin-left: auto; color: #8a6520; font-size: 24rpx; font-weight: 400; }

@@ -3,7 +3,11 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .boundary-page view, .boundary-page text, .boundary-page button { box-sizing: border-box; }
 .boundary-page button { margin: 0; padding: 0; font-family: inherit; line-height: 1.35; }
 .boundary-page button::after { border: 0; }
-.boundary-page button[disabled] { opacity: .45; }
+.boundary-page button[disabled], .boundary-mask button[disabled] { opacity: 1; border-color: #E4DFD1; background: #E8E4D6; color: #676A5C; }
+.boundary-page .mode-tabs > .mode-tab, .boundary-page .action-grid > button, .boundary-page .walk-actions > button, .boundary-page .boundary-content button.primary-button, .boundary-page .boundary-content button.secondary-button, .boundary-page .boundary-content button.soft-button, .boundary-page .import-empty > button { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; margin: 0; }
+.boundary-page .file-card > button { width: auto; min-width: 0; max-width: 100%; box-sizing: border-box; margin: 0; }
+.boundary-page .bottom-actions > button, .boundary-sheet .sheet-actions > button { width: 0; min-width: 0; max-width: 100%; box-sizing: border-box; margin: 0; }
+.boundary-page .bottom-actions > .discard-button, .boundary-sheet .sheet-actions > .discard-button { width: 224rpx; }
 
 .boundary-header { display: flex; align-items: center; gap: 16rpx; padding: 24rpx 16rpx 24rpx 24rpx; }
 .boundary-heading { min-width: 0; flex: 1; }
@@ -23,7 +27,8 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .map-crosshair { position: absolute; top: 50%; left: 50%; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -22px 0 0 -22px; border: 2rpx solid rgba(255, 255, 255, .8); border-radius: 50%; color: #C89A3D; font-size: 32px; line-height: 1; text-align: center; text-shadow: 0 1rpx 3rpx #000; }
 .map-locate { position: absolute; top: 24rpx; right: 24rpx; display: flex; align-items: center; justify-content: center; width: 72rpx; height: 72rpx; border-radius: 20rpx; background: rgba(252, 251, 245, .95); box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, .25); color: #23271F; font-size: 32rpx; }
 .map-zoom { position: absolute; top: 112rpx; right: 24rpx; display: flex; flex-direction: column; overflow: hidden; width: 72rpx; border-radius: 20rpx; background: rgba(252, 251, 245, .95); box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, .25); }
-.map-zoom > cover-view { display: flex; align-items: center; justify-content: center; height: 68rpx; color: #23271F; font-size: 32rpx; }
+.map-zoom > cover-view { height: 68rpx; line-height: 68rpx; text-align: center; color: #23271F; font-size: 32rpx; }
+.boundary-page .map-zoom .map-zoom-button { width: 72rpx; height: 68rpx; line-height: 68rpx; text-align: center; padding: 0; box-sizing: border-box; color: #23271F; font-size: 32rpx; }
 .map-zoom > cover-view + cover-view { border-top: 1rpx solid #E4DFD1; }
 .map-crs { position: absolute; right: 24rpx; bottom: 24rpx; padding: 4rpx 12rpx; border-radius: 8rpx; background: rgba(0, 0, 0, .45); color: #fff; font-size: 20rpx; }
 
@@ -42,6 +47,7 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .action-button.primary { border-color: #2E5B34; background: #2E5B34; color: #fff; }
 .action-button.danger { color: #A3432F; }
 .action-icon { font-size: 32rpx; line-height: 1; }
+.action-icon-image { width: 32rpx; height: 32rpx; }
 
 .stats-card { padding: 32rpx; border: 1rpx solid #E4DFD1; border-radius: 32rpx; background: #FCFBF5; }
 .stats-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 24rpx; }
@@ -116,7 +122,6 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .discard-button, .confirm-button { display: flex; align-items: center; justify-content: center; height: 96rpx; border-radius: 24rpx; font-size: 30rpx; }
 .discard-button { flex-shrink: 0; width: 224rpx; border: 1rpx solid #E4DFD1; background: #FCFBF5; color: #23271F; font-weight: 500; }
 .confirm-button { flex: 1; background: #2E5B34; color: #fff; font-weight: 600; }
-.confirm-button[disabled] { background: #C9D3C2; color: #fff; opacity: 1; }
 
 .boundary-mask { z-index: 60; background: rgba(35, 39, 31, .45); }
 .boundary-sheet { max-height: 85vh; padding: 16rpx 40rpx calc(40rpx + env(safe-area-inset-bottom)); border-radius: 48rpx 48rpx 0 0; background: #FCFBF5; }
@@ -142,5 +147,5 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
   .area-value { font-size: 60rpx; }
   .walk-metrics > view { padding: 0 12rpx; }
   .boundary-bottom-bar { padding-right: 24rpx; padding-left: 24rpx; }
-  .discard-button { width: 200rpx; }
+  .boundary-page .bottom-actions > .discard-button, .boundary-sheet .sheet-actions > .discard-button { width: 200rpx; }
 }
