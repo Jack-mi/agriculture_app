@@ -72,7 +72,7 @@ page { height: 100%; background: #f4f1e8; }
 .home-insight-action-icon { width: 32rpx; height: 32rpx; flex-shrink: 0; transition: transform .2s; }
 .home-insight-action-icon.open { transform: rotate(180deg); }
 .home-capabilities { display: grid; grid-template-columns: 1fr 1fr; gap: 24rpx; flex: none; padding: 0 24rpx; background: #f4f1e8; }
-.home-capability { display: flex; align-items: flex-start; gap: 20rpx; box-sizing: border-box; min-width: 0; min-height: 176rpx; padding: 24rpx; border: 1rpx solid #e2e0d4; border-radius: 36rpx; background: #fcfbf5; color: #263d2c; box-shadow: 0 4rpx 16rpx rgba(46,91,52,.035); }
+.home-capability { display: flex; align-items: center; gap: 20rpx; box-sizing: border-box; min-width: 0; min-height: 176rpx; padding: 24rpx; border: 1rpx solid #e2e0d4; border-radius: 36rpx; background: #fcfbf5; color: #263d2c; box-shadow: 0 4rpx 16rpx rgba(46,91,52,.035); }
 .home-capability.primary { border: 1rpx solid #e2e0d4; background: #fcfbf5; color: #263d2c; }
 .home-capability:active { background: #edf1e7; }
 .home-capability .cap-icon { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 80rpx; height: 80rpx; border-radius: 28rpx; background: #edf1e7; line-height: 0; }

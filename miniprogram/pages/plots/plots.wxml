@@ -17,7 +17,7 @@
       </view>
       <view class="card stock-entry" bindtap="goStock" role="button" aria-label="农资与粮食，查看全部库存和出入库记录">
         <view class="capability-icon supplies-icon"><image src="/assets/icons/box_green.svg" mode="aspectFit" /></view>
-        <view class="capability-copy"><view class="capability-title">农资与粮食</view><view class="capability-sub">买农资 · 卖余粮</view></view><text class="capability-arrow">›</text>
+        <view class="capability-copy"><view class="capability-title">农资与粮食</view><view class="capability-sub">库存与出入库</view></view><text class="capability-arrow">›</text>
       </view>
     </view>
 

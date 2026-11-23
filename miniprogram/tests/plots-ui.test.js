@@ -70,6 +70,8 @@ test('plots keeps the redesigned hierarchy and optimized hero asset', () => {
   assert.match(wxml, /bindtap="openPlot"/);
   assert.match(wxml, /include-points="\{\{mapPoints\}\}"/);
   assert.match(wxml, /bindtap="locatePlot"/);
+  assert.match(wxml, /class="capability-sub">库存与出入库</);
+  assert.doesNotMatch(wxml, /买农资 · 卖余粮/);
   assert.doesNotMatch(wxml, /advisor-launcher|小王庄村|演示中/);
   const hero = fs.statSync(require.resolve('../assets/heroes/plots-hero.webp'));
   assert.ok(hero.size > 0 && hero.size < 100 * 1024);

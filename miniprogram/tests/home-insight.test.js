@@ -91,6 +91,7 @@ test('homepage markup preserves the field hero and orders briefing, four entries
   assert.match(styles, /\.home-advisor-panel \{[^}]*overflow: visible/);
   assert.ok(advisor < markup.indexOf('<scroll-view wx:if="{{!showAI || tutorialPreview}}"'));
   assert.match(styles, /\.home-capability \.cap-icon \{[^}]*align-items: center;[^}]*justify-content: center;[^}]*line-height: 0/);
+  assert.match(styles, /\.home-capability \{[^}]*align-items: center/);
   assert.match(styles, /\.home-capability \.cap-icon image \{[^}]*display: block;[^}]*margin: auto/);
   assert.equal((markup.match(/class="cap-icon"><image [^>]*mode="aspectFit"/g) || []).length, 4);
 });
