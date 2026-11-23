@@ -119,6 +119,14 @@ test('the automatic location displays only the name returned for the current req
   await manual;
   assert.equal(f.weather.state().position.name, '我选的地点');
 });
+
+test('a simulator calibration label is retained only when the location provider supplies it', async () => {
+  const f = fixture();
+  const first = f.weather.start();
+  f.located({ latitude: 39.999, longitude: 116.470, name: '望京' });
+  await first;
+  assert.equal(f.weather.state().position.name, '望京');
+});
 function cloudFixture(platformContext = {OPENID:'platform-owner'}, options = {}) {
   let requestedUrl, verifications=0;
   const calls = [];

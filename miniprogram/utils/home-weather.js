@@ -70,7 +70,8 @@ function start(options = {}) {
       let result;
       try { result = await location('getLocation', { type: 'gcj02' }); }
       catch (error) { if (error.code !== 'account_changed' || current !== sequence) throw error; result = await location('getLocation', { type: 'gcj02' }); }
-      return await forecast({ latitude: result.latitude, longitude: result.longitude, mode: 'auto', coordinateSystem: 'gcj02' }, current);
+      const calibratedName = typeof result.name === 'string' && result.name.trim() ? result.name.trim().slice(0, 60) : '';
+      return await forecast({ latitude: result.latitude, longitude: result.longitude, mode: 'auto', coordinateSystem: 'gcj02', ...(calibratedName ? { name: calibratedName } : {}) }, current);
     } catch (error) {
       if (current === sequence) update({ status: view.position ? 'weatherFailed' : 'locationFailed', line: view.position ? '当地天气获取失败 · 点击重试' : '定位未成功 · 点击重新定位或选位置' });
       return state();
