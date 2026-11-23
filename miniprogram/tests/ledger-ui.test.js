@@ -134,6 +134,8 @@ test('月历和周历只调整显示为周一起始，日期明细保留未知�
 
 test('周历跨月仍按连续自然日期排列并显示同一范围', () => {
   reset();
+  store.costs.save({ id: 'oct-week', date: '2026-10-26', cat: 'agri', allocations: [{ seasonId: 'season', amount: 10 }] });
+  store.costs.save({ id: 'nov-week', date: '2026-11-01', cat: 'agri', allocations: [{ seasonId: 'season', amount: 100 }] });
   const page = loadPage();
   page.setData({ wkStart: '2026-10-25' });
   page.render();
@@ -141,6 +143,9 @@ test('周历跨月仍按连续自然日期排列并显示同一范围', () => {
     '2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01'
   ]);
   assert.equal(page.data.wk.title, '10月26日 – 11月1日');
+  assert.equal(page.data.wk.cells[0].spend, 10);
+  assert.equal(page.data.wk.cells[6].spend, 100);
+  assert.equal(page.data.wk.expense, 110);
 });
 
 test('范围清空不丢地块，固定记账和连续补账仍进入原页面', () => {

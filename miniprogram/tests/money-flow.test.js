@@ -260,6 +260,20 @@ test('账本日历：收支分色、未记判定、周历 7 格与小计', () =>
   assert.strictEqual(ms.net, 12940);
 });
 
+test('周历跨月合并下个月账目和收支合计', () => {
+  seed();
+  store.costs.save({ id: 'oct', date: '2026-10-26', cat: 'agri', allocations: [{ seasonId: 'sa', amount: 10 }] });
+  store.costs.save({ id: 'nov', date: '2026-11-01', cat: 'agri', allocations: [{ seasonId: 'sa', amount: 100 }] });
+  store.costs.save({ id: 'nov-income', date: '2026-11-01', dir: 'in', cat: 'grain', allocations: [{ seasonId: 'sa', amount: 50 }] });
+  const wk = stats.costWeek(store.seasons.get('sa'), '2026-10-26');
+  assert.strictEqual(wk.cells[0].spend, 10);
+  assert.strictEqual(wk.cells[6].spend, 100);
+  assert.strictEqual(wk.cells[6].income, 50);
+  assert.strictEqual(wk.expense, 110);
+  assert.strictEqual(wk.income, 50);
+  assert.strictEqual(wk.net, -60);
+});
+
 test('流水多维筛选：方向/类型/细分/金额/时间/赊账/附件/地块/关键词', () => {
   seed();
   store.costs.save({ id: 's1', date: '2026-10-05', cat: 'agri', sub: '化肥', allocations: [{ seasonId: 'sa', amount: 2180 }], note: '复合肥 20 袋', attachments: [{ name: '收据.jpg' }] });

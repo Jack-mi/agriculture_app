@@ -366,16 +366,17 @@ function costMonth(season, ym, opt) {
   };
 }
 
-// 周历：一周 7 格，结构与月历格一致（供账本/季详情「周历」视图用）
-// weekStart 为周日；返回 cells 固定 7 个
+// 周历：从 weekStart 起连续 7 格，结构与月历格一致（供账本/季详情「周历」视图用）
 function costWeek(season, weekStart, opt) {
   opt = opt || {};
-  const ym = costMonth(season, weekStart.slice(0, 7), opt);
-  const byDate = {}; ym.cells.forEach(c => { byDate[c.date] = c; });
+  const weekEnd = U.addDays(weekStart, 6);
+  const months = [...new Set([weekStart.slice(0, 7), weekEnd.slice(0, 7)])];
+  const byDate = {};
+  months.forEach(ym => costMonth(season, ym, opt).cells.forEach(c => { byDate[c.date] = c; }));
   const today = U.today();
   const sEnd = store.seasons.endDate(season);
   const w = opt.noWeather ? {} : store.weather.ofPlot(season.plotId);
-  const cells = U.range(weekStart, U.addDays(weekStart, 6)).map(d => {
+  const cells = U.range(weekStart, weekEnd).map(d => {
     const c = byDate[d];
     const inSeason = opt.noSeasonLimit ? true : (d >= season.sowDate && d <= sEnd);
     if (c) return Object.assign({}, c, { inMonth: true, inSeason, future: d > today });
@@ -392,8 +393,8 @@ function costWeek(season, weekStart, opt) {
   expense = Math.round(expense * 100) / 100; income = Math.round(income * 100) / 100;
   const shortMd = d => (+d.slice(5, 7)) + '/' + (+d.slice(8));
   return {
-    start: weekStart, end: U.addDays(weekStart, 6), cells,
-    title: shortMd(weekStart) + ' – ' + shortMd(U.addDays(weekStart, 6)),
+    start: weekStart, end: weekEnd, cells,
+    title: shortMd(weekStart) + ' – ' + shortMd(weekEnd),
     expense, income, net: Math.round((income - expense) * 100) / 100,
     expenseText: U.money(expense), incomeText: U.money(income), netText: U.money(Math.abs(income - expense))
   };
