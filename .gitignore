@@ -14,3 +14,4 @@ cloudfunctions/*/node_modules/
 # 本地截图、测试回执及临时运行产物，可能包含私人业务数据
 /tmp/
 /output/
+/.runtime/
