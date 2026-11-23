@@ -128,7 +128,7 @@
     <view wx:if="{{sending}}" class="record-retry" bindtap="stopWaiting">停止等待，稍后查询结果</view>
   </view>
 
-  <view class="advisor-composer" style="{{embedded && keyboardHeight ? 'bottom:' + keyboardHeight + 'px;' : ''}}">
+  <view id="{{embedded ? '' : 'tutorial-input'}}" class="advisor-composer" style="{{embedded && keyboardHeight ? 'bottom:' + keyboardHeight + 'px;' : ''}}">
     <scroll-view wx:if="{{!keyboardHeight && !sending && plotExamples.length}}" scroll-x class="home-suggestions" aria-label="地块示例问题">
       <view wx:for="{{plotExamples}}" wx:key="*this" class="home-suggestion plot-example" bindtap="tapPrompt" role="button" data-t="{{item}}">{{item}}<text wx:if="{{!embedded}}"> ›</text></view>
     </scroll-view>

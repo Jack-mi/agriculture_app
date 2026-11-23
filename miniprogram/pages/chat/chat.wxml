@@ -1,1 +1,3 @@
 <include src="../../utils/advisor-template.wxml" />
+
+<coach-guide id="tutorial-coach" model="{{tutorialModel}}" bind:next="onTutorialNext" bind:skip="onTutorialSkip" />

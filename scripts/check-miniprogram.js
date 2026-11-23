@@ -87,6 +87,7 @@ pages.forEach(rel => {
   let js = read(jsPath);
   let wxml = read(wxmlPath);
   if (js.includes('advisor-runtime.js')) js += '\n' + read(path.join(ROOT, 'utils/advisor-runtime.js'));
+  if (js.includes('tutorial.decorate(')) js += '\n' + read(path.join(ROOT, 'utils/tutorial.js'));
   if (wxml.includes('advisor-template.wxml')) wxml += '\n' + read(path.join(ROOT, 'utils/advisor-template.wxml'));
   // 去掉注释和 require('...') 里的路径，避免把注释里的 store.js 当成方法调用
   const code = js
@@ -100,7 +101,7 @@ pages.forEach(rel => {
   let m;
   while ((m = re.exec(wxml))) handlers.add(m[2].trim());
   handlers.forEach(h => {
-    const declared = new RegExp('(^|[\\s,{])' + h + '\\s*[(:=]', 'm').test(js);
+    const declared = new RegExp('(^|[\\s,{])' + h + '\\s*[(:=]', 'm').test(js) || new RegExp('definition\\.' + h + '\\s*=\\s*function\\b').test(js);
     if (!declared) errors.push(`${rel}.wxml 绑定了 ${h}，但 ${rel}.js 里没有`);
   });
 

@@ -10,7 +10,7 @@
   </view>
 
   <view class="plots-content">
-    <view class="capability-grid">
+    <view id="tutorial-plots" class="capability-grid">
       <view class="capability-card ai-card" bindtap="askAdvisor" role="button" aria-label="问 AI 参谋，按地块问农事">
         <view class="capability-icon ai-icon"><image src="/assets/icons/ai_spark_white.svg" mode="aspectFit" /></view>
         <view class="capability-copy"><view class="capability-title">问 AI 参谋</view><view class="capability-sub">按地块问农事</view></view><text class="capability-arrow">›</text>
@@ -54,4 +54,4 @@
     </block>
   </view>
 </view>
-<coach-guide model="{{tutorialModel}}" bind:next="onTutorialNext" bind:skip="onTutorialSkip" />
+<coach-guide id="tutorial-coach" model="{{tutorialModel}}" bind:next="onTutorialNext" bind:skip="onTutorialSkip" />

@@ -10,11 +10,11 @@
       <text class="guide-number">0{{item.id}}</text>
       <view class="guide-heading-copy"><view class="guide-section">{{item.section}}</view><view class="guide-step-title">{{item.title}}</view></view>
     </view>
-    <image class="guide-image" src="{{item.image}}" mode="aspectFill" aria-label="{{item.title}}示意图" show-menu-by-longpress />
+    <view class="guide-details"><view wx:for="{{item.details}}" wx:for-item="detail" wx:key="*this" class="guide-detail"><text class="guide-detail-mark">✓</text><text>{{detail}}</text></view></view>
     <view class="guide-desc">{{item.desc}}</view>
     <view class="guide-action" bindtap="go" data-id="{{item.id}}" role="button" aria-label="{{item.action}}"><text>{{item.action}}</text><text class="guide-action-arrow">›</text></view>
   </view>
 
-  <view class="guide-note">示意图只用于讲解，打开后显示的是你的真实内容。</view>
+  <view class="guide-note">直接打开当前真实页面。游客完成介绍只记在游客设备上，登录后各账号仍分别看一次；“我的”可以随时重播。</view>
   <view class="guide-done" bindtap="back" role="button">知道了</view>
 </view>

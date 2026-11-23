@@ -112,11 +112,12 @@ function createAdmin() {
     const result = wx('/tcb/databasequery', { env: env || configuration.env, query: expression });
     return { rows: (result.data || []).map(row => JSON.parse(row)), total: result.pager && result.pager.Total };
   }
-  function all(collection, env) {
+  function all(collection, env, fields) {
     const target = 'db.collection(' + JSON.stringify(collection) + ')';
     const count = () => wx('/tcb/databasecount', { env: env || configuration.env, query: target + '.count()' }).count;
     const before = count();
-    const rows = readPages((offset, limit) => query(target + '.orderBy("_id","asc").skip(' + offset + ').limit(' + limit + ').get()', env), row => row._id);
+    const projection = fields ? '.field(' + JSON.stringify(fields) + ')' : '';
+    const rows = readPages((offset, limit) => query(target + projection + '.orderBy("_id","asc").skip(' + offset + ').limit(' + limit + ').get()', env), row => row._id);
     if (!Number.isSafeInteger(before) || rows.length !== before || count() !== before) throw new Error('集合读取条数不完整或读取期间变化: ' + collection);
     return rows;
   }

@@ -5,6 +5,7 @@ const sync = require('../../utils/sync.js');
 const submsg = require('../../utils/submsg.js');
 const auth = require('../../utils/auth.js');
 const backgroundJobs = require('../../utils/background-jobs.js');
+const tutorial = require('../../utils/tutorial.js');
 
 Page({
   data: { profile: { nickName: '', avatarUrl: '' }, profileSaving: false, profileFocus: false, profileInitial: '田', avatarSrc: '', avatarState: '', login: { state: '', ok: false }, accountLifecycle: { status: 'active' }, isGuest: true, sessionChecking: false, subState: '', subHint: '', deletionHint: '' },
@@ -70,8 +71,7 @@ Page({
   goTrash() { wx.navigateTo({ url: '/pages/trash/trash' }); },
   goGuide() { wx.navigateTo({ url: '/pages/guide/guide' }); },
   showTutorial() {
-    getApp().globalData.tutorialReplay = true;
-    wx.switchTab({ url: '/pages/index/index' });
+    tutorial.replay();
   },
   relogin() {
     if (this.data.login.ok || this._loggingIn) return;

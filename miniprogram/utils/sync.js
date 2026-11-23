@@ -65,14 +65,18 @@ async function login(options) {
 }
 async function syncTutorial() {
   if (!auth.isAuthenticated()) return;
-  const local = tutorial.read();
-  const remote = (auth.userCache().tutorial || {}).tutorialVersionSeen || 0;
-  if (local.tutorialVersionSeen > remote) {
+  const local = tutorial.completion();
+  if (!local) return;
+  const cached = auth.userCache().tutorial || {};
+  if ((cached.tutorialResetAt || 0) !== local.tutorialResetAt || (cached.tutorialRequiredVersion || 0) > local.tutorialVersion) return;
+  const remote = cached.tutorialVersionSeen || 0;
+  if (local.tutorialVersion > remote) {
     const snapshot = auth.requireSession();
+    if (local.owner !== snapshot.openid) return;
     try {
-      const result = (await auth.call({ name: 'login', data: { action: 'tutorial.complete', tutorialVersion: local.tutorialVersionSeen } })).result;
+      const result = (await auth.call({ name: 'login', data: { action: 'tutorial.complete', tutorialVersion: local.tutorialVersion, tutorialResetAt: local.tutorialResetAt } })).result;
       auth.check(snapshot);
-      if (!result || !result.ok || !result.user || (result.user.tutorialVersionSeen || 0) < local.tutorialVersionSeen) throw auth.error(result && result.reason || 'tutorial_sync_failed');
+      if (!result || !result.ok || !result.user || (result.user.tutorialVersionSeen || 0) < local.tutorialVersion) throw auth.error(result && result.reason || 'tutorial_sync_failed');
       auth.cacheUser(result);
     } catch (error) {
       if (error.code === 'account_changed') throw error;

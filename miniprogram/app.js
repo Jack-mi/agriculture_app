@@ -145,7 +145,7 @@ App({
 
   onError(error) { diagnostics.report('app.error', error); },
   onUnhandledRejection(event) { diagnostics.report('app.unhandled', event && event.reason); },
-  onHide() { startupTrace.finish('background', true); backgroundJobs.kick(0); },
+  onHide() { require('./utils/tutorial.js').background(); startupTrace.finish('background', true); backgroundJobs.kick(0); },
 
   // store 每次写入后调用，做节流同步
   onDataChanged() { backgroundJobs.kick(2500); }

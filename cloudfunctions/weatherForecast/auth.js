@@ -31,7 +31,7 @@ async function issue(txn, user, deviceId, token) {
   const sessionToken = token || crypto.randomBytes(32).toString('hex');
   const expiresAt = Date.now() + TTL;
   await txn.collection('config').doc('session_' + digest(sessionToken)).set({ data: { _openid: user._openid, userId: user._id, deviceId, accountEpoch: user.accountEpoch || 1, expiresAt, revokedAt: 0 } });
-  return { ok: true, openid: user._openid, accountStatus: user.status || 'active', status: user.status || 'active', accountEpoch: user.accountEpoch || 1, sessionToken, expiresAt, serverTime: Date.now(), version: user.version || 1, deletionRequestedAt: user.deletionRequestedAt || 0, deletionScheduledAt: user.deletionScheduledAt || 0, user: { nickName: user.nickName || '', avatarUrl: user.avatarUrl || '', subs: user.subs || {}, tutorialVersionSeen: user.tutorialVersionSeen || 0, tutorialShownAt: user.tutorialShownAt || 0 } };
+  return { ok: true, openid: user._openid, accountStatus: user.status || 'active', status: user.status || 'active', accountEpoch: user.accountEpoch || 1, sessionToken, expiresAt, serverTime: Date.now(), version: user.version || 1, deletionRequestedAt: user.deletionRequestedAt || 0, deletionScheduledAt: user.deletionScheduledAt || 0, user: { nickName: user.nickName || '', avatarUrl: user.avatarUrl || '', subs: user.subs || {}, tutorialVersionSeen: user.tutorialVersionSeen || 0, tutorialShownAt: user.tutorialShownAt || 0, tutorialRequiredVersion: user.tutorialRequiredVersion || 0, tutorialResetAt: user.tutorialResetAt || 0 } };
 }
 function trustedTimer(cloud, event) {
   const context = cloud.getWXContext() || {};

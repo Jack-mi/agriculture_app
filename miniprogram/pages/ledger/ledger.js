@@ -1,3 +1,4 @@
+const tutorial = require('../../utils/tutorial.js');
 // 账本（一级 tab）：看账、搜索、简单筛选和记账；复杂财务能力由独立页面与 AI 承接
 // 数据全部本地派生（stats/store 纯函数），不新增云端集合
 const store = require('../../utils/store.js');
@@ -25,7 +26,7 @@ const SIMPLE_CATS = [
 ];
 function simpleCatsFor(dir) { return SIMPLE_CATS.filter(item => dir === 'all' || item.dir === dir); }
 
-Page({
+Page(tutorial.decorate({
   data: {
     q: '', searchText: '', f: Object.assign({}, EMPTY),
     views: VIEWS, view: 'list', times: TIMES, timeKey: 'all', amtPresets: AMT_PRESETS,
@@ -382,4 +383,4 @@ Page({
     else f[k] = false;
     this.setData({ f }); this.render();
   }
-});
+}, 'pages/ledger/ledger', false));

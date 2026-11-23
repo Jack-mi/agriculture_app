@@ -13,7 +13,7 @@ async function profileResponse(txn, user, deviceId, token, changed, existingSess
     ok: true, openid: user._openid, accountStatus: user.status || 'active', status: user.status || 'active', accountEpoch: user.accountEpoch || 1,
     sessionToken: token, expiresAt: existingSession.expiresAt, serverTime: Date.now(), version: user.version || 1,
     deletionRequestedAt: user.deletionRequestedAt || 0, deletionScheduledAt: user.deletionScheduledAt || 0,
-    user: { nickName: user.nickName || '', avatarUrl: user.avatarUrl || '', subs: user.subs || {}, tutorialVersionSeen: user.tutorialVersionSeen || 0, tutorialShownAt: user.tutorialShownAt || 0 }
+    user: { nickName: user.nickName || '', avatarUrl: user.avatarUrl || '', subs: user.subs || {}, tutorialVersionSeen: user.tutorialVersionSeen || 0, tutorialShownAt: user.tutorialShownAt || 0, tutorialRequiredVersion: user.tutorialRequiredVersion || 0, tutorialResetAt: user.tutorialResetAt || 0 }
   } : await auth.issue(txn, user, deviceId, token);
   return Object.assign(result, { profileVersion: result.version, localStatus: 'not_written', cloudStatus: changed ? 'saved' : 'unchanged' });
 }
@@ -56,8 +56,12 @@ exports.main = async (event = {}) => {
           if (user.status !== 'deleted') auth.fail('not_deleted');
           Object.assign(patch, { status: 'active', accountEpoch: (user.accountEpoch || 1) + 1, nickName: '', avatarUrl: '', subs: { weather: 0, task: 0, alert: 0 }, notified: {}, deletedAt: 0, cleanupStartedAt: 0 });
         } else if (event.action === 'tutorial.complete') {
-          if (Object.keys(event).some(field => !['action', 'tutorialVersion', 'sessionToken', 'expectedOpenid', 'deviceId', 'tcbContext', 'userInfo'].includes(field))) auth.fail('badargs');
+          if (user.status && user.status !== 'active') auth.fail(user.status === 'deleted' ? 'account_deleted' : 'account_closing');
+          if (Object.keys(event).some(field => !['action', 'tutorialVersion', 'tutorialResetAt', 'sessionToken', 'expectedOpenid', 'deviceId', 'tcbContext', 'userInfo'].includes(field))) auth.fail('badargs');
           if (!Number.isSafeInteger(event.tutorialVersion) || event.tutorialVersion < 1) auth.fail('badargs');
+          if (event.tutorialVersion < (user.tutorialRequiredVersion || 0)) auth.fail('tutorial_version_required');
+          if (event.tutorialResetAt !== undefined && (!Number.isSafeInteger(event.tutorialResetAt) || event.tutorialResetAt < 0)) auth.fail('badargs');
+          if ((user.tutorialResetAt || 0) !== (event.tutorialResetAt || 0)) auth.fail('tutorial_reset_required');
           if ((user.tutorialVersionSeen || 0) >= event.tutorialVersion) return profileResponse(txn, user, session.deviceId, event.sessionToken, false, session);
           patch.tutorialVersionSeen = event.tutorialVersion;
           patch.tutorialShownAt = Date.now();

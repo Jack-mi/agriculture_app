@@ -1,5 +1,6 @@
+const tutorial = require('../../utils/tutorial.js');
 const runtime = require('../../utils/advisor-runtime.js');
-Page(Object.assign({}, runtime, {
+Page(tutorial.decorate(Object.assign({}, runtime, {
   data: JSON.parse(JSON.stringify(runtime.data)),
   onLoad(query) {
     let context = query || {};
@@ -15,4 +16,4 @@ Page(Object.assign({}, runtime, {
     }
     runtime.onLoad.call(this, context);
   }
-}));
+}), 'pages/chat/chat', false));

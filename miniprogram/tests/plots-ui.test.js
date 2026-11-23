@@ -15,7 +15,7 @@ function fixture() {
     'stats.js': { seasonBrief: season => ({ id: season.id, cropFull: '小麦', yearLabel: '2026–27', cropIcon: '/assets/crops/wheat.svg' }), weatherSeries: () => ({ missing: 0 }) },
     'const.js': {}, 'auth.js': { isAuthenticated: () => true },
     'advisor-entry.js': { open: context => contexts.push(context) },
-    'guest-sample.js': {}, 'tutorial.js': { markSeen() {} }, 'sync.js': {}
+    'guest-sample.js': {}, 'tutorial.js': require('../utils/tutorial.js'), 'sync.js': {}
   };
   let page;
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/plots/plots.js'), 'utf8'), {

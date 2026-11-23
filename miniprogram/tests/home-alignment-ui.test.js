@@ -49,11 +49,11 @@ test('standalone advisor additions cannot leak into the embedded home advisor', 
 test('every secondary advisor entry resolves to the same standalone page and runtime', () => {
   const entry = read('utils/advisor-entry.js');
   assert.match(entry, /wx\.navigateTo\(\{ url: '\/pages\/chat\/chat\?context='/);
-  assert.match(read('pages/chat/chat.js'), /Page\(Object\.assign\(\{\}, runtime/);
+  assert.match(read('pages/chat/chat.js'), /Page\(tutorial\.decorate\(Object\.assign\(\{\}, runtime/);
   for (const source of ['pages/plots/plots.js', 'pages/plot-detail/plot-detail.js', 'pages/season/season.js', 'pages/task/task.js', 'pages/ledger/ledger.js', 'components/advisor-launcher/advisor-launcher.js']) {
     assert.match(read(source), /advisorEntry\.open|entry\.open|advisor-entry\.js['"]\)\.open/, source);
   }
-  for (const source of ['pages/index/index.js', 'pages/advisor-settings/advisor-settings.js', 'pages/guide/guide.js']) assert.ok(read(source).includes('/pages/chat/chat'), source);
+  for (const source of ['pages/index/index.js', 'pages/advisor-settings/advisor-settings.js', 'utils/tutorial.js']) assert.ok(read(source).includes('/pages/chat/chat'), source);
   const app = JSON.parse(read('app.json'));
   for (const page of app.pages.filter(page => page !== 'pages/index/index')) {
     const filename = page + '.wxml';

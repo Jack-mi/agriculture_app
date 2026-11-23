@@ -21,7 +21,7 @@ test('所有页面及共用参谋的原生弹窗按钮不超过四字符，静�
 function homepage() {
   let definition, navigation;
   const wx = { navigateTo: options => { navigation = options; } };
-  vm.runInNewContext(read('pages/index/index.js'), { require: name => name.includes('startup-trace') ? { mark() {} } : {}, wx, Page: value => { definition = value; }, setTimeout, clearTimeout });
+  vm.runInNewContext(read('pages/index/index.js'), { require: name => name.includes('startup-trace') ? { mark() {} } : name.includes('tutorial.js') ? require('../utils/tutorial.js') : {}, wx, Page: value => { definition = value; }, setTimeout, clearTimeout });
   const home = Object.assign({}, definition, { data: JSON.parse(JSON.stringify(definition.data)), setData(patch) { Object.assign(this.data, patch); } });
   return { home, navigation: () => navigation };
 }

@@ -19,11 +19,11 @@ const sample = require('../../utils/guest-sample.js');
 const tutorial = require('../../utils/tutorial.js');
 startupTrace.mark('index.module_ready');
 
-Page({
+Page(tutorial.decorate({
   // showAI：参谋入口前端总开关（true=正常展示跟参谋说卡片；曾按 2026-10-08 要求临时隐藏）
   data: { showAI: true, todayText: '', week: '', hasPlots: false, growing: 0, online: true, wxLine: '', month: '0', v: null, showLater: false, tpls: [], loading: false,
     nick: '', lm: null, advisorContext: { sourcePage: 'index', scopeType: 'allPlots', homeConversation: true, threadKey: 'home-advisor' }, homeScrollTop: 0, recent: [], homeTaskRows: [], homeTaskCount: 0, homeTaskExpanded: false, sample, sampleOpen: false,
-    money: {}, stock: {}, dueCount: 0, showWeek: false, weekShow: [], weekRest: 0, tutorialPreview: false, tutorialModel: { visible: false }, homeInsight: null, homeInsightEvidenceOpen: false },
+    money: {}, stock: {}, dueCount: 0, showWeek: false, weekShow: [], weekRest: 0, tutorialModel: { visible: false }, homeInsight: null, homeInsightEvidenceOpen: false },
 
   onShareAppMessage() {
     return { title: '田祖记 · 种粮大户的农田电子账本', path: '/pages/index/index' };
@@ -179,8 +179,8 @@ Page({
   },
   onHomeScroll(e) { this._homeScrollTop = e.detail.scrollTop; },
   weatherPosition() { homeWeather.options(); },
-  onUnload() { this.closeTutorial(); if (this._weatherSubscription) this._weatherSubscription(); },
-  onHide() { this.closeTutorial(); this.setData({ homeScrollTop: this._homeScrollTop || 0 }); },
+  onUnload() { if (this._weatherSubscription) this._weatherSubscription(); },
+  onHide() { this.setData({ homeScrollTop: this._homeScrollTop || 0 }); },
   goRecent(e) { const kind = e.currentTarget.dataset.kind; const route = kind === 'cost' ? 'cost-detail' : 'log-edit'; wx.navigateTo({ url: '/pages/' + route + '/' + route + '?id=' + encodeURIComponent(e.currentTarget.dataset.id) }); },
   useTpl(e) {
     const g = store.seasons.growing();
@@ -196,85 +196,5 @@ Page({
   addPlot() { wx.navigateTo({ url: '/pages/plot-edit/plot-edit' }); },
   peekSample() { this.setData({ sampleOpen: !this.data.sampleOpen }); },
   startMine() { auth.requestLogin('pages/plot-edit/plot-edit'); },
-  maybeStartTutorial() {
-    const app = getApp() || {}, globalData = app.globalData || {};
-    const tour = globalData.tutorialTour;
-    const force = !!globalData.tutorialReplay || !!tour;
-    if (globalData.tutorialReplay) delete globalData.tutorialReplay;
-    if (this.data.tutorialModel.visible || this.data.tutorialPreview) return;
-    if (!force && !tutorial.shouldShow()) return;
-    if (!force && !auth.isAuthenticated() && auth.canRestore()) return;
-    if (typeof this.createSelectorQuery !== 'function') return;
-    this._tutorialReturnScroll = tour ? tour.returnScroll : this._homeScrollTop || 0;
-    this._tutorialReplay = tour ? tour.replay : force;
-    this._tutorialRun = (this._tutorialRun || 0) + 1;
-    this._tutorialSteps = tour ? tour.steps : tutorial.steps().filter(step => step.selector !== '#tutorial-advisor' || this.data.showAI);
-    this._homeScrollTop = 0;
-    this.setData({ tutorialPreview: true, homeScrollTop: 0, sampleOpen: false }, () => this.measureTutorialStep(tour ? tour.index : 0, true));
-  },
-  measureTutorialStep(index, adjustScroll) {
-    const run = this._tutorialRun, step = (this._tutorialSteps || [])[index];
-    if (!step) return this.closeTutorial();
-    this.createSelectorQuery().select(step.selector).boundingClientRect(rect => {
-      if (run !== this._tutorialRun) return;
-      if (!rect || !(rect.width > 0) || !(rect.height > 0)) return this.measureTutorialStep(index + 1, true);
-      const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync();
-      const windowHeight = info.windowHeight;
-      if (adjustScroll && (rect.top < 12 || rect.bottom > windowHeight - 16)) {
-        const current = this._homeScrollTop || 0;
-        const next = Math.max(0, current + rect.top - Math.max(72, windowHeight * .16));
-        if (next !== current) {
-          this._homeScrollTop = next;
-          this.setData({ homeScrollTop: next }, () => {
-            this._tutorialTimer = setTimeout(() => this.measureTutorialStep(index, false), 80);
-          });
-          return;
-        }
-      }
-      const pad = 6, popoverHeight = 202;
-      const below = rect.bottom + 14;
-      const popoverTop = below + popoverHeight <= windowHeight
-        ? below
-        : Math.max(16, Math.min(rect.top - popoverHeight - 14, windowHeight - popoverHeight - 16));
-      this.setData({ tutorialModel: {
-        visible: true, title: step.title, desc: step.selector === '#tutorial-manual' && auth.isAuthenticated() ? '账和农活分开记，之后可在本季和账本里查看。点完成即可返回。' : step.desc, index, total: this._tutorialSteps.length,
-        last: index === this._tutorialSteps.length - 1, finalText: auth.isAuthenticated() ? '完成' : '微信登录并开始',
-        allowSkip: this._tutorialReplay, nextText: step.nextText || '下一步',
-        rectStyle: 'left:' + (rect.left - pad) + 'px;top:' + (rect.top - pad) + 'px;width:' + (rect.width + pad * 2) + 'px;height:' + (rect.height + pad * 2) + 'px;',
-        popoverStyle: 'top:' + popoverTop + 'px;'
-      } });
-    }).exec();
-  },
-  onTutorialNext() {
-    const model = this.data.tutorialModel;
-    if (!model.visible) return;
-    if (model.index === 0) {
-      getApp().globalData.tutorialTour = { index: 1, replay: this._tutorialReplay, steps: this._tutorialSteps, returnScroll: this._tutorialReturnScroll };
-      this.closeTutorial();
-      return wx.switchTab({ url: '/pages/plots/plots' });
-    }
-    if (!model.last) return this.measureTutorialStep(model.index + 1, true);
-    const login = !auth.isAuthenticated();
-    delete getApp().globalData.tutorialTour;
-    tutorial.markSeen();
-    if (!login) sync.syncTutorial().catch(() => null);
-    this.closeTutorial();
-    if (login) this.startMine();
-  },
-  onTutorialSkip() {
-    if (!this.data.tutorialModel.allowSkip) return;
-    delete getApp().globalData.tutorialTour;
-    tutorial.markSeen();
-    if (auth.isAuthenticated()) sync.syncTutorial().catch(() => null);
-    this.closeTutorial();
-  },
-  closeTutorial() {
-    this._tutorialRun = (this._tutorialRun || 0) + 1;
-    clearTimeout(this._tutorialTimer);
-    if (!this.data.tutorialPreview && !this.data.tutorialModel.visible) return;
-    const scrollTop = this._tutorialReturnScroll || 0;
-    this._homeScrollTop = scrollTop;
-    this.setData({ tutorialPreview: false, tutorialModel: { visible: false }, homeScrollTop: scrollTop });
-  },
   newSeason() { wx.navigateTo({ url: '/pages/season-new/season-new' }); }
-});
+}, 'pages/index/index', true));

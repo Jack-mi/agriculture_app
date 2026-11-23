@@ -304,7 +304,7 @@ test('standalone entry accepts encoded or native-decoded context and legacy seas
   const filename = path.join(__dirname, '../pages/chat/chat.js');
   let page;
   const contexts = [];
-  vm.runInNewContext(read('pages/chat/chat.js'), { Page: value => { page = value; }, require: () => ({ data: {}, onLoad(context) { contexts.push(context); } }), wx }, { filename });
+  vm.runInNewContext(read('pages/chat/chat.js'), { Page: value => { page = value; }, require: name => name.includes('tutorial.js') ? require('../utils/tutorial.js') : ({ data: {}, onLoad(context) { contexts.push(context); } }), wx }, { filename });
   const context = { sourcePage: 'index', seasonId: 'past', note: '50% 地块', ledgerRange: { filter: { currentGrowing: true } } };
   page.onLoad({ context: encodeURIComponent(JSON.stringify(context)) });
   page.onLoad({ context: JSON.stringify(context) });
@@ -347,9 +347,10 @@ test('scope and history selection keep expanded layout and save the outgoing uns
 
 test('page and embedded panel reuse one runtime and one message/card/composer template', () => {
   assert.match(read('pages/chat/chat.js'), /require\('\.\.\/\.\.\/utils\/advisor-runtime.js'\)/);
-  assert.match(read('pages/chat/chat.js'), /Page\(Object.assign\(\{\}, runtime/);
+  assert.match(read('pages/chat/chat.js'), /Page\(tutorial\.decorate\(Object.assign\(\{\}, runtime/);
   assert.match(read('components/advisor-panel/advisor-panel.js'), /require\('\.\.\/\.\.\/utils\/advisor-runtime.js'\)/);
-  assert.equal(read('pages/chat/chat.wxml').trim(), read('components/advisor-panel/advisor-panel.wxml').trim());
+  assert.equal(read('pages/chat/chat.wxml').replace(/<coach-guide\b[^>]*\/>/, '').trim(), read('components/advisor-panel/advisor-panel.wxml').trim());
+  assert.match(read('pages/chat/chat.wxml'), /<coach-guide id="tutorial-coach"/);
   assert.match(read('pages/chat/chat.wxss'), /advisor-template.wxss/);
   assert.match(read('components/advisor-panel/advisor-panel.wxss'), /advisor-template.wxss/);
 });

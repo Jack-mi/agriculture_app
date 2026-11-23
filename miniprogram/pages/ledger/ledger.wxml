@@ -8,7 +8,7 @@
     </view>
 
     <view class="ledger-content">
-      <view class="overview-card">
+      <view id="tutorial-ledger" class="overview-card">
         <view class="overview-head">
           <view class="overview-scope">
             <view class="overview-label">账本范围</view>
@@ -186,3 +186,5 @@
     <view class="f-side"><text class="f-a {{item.inc ? 'in' : ''}}">{{item.inc ? '+' : '-'}}¥{{item.amountText}}</text><text wx:if="{{item.badge}}" class="entry-badge {{item.badge.kind}}">{{item.badge.text}}</text></view>
   </view>
 </template>
+
+<coach-guide id="tutorial-coach" model="{{tutorialModel}}" bind:next="onTutorialNext" bind:skip="onTutorialSkip" />

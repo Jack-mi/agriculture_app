@@ -1,6 +1,6 @@
 <brand-nav />
 <view class="home-shell" style="{{homeKeyboard ? 'padding-bottom:' + homeKeyboard + 'px;' : ''}}">
-<view wx:if="{{!showAI || tutorialPreview}}" class="hero">
+<view wx:if="{{!showAI}}" class="hero">
   <view class="row between" style="align-items:flex-start">
     <view class="flex1" style="min-width:0">
       <view class="hero-drow">
@@ -20,8 +20,8 @@
     </view>
   </view>
 </view>
-<scroll-view wx:if="{{showAI && !tutorialPreview}}" scroll-y class="home-context-scroll">
-<view class="farm-weather farm-weather-{{weatherScene}}">
+<scroll-view wx:if="{{showAI}}" scroll-y class="home-context-scroll">
+<view id="tutorial-home" class="farm-weather farm-weather-{{weatherScene}}">
   <image class="farm-weather-art" src="/assets/weather/field.webp" mode="aspectFill" />
   <view class="farm-weather-motion" wx:if="{{weatherScene}}" aria-hidden="true" />
   <view class="farm-weather-depth" wx:if="{{weatherScene && weatherScene !== 'sun'}}" aria-hidden="true" />
@@ -56,10 +56,10 @@
   <view class="home-capability" bindtap="homeCapability" data-intent="log" role="button"><view class="cap-icon"><image src="/assets/icons/home_log.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">记一笔农事</view><text class="cap-title">干了啥，记下来</text><text class="cap-subtitle">时间、用量一起记</text></view></view>
   <view class="home-capability" bindtap="homeCapability" data-intent="cost" role="button"><view class="cap-icon"><image src="/assets/icons/home_cost.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">记账</view><text class="cap-title">收支说一笔</text><text class="cap-subtitle">金额、用途先成草稿</text></view></view>
 </view>
-<advisor-panel wx:if="{{showAI && !tutorialPreview}}" id="home-advisor" class="home-advisor-panel" context="{{advisorContext}}" embedded="{{true}}" bind:keyboard="onHomeKeyboard" />
+<advisor-panel wx:if="{{showAI}}" id="home-advisor" class="home-advisor-panel" context="{{advisorContext}}" embedded="{{true}}" bind:keyboard="onHomeKeyboard" />
 </scroll-view>
 
-<scroll-view wx:if="{{!showAI || tutorialPreview}}" scroll-y class="home-scroll" scroll-top="{{homeScrollTop}}" bindscroll="onHomeScroll">
+<scroll-view wx:if="{{!showAI}}" scroll-y class="home-scroll" scroll-top="{{homeScrollTop}}" bindscroll="onHomeScroll">
 <view class="home-content">
   <view wx:if="{{showAI}}" id="tutorial-advisor" class="ai-hero" bindtap="talk" hover-class="btn-hover">
     <view class="ai-ribbon">✨ AI</view>
@@ -70,7 +70,7 @@
     </view>
     <text class="ai-go">›</text>
   </view>
-<view wx:if="{{guest || tutorialPreview}}" id="tutorial-sample" class="card">
+<view wx:if="{{guest}}" id="tutorial-sample" class="card">
     <view class="tag" style="margin-left:0">{{sample.badge}}</view>
     <view id="tutorial-season">
     <view class="big" style="margin-top:16rpx">{{sample.plot}} · {{sample.area}} 亩 · {{sample.crop}}</view>
@@ -84,7 +84,7 @@
     <view class="btn" style="margin-top:32rpx" hover-class="btn-hover" bindtap="startMine">用我的地开始</view>
     <view class="btn ghost" style="margin-top:20rpx" hover-class="btn-hover" bindtap="peekSample">{{sampleOpen ? '收起' : '先看这天'}}</view>
   </view>
-  <block wx:if="{{!guest && !tutorialPreview}}">
+  <block wx:if="{{!guest}}">
   <!-- 空状态 -->
   <view wx:if="{{!hasPlots}}" class="card empty">
     <view class="big">{{nick ? nick + '，' : ''}}先添加第一块地</view>
@@ -126,5 +126,5 @@
   </view>
 </view>
 </scroll-view>
-<coach-guide model="{{tutorialModel}}" bind:next="onTutorialNext" bind:skip="onTutorialSkip" />
+<coach-guide id="tutorial-coach" model="{{tutorialModel}}" bind:next="onTutorialNext" bind:skip="onTutorialSkip" />
 </view>

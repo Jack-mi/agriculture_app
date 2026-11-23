@@ -5,5 +5,5 @@
   "enablePullDownRefresh": false,
   "disableScroll": true,
   "navigationStyle": "custom",
-  "usingComponents": { "brand-nav": "/components/brand-nav/brand-nav" }
+  "usingComponents": { "brand-nav": "/components/brand-nav/brand-nav", "coach-guide": "/components/coach-guide/coach-guide" }
 }

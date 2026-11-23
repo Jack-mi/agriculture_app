@@ -75,7 +75,7 @@ function cacheUser(result) {
     version: result.version,
     profile: { nickName: result.user.nickName || '', avatarUrl: result.user.avatarUrl || '' },
     subs: result.user.subs || {},
-    tutorial: { tutorialVersionSeen: result.user.tutorialVersionSeen || 0, tutorialShownAt: result.user.tutorialShownAt || 0 }
+    tutorial: { tutorialVersionSeen: result.user.tutorialVersionSeen || 0, tutorialShownAt: result.user.tutorialShownAt || 0, tutorialRequiredVersion: result.user.tutorialRequiredVersion || 0, tutorialResetAt: result.user.tutorialResetAt || 0 }
   });
   require('./tutorial.js').syncFromAccount(result);
   emit();
@@ -298,6 +298,7 @@ const BROWSE_METHODS = {
   guide: ['back', 'go']
 };
 function canBrowse(route, method) {
+  if (['pages/index/index', 'pages/plots/plots', 'pages/chat/chat', 'pages/ledger/ledger'].includes(route) && ['maybeStartTutorial', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial', 'onResize'].includes(method)) return true;
   if (route === 'pages/index/index' && ['onHomeScroll', 'onHomeKeyboard', 'homeCapability', 'toggleHomeInsight', 'homeInsightPrimary', 'homeInsightFollow'].includes(method)) return true;
   if (route === 'pages/chat/chat' && ['chooseScope', 'saveDraft', 'onKeyboardHeight', 'toggleExpanded', 'onAdvisorTouchStart', 'onAdvisorTouchMove', 'onAdvisorTouchEnd', 'onAdvisorTouchCancel', 'closePanel', 'holdEnd', 'stopThinkTimer', 'stopProgressPoll', 'onMessageScroll', 'returnToday'].includes(method)) return true;
   if (route === 'pages/ledger/ledger' && ['range', 'predicate', 'row', 'calOpt', 'rememberPosition', 'onScroll', 'askLedger', 'closeAdvisor'].includes(method)) return true;
