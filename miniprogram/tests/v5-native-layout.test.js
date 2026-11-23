@@ -85,7 +85,7 @@ test('ledger scope stays ahead of the simplified core actions without changing t
   assert.match(markup, /账本范围/);
   assert.match(markup, /class="overview-card"/);
   assert.doesNotMatch(markup, /class="ledger-scope"/);
-  assert.match(read('pages/ledger/ledger.wxss'), /\.scope-button \{[^}]*min-height:\s*88rpx/);
+  assert.match(read('pages/ledger/ledger.wxss'), /\.scope-button \{[^}]*min-height:\s*0/);
   assert.match(markup, /class="overview-actions"/);
   assert.doesNotMatch(markup, /class="hub ledger-tools"/);
   assert.ok(markup.indexOf('class="scope-button"') < markup.indexOf('class="overview-action ai-action"'));

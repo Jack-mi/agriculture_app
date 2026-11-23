@@ -12,9 +12,9 @@
           <view class="overview-scope">
             <view class="overview-label">账本范围</view>
             <button class="scope-button" bindtap="pickScope" disabled="{{guest}}" aria-label="切换账本范围">
-              <image class="scope-icon" src="/assets/icons/sprout_green.svg" mode="aspectFit" />
+              <image class="scope-icon" src="/assets/icons/map_pinned_green.svg" mode="aspectFit" />
               <text class="scope-name">{{scopeName}}</text>
-              <text class="scope-chevron">⌄</text>
+              <image class="scope-chevron" src="/assets/icons/chevron_down_sub.svg" mode="aspectFit" />
             </button>
           </view>
           <view class="overview-net">
@@ -39,9 +39,9 @@
         </view>
 
         <view class="overview-actions">
-          <view id="ledger-report" class="overview-action" bindtap="goReport" role="button" aria-label="收支报表"><image src="/assets/icons/chart_green.svg" /><text>收支报表</text></view>
-          <view id="ledger-debt" class="overview-action" bindtap="goDebt" role="button" aria-label="欠款"><image src="/assets/icons/note_green.svg" /><text>欠款</text></view>
-          <view class="overview-action ai-action" bindtap="askLedger" role="button" aria-label="问 AI 账本参谋"><image src="/assets/icons/mic_green.svg" /><text>问 AI 账本参谋</text></view>
+          <view id="ledger-report" class="overview-action" bindtap="goReport" role="button" aria-label="收支报表"><image src="/assets/icons/trending_up_green.svg" mode="aspectFit" /><text>收支报表</text></view>
+          <view id="ledger-debt" class="overview-action" bindtap="goDebt" role="button" aria-label="欠款"><image src="/assets/icons/hand_coins_green.svg" mode="aspectFit" /><text>欠款</text></view>
+          <view class="overview-action ai-action" bindtap="askLedger" role="button" aria-label="问 AI 账本参谋"><image src="/assets/icons/sparkles_green.svg" mode="aspectFit" /><text>问 AI 账本参谋</text></view>
         </view>
       </view>
 
@@ -51,16 +51,18 @@
       </view>
 
       <view wx:if="{{statusCount && !guest}}" class="status-card">
-        <button class="status-summary" bindtap="toggleStatus" aria-expanded="{{statusOpen}}">
-          <view class="status-bell">!</view>
+        <view class="status-summary" bindtap="toggleStatus" role="button" aria-expanded="{{statusOpen}}">
+          <view class="status-bell"><image src="/assets/icons/bell_ring_wheat.svg" mode="aspectFit" /></view>
           <view class="status-copy"><view>{{statusCount}} 件事待处理</view><text>{{statusSummary}}</text></view>
-          <text class="status-chevron {{statusOpen ? 'open' : ''}}">⌄</text>
-        </button>
+          <image class="status-chevron {{statusOpen ? 'open' : ''}}" src="/assets/icons/chevron_down_sub.svg" mode="aspectFit" />
+        </view>
         <view wx:if="{{statusOpen}}" class="status-details">
           <button wx:if="{{due.length}}" class="status-row" bindtap="goDue">
+            <image class="status-row-icon" src="/assets/icons/repeat_sub.svg" mode="aspectFit" />
             <view class="status-row-copy"><view>{{due[0].name}} ¥{{due[0].amountText}}{{due.length > 1 ? ' 等' : ''}}</view><text>周期账 · 今天到期</text></view><view class="status-row-action">去记</view>
           </button>
           <view wx:if="{{offline || unsynced}}" class="status-row">
+            <image class="status-row-icon" src="/assets/icons/cloud_off_sub.svg" mode="aspectFit" />
             <view class="status-row-copy"><view>{{unsynced}} 项本机记录待同步</view><text>{{offline ? '当前无网络，记录已存手机' : '联网后也会自动上传'}}</text></view>
             <button class="status-row-action" bindtap="syncNow" disabled="{{syncing}}">{{syncing ? '同步中' : '立即同步'}}</button>
           </view>
@@ -81,17 +83,17 @@
         <view class="ledger-toolbar">
           <view class="srch-box">
             <view class="srch-field">
-              <view role="button" aria-label="搜索" class="srch-submit" bindtap="onSearch">搜索</view>
+              <view role="button" aria-label="搜索" class="srch-submit" bindtap="onSearch"><image src="/assets/icons/search_sub.svg" mode="aspectFit" /></view>
               <input class="srch" value="{{searchText}}" bindinput="onQ" bindconfirm="onSearch" placeholder="搜账目、地块、备注" placeholder-class="ph" confirm-type="search" aria-label="搜索账目" />
-              <button wx:if="{{searchText}}" class="search-clear" bindtap="clearSearch" aria-label="清除搜索">×</button>
+              <button wx:if="{{searchText}}" class="search-clear" bindtap="clearSearch" aria-label="清除搜索"><image src="/assets/icons/x_faint.svg" mode="aspectFit" /></button>
             </view>
-            <view class="filter-button {{chips.length ? 'active' : ''}}" bindtap="openFilter" role="button" aria-label="筛选"><text class="filter-icon">≡</text><text>筛选</text><text wx:if="{{chips.length}}" class="filter-count">{{chips.length}}</text></view>
+            <view class="filter-button {{chips.length ? 'active' : ''}}" bindtap="openFilter" role="button" aria-label="筛选"><image class="filter-icon" src="/assets/icons/sliders_ink.svg" mode="aspectFit" /><text>筛选</text><text wx:if="{{chips.length}}" class="filter-count">{{chips.length}}</text></view>
           </view>
           <view class="toolbar-second">
             <view class="tabs" role="tablist" aria-label="账目视图">
               <view wx:for="{{views}}" wx:key="k" class="tab {{view === item.k ? 'on' : ''}}" bindtap="setView" data-v="{{item.k}}" role="tab" aria-selected="{{view === item.k}}">{{item.n}}</view>
             </view>
-            <button class="catchup-button" bindtap="goCatchup"><text class="catchup-plus">＋</text>连续补账</button>
+            <button class="catchup-button" bindtap="goCatchup"><image class="catchup-icon" src="/assets/icons/list_plus_green.svg" mode="aspectFit" />连续补账</button>
           </view>
           <scroll-view wx:if="{{chips.length}}" scroll-x class="fscroll" enhanced show-scrollbar="{{false}}">
             <view wx:for="{{chips}}" wx:key="k" class="fchip" bindtap="dropChip" data-k="{{item.k}}">{{item.n}} ×</view>
@@ -148,7 +150,7 @@
   </view>
 </scroll-view>
 
-<view class="fixed-bar"><view class="record-button" bindtap="addCost" role="button" aria-label="{{guest ? '登录后记一笔' : '记一笔'}}"><text>＋</text>{{guest ? '登录后记一笔' : '记一笔'}}</view></view>
+<view class="fixed-bar"><view class="record-button" bindtap="addCost" role="button" aria-label="{{guest ? '登录后记一笔' : '记一笔'}}"><image src="/assets/icons/plus_white.svg" mode="aspectFit" />{{guest ? '登录后记一笔' : '记一笔'}}</view></view>
 <view wx:if="{{sheet === 'filter'}}" class="mask" bindtap="closeSheet">
   <view class="sheet filter-sheet" catchtap="noop">
     <view class="sh-close" bindtap="closeSheet">×</view><view class="sheet-title">筛选账目</view>

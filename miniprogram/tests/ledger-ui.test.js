@@ -79,7 +79,13 @@ test('账本页面顺序、头图和真实动作与设计契约一致', () => {
   assert.doesNotMatch(source, /guest-sample|demo|mock/i);
   assert.match(source, /const syncStatus = sync\.status\(\)/);
   assert.match(source, /sync\.flush\(\)/);
-  assert.match(wxss, /\.overview-actions \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
+  assert.match(wxss, /\.overview-actions \{[^}]*grid-template-columns: 1fr 1fr 1\.55fr/);
+  assert.match(wxss, /\.status-summary \{[^}]*box-sizing: border-box/);
+  assert.match(wxml, /<view class="status-summary" bindtap="toggleStatus" role="button"/);
+  assert.match(wxss, /\.srch \{[^}]*font-size: 28rpx/);
+  for (const icon of ['map_pinned_green.svg', 'trending_up_green.svg', 'hand_coins_green.svg', 'sparkles_green.svg', 'bell_ring_wheat.svg', 'search_sub.svg', 'sliders_ink.svg', 'list_plus_green.svg']) {
+    assert.ok(wxml.includes('/assets/icons/' + icon), icon);
+  }
   assert.doesNotMatch(wxml, /<button[^>]*class="overview-action/);
   assert.match(wxml, /<view class="record-button" bindtap="addCost"/);
   assert.match(wxml, /<view class="filter-button/);

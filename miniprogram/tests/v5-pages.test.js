@@ -85,7 +85,7 @@ test('v5 keeps finance routes while the ledger exposes only core farmer tasks', 
   assert.doesNotMatch(source, /范围内原账计一次|细分（可多选）|金额区间|只看带附件|只看关联记事/);
   assert.match(source, /bindtap="askLedger"/);
   assert.match(source, /bindconfirm="onSearch"/);
-  assert.match(source, /class="srch-submit" bindtap="onSearch">搜索/);
+  assert.match(source, /class="srch-submit" bindtap="onSearch"><image src="\/assets\/icons\/search_sub\.svg"/);
 });
 
 test('plots opens the shared inventory while the ledger keeps only money tools', () => {
