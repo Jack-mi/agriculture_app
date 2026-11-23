@@ -1,10 +1,8 @@
 .hero { position: relative; background: var(--green); color: #fff; padding: 32rpx 32rpx 32rpx; }
 .hero-guide-link { flex-shrink: 0; margin-left: 16rpx; padding: 12rpx 0 12rpx 16rpx; border-left: 1rpx solid rgba(255,255,255,.45); font-size: 22rpx; line-height: 1.4; }
 .hero-m { margin-right: 68rpx; }
-page { height: 100%; background: #f4f1e8; }
-.home-nav { position: relative; z-index: 30; display: flex; align-items: center; justify-content: flex-start; box-sizing: border-box; padding-left: 32rpx; background: #f4f1e8; }
-.home-nav-title { min-width: 0; color: #2E5B34; font-family: "Songti SC", "STSong", "Noto Serif SC", serif; font-size: 38.4rpx; font-weight: 600; line-height: 1.25; letter-spacing: 0; white-space: nowrap; }
-.home-shell { position: relative; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: #f4f1e8; }
+page { display: flex; flex-direction: column; height: 100%; background: #f4f1e8; }
+.home-shell { position: relative; flex: 1; min-height: 0; height: auto; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: #f4f1e8; }
 .home-shell > .hero { flex-shrink: 0; }
 .home-context-scroll { flex: 1 1 auto; min-height: 0; height: 0; margin-bottom: 0; overflow: hidden; }
 .farm-weather { position: relative; height: 336rpx; overflow: hidden; flex: none; color: #fff; text-shadow: 0 2rpx 6rpx rgba(0,0,0,.45); }

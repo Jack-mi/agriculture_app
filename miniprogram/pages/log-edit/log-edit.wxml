@@ -1,106 +1,147 @@
-<view class="wrap">
-  <view wx:if="{{fromTask}}" class="from-task">来自任务：<text class="b">{{fromTask}}</text><text class="muted" style="margin-left:auto;font-size:24rpx">保存后自动完成</text></view>
-  <view class="row between" style="margin:0 8rpx 16rpx">
-    <text class="muted">{{seasonLabel}}</text>
-    <picker mode="date" value="{{date}}" start="{{dateStart}}" end="{{dateEnd}}" bindchange="onDate">
-      <view class="date-pill num">{{date === today ? '今天' : date}} ▾</view>
-    </picker>
+<view class="wrap home-aligned log-edit-page">
+  <view class="page-intro">
+    <view class="page-intro-title">{{isEdit ? '修改农事记录' : '记今天的活'}}</view>
+    <view class="page-intro-copy">记到：{{seasonLabel}}</view>
   </view>
 
-  <view wx:if="{{w}}" class="wx-strip">
-    当天天气：<text class="num b heat">{{w.t === null || w.t === undefined ? '气温缺测' : w.t + '℃'}}</text> · <text class="num b rain">{{w.p === null || w.p === undefined ? '雨量缺测' : w.p + 'mm'}}</text>
-    <text class="muted" style="font-size:26rpx">（{{w.src === 'manual' ? '手工修正' : '历史实况'}}）</text>
+  <view wx:if="{{fromTask}}" class="from-task">
+    <view class="from-task-copy">来自任务：<text class="b">{{fromTask}}</text></view>
+    <text class="from-task-note">保存后自动完成</text>
   </view>
-  <view class="chips"><view class="chip {{phase === 'inSeason' ? 'on' : ''}}" bindtap="pickPhase" data-k="inSeason">季内作业</view><view class="chip {{phase === 'preSowing' ? 'on' : ''}}" bindtap="pickPhase" data-k="preSowing">播前准备</view><view class="chip {{phase === 'postHarvest' ? 'on' : ''}}" bindtap="pickPhase" data-k="postHarvest">收后整理</view></view>
-  <view wx:if="{{hiddenSummary}}" class="card"><view class="label">已有内容保留</view><text selectable="true">{{hiddenSummary}}</text></view>
+
+  <view class="card log-context-card">
+    <view class="field log-date-field">
+      <view class="label">作业日期</view>
+      <picker mode="date" value="{{date}}" start="{{dateStart}}" end="{{dateEnd}}" bindchange="onDate">
+        <view class="picker num log-date-picker"><text>{{date === today ? '今天 · ' + date : date}}</text><text class="picker-arrow">▾</text></view>
+      </picker>
+    </view>
+    <view wx:if="{{w}}" class="wx-strip">
+      <text>当天天气</text>
+      <text class="num b heat">{{w.t === null || w.t === undefined ? '气温缺测' : w.t + '℃'}}</text>
+      <text class="weather-separator">·</text>
+      <text class="num b rain">{{w.p === null || w.p === undefined ? '雨量缺测' : w.p + 'mm'}}</text>
+      <text class="weather-source">{{w.src === 'manual' ? '手工修正' : '历史实况'}}</text>
+    </view>
+    <view class="field phase-field">
+      <view class="label">作业阶段</view>
+      <view class="chips phase-chips">
+        <view class="chip {{phase === 'inSeason' ? 'on' : ''}}" bindtap="pickPhase" data-k="inSeason">季内作业</view>
+        <view class="chip {{phase === 'preSowing' ? 'on' : ''}}" bindtap="pickPhase" data-k="preSowing">播前准备</view>
+        <view class="chip {{phase === 'postHarvest' ? 'on' : ''}}" bindtap="pickPhase" data-k="postHarvest">收后整理</view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{hiddenSummary}}" class="card legacy-card"><view class="label">已有内容保留</view><text selectable="true">{{hiddenSummary}}</text></view>
 
   <!-- 第一步：选活 -->
-  <view class="card">
-    <view class="label">今天干了什么活（可多选）</view>
-    <view class="tiles">
-      <view wx:for="{{opsAll}}" wx:key="name" class="tile {{ops[item.name] ? 'on' : ''}}" bindtap="toggleOp" data-o="{{item.name}}">
-        <view class="dot" style="background:{{item.color}}"></view>{{ops[item.name] ? '✓ ' : ''}}{{item.name}}
+  <view class="card log-ops-card">
+    <view class="section-heading">农事类型 <text class="section-note">可多选</text></view>
+    <view class="chips log-op-chips">
+      <view wx:for="{{opsAll}}" wx:key="name" class="tile chip op-chip {{ops[item.name] ? 'on' : ''}}" bindtap="toggleOp" data-o="{{item.name}}">
+        <text class="dot" style="background:{{item.color}}"></text><text wx:if="{{ops[item.name]}}" class="op-check">✓</text><text>{{item.name}}</text>
       </view>
-      <view class="tile add" bindtap="addOp">＋ 自定义</view>
+      <view class="tile chip op-chip add" bindtap="addOp">＋ 自定义</view>
     </view>
-    <view class="manage" bindtap="manageTags">管理类型 ›</view>
+    <view class="manage" bindtap="manageTags">管理类型 <text>›</text></view>
   </view>
 
   <view wx:if="{{!hasOps && !show.mat && !show.machine && !show.area && !show.growth && !show.pest && !show.moisture}}" class="hint">
-    ↑ 先选今天干的活，下面会出现对应要填的内容
+    先选今天干的活，下面会出现对应要填的内容
   </view>
 
   <!-- 第二步：按所选的活出现对应填写项 -->
-  <view wx:if="{{show.mat}}" class="card sec">
-    <view class="label">农资用量 <text class="from">{{src.mat}}</text></view>
+  <view wx:if="{{show.mat}}" class="card sec materials-card">
+    <view class="section-heading">农资用量 <text class="from">{{src.mat}}</text></view>
     <view wx:for="{{materials}}" wx:key="index" class="mat-row">
-      <view class="row" style="margin-bottom:12rpx">
+      <view class="mat-head">
         <picker class="mat-type" range="{{materialTypes}}" value="{{item.typeIndex}}" bindchange="onMatType" data-i="{{index}}">
-          <view class="picker num">{{item.type}} ▾</view>
+          <view class="picker num mat-picker">{{item.type}} <text class="picker-arrow">▾</text></view>
         </picker>
-        <input class="input flex1" style="margin:0 16rpx" placeholder="{{item.type === '种子' ? '品种，如济麦22' : item.type === '农药' ? '药名，如吡虫啉' : '品名，如尿素'}}" placeholder-class="ph" value="{{item.name}}" bindinput="onMatName" data-i="{{index}}" maxlength="40" />
-        <view class="mat-del" bindtap="delMat" data-i="{{index}}">×</view>
+        <input class="input mat-name" placeholder="{{item.type === '种子' ? '品种，如济麦22' : item.type === '农药' ? '药名，如吡虫啉' : '品名，如尿素'}}" placeholder-class="ph" value="{{item.name}}" bindinput="onMatName" data-i="{{index}}" maxlength="40" />
+        <view class="mat-del" bindtap="delMat" data-i="{{index}}" aria-label="删除这种农资">×</view>
       </view>
-      <view class="row">
-        <view class="input-unit flex1" style="margin-right:16rpx">
+      <view class="mat-quantity">
+        <view class="input-unit flex1">
           <input class="input" type="digit" placeholder="用量" placeholder-class="ph" value="{{item.rate}}" bindinput="onMatRate" data-i="{{index}}" />
         </view>
         <picker class="mat-unit" range="{{materialUnits}}" value="{{item.unitIndex}}" bindchange="onMatUnit" data-i="{{index}}">
-          <view class="picker num">{{item.unit}} ▾</view>
+          <view class="picker num mat-picker">{{item.unit}} <text class="picker-arrow">▾</text></view>
         </picker>
       </view>
-      <view class="muted" style="font-size:24rpx">{{item.quantityBasis === 'perMu' || !item.quantityBasis && item.unitIndex < 5 ? '每亩用量 × 完成面积' : '本次总用量，不再乘面积'}}</view>
+      <view class="quantity-basis">{{item.quantityBasis === 'perMu' || !item.quantityBasis && item.unitIndex < 5 ? '每亩用量 × 完成面积' : '本次总用量，不再乘面积'}}</view>
       <view wx:if="{{matWarn[index]}}" class="mat-chk {{matWarn[index].level}}">{{matWarn[index].level === 'ok' ? '✓ ' : '! '}}{{matWarn[index].msg}}</view>
     </view>
-    <view class="chip add" style="margin-top:8rpx" bindtap="addMat">＋ 再加一种</view>
-    <view class="label" style="margin-top:24rpx">库存怎么记</view><view class="chips"><view class="chip {{stockChoice === 'recordOnly' ? 'on' : ''}}" bindtap="pickStockChoice" data-k="recordOnly">只记录不扣减</view><view class="chip {{stockChoice === 'deduct' ? 'on' : ''}}" bindtap="pickStockChoice" data-k="deduct">明确扣库存</view><view class="chip {{stockChoice === 'none' ? 'on' : ''}}" bindtap="pickStockChoice" data-k="none">不记库存动作</view></view><view class="muted">已有扣量保留；删记录或切换只记录不代表实物回库。</view>
+    <view class="chip add add-material" bindtap="addMat">＋ 添加材料</view>
+    <view class="stock-heading">库存怎么记</view>
+    <view class="chips stock-options">
+      <view class="chip {{stockChoice === 'recordOnly' ? 'on' : ''}}" bindtap="pickStockChoice" data-k="recordOnly">只记录不扣减</view>
+      <view class="chip {{stockChoice === 'deduct' ? 'on' : ''}}" bindtap="pickStockChoice" data-k="deduct">明确扣库存</view>
+      <view class="chip {{stockChoice === 'none' ? 'on' : ''}}" bindtap="pickStockChoice" data-k="none">不记库存动作</view>
+    </view>
+    <view class="muted stock-note">已有扣量保留；删记录或切换只记录不代表实物回库。</view>
   </view>
 
   <view wx:if="{{show.machine || show.area}}" class="card sec">
     <block wx:if="{{show.machine}}">
-      <view class="label">机械 / 机手 <text class="from">{{src.machine}}</text></view>
-      <input class="input" placeholder="{{ph.machine}}" placeholder-class="ph" value="{{machine}}" bindinput="onMachine" maxlength="120" />
+      <view class="field machine-field">
+        <view class="label">机械 / 机手 <text class="from">{{src.machine}}</text></view>
+        <input class="input" placeholder="{{ph.machine}}" placeholder-class="ph" value="{{machine}}" bindinput="onMachine" maxlength="120" />
+      </view>
     </block>
     <block wx:if="{{show.area}}">
-      <view class="label" style="{{show.machine ? 'margin-top:24rpx' : ''}}">完成面积 <text class="from">{{src.area}}</text></view>
-      <view class="input-unit" style="width:320rpx">
-        <input class="input" type="digit" placeholder="0" placeholder-class="ph" value="{{areaMu}}" bindinput="onAreaMu" />
-        <text class="unit">亩</text>
+      <view class="field area-field">
+        <view class="label">完成面积 <text class="from">{{src.area}}</text></view>
+        <view class="input-unit area-input">
+          <input class="input" type="digit" placeholder="0" placeholder-class="ph" value="{{areaMu}}" bindinput="onAreaMu" />
+          <text class="unit">亩</text>
+        </view>
       </view>
     </block>
   </view>
 
   <view wx:if="{{show.growth || show.pest}}" class="card sec">
     <block wx:if="{{show.pest}}">
-      <view class="label">病虫害 <text class="from">{{src.pest}}</text></view>
-      <input class="input" placeholder="{{ph.pest}}" placeholder-class="ph" value="{{pest}}" bindinput="onPest" maxlength="120" />
+      <view class="field pest-field">
+        <view class="label">病虫害 <text class="from">{{src.pest}}</text></view>
+        <input class="input" placeholder="{{ph.pest}}" placeholder-class="ph" value="{{pest}}" bindinput="onPest" maxlength="120" />
+      </view>
     </block>
     <block wx:if="{{show.growth}}">
-      <view class="label" style="{{show.pest ? 'margin-top:24rpx' : ''}}">作物长势 <text class="from">{{src.growth}}</text></view>
-      <input class="input" placeholder="{{ph.growth}}" placeholder-class="ph" value="{{growth}}" bindinput="onGrowth" maxlength="120" />
+      <view class="field growth-field">
+        <view class="label">作物长势 <text class="from">{{src.growth}}</text></view>
+        <input class="input" placeholder="{{ph.growth}}" placeholder-class="ph" value="{{growth}}" bindinput="onGrowth" maxlength="120" />
+      </view>
     </block>
   </view>
 
   <view wx:if="{{show.moisture}}" class="card sec">
-    <view class="label">土壤墒情 <text class="from">{{src.moisture}}</text></view>
-    <view class="chips" style="margin-bottom:16rpx">
+    <view class="section-heading">土壤墒情 <text class="from">{{src.moisture}}</text></view>
+    <view class="chips moist-chips">
       <view wx:for="{{moistQuick}}" wx:key="*this" class="chip {{moisture === item ? 'on' : ''}}" bindtap="pickMoist" data-m="{{item}}">{{item}}</view>
     </view>
-    <input class="input" placeholder="{{ph.moisture}}" placeholder-class="ph" value="{{moisture}}" bindinput="onMoist" maxlength="80" />
+    <input class="input moisture-input" placeholder="{{ph.moisture}}" placeholder-class="ph" value="{{moisture}}" bindinput="onMoist" maxlength="80" />
   </view>
 
   <!-- 具体情况：始终在最后，作为补充 -->
-  <view class="card">
-    <view class="label">具体情况 <text class="muted" style="font-weight:400">· 选填，想到啥写啥</text></view>
+  <view class="card details-card">
+    <view class="section-heading">具体情况 <text class="section-note">选填，想到啥写啥</text></view>
     <textarea class="textarea" placeholder="如：今天巡田，叶色正常；按实际情况填写" placeholder-class="ph" value="{{text}}" bindinput="onText" maxlength="2000" />
   </view>
 
-  <view wx:if="{{isEdit && linkedCost}}" class="muted" style="text-align:center;margin-bottom:20rpx">这条记事已关联 ¥{{linkedCost}} 花费</view>
-  <view wx:if="{{isEdit}}" class="btn ghost" style="margin-bottom:16rpx" bindtap="correctApplied">核对原实际扣量</view>
-  <view wx:if="{{isEdit}}" class="btn danger" hover-class="btn-hover" bindtap="del">删除这条记事</view>
+  <view wx:if="{{!editingAdvisorDraft}}" class="card cost-entry-card">
+    <view class="cost-entry-copy"><view class="cost-entry-title">这次作业还有花费？</view><view class="muted">保存后带入农事内容，继续记支出</view></view>
+    <view class="btn ghost small cost-entry-btn" hover-class="btn-hover" bindtap="saveWithCost">保存并记花费</view>
+  </view>
+  <view wx:if="{{isEdit && linkedCost}}" class="linked-cost">这条记事已关联 ¥{{linkedCost}} 花费</view>
+  <view wx:if="{{isEdit}}" class="edit-actions">
+    <view class="btn ghost" bindtap="correctApplied">核对原实际扣量</view>
+    <view class="btn danger" hover-class="btn-hover" bindtap="del">删除这条记事</view>
+  </view>
 </view>
 
-<view class="fixed-bar">
-  <view wx:if="{{!editingAdvisorDraft}}" class="btn wheat" hover-class="btn-hover" bindtap="saveWithCost">保存并记花费</view>
+<view class="fixed-bar home-aligned-bar log-edit-bar">
+  <navigator class="btn ghost cancel-log" open-type="navigateBack" delta="1" hover-class="btn-hover">取消</navigator>
   <view class="btn save-log" hover-class="btn-hover" bindtap="save">{{editingAdvisorDraft ? '保存修改，返回确认' : '保存'}}</view>
 </view>

@@ -117,6 +117,10 @@ test('月历和周历只调整显示为周一起始，日期明细保留未知�
   const page = loadPage();
   assert.equal(new Date(page.data.cal.cells[0].date.replace(/-/g, '/')).getDay(), 1);
   assert.deepEqual(Array.from(page.data.wk.cells, cell => cell.weekday), ['一', '二', '三', '四', '五', '六', '日']);
+  assert.deepEqual(Array.from(page.data.wk.cells, cell => cell.date), [
+    '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29'
+  ]);
+  assert.equal(page.data.wk.title, '11月23日 – 11月29日');
   page.quickSettlement(event({ k: 'unknown' }));
   page.setData({ view: 'cal' });
   page.render();
@@ -126,6 +130,17 @@ test('月历和周历只调整显示为周一起始，日期明细保留未知�
   assert.equal(page.data.dayRows[0].id, 'unknown');
   page.openDay(event({ i: index }));
   assert.equal(page.data.day, null);
+});
+
+test('周历跨月仍按连续自然日期排列并显示同一范围', () => {
+  reset();
+  const page = loadPage();
+  page.setData({ wkStart: '2026-10-25' });
+  page.render();
+  assert.deepEqual(Array.from(page.data.wk.cells, cell => cell.date), [
+    '2026-10-26', '2026-10-27', '2026-10-28', '2026-10-29', '2026-10-30', '2026-10-31', '2026-11-01'
+  ]);
+  assert.equal(page.data.wk.title, '10月26日 – 11月1日');
 });
 
 test('范围清空不丢地块，固定记账和连续补账仍进入原页面', () => {

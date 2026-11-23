@@ -1,1 +1,1 @@
-{ "navigationBarTitleText": "我的", "navigationBarBackgroundColor": "#F4F1E8", "navigationBarTextStyle": "black", "usingComponents": {} }
+{ "navigationStyle": "custom", "navigationBarTitleText": "我的", "navigationBarBackgroundColor": "#F4F1E8", "navigationBarTextStyle": "black", "usingComponents": { "brand-nav": "/components/brand-nav/brand-nav" } }

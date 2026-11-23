@@ -1,7 +1,5 @@
-<view class="home-nav" style="padding-top:{{homeNav.paddingTop}}px;height:{{homeNav.height}}px;padding-right:{{homeNav.side}}px">
-  <view class="home-nav-title">田祖记：种粮大户的 AI 参谋</view>
-</view>
-<view class="home-shell" style="{{homeKeyboard ? 'padding-bottom:' + homeKeyboard + 'px;' : ''}}height:calc(100% - {{homeNav.height}}px)">
+<brand-nav />
+<view class="home-shell" style="{{homeKeyboard ? 'padding-bottom:' + homeKeyboard + 'px;' : ''}}">
 <view wx:if="{{!showAI || tutorialPreview}}" class="hero">
   <view class="row between" style="align-items:flex-start">
     <view class="flex1" style="min-width:0">

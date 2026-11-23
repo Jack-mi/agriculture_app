@@ -1,3 +1,4 @@
+<brand-nav />
 <scroll-view scroll-y="{{true}}" class="ledger-scroll" scroll-top="{{scrollTop}}" bindscroll="onScroll">
   <view class="ledger-scroll-body">
     <view class="ledger-hero">

@@ -1,0 +1,2 @@
+.brand-nav { position: relative; z-index: 30; display: flex; align-items: center; justify-content: flex-start; box-sizing: border-box; padding-left: 24rpx; background: #f4f1e8; }
+.brand-nav-title { min-width: 0; color: #2e5b34; font-family: "Songti SC", "STSong", "Noto Serif SC", serif; font-size: 38.4rpx; font-weight: 600; line-height: 1.25; letter-spacing: 0; white-space: nowrap; }

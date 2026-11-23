@@ -185,10 +185,10 @@ Page({
     cal.cells = this.mondayCells(cal.cells);
     cal.title = cal.title.replace(/\s/g, '');
     const wkStart = this.data.wkStart || stats.weekStartOf(today);
-    const wk = stats.costWeek({ sowDate: '1900-01-01' }, wkStart, opt);
-    wk.cells = this.mondayCells(wk.cells).map((cell, index) => Object.assign(cell, { weekday: '一二三四五六日'[index] }));
+    const wk = stats.costWeek({ sowDate: '1900-01-01' }, U.addDays(wkStart, 1), opt);
+    wk.cells = wk.cells.map((cell, index) => Object.assign(cell, { weekday: '一二三四五六日'[index] }));
     const shortDate = date => (+date.slice(5, 7)) + '月' + (+date.slice(8)) + '日';
-    wk.title = shortDate(wk.cells[0].date) + ' – ' + shortDate(wk.cells[6].date);
+    wk.title = shortDate(wk.start) + ' – ' + shortDate(wk.end);
     const weekDates = wk.cells.map(cell => cell.date);
     const weekDays = this.groupDays(list.filter(cost => weekDates.includes(cost.date)), range);
     const dayRows = this.data.day ? list.filter(cost => cost.date === this.data.day.date).map(cost => this.row(cost)) : [];

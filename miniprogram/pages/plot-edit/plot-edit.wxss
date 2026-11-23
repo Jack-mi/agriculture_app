@@ -1,9 +1,29 @@
 @import "../../utils/home-alignment.wxss";
-.loc { display: flex; align-items: center; background: #fff; border: 3rpx solid var(--line); border-radius: 16rpx; padding: 24rpx 28rpx; min-height: 104rpx; box-sizing: border-box; font-size: 34rpx; }
+
+.plot-edit-page { padding-bottom: 220rpx; }
 .page-intro { margin: 0 8rpx 32rpx; }
-.page-intro-title { color: var(--ink); font-size: 44rpx; font-weight: 600; line-height: 1.3; }
-.page-intro-copy { margin-top: 12rpx; color: var(--sub); font-size: 26rpx; line-height: 1.6; }
-.plot-edit-page .loc { min-height: 96rpx; border-width: 2rpx; border-radius: 24rpx; background: var(--card); font-size: 30rpx; }
-.plot-edit-page .season-toggle { font-size: 30rpx; font-weight: 500; }
+.page-intro-title { color: var(--ink); font-size: 44rpx; font-weight: 600; line-height: 1.35; }
+.page-intro-copy { margin-top: 12rpx; color: var(--sub); font-size: 28rpx; line-height: 1.6; }
+
+.plot-edit-page .location-field { margin-bottom: 0; }
+.field-help { margin: -4rpx 0 16rpx; color: var(--sub); font-size: 25rpx; line-height: 1.55; }
+.plot-edit-page .location-picker { display: flex; align-items: center; min-height: 96rpx; padding: 20rpx 28rpx; border: 2rpx solid var(--line); border-radius: 24rpx; background: var(--card); }
+.location-copy { flex: 1; min-width: 0; }
+.location-address { font-size: 30rpx; font-weight: 600; line-height: 1.45; }
+.location-coordinates { margin-top: 6rpx; color: var(--sub); font-size: 24rpx; line-height: 1.5; }
+.location-arrow { flex-shrink: 0; margin-left: 16rpx; color: var(--sub); font-size: 44rpx; line-height: 1; }
+page .plot-edit-page .btn.current-location-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 72rpx; margin-top: 16rpx; padding: 0 24rpx; line-height: 1.35; text-align: center; }
+
+.boundary-entry { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; }
+.boundary-copy { flex: 1; min-width: 0; }
+.boundary-title { color: var(--ink); font-size: 30rpx; font-weight: 500; line-height: 1.45; }
+.boundary-title text { color: var(--sub); font-size: 26rpx; font-weight: 400; }
+.boundary-description { margin-top: 8rpx; color: var(--sub); font-size: 25rpx; line-height: 1.55; }
+.boundary-open { flex-shrink: 0; color: var(--ink); font-size: 28rpx; white-space: nowrap; }
+.boundary-estimate { margin-top: 16rpx; color: var(--sub); font-size: 25rpx; }
+.boundary-actions .btn { width: 100%; margin-top: 16rpx; }
+
+.plot-edit-page .season-toggle { display: flex; align-items: center; justify-content: space-between; font-size: 30rpx; font-weight: 500; }
 .plot-edit-page .season-toggle .chip { flex-shrink: 0; margin: 0; min-width: 96rpx; }
 .plot-edit-page > .btn.danger { width: 100%; }
+.plot-edit-bar .btn { width: 100%; }

@@ -3,16 +3,22 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-test('home title uses the serif reference at 1.2x and stays left aligned', () => {
+test('all four primary pages reuse the left-aligned serif brand navigation', () => {
   const read = relative => fs.readFileSync(path.join(__dirname, '..', relative), 'utf8');
-  const config = JSON.parse(read('pages/index/index.json'));
-  const markup = read('pages/index/index.wxml');
-  const styles = read('pages/index/index.wxss');
-  assert.equal(config.navigationStyle, 'custom');
-  assert.match(markup, /class="home-nav-title">田祖记：种粮大户的 AI 参谋/);
-  assert.match(styles, /\.home-nav \{[^}]*justify-content: flex-start/);
-  assert.match(styles, /\.home-nav-title \{[^}]*"Songti SC", "STSong", "Noto Serif SC", serif/);
+  const markup = read('components/brand-nav/brand-nav.wxml');
+  const styles = read('components/brand-nav/brand-nav.wxss');
+  assert.match(markup, /class="brand-nav-title">\{\{title\}\}/);
+  assert.match(styles, /\.brand-nav \{[^}]*justify-content: flex-start/);
+  assert.match(styles, /\.brand-nav-title \{[^}]*"Songti SC", "STSong", "Noto Serif SC", serif/);
   assert.match(styles, /font-size: 38\.4rpx/);
-  assert.match(markup, /height:calc\(100% - \{\{homeNav\.height\}\}px\)/);
-  assert.ok(read('pages/index/index.js').includes('getMenuButtonBoundingClientRect'));
+  assert.doesNotMatch(markup, /brand-nav-logo/);
+  assert.ok(read('components/brand-nav/brand-nav.js').includes('getMenuButtonBoundingClientRect'));
+  for (const name of ['index', 'plots', 'ledger', 'mine']) {
+    const config = JSON.parse(read(`pages/${name}/${name}.json`));
+    assert.equal(config.navigationStyle, 'custom', name);
+    assert.equal(config.usingComponents['brand-nav'], '/components/brand-nav/brand-nav', name);
+    assert.match(read(`pages/${name}/${name}.wxml`), /<brand-nav \/>/, name);
+  }
+  assert.match(read('pages/index/index.wxss'), /\.home-shell \{[^}]*flex: 1/);
+  assert.match(read('pages/ledger/ledger.wxss'), /\.ledger-scroll \{[^}]*flex: 1/);
 });

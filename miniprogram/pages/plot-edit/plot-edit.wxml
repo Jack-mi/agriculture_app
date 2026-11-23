@@ -11,7 +11,7 @@
       <view>{{item.effect}}</view>
     </view>
   </view>
-  <view class="card">
+  <view class="card plot-basic-card">
     <view class="field">
       <view class="label">地块名称<text class="req">*</text></view>
       <input class="input" placeholder="如：村东大块、河边地" placeholder-class="ph" value="{{name}}" bindinput="onName" maxlength="60" />
@@ -23,37 +23,40 @@
         <text class="unit">亩</text>
       </view>
     </view>
-    <view class="field" style="margin-bottom:0">
-      <view class="label">地块位置 <text class="muted" style="font-weight:400">· 用来自动获取每天的气温和降雨</text></view>
-      <view class="loc" bindtap="pickLoc" hover-class="btn-hover">
-        <view class="flex1">
+    <view class="field location-field">
+      <view class="label">地块位置</view>
+      <view class="field-help">用于自动获取每天的气温和降雨</view>
+      <view class="loc location-picker" bindtap="pickLoc" hover-class="btn-hover">
+        <view class="location-copy">
           <view wx:if="{{lat !== '' && lat !== undefined}}">
-            <view style="font-weight:700">{{address}}</view>
-            <view class="muted num">北纬 {{lat}}° · 东经 {{lng}}°</view>
+            <view class="location-address">{{address}}</view>
+            <view class="location-coordinates num">北纬 {{lat}}° · 东经 {{lng}}°</view>
           </view>
           <view wx:else class="ph">点这里在地图上选位置</view>
         </view>
-        <text class="muted" style="font-size:44rpx">›</text>
+        <text class="location-arrow">›</text>
       </view>
-      <view class="btn ghost small" style="margin-top:20rpx" hover-class="btn-hover" bindtap="useCurrent">我就在地头，用当前位置</view>
+      <view class="btn ghost small current-location-btn" hover-class="btn-hover" bindtap="useCurrent">我就在地头，用当前位置</view>
     </view>
   </view>
-  <view wx:if="{{!reviewChanges.length}}" class="card">
-    <view class="row between loc" bindtap="openBoundary" hover-class="btn-hover">
-      <view class="flex1">
-        <view class="label">地块边界 · 可选</view>
-        <view class="muted">{{boundaryPending ? '有未确认的边界草稿' : '在卫星图上画边界，不影响填报亩数'}}</view>
+  <view wx:if="{{!reviewChanges.length}}" class="card boundary-card">
+    <view class="boundary-entry" bindtap="openBoundary" hover-class="btn-hover">
+      <view class="boundary-copy">
+        <view class="boundary-title">地块边界 <text>· 可选</text></view>
+        <view class="boundary-description">{{boundaryPending ? '有未确认的边界草稿' : '在卫星图上画边界，不影响填报亩数'}}</view>
       </view>
-      <text>打开 ›</text>
+      <text class="boundary-open">打开 ›</text>
     </view>
-    <view wx:if="{{estimatedMu}}" class="muted" style="margin-top:12rpx">{{estimateLabel}} {{estimatedMu}} 亩</view>
-    <button wx:if="{{estimatedMu && !isEdit}}" class="btn ghost small" bindtap="useEstimatedArea">用估算值填入经营面积</button>
-    <button wx:if="{{boundaryPending && !isEdit}}" class="btn ghost small" bindtap="discardNewBoundary">放弃边界草稿</button>
+    <view wx:if="{{estimatedMu}}" class="boundary-estimate">{{estimateLabel}} {{estimatedMu}} 亩</view>
+    <view class="boundary-actions">
+      <button wx:if="{{estimatedMu && !isEdit}}" class="btn ghost small" bindtap="useEstimatedArea">用估算值填入经营面积</button>
+      <button wx:if="{{boundaryPending && !isEdit}}" class="btn ghost small" bindtap="discardNewBoundary">放弃边界草稿</button>
+    </view>
   </view>
-  <view wx:if="{{!isEdit}}" class="card row between season-toggle"><text>保存后顺便开一季</text><view class="chip {{startSeason ? 'on' : ''}}" bindtap="toggleStartSeason">{{startSeason ? '开' : '关'}}</view></view>
+  <view wx:if="{{!isEdit}}" class="card season-toggle"><text>保存后顺便开一季</text><view class="chip {{startSeason ? 'on' : ''}}" bindtap="toggleStartSeason">{{startSeason ? '开' : '关'}}</view></view>
   <view wx:if="{{isEdit}}" class="btn danger" hover-class="btn-hover" bindtap="del">删除整块地（不可恢复）</view>
 </view>
 
-<view class="fixed-bar home-aligned-bar">
+<view class="fixed-bar home-aligned-bar plot-edit-bar">
   <view class="btn" hover-class="btn-hover" bindtap="save">保存</view>
 </view>

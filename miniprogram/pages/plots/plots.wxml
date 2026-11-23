@@ -1,8 +1,8 @@
+<brand-nav />
 <view class="plots-page">
   <view class="plots-hero">
     <image class="plots-hero-image" src="/assets/heroes/plots-hero.webp" mode="aspectFill" />
     <view class="plots-hero-fade" />
-    <view class="plots-brand"><image src="/assets/icons/home_land.svg" mode="aspectFit" /><text>田祖记</text></view>
     <view class="plots-hero-copy">
       <view class="plots-hero-title">地块</view>
       <view class="plots-location"><text class="location-pin">●</text><text>{{farmLocation}}</text></view>

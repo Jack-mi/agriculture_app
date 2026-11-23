@@ -3,8 +3,6 @@ page { --moss: #2E5B34; --moss-dark: #21432A; --moss-soft: #E5ECDF; --wheat: #C8
 .plots-hero { position: relative; width: 100%; height: 456rpx; overflow: hidden; }
 .plots-hero-image, .plots-hero-fade { position: absolute; inset: 0; width: 100%; height: 100%; }
 .plots-hero-fade { background: linear-gradient(180deg, #F4F1E8 0%, rgba(244,241,232,.82) 14%, rgba(244,241,232,0) 38%, rgba(244,241,232,0) 50%, rgba(244,241,232,.78) 74%, #F4F1E8 100%); }
-.plots-brand { position: relative; z-index: 1; display: flex; align-items: center; gap: 12rpx; padding: 24rpx 32rpx 0; color: var(--moss); font-size: 30rpx; font-weight: 600; letter-spacing: 2rpx; }
-.plots-brand image { width: 36rpx; height: 36rpx; }
 .plots-hero-copy { position: absolute; z-index: 1; left: 32rpx; right: 32rpx; bottom: 8rpx; }
 .plots-hero-title { font-size: 52rpx; line-height: 1.25; font-weight: 700; }
 .plots-location { display: flex; align-items: center; gap: 8rpx; margin-top: 8rpx; color: var(--muted); font-size: 26rpx; }

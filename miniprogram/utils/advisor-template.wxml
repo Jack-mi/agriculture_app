@@ -22,7 +22,7 @@
       <view wx:if="{{guest}}" class="muted" style="margin-bottom:16rpx">示例，不是你的账</view>
       <view wx:for="{{msgs}}" wx:key="id" id="{{item.id}}" class="msg {{item.role}}">
         <image wx:if="{{item.img}}" src="{{item.img}}" class="photo" mode="aspectFill" />
-        <view wx:elif="{{item.thinking || item.text || item.reasoning || (item.cards && item.cards.length) || item.list || (item.prompts && item.prompts.length)}}" class="bub {{item.role}} {{(item.cards && item.cards.length) || item.prompts ? 'wide' : ''}} {{item.thinking ? 'thinking' : ''}}">
+        <view wx:elif="{{item.thinking || item.text || item.reasoning || (item.cards && item.cards.length) || (item.list && item.list.length) || (item.prompts && item.prompts.length)}}" class="bub {{item.role}} {{(item.cards && item.cards.length) || (item.prompts && item.prompts.length) ? 'wide' : ''}} {{item.thinking ? 'thinking' : ''}}">
           <block wx:if="{{item.thinking}}">
             <view class="think-live" catchtap="toggleThink" data-id="{{item.id}}">
               <text>思考中<text class="dot">.</text><text class="dot d2">.</text><text class="dot d3">.</text></text>
@@ -83,7 +83,7 @@
               <text class="prompt-t">{{p}}</text><text class="prompt-a">›</text>
             </view>
           </view>
-          <view wx:if="{{item.list}}" class="mlist">
+          <view wx:if="{{item.list && item.list.length}}" class="mlist">
             <view wx:for="{{item.list}}" wx:for-item="li" wx:for-index="li_i" wx:key="id" class="mli">
               <text class="num muted" style="width:32rpx">{{li_i + 1}}</text><text class="flex1">{{li.text}}</text><text class="muted" style="font-size:22rpx">{{li.src}}</text>
             </view>

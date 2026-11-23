@@ -1,0 +1,3 @@
+<view class="brand-nav" style="padding-top:{{paddingTop}}px;height:{{height}}px;padding-right:{{side}}px">
+  <view class="brand-nav-title">{{title}}</view>
+</view>

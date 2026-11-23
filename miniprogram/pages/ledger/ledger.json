@@ -4,5 +4,6 @@
   "navigationBarTextStyle": "black",
   "enablePullDownRefresh": false,
   "disableScroll": true,
-  "usingComponents": {}
+  "navigationStyle": "custom",
+  "usingComponents": { "brand-nav": "/components/brand-nav/brand-nav" }
 }
