@@ -86,6 +86,19 @@ test('own plot update or creation advances baseline before locate and never repe
   }
 });
 
+test('device location preserves its source and accuracy instead of pretending to be a surveyed point', () => {
+  const f = harness('plot-edit');
+  f.page.useCurrent();
+  f.locations[0].success({ latitude: 39.9, longitude: 116.4, accuracy: 12.5 });
+  f.page.save();
+  const position = f.writes.find(row => row.type === 'plot.locate').payload.selectedPosition;
+  assert.equal(position.source, 'device_location');
+  assert.equal(position.accuracy, 12.5);
+  assert.equal(Number.isSafeInteger(position.capturedAt), true);
+  assert.match(position.address, /手机定位，需校正.*12\.5/);
+  assert.equal(position.coordinateSystem, undefined);
+});
+
 test('plot update remains retryable after locate fails without adopting later external changes', () => {
   const f = harness('plot-edit'); f.page.pickLoc(); f.locations[0].success({ latitude: 31, longitude: 121 });
   f.failLocate(); f.page.save(); assert.equal(f.page._plotVersion, domain.version(f.records.plots.plot));

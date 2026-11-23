@@ -24,7 +24,7 @@ const shortDate = date => date ? date.slice(5) : '';
 const weekday = date => date ? ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][U.parse(date).getDay()] : '';
 
 Page({
-  data: { segment: 'overview', plot: null, brief: null, markers: [], scale: 15, logs: [], recentLogs: [], history: [], weatherDays: [], hourly: [], forecastDays: [], wxError: '', weatherMeta: '待获取', weatherMode: 'forecast', hourIndex: 0, links, openLog: '', ledger: null },
+  data: { segment: 'overview', plot: null, brief: null, markers: [], scale: 18, logs: [], recentLogs: [], history: [], weatherDays: [], hourly: [], forecastDays: [], wxError: '', weatherMeta: '待获取', weatherMode: 'forecast', hourIndex: 0, links, openLog: '', ledger: null },
 
   onLoad(query) {
     const route = U.recordQuery(query);
@@ -110,7 +110,8 @@ Page({
     const data = {
       plot: { id: plot.id, name: plot.name, area: plot.area, address: plot.address || '未填写地块地址' }, brief,
       seasonName: brief ? brief.yearLabel + ' ' + brief.cropFull : '', seasonStage, dateEnd: U.today(), hasLocation, latitude, longitude,
-      markers: hasLocation ? [{ id: 1, latitude, longitude, title: plot.name, iconPath: '/assets/icons/tab_plots_selected.png', width: 22, height: 22 }] : [],
+      markers: hasLocation ? [{ id: 1, latitude, longitude, title: plot.name, iconPath: '/assets/icons/plot-vertex.png', width: 24, height: 24 }] : [],
+      locationHint: plot.locationSource === 'device_location' ? '手机定位' + (available(plot.locationAccuracy) ? '约±' + plot.locationAccuracy + '米' : '，精度未记录') + '，可在编辑地块中校正' : plot.address || '已选位置',
       logs, recentLogs: logs.slice(0, 3), history, weatherDays, ledger
     };
     this.setData(data);
@@ -169,7 +170,8 @@ Page({
   retryMap() { this.setData({ mapUnavailable: false }); },
   centerMap() {
     if (!this.data.hasLocation) return this.editPlot();
-    if (wx.createMapContext) wx.createMapContext('plot-map').moveToLocation({ latitude: this.data.latitude, longitude: this.data.longitude });
+    // Re-center on the saved plot coordinates, never replace them with the phone's current location.
+    this.setData({ latitude: this.data.latitude, longitude: this.data.longitude, scale: 18 });
   },
   zoom(e) { this.setData({ scale: Math.min(20, Math.max(3, this.data.scale + Number(e.currentTarget.dataset.delta))) }); },
   closeUnavailable() { wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/plots/plots' }) }); },

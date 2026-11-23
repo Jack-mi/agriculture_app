@@ -14,6 +14,10 @@ test('plot detail keeps the 352px map and enables the existing boundary route', 
   assert.match(wxml, /bindtap="drawBoundary"/);
   assert.match(js, /\/pages\/plot-boundary\/plot-boundary\?plotId=/);
   assert.doesNotMatch(wxml, /<button[^>]*disabled[^>]*>画地块/);
+  assert.doesNotMatch(wxml, /map-plot-label/);
+  assert.match(js, /scale: 18/);
+  assert.match(js, /plot-vertex\.png/);
+  assert.doesNotMatch(js, /moveToLocation/);
 });
 
 test('plot detail exposes all five entries and all in-page panels', () => {

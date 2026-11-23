@@ -113,7 +113,12 @@ Page({
   pickLoc() {
     const current = selectionGuard(this);
     const opts = {
-      success: r => { if (!current()) return; this._selectionReceiptId = U.uid('selection'); this.setData({ lat: r.latitude, lng: r.longitude, address: r.name || r.address || '已定位' }); },
+      success: r => {
+        if (!current()) return;
+        this._selectionReceiptId = U.uid('selection');
+        this._selectedPosition = { lat: r.latitude, lng: r.longitude, address: r.name || r.address || '已定位', source: 'user_selected', capturedAt: Date.now() };
+        this.setData({ lat: r.latitude, lng: r.longitude, address: r.name || r.address || '已定位' });
+      },
       fail: () => { if (current()) U.toast('未选定位置，可重选地图或主动使用当前位置'); }
     };
     if (this.data.lat !== '' && this.data.lat !== undefined) { opts.latitude = this.data.lat; opts.longitude = this.data.lng; }
@@ -123,7 +128,14 @@ Page({
   // 站在地头，只使用精确位置；失败时引导用户授权或改在地图选点。
   useCurrent() {
     const current = selectionGuard(this);
-    const done = r => { if (!current()) return; this._selectionReceiptId = U.uid('selection'); this.setData({ lat: r.latitude, lng: r.longitude, address: '当前位置' }); };
+    const done = r => {
+      if (!current()) return;
+      const accuracy = Number.isFinite(Number(r.accuracy)) && Number(r.accuracy) >= 0 ? Number(r.accuracy) : null;
+      const address = '手机定位，需校正' + (accuracy === null ? '' : '（约±' + accuracy + '米）');
+      this._selectionReceiptId = U.uid('selection');
+      this._selectedPosition = { lat: r.latitude, lng: r.longitude, address, source: 'device_location', accuracy, capturedAt: Date.now() };
+      this.setData({ lat: r.latitude, lng: r.longitude, address });
+    };
     if (!wx.getLocation) return U.toast('当前微信版本不支持定位，请在地图上选位置');
     wx.getLocation({ type: 'gcj02', success: done, fail: () => { if (current()) U.toast('没拿到精确位置，请在设置里允许定位'); } });
   },
@@ -163,10 +175,12 @@ Page({
         if (this._selectionReceiptId) {
           auth.check(this._plotSession);
           if (this.data.id !== id || domain.version(store.plots.get(id)) !== this._plotVersion) return U.toast('地块已变化，位置未保存');
-          const located = store.executeBusiness('plot.locate', { plotId: id, selectedPosition: { lat: d.lat, lng: d.lng, address: d.address }, selectionReceiptId: this._selectionReceiptId });
+          const selectedPosition = this._selectedPosition || { lat: d.lat, lng: d.lng, address: d.address, source: 'user_selected' };
+          const located = store.executeBusiness('plot.locate', { plotId: id, selectedPosition, selectionReceiptId: this._selectionReceiptId });
           if (!located.ok) return U.toast('地块已存，位置未保存，可重选');
           this._plotVersion = domain.version(store.plots.get(id));
           this._selectionReceiptId = '';
+          this._selectedPosition = null;
         }
       }
     } catch (error) {
