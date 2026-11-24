@@ -1,11 +1,10 @@
 <view class="wrap home-aligned report-page">
   <view class="tabs">
-    <view wx:for="{{scopes}}" wx:key="k" class="tab {{scope === item.k ? 'on' : ''}}" bindtap="setScope" data-k="{{item.k}}">{{item.n}}</view>
+    <view wx:for="{{scopes}}" wx:key="k" class="tab {{scope === item.k ? 'on' : ''}}" bindtap="setScope" data-k="{{item.k}}"><text>{{item.n}}</text></view>
   </view>
   <view wx:if="{{guest}}" class="card"><view class="muted">{{sample.later}}</view></view>
   <block wx:if="{{!guest}}">
-  <view class="card debt-shortcuts"><view class="kv" bindtap="goDebt" data-dir="in"><text>还没收到</text><text>¥{{debt.receivableText}} ›</text></view><view class="kv" bindtap="goDebt" data-dir="out"><text>还没付</text><text>¥{{debt.payableText}} ›</text></view></view>
-  <view class="muted report-scope-name">{{scopeName}}</view>
+  <view class="report-scope-row"><view><view class="report-scope-label">当前范围</view><view class="report-scope-name">{{scopeName}}</view></view><view class="report-scope-badge">经营总览</view></view>
 
   <view class="card flat report-summary">
     <view class="muted">账面收支差额（收入 − 支出）</view>
@@ -20,30 +19,40 @@
     </view>
   </view>
 
-  <view class="k3">
-    <view class="k3c"><view class="muted" style="font-size:24rpx">投入 / 亩</view><view class="num v">¥{{ov.perMuCost}}</view></view>
-    <view class="k3c"><view class="muted" style="font-size:24rpx">每斤成本</view><view class="num v">{{ov.costPerJin === null ? '待补产量' : ov.costPerJin}}</view></view>
-    <view class="k3c"><view class="muted" style="font-size:24rpx">已知产量</view><view class="num v">{{ov.yieldJin}}斤</view></view>
-  </view>
-  <view wx:if="{{ov.yieldMissing}}" class="muted">{{ov.yieldMissing}} 个种植季产量未完整记录；已知产量不等于总产量。</view>
+  <view class="card debt-shortcuts"><view class="kv" bindtap="goDebt" data-dir="in"><text>还没收到</text><text class="num debt-value">¥{{debt.receivableText}} ›</text></view><view class="kv" bindtap="goDebt" data-dir="out"><text>还没付</text><text class="num debt-value">¥{{debt.payableText}} ›</text></view></view>
 
-  <view class="card" wx:if="{{budget}}">
-    <view class="row between">
-      <text class="sec-title" style="margin:0">本季预算</text>
-      <text class="tag {{budget.over ? 'warn' : ''}}">{{budget.hasBudget ? (budget.over ? '已超支' : budget.pct + '%') : '还没设'}}</text>
+  <view class="card season-overview">
+    <view class="row between season-heading">
+      <text>本季经营</text>
+      <view wx:if="{{budget}}" class="season-action" bindtap="goBudget">{{budget.hasBudget ? '看进度' : '设预算'}}</view>
     </view>
-    <block wx:if="{{budget.hasBudget}}">
-      <view class="pbar"><view class="pfill {{budget.over ? 'over' : ''}}" style="width:{{budget.barW}}%"></view></view>
+    <view class="k3">
+      <view class="k3c"><view class="metric-label">投入 / 亩</view><view class="num v">¥{{ov.perMuCost}}</view></view>
+      <view class="k3c"><view class="metric-label">每斤成本</view><view class="num v">{{ov.costPerJin === null ? '待补产量' : ov.costPerJin}}</view></view>
+      <view class="k3c"><view class="metric-label">已知产量</view><view class="num v">{{ov.yieldJin}}斤</view></view>
+    </view>
+    <view wx:if="{{ov.yieldMissing}}" class="production-note">{{ov.yieldMissing}} 个种植季产量未完整记录；已知产量不等于总产量。</view>
+    <view wx:if="{{budget}}" class="budget-compact">
       <view class="row between">
-        <text class="muted">已花 ¥{{budget.spentText}} / 预算 ¥{{budget.totalText2}}</text>
-        <text class="muted">{{budget.over ? '超' : '余'}} ¥{{budget.remainText}}</text>
+        <text>本季预算</text>
+        <text class="budget-state {{budget.over ? 'warn' : ''}}">{{budget.hasBudget ? (budget.over ? '已超支' : budget.pct + '%') : '还没设'}}</text>
       </view>
-    </block>
-    <view wx:else class="muted">给这季设个预算，花超了会提醒。</view>
-    <view class="btn ghost small" style="margin-top:20rpx" bindtap="goBudget">设预算 / 看进度</view>
+      <block wx:if="{{budget.hasBudget}}">
+        <view class="pbar"><view class="pfill {{budget.over ? 'over' : ''}}" style="width:{{budget.barW}}%"></view></view>
+        <view class="row between budget-copy">
+          <text>已花 ¥{{budget.spentText}} / 预算 ¥{{budget.totalText2}}</text>
+          <text>{{budget.over ? '超' : '余'}} ¥{{budget.remainText}}</text>
+        </view>
+      </block>
+      <view wx:else class="budget-copy">给这季设个预算，花超了会提醒。</view>
+    </view>
   </view>
 
-  <view class="finance-toggle" bindtap="toggleFinance">资金与资产详情 · {{financeOpen ? '收起' : '展开'}}</view>
+  <view class="card finance-entry" bindtap="toggleFinance">
+    <image class="finance-icon" src="/assets/icons/wallet_green.svg" mode="aspectFit" />
+    <view class="finance-copy"><view>资金与资产</view><view>账户余额、库存估值和应收应付</view></view>
+    <text class="finance-chevron {{financeOpen ? 'open' : ''}}">⌄</text>
+  </view>
   <view wx:if="{{financeOpen}}" class="card">
     <view class="row between">
       <text class="sec-title" style="margin:0">资金与资产（全局余额）</text>
@@ -118,13 +127,6 @@
     <view class="legend"><text><text class="dot" style="background:var(--green)"></text>收入</text><text><text class="dot" style="background:#E5A891"></text>支出</text></view>
   </view>
 
-  <view class="sec-title">成本进度</view>
-  <view class="card flat">
-    <view class="kv"><text class="muted">当前范围投入</text><text class="num">¥{{ov.expenseText}}</text></view>
-    <view class="kv"><text class="muted">到目前累计 / 亩</text><text class="num">¥{{ov.perMuCost}}/亩</text></view>
-    <view class="kv" bindtap="goDebt" data-dir="out"><text class="muted">待付（应付未结）</text><text class="num" style="color:var(--debt)">¥{{debt.payableText}}</text></view>
-    <view class="kv" bindtap="goDebt" data-dir="in"><text class="muted">待收（应收未结）</text><text class="num" style="color:var(--debt)">¥{{debt.receivableText}}</text></view>
-  </view>
   <view class="muted" style="font-size:24rpx;margin:8rpx">
     口径：账面收支差额 = 收入 − 支出（均按范围分摊）。它不是现金余额，也不是最终经营利润。账户余额只计实际收付，部分结款只计已结金额；未结部分列应收/应付。固定资产支出按原账计入，未计算折旧等利润调整。
   </view>

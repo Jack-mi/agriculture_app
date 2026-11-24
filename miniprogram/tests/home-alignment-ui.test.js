@@ -34,6 +34,18 @@ test('visual alignment keeps every existing business binding and field marker', 
   assert.match(read('pages/report/report.wxml'), /不是现金余额，也不是最终经营利润/);
 });
 
+test('report puts all operating decisions before detailed analysis and centers every scope label', () => {
+  const source = read('pages/report/report.wxml');
+  const styles = read('pages/report/report.wxss');
+  const ordered = ['report-summary', 'debt-shortcuts', 'season-overview', 'finance-entry', 'breakdown-head'];
+  assert.ok(ordered.every((token, index) => source.indexOf(token) >= 0 && (!index || source.indexOf(token) > source.indexOf(ordered[index - 1]))));
+  assert.ok(source.indexOf('breakdown-head') < source.indexOf('支出结构'));
+  assert.ok(source.indexOf('支出结构') < source.indexOf('{{trendTitle}}'));
+  assert.doesNotMatch(source, /成本进度/);
+  assert.match(source, /class="tab \{\{scope === item\.k \? 'on' : ''\}\}"[^>]*><text>\{\{item\.n\}\}<\/text>/);
+  assert.match(styles, /\.report-page \.tabs \.tab text \{[^}]*line-height: 1;[^}]*text-align: center/);
+});
+
 test('standalone advisor additions cannot leak into the embedded home advisor', () => {
   const template = read('utils/advisor-template.wxml');
   assert.match(template, /wx:if="\{\{!embedded && msgs\.length <= 1\}\}" class="standalone-welcome"/);
