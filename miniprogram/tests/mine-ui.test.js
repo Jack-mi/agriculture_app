@@ -60,7 +60,8 @@ test('mine hero uses the optimized static text-free asset at the design height',
   assert.doesNotMatch(hero, /我的|个人信息/);
   assert.match(wxss, /\.mine-hero\s*\{[^}]*height:\s*196px/);
   assert.match(wxss, /\.mine-hero-fade\s*\{[^}]*linear-gradient/);
-  assert.match(wxss, /\.mine-hero-fade\s*\{[^}]*#F4F1E8 0%, rgba\(244,241,232,\.82\) 12%, rgba\(244,241,232,0\) 38%/);
+  assert.match(wxss, /\.mine-hero-fade\s*\{[^}]*var\(--paper\) 0%, rgba\(244,241,232,\.82\) 12%, rgba\(244,241,232,0\) 38%[^}]*var\(--paper\) 92%/);
+  assert.match(wxss, /\.mine-content\s*\{[^}]*margin-top: -12rpx;[^}]*background: var\(--paper\)/);
   const heroFile = path.join(__dirname, '../assets/heroes/mine-hero.jpg');
   assert.ok(fs.statSync(heroFile).size < 80 * 1024);
   assert.equal(fs.readFileSync(heroFile).subarray(0, 3).toString('hex'), 'ffd8ff');
