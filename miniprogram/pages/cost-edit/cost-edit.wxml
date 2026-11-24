@@ -95,10 +95,6 @@
           </view>
           <text class="gname">{{item.name}}</text>
         </view>
-        <view class="gi" bindtap="addSub">
-          <view class="gic dash"><image src="/assets/icons/plus_sub.svg" class="gic-img" style="opacity:.8" /></view>
-          <text class="gname" style="color:var(--green)">自定义</text>
-        </view>
       </view>
     </block>
 
@@ -110,12 +106,10 @@
           </view>
           <text class="gname">{{item.name}}</text>
         </view>
-        <view class="gi" bindtap="addSub">
-          <view class="gic dash"><image src="/assets/icons/plus_sub.svg" class="gic-img" style="opacity:.8" /></view>
-          <text class="gname" style="color:var(--green)">自定义</text>
-        </view>
       </view>
     </block>
+
+    <view wx:if="{{templateDirs[dir] && kpPref.fnKey !== 'tpl'}}" class="mng" bindtap="openTpl">用常用账 ›</view>
 
     <!-- 备注 + 附件：就地写、就地看，都不跳弹层 -->
     <view class="inline">
@@ -239,8 +233,6 @@
       <view wx:for="{{acctList}}" wx:key="key" class="chip {{account === item.key ? 'on' : ''}}" bindtap="pickAcct" data-k="{{item.key}}">{{item.name}}</view>
     </view>
     <view wx:if="{{account}}" class="btn ghost" bindtap="clearAcct">不指定账户</view>
-    <view class="btn ghost" bindtap="goAcctManage">＋ 增删改账户</view>
-    <view class="muted" style="font-size:24rpx;margin-top:12rpx">默认是现金 / 微信 / 支付宝 / 银行卡，可以自己加、改名、删掉。</view>
   </view>
 </view>
 
@@ -303,9 +295,8 @@
     <view class="sh-close" bindtap="closeSheet">✕</view>
     <view class="row between" style="margin-bottom:16rpx">
       <view class="sheet-title" style="margin:0">常用账</view>
-      <text class="muted" bindtap="goTplManage">管理 ›</text>
     </view>
-    <view wx:if="{{!templates.length}}" class="muted" style="padding:40rpx 0;text-align:center">还没有常用账。把重复的账（如飞防 15 元/亩）存起来，下次一键带出</view>
+    <view wx:if="{{!templates.length}}" class="muted" style="padding:40rpx 0;text-align:center">还没有可用的常用账，可返回继续记账。</view>
     <scroll-view scroll-y style="max-height:600rpx">
       <view wx:for="{{templates}}" wx:key="id" class="arow" bindtap="useTpl" data-id="{{item.id}}">
         <view class="gic" style="width:72rpx;height:72rpx"><image src="{{item.icon}}" class="gic-img" /></view>
@@ -316,6 +307,5 @@
         <text class="muted" style="font-size:40rpx">›</text>
       </view>
     </scroll-view>
-    <view class="btn ghost" style="margin-top:24rpx" hover-class="btn-hover" bindtap="saveAsTpl">把当前这笔存为常用账</view>
   </view>
 </view>

@@ -1,10 +1,3 @@
-<view class="tabs">
-  <view class="tab {{tab === 'cost' ? 'on' : ''}}" bindtap="setTab" data-t="cost">支出类型</view>
-  <view class="tab {{tab === 'income' ? 'on' : ''}}" bindtap="setTab" data-t="income">收入类型</view>
-  <view class="tab {{tab === 'log' ? 'on' : ''}}" bindtap="setTab" data-t="log">记事类型</view>
-  <view class="tab {{tab === 'tpl' ? 'on' : ''}}" bindtap="setTab" data-t="tpl">常用账</view>
-</view>
-
 <view class="wrap">
   <!-- 记账类型 -->
   <block wx:if="{{tab === 'cost'}}">
@@ -85,7 +78,6 @@
     <view class="btn ghost" hover-class="btn-hover" bindtap="addTpl">＋ 新建常用账</view>
   </block>
 
-  <view wx:if="{{tab !== 'tpl'}}" class="reset" bindtap="reset">恢复默认类型</view>
 </view>
 
 <!-- 常用账编辑弹层 -->

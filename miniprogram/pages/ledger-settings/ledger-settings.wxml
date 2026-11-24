@@ -1,23 +1,5 @@
 <view class="wrap home-aligned">
-  <!-- 记账设置二级页：从「我的」压成一行进来，这里才是三个子入口 -->
   <view class="card list">
-    <view class="item" bindtap="goTemplates"><view class="it-ic"><image class="it-img" src="/assets/icons/layers_green.svg" /></view><view class="flex1"><view class="it">常用账模板</view><view class="muted">分类、计价、数量与分摊，下次直接带入核对</view></view><text class="muted chevron">›</text></view>
-    <view class="item" bindtap="goTags">
-      <view class="it-ic"><image class="it-img" src="/assets/icons/note_green.svg" /></view>
-      <view class="flex1">
-        <view class="it">记账 / 记事类型管理</view>
-        <view class="muted">分类、颜色、收入类型、常用账</view>
-      </view>
-      <text class="muted chevron">›</text>
-    </view>
-    <view class="item" bindtap="goKeypanel">
-      <view class="it-ic"><image class="it-img" src="/assets/icons/kb_green.svg" /></view>
-      <view class="flex1">
-        <view class="it">记账键盘</view>
-        <view class="muted">布局、左下功能键、震动与千分位</view>
-      </view>
-      <text class="muted chevron">›</text>
-    </view>
     <view class="item" bindtap="goTrash">
       <view class="it-ic"><image class="it-img" src="/assets/icons/trash_green.svg" /></view>
       <view class="flex1">

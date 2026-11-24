@@ -51,7 +51,6 @@
     </view>
   </view>
 
-  <view class="muted" style="font-size:24rpx;margin:8rpx">周期账会随记账设置一起保存，到期自动提醒。</view>
 </view>
 
 <view class="fixed-bar">

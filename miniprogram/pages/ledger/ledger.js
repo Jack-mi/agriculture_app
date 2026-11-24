@@ -250,11 +250,7 @@ Page(tutorial.decorate({
   goBudget() { wx.navigateTo({ url: '/pages/budget/budget' }); },
   goFunds() { wx.navigateTo({ url: '/pages/funds/funds' }); },
   goBalance() { wx.navigateTo({ url: '/pages/balance/balance' }); },
-  // 记账设置也收在这页（「我的」只留账号/分享/关于）
-  goTags() { wx.navigateTo({ url: '/pages/tags/tags' }); },
   goRecurring() { wx.navigateTo({ url: '/pages/recurring/recurring' }); },
-  goKeypanel() { wx.navigateTo({ url: '/pages/keypanel/keypanel' }); },
-  goTrash() { wx.navigateTo({ url: '/pages/trash/trash' }); },
   // 连续补账 = 记一笔的「补账模式」：同一套录入能力，日期跟着进度条走
   goCatchup() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?batch=1' + (this.data.seasonId ? '&seasonId=' + encodeURIComponent(this.data.seasonId) : '') }); },
   goDue() { wx.navigateTo({ url: '/pages/recurring/recurring?due=1' }); },

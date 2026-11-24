@@ -215,7 +215,7 @@ Page({
   editLogFromDay(e) { this.setData({ daySheet: null }); this.editLog(e); },
   setCostFilter(e) { const k = e.currentTarget.dataset.k || ''; this.setData({ costFilter: this.data.costFilter === k ? '' : k }); this.render(); },
   setLogFilter(e) { const k = e.currentTarget.dataset.k || ''; this.setData({ logFilter: this.data.logFilter === k ? '' : k }); this.render(); },
-  goTags() { wx.navigateTo({ url: '/pages/tags/tags?tab=' + (this.data.tab === 'log' ? 'log' : 'cost') }); },
+  goTags() { wx.navigateTo({ url: '/pages/tags/tags?tab=log' }); },
   goTask(e) { wx.navigateTo({ url: '/pages/task/task?id=' + encodeURIComponent(e.currentTarget.dataset.id) }); },
   addTask() { wx.navigateTo({ url: '/pages/task/task?create=1&seasonId=' + encodeURIComponent(this.data.id) }); },
   goAlert() { const alert = this.data.adv && this.data.adv.alert; wx.navigateTo({ url: '/pages/alert/alert?seasonId=' + encodeURIComponent(this.data.id) + (alert ? '&key=' + encodeURIComponent(alert.type + alert.start) : '') }); },

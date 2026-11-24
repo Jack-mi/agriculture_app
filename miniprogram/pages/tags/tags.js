@@ -28,12 +28,12 @@ function shifted(values, target, direction) {
 
 Page({
   data: {
-    tab: 'cost', cats: C.COST_CATS, incomeCats: C.INCOME_CATS, cat: 'agri', costList: [], logList: [], incomeList: [],
+    tab: 'log', cats: C.COST_CATS, incomeCats: C.INCOME_CATS, cat: 'agri', costList: [], logList: [], incomeList: [],
     colors: C.TAG_COLORS, logFields: C.LOG_FIELDS, matTypes: C.MATERIAL_TYPES, edit: null, costCatOpts: [], tplList: [], tpl: null, modes: C.CALC_MODES, tplModes: C.INCOME_CALC_MODES.concat(C.CALC_MODES), tplSplits: [{ key: 'current', name: '只记当前季' }, { key: 'area', name: '按亩均摊' }, { key: 'even', name: '平均分' }], logStock: true
   },
 
   onLoad(q) {
-    this.setData({ tab: q.tab || 'cost', cat: q.cat || 'agri' });
+    this.setData({ tab: q.tab || 'log', cat: q.cat || 'agri' });
   },
   onShow() { this.render(); },
 
@@ -55,7 +55,6 @@ Page({
     this.setData({ costList, logList, tplList, incomeList, logStock: store.tags.logStock() });
   },
 
-  setTab(e) { this.setData({ tab: e.currentTarget.dataset.t }); },
   pickCat(e) { this.setData({ cat: e.currentTarget.dataset.k }); this.render(); },
   toggleLogStock() { const enabled = !this.data.logStock; if (!applyConfiguration({ kind: 'preference', operation: 'update', values: { logStock: enabled } })) return; this.render(); U.toast(enabled ? '已开：填农资用量会自动扣库存' : '已关：只记录不扣库存'); },
 
@@ -244,12 +243,5 @@ Page({
     const id = this.data.tpl.id;
     wx.showModal({ title: '删除常用账', content: '已记的账不受影响。', confirmText: '删除', confirmColor: '#B3372B',
       success: m => { if (m.confirm && applyConfiguration({ kind: 'template', operation: 'remove', targetId: id })) { this.setData({ tpl: null }); this.render(); } } });
-  },
-
-  reset() {
-    wx.showModal({
-      title: '恢复默认类型', content: '自定义的类型会被清除（已记的账目、记事不受影响）。',
-      success: m => { if (m.confirm && applyConfiguration({ kind: 'subtype', operation: 'reset' })) { this.render(); U.toast('已恢复'); } }
-    });
   }
 });

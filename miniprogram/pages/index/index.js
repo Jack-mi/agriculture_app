@@ -189,7 +189,6 @@ Page(tutorial.decorate({
     if (!g.length) return U.toast('先开一季再记账');
     wx.navigateTo({ url: '/pages/cost-edit/cost-edit?seasonId=' + g[0].id + '&tpl=' + e.currentTarget.dataset.id });
   },
-  goTpl() { wx.navigateTo({ url: '/pages/tags/tags?tab=tpl' }); },
   goStock() { wx.navigateTo({ url: '/pages/stock/stock' }); },
   goReport() { wx.navigateTo({ url: '/pages/report/report' }); },
   goBudget() { wx.navigateTo({ url: '/pages/budget/budget' }); },

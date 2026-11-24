@@ -57,15 +57,15 @@
       <view class="tutorial-link">去看看<text>›</text></view>
     </view>
 
-    <view class="menu-section">
+    <view wx:if="{{canUse}}" class="menu-section">
       <view class="menu-section-title">记录与提醒</view>
       <view class="menu-card">
-        <view class="menu-item" bindtap="goLedgerSettings" hover-class="menu-hover">
-          <view class="menu-icon"><image src="/assets/icons/note_green.svg" /></view>
-          <view class="menu-label">记账设置</view>
-          <view class="menu-meta"><text class="menu-hint">类型 / 键盘 / 回收站</text><text class="chevron">›</text></view>
+        <view class="menu-item" bindtap="goTrash" hover-class="menu-hover">
+          <view class="menu-icon"><image src="/assets/icons/trash_green.svg" /></view>
+          <view class="menu-label">回收站</view>
+          <view class="menu-meta"><text class="menu-hint">找回误删记录</text><text class="chevron">›</text></view>
         </view>
-        <view wx:if="{{canUse}}" class="menu-item" bindtap="askSubs" hover-class="menu-hover">
+        <view class="menu-item" bindtap="askSubs" hover-class="menu-hover">
           <view class="menu-icon"><image src="/assets/icons/clock_green.svg" /></view>
           <view class="menu-label">消息提醒</view>
           <view class="menu-meta"><text class="menu-hint">{{subHint}}</text><text class="chevron">›</text></view>

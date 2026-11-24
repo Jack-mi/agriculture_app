@@ -249,6 +249,22 @@ test('类型和模板页面通过配置命令保存，不产生无回执的旧�
   assert.ok(store.db().tags.variety.wheat.includes('验收麦1号'));
   assert.equal(store.business.pending().at(-1).command.commandType,'configuration.apply');
 });
+test('记账只复用已有分类和模板，连续补账不额外展示模板入口', () => {
+  seed();
+  assert.deepEqual(Object.keys(page('cost-edit').data.templateDirs), []);
+  store.executeBusiness('configuration.apply', { kind: 'subtype', operation: 'create', values: { category: 'agri', name: '叶面肥' } });
+  store.executeBusiness('configuration.apply', { kind: 'template', operation: 'create', targetId: 'legacy-tpl', values: {
+    name: '春季叶面肥', cat: 'agri', sub: '叶面肥', mode: 'fixed', amount: 36
+  } });
+  const editor = page('cost-edit');
+  assert.ok(editor.data.subs.some(item => item.name === '叶面肥'));
+  assert.deepEqual(Object.keys(editor.data.templateDirs), ['out']);
+  editor.openTpl();
+  editor.useTpl(event({ id: 'legacy-tpl' }));
+  assert.equal(editor.data.sub, '叶面肥');
+  assert.equal(editor.data.total, 36);
+  assert.deepEqual(Object.keys(page('cost-edit', { batch: '1' }).data.templateDirs), []);
+});
 test('库存初始化偏好与移出品项都保留命令回执和历史流水', () => {
   seed();
   const stock=page('stock');stock.initLogOnly();

@@ -65,7 +65,7 @@ Page({
     batch: false, batchFrom: '', batchTo: '', batchSeasonId: '', batchDays: [], batchIdx: 0, batchTotal: 0, batchScope: '',
     seasonOpts: [], plotOpts: [], picked: [], split: 'area', manual: {}, allocationMode: 'plot', selectionDrafts: {}, allocView: [], allocText: '', allocErr: '',
     headLabel: '', subIcon: '', iconOn: '',
-    sheet: '', noteDraft: '', templates: [], recents: [],
+    sheet: '', noteDraft: '', templates: [], templateDirs: {}, recents: [],
     attachments: [], attSheet: false,
     // 资金账户
     account: '', acctList: [], acctName: '',
@@ -312,7 +312,15 @@ Page({
   onHide() { this.saveBatchDraft(); },
   onUnload() { this.saveBatchDraft(); },
 
-  onShow() { if (this.data.cat) { this.syncCat(); this.setData({ kpPref: pref.all(), recents: pref.recentFor(this.data.dir, pref.all().recentCount, pref.all().recentSub) }); } },
+  onShow() {
+    if (!this.data.cat) return;
+    this.syncCat();
+    const kpPref = pref.all(), templateDirs = {};
+    if (!this.data.isEdit && !this.data.batch && !this.data.recurringId && !this.data.editingAdvisorDraft) {
+      store.tags.templates().forEach(t => { templateDirs[t.dir === 'in' ? 'in' : 'out'] = true; });
+    }
+    this.setData({ kpPref, templateDirs, recents: pref.recentFor(this.data.dir, kpPref.recentCount, kpPref.recentSub) });
+  },
 
   // ---------- 方向 ----------
   pickDir(e) {
@@ -394,30 +402,6 @@ Page({
     } else this.setData({ cat: r.cat, sub: r.sub || '' });
     this.syncCat(); this.recalc();
   },
-  addSub() {
-    const cat = this.data.cat;
-    const isIn = this.data.dir === 'in';
-    wx.showModal({
-      title: isIn ? '新增收入类型' : '新增「' + C.catOf(cat).name + '」类型', editable: true,
-      placeholderText: isIn ? '如：青贮、农机服务' : '如：有机肥、叶面肥',
-      success: r => {
-        if (!r.confirm) return;
-        const name = (r.content || '').trim();
-        if (!name) return U.toast('请输入名称');
-        const exists = isIn ? store.tags.income().includes(name) : store.tags.cost(cat).includes(name);
-        if (!exists) {
-          try {
-            const result = store.executeBusiness('configuration.apply', { kind: isIn ? 'incomeType' : 'subtype', operation: 'create', values: isIn ? { name } : { category: cat, name } });
-            if (!result.ok) return U.toast('添加失败');
-          } catch (error) { return U.toast('添加失败，名称可能重复'); }
-        }
-        if (isIn) this.setData({ sub: name, catName: name });
-        else { this.setData({ sub: name }); }
-        this.syncCat();
-        this.recalc();
-      }
-    });
-  },
 
   // ---------- 计算方式 & 键盘 ----------
   pickMode(e) {
@@ -441,7 +425,7 @@ Page({
   },
   onKeyDone() { this.save(false); },
   onKeyAgain() { this.save(true); },
-  // 键盘左下角那颗可换的功能键（在「我的 → 记账键盘」里设置）
+  // 兼容旧键盘偏好。
   onKeyFn(e) {
     const k = e.detail.key;
     if (k === 'today') { this.setData({ date: this.data.today }); this.recalcAlloc(); return; }
@@ -622,7 +606,6 @@ Page({
   pickAcct(e) { const k = e.currentTarget.dataset.k; this.setData({ account: k, acctName: store.accounts.name(k), sheet: '' }); },
   clearAcct() { this.setData({ account: '', acctName: '', sheet: '' }); },
   // 账户不是写死的 4 个：去资金账户页自己加/改名/删
-  goAcctManage() { this.setData({ sheet: '' }); wx.navigateTo({ url: '/pages/funds/funds' }); },
 
   // ---------- 周期账 ----------
   openRec() {
@@ -738,30 +721,6 @@ Page({
     if ((t.mode === 'perMu' || t.mode === 'perMuPrice') && !this.data.muTouched) patch.muExpr = K.fromNumber(selectedArea(Object.assign({}, this.data, patch)));
     this.setData(patch);
   },
-  saveAsTpl() {
-    const d = this.data;
-    wx.showModal({
-      title: '存为常用账', editable: true, content: d.sub || d.catName,
-      success: r => {
-        if (!r.confirm) return;
-        const id = U.uid('tpl');
-        let rec;
-        try {
-          const result = store.executeBusiness('configuration.apply', { kind: 'template', operation: 'create', targetId: id, values: {
-            id, name: r.content, dir: d.dir, cat: d.cat, sub: d.sub, mode: d.mode,
-            unitPrice: K.evalExpr(d.priceExpr), amount: d.mode === 'fixed' ? d.total : 0, people: K.evalExpr(d.peopleExpr),
-            qty: K.evalExpr(d.qtyExpr), mu: K.evalExpr(d.muExpr), account: d.account,
-            split: d.picked.length > 1 ? d.split : 'current', allocationKind: d.dir === 'out' ? d.allocationMode : undefined, note: d.note
-          } });
-          if (result.ok) rec = store.tags.template(id);
-        } catch (error) {}
-        if (!rec) return U.toast('请填写名称');
-        U.toast('已存为常用账');
-        this.setData({ templates: this.tplView() });
-      }
-    });
-  },
-  goTplManage() { this.setData({ sheet: '' }); wx.navigateTo({ url: '/pages/tags/tags?tab=tpl' }); },
   setSaleQuantity(e) { this.setData({ ['saleQty.' + e.currentTarget.dataset.id]: e.detail.value }); },
 
   // ---------- 保存 ----------

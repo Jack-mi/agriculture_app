@@ -70,12 +70,21 @@ test('mine hero uses the optimized static text-free asset at the design height',
 test('mine follows the design section order and keeps every menu on an existing action', () => {
   const ordered = ['应用使用教程', '记录与提醒', '分享与关于', '账号管理'];
   assert.deepEqual(ordered.map(label => wxml.indexOf(label)).every((position, index, positions) => position >= 0 && (!index || position > positions[index - 1])), true);
-  for (const handler of ['goGuide', 'goLedgerSettings', 'askSubs', 'showTutorial', 'about', 'logout', 'cancelDeletion', 'reactivateAccount']) {
+  for (const handler of ['goGuide', 'goTrash', 'askSubs', 'showTutorial', 'about', 'logout', 'cancelDeletion', 'reactivateAccount']) {
     assert.match(wxml, new RegExp('bindtap="' + handler + '"'));
   }
   assert.match(wxml, /open-type="share"/);
   assert.doesNotMatch(wxml, /注销账号|15 天内可撤销|bindtap="requestDeletion"/);
   assert.doesNotMatch(wxml, /数据与参谋|数据保存状态|本机待认领数据|数据与隐私|profile-sync/);
+});
+
+test('mine takes signed-in users straight to deleted records without exposing bookkeeping configuration', () => {
+  assert.match(wxml, /wx:if="{{canUse}}" class="menu-section">\s*<view class="menu-section-title">记录与提醒<\/view>\s*<view class="menu-card">\s*<view class="menu-item" bindtap="goTrash"/);
+  assert.match(wxml, /<view class="menu-label">回收站<\/view>/);
+  assert.doesNotMatch(wxml, /记账设置|类型 \/ 键盘|goLedgerSettings/);
+  const { page, navigations } = stateFixture();
+  page.goTrash();
+  assert.deepEqual(navigations, ['/pages/trash/trash']);
 });
 
 test('mine local images and event bindings all resolve', () => {

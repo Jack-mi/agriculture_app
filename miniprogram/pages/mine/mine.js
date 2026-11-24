@@ -233,9 +233,6 @@ Page({
     });
   },
 
-  // 记账设置：压成一行，点进去才是 类型管理 / 记账键盘 / 回收站（用户要求）
-  goLedgerSettings() { wx.navigateTo({ url: '/pages/ledger-settings/ledger-settings' }); },
-
   // 消息提醒：一次性订阅，点一次补一类一条额度（天气/灾害预警/任务）
   askSubs() {
     const snapshot = auth.requireSession();

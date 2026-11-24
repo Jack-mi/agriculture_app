@@ -45,7 +45,7 @@ function dt(ts) {
 function money(n) {
   n = Math.round((+n || 0) * 100) / 100;
   const s = n.toFixed(n % 1 === 0 ? 0 : 2);
-  // 千分位可在「我的 → 记账键盘」里关掉；关了更省眼，但复制给别人看时没那么清楚
+  // 保留旧版保存的千分位偏好。
   let sep = true;
   try { sep = require('./pref.js').all().thousands !== false; } catch (e) { sep = true; }
   return sep ? s.replace(/\B(?=(\d{3})+(?!\d))/g, ',') : s;
