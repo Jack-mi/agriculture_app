@@ -96,6 +96,10 @@ test('homepage markup preserves the field hero and orders briefing, four entries
   assert.match(styles, /\.home-capability \{[^}]*align-items: center/);
   assert.match(styles, /\.home-capability \.cap-icon image \{[^}]*display: block;[^}]*margin: auto/);
   assert.equal((markup.match(/class="cap-icon"><image [^>]*mode="aspectFit"/g) || []).length, 4);
+  for (const match of markup.matchAll(/class="cap-(?:title|subtitle)">([^<]+)</g)) {
+    assert.ok(Array.from(match[1]).length <= 6, match[1]);
+  }
+  assert.match(markup, /class="cap-subtitle">金额·用途</);
 });
 
 test('homepage reproduces the approved design hotspots instead of substituting generic controls', () => {
