@@ -559,6 +559,35 @@ test('stop waiting leaves a queryable request and never invokes cancellation', (
   assert.match(page.data.msgs[0].text, /处理可能仍在继续/);
 });
 
+test('fresh home panel starts in voice mode while saved drafts and standalone keep text input', () => {
+  reset();
+  const filename = path.join(__dirname, '../utils/advisor-runtime.js');
+  const sandbox = { module: { exports: {} }, require: name => require(path.resolve(path.dirname(filename), name)), requirePlugin: () => ({ getRecordRecognitionManager: () => ({}) }), wx, setInterval, clearInterval };
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename });
+  const context = { sourcePage: 'index', homeConversation: true, threadKey: 'home-advisor' };
+  const panel = instance(sandbox.module.exports);
+  panel.embedded = true;
+  panel.restoreRecords = () => {};
+  panel.onLoad(context);
+  assert.equal(panel.data.hasVoice, true);
+  assert.equal(panel.data.typing, false);
+  panel.toggleType();
+  assert.equal(panel.data.typing, true);
+  panel.toggleType();
+  assert.equal(panel.data.typing, false);
+  chatlog.saveDraft(context, '还没发出的提问');
+  const restored = instance(sandbox.module.exports);
+  restored.embedded = true;
+  restored.restoreRecords = () => {};
+  restored.onLoad(context);
+  assert.equal(restored.data.text, '还没发出的提问');
+  assert.equal(restored.data.typing, true);
+  const standalone = instance(sandbox.module.exports);
+  standalone.restoreRecords = () => {};
+  standalone.onLoad({ ...context, threadKey: 'standalone-voice-default' });
+  assert.equal(standalone.data.typing, true);
+});
+
 test('voice recognition fills a reviewable draft and denied permission returns to text', () => {
   reset();
   const filename = path.join(__dirname, '../utils/advisor-runtime.js');

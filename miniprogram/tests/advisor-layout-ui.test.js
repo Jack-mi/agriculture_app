@@ -14,6 +14,19 @@ test('embedded advisor header keeps its title without the scope badge', () => {
   assert.match(template, /class="scope-selector" bindtap="chooseScope"/);
 });
 
+test('embedded voice composer uses camera, a green hold button and a trailing keyboard toggle', () => {
+  const composer = template.slice(template.indexOf('class="composer-row"'), template.indexOf('class="composer-note"'));
+  const embedded = composer.slice(0, composer.indexOf('class="ib" bindtap="photo"'));
+  assert.ok(embedded.indexOf('bindtap="photo"') < embedded.indexOf('class="hold embedded-hold'));
+  assert.ok(embedded.indexOf('class="hold embedded-hold') < embedded.indexOf('bindtap="toggleType"'));
+  assert.match(embedded, /class="hold embedded-hold[^>]*bindtouchstart="holdStart"[^>]*bindtouchend="holdEnd"[^>]*bindtouchcancel="holdEnd"/);
+  assert.match(embedded, /src="\/assets\/icons\/mic_w.svg" class="ii" mode="aspectFit"/);
+  assert.match(embedded, /typing \|\| !hasVoice/);
+  assert.match(embedded, /bindconfirm="sendText"/);
+  assert.match(styles, /\.advisor-shell\.embedded \.hold \{[^}]*gap: 8rpx;[^}]*border-radius: 24rpx;[^}]*background: #2e5b34; color: #fff;/);
+  assert.match(styles, /\.advisor-shell\.embedded \.ib \{[^}]*border: 2rpx solid #e5dfcd; background: #fffdf7;/);
+});
+
 test('empty prompt and list arrays do not stretch message bubbles', () => {
   assert.match(template, /\{\{\(item\.cards && item\.cards\.length\) \|\| \(item\.prompts && item\.prompts\.length\) \? 'wide' : ''\}\}/);
   assert.doesNotMatch(template, /\|\| item\.prompts \? 'wide'/);

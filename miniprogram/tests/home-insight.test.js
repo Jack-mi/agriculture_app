@@ -121,6 +121,7 @@ test('homepage reproduces the approved design hotspots instead of substituting g
   assert.match(advisor, /class="embedded-advisor-head"/);
   assert.match(advisor, /全部地块和账本/);
   assert.match(advisorStyles, /\.embedded-send \{[^}]*width: 88rpx;[^}]*height: 88rpx;[^}]*border-radius: 50%/);
-  assert.ok(advisor.indexOf('bindtap="photo"') < advisor.indexOf('bindtap="toggleType"'));
+  assert.ok(advisor.indexOf('bindtap="photo"') < advisor.indexOf('class="hold embedded-hold'));
+  assert.ok(advisor.indexOf('class="hold embedded-hold') < advisor.indexOf('bindtap="toggleType"'));
   assert.ok(advisor.indexOf('class="tin embedded-tin"') < advisor.indexOf('class="embedded-send'));
 });

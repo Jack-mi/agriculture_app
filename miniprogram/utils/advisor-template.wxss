@@ -15,10 +15,10 @@
 .advisor-shell.embedded .home-suggestions { margin-bottom: 0; padding: 0 8rpx; box-sizing: border-box; }
 .advisor-shell.embedded .home-suggestion { display: inline-flex; align-items: center; height: 72rpx; margin-right: 16rpx; padding: 0 24rpx; border: 2rpx solid #e5dfcd; border-radius: 999rpx; background: #fffdf7; color: #2e5b34; font-size: 26rpx; line-height: 1; }
 .advisor-shell.embedded .composer-row { gap: 12rpx; margin-top: 16rpx; }
-.advisor-shell.embedded .ib { width: 88rpx; height: 88rpx; border: 0; background: transparent; color: #2e5b34; }
+.advisor-shell.embedded .ib { width: 88rpx; height: 88rpx; border: 2rpx solid #e5dfcd; background: #fffdf7; color: var(--sub); }
 .advisor-shell.embedded .tin { height: 88rpx; margin: 0; padding: 0 32rpx; border: 2rpx solid #e5dfcd; border-radius: 999rpx; background: #fffdf7; color: #1f2a1f; font-size: 30rpx; }
-.advisor-shell.embedded .hold { height: 88rpx; margin: 0; border: 2rpx solid #e5dfcd; border-radius: 999rpx; background: #fffdf7; color: #1f2a1f; font-size: 30rpx; font-weight: 500; letter-spacing: 0; }
-.advisor-shell.embedded .hold.on { background: #2e5b34; color: #fff; }
+.advisor-shell.embedded .hold { height: 88rpx; margin: 0; gap: 8rpx; border: 0; border-radius: 24rpx; background: #2e5b34; color: #fff; font-size: 30rpx; font-weight: 700; letter-spacing: 0; }
+.advisor-shell.embedded .hold.on { background: #1f4024; }
 .embedded-send { display: flex; align-items: center; justify-content: center; width: 88rpx; height: 88rpx; flex-shrink: 0; border-radius: 50%; background: #2e5b34; color: #fff; }
 .embedded-send.disabled { opacity: .35; }
 .embedded-send .ii { width: 40rpx; height: 40rpx; }

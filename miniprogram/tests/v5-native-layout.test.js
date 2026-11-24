@@ -51,7 +51,7 @@ test('home navigation and embedded conversation share one light visual surface',
   const template = read('utils/advisor-template.wxml');
   assert.match(template, /embedded \? '\/assets\/icons\/mic_sub\.svg' : '\/assets\/icons\/mic_w\.svg'/);
   const styles = read('utils/advisor-template.wxss');
-  assert.match(styles, /\.advisor-shell\.embedded \.hold \{[^}]*background: #fffdf7/);
+  assert.match(styles, /\.advisor-shell\.embedded \.hold \{[^}]*background: #2e5b34[^}]*color: #fff/);
   assert.match(styles, /\.embedded-send \{[^}]*background: #2e5b34/);
   assert.match(styles, /\.advisor-shell\.embedded \.bub\.me \{[^}]*background: #2e5b34/);
 });

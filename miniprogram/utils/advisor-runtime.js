@@ -26,7 +26,7 @@ const definition = {
   onLoad(q) {
     this._sessionGeneration = (this._sessionGeneration || 0) + 1;
     this.ctx = entry.normalizeContext(q);
-    if (this.ctx.homeConversation) this.setData({ typing: true });
+    if (this.ctx.homeConversation && !this.embedded) this.setData({ typing: true });
     this._activeReqId = '';
     if (!this._scopeOrigin) this._scopeOrigin = this.ctx;
     this.setData({ contextLabel: entry.contextLabel(this.ctx), conversationScope: this.ctx.homeConversation === true, scopeOpen: false, scopeOptions: [] });
