@@ -144,21 +144,20 @@ test('account switch while ownership confirmation is open cannot merge or hide r
   assert.equal(f.kept.length, 0);
 });
 
-test('a real sync conflict gets a plain-language choice and resumes the same sync pipeline', async () => {
+test('sync conflicts stay in the data layer and never interrupt startup with a version choice', async () => {
   const conflict = { key: 'command:one', col: 'costs', local: { amount: 100, note: '当前修改' }, remote: { amount: 200, note: '另一修改' } };
-  const f = fixture({ results: [{ ok: false, conflicts: 1 }, { ok: true }], syncConflicts: [conflict], sheetIndex: 1 });
+  const f = fixture({ results: [{ ok: false, conflicts: 1 }], syncConflicts: [conflict], sheetIndex: 1 });
   const runner = createRunner(f.deps);
   runner.kick(0);
   f.scheduled.shift().fn();
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(f.resolutions, [{ key: 'command:one', choice: 'remote' }]);
-  assert.match(f.sheets[0].alertText, /另一设备/);
-  assert.doesNotMatch(f.sheets[0].alertText, /同步|回执|待上传/);
-  assert.equal(f.calls.filter(call => call === 'syncAll').length, 2);
+  assert.equal(f.resolutions.length, 0);
+  assert.equal(f.sheets.length, 0);
+  assert.equal(f.calls.filter(call => call === 'syncAll').length, 1);
   assert.equal(f.scheduled.length, 0);
 });
 
-test('dismissing a real conflict leaves originals untouched without a retry loop', async () => {
+test('an unresolved conflict preserves both copies without a modal or retry loop', async () => {
   const conflict = { key: 'costs:one', col: 'costs', local: { amount: 100 }, remote: { amount: 200 } };
   const f = fixture({ results: [{ ok: false, conflicts: 1 }], syncConflicts: [conflict], sheetFail: true });
   const runner = createRunner(f.deps);
@@ -166,6 +165,8 @@ test('dismissing a real conflict leaves originals untouched without a retry loop
   f.scheduled.shift().fn();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.resolutions.length, 0);
+  assert.equal(f.sheets.length, 0);
+  assert.equal(f.modals.length, 0);
   assert.equal(f.scheduled.length, 0);
 });
 

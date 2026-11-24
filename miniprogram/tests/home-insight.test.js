@@ -80,7 +80,9 @@ test('homepage markup preserves the field hero and orders briefing, four entries
   const capabilities = markup.indexOf('class="home-capabilities"');
   const advisor = markup.indexOf('<advisor-panel ');
   assert.ok(hero >= 0 && hero < briefing && briefing < capabilities && capabilities < advisor);
-  assert.match(markup, /src="\/assets\/weather\/field.webp"/);
+  assert.match(markup, /src="\/assets\/weather\/field.jpg"/);
+  assert.doesNotMatch(markup, /farm-weather-(?:motion|depth|ripple|bolt)/);
+  assert.doesNotMatch(styles, /@keyframes farm-/);
   assert.match(markup, />AI参谋</);
   assert.doesNotMatch(markup, /农事参谋 <text class="cap-ai"/);
   assert.match(markup, /scroll-y class="home-context-scroll"/);

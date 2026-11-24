@@ -32,6 +32,20 @@ function rangeFor(days) {
   const today = days.find(day => day.date === U.today());
   return today && valid(today.tmin) && valid(today.tmax) ? Math.round(today.tmin) + '–' + Math.round(today.tmax) + '℃' : '';
 }
+function storedFallback(seasons, plots, observedOf, today) {
+  for (const season of seasons || []) {
+    const day = observedOf(season.plotId, today);
+    if (!day || ![day.t, day.tmin, day.tmax].some(valid)) continue;
+    const plot = (plots || []).find(item => item.id === season.plotId) || {};
+    return {
+      position: { name: (plot.name || '地块') + ' · 地块天气' },
+      current: { temperatureC: valid(day.t) ? Number(day.t) : null, weatherCode: valid(day.weatherCode) ? Number(day.weatherCode) : null, windKmh: valid(day.wind) ? Number(day.wind) * 3.6 : null, isDay: true },
+      range: valid(day.tmin) && valid(day.tmax) ? Math.round(day.tmin) + '–' + Math.round(day.tmax) + '℃' : '',
+      line: (plot.name || '地块') + ' · 今日已存天气'
+    };
+  }
+  return null;
+}
 async function forecast(position, current) {
   if (!valid(position.latitude) || !valid(position.longitude) || Math.abs(Number(position.latitude)) > 90 || Math.abs(Number(position.longitude)) > 180) throw new Error('invalid_location');
   if (current !== sequence) return state();
@@ -110,4 +124,4 @@ function options() {
     else if (result.tapIndex === 3) start({ force: true, reusePosition: true });
   } });
 }
-module.exports = { start, state, subscribe, choose, options, lineFor };
+module.exports = { start, state, subscribe, choose, options, lineFor, storedFallback };

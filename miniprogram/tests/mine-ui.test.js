@@ -54,15 +54,15 @@ function stateFixture(options = {}) {
   return { page, messages, modals, navigations };
 }
 
-test('mine hero uses the optimized text-free asset at the design height', () => {
+test('mine hero uses the optimized static text-free asset at the design height', () => {
   const hero = wxml.slice(wxml.indexOf('class="mine-hero"'), wxml.indexOf('class="mine-content"'));
-  assert.match(hero, /src="\/assets\/heroes\/mine-hero\.webp"/);
+  assert.match(hero, /src="\/assets\/heroes\/mine-hero\.jpg"/);
   assert.doesNotMatch(hero, /我的|个人信息/);
   assert.match(wxss, /\.mine-hero\s*\{[^}]*height:\s*196px/);
   assert.match(wxss, /\.mine-hero-fade\s*\{[^}]*linear-gradient/);
-  const heroFile = path.join(__dirname, '../assets/heroes/mine-hero.webp');
+  const heroFile = path.join(__dirname, '../assets/heroes/mine-hero.jpg');
   assert.ok(fs.statSync(heroFile).size < 80 * 1024);
-  assert.equal(fs.readFileSync(heroFile).subarray(0, 4).toString('ascii'), 'RIFF');
+  assert.equal(fs.readFileSync(heroFile).subarray(0, 3).toString('hex'), 'ffd8ff');
 });
 
 test('mine follows the design section order and keeps every menu on an existing action', () => {

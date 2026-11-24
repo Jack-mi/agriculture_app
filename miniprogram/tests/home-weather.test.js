@@ -127,6 +127,21 @@ test('a simulator calibration label is retained only when the location provider 
   await first;
   assert.equal(f.weather.state().position.name, '望京');
 });
+test('stored plot weather is an honest daily fallback, never a current-location substitute', () => {
+  const f = fixture();
+  const fallback = f.weather.storedFallback(
+    [{ plotId: 'p1' }, { plotId: 'p2' }],
+    [{ id: 'p1', name: '东大块' }, { id: 'p2', name: '河西地' }],
+    (plotId, date) => plotId === 'p2' && date === '2026-11-07' ? { t: 1.2, tmin: -1.9, tmax: 4.9, wind: 2, weatherCode: 3 } : null,
+    '2026-11-07'
+  );
+  assert.equal(fallback.position.name, '河西地 · 地块天气');
+  assert.equal(fallback.current.temperatureC, 1.2);
+  assert.equal(fallback.range, '-2–5℃');
+  assert.equal(fallback.current.isDay, true);
+  assert.doesNotMatch(JSON.stringify(fallback), /当前位置/);
+  assert.equal(f.weather.storedFallback([{ plotId: 'p1' }], [{ id: 'p1' }], () => ({ t: null, tmin: null, tmax: null }), '2026-11-07'), null);
+});
 function cloudFixture(platformContext = {OPENID:'platform-owner'}, options = {}) {
   let requestedUrl, verifications=0;
   const calls = [];

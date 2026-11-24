@@ -1,7 +1,7 @@
 <brand-nav />
 <view class="plots-page">
   <view class="plots-hero">
-    <image class="plots-hero-image" src="/assets/heroes/plots-hero.webp" mode="aspectFill" />
+    <image class="plots-hero-image" src="/assets/heroes/plots-hero.jpg" mode="aspectFill" lazy-load="{{false}}" />
     <view class="plots-hero-fade" />
     <view class="plots-hero-copy">
       <view class="plots-hero-title">地块</view>

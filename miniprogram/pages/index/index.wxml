@@ -22,11 +22,7 @@
 </view>
 <scroll-view wx:if="{{showAI}}" scroll-y class="home-context-scroll">
 <view id="tutorial-home" class="farm-weather farm-weather-{{weatherScene}}">
-  <image class="farm-weather-art" src="/assets/weather/field.webp" mode="aspectFill" />
-  <view class="farm-weather-motion" wx:if="{{weatherScene}}" aria-hidden="true" />
-  <view class="farm-weather-depth" wx:if="{{weatherScene && weatherScene !== 'sun'}}" aria-hidden="true" />
-  <view class="farm-weather-ripple" wx:if="{{weatherScene === 'storm' || weatherScene === 'rain'}}" aria-hidden="true" />
-  <view class="farm-weather-bolt" wx:if="{{weatherScene === 'storm'}}" aria-hidden="true" />
+  <image class="farm-weather-art" src="/assets/weather/field.jpg" mode="aspectFill" lazy-load="{{false}}" />
   <view class="farm-weather-shade" aria-hidden="true" />
   <view class="farm-weather-fade" />
   <view class="farm-weather-content">

@@ -1,7 +1,7 @@
 <brand-nav />
 <view class="mine-page">
   <view class="mine-hero">
-    <image class="mine-hero-img" src="/assets/heroes/mine-hero.webp" mode="aspectFill" />
+    <image class="mine-hero-img" src="/assets/heroes/mine-hero.jpg" mode="aspectFill" lazy-load="{{false}}" />
     <view class="mine-hero-fade"></view>
   </view>
 

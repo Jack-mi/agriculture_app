@@ -1,7 +1,6 @@
 const sync = require('./sync.js');
 const store = require('./store.js');
 const auth = require('./auth.js');
-const U = require('./util.js');
 
 // One lifecycle coordinator for automatic saving and ownership recovery.
 function createRunner(deps) {
@@ -13,7 +12,6 @@ function createRunner(deps) {
   let attempt = 0;
   let ownershipRunning = false;
   let storageAlerted = false;
-  const promptedConflicts = new Set();
 
   function delay() { return [60000, 300000, 900000, 3600000][Math.min(attempt++, 3)]; }
   function check(snapshot) {
@@ -76,46 +74,6 @@ function createRunner(deps) {
         fail: () => resolve(null)
       });
     });
-  }
-
-  const recordKinds = { plots: '地块', seasons: '种植季', costs: '账目', logs: '农事记录', tasks: '待办', memory: '参谋记忆', weather: '天气记录', tags: '记账设置' };
-  function recordSummary(record, col) {
-    if (!record) return '已删除';
-    if (col === 'tags') return '账户、库存或记账设置有修改';
-    if (record.name || record.title) return String(record.name || record.title).slice(0, 60);
-    if (record.amount !== undefined) return '金额 ¥' + U.money(record.amount) + (record.note ? ' · ' + String(record.note).slice(0, 30) : '');
-    return String(record.text || record.date || record.crop || '内容有修改').slice(0, 60);
-  }
-
-  function syncConflictChoice(item) {
-    const kind = recordKinds[item.col] || '记录';
-    return new Promise(resolve => {
-      deps.wx.showActionSheet({
-        alertText: '同一条' + kind + '在两处修改不一致，请选择要保留的内容。\n当前设备：' + recordSummary(item.local, item.col) + '\n另一设备：' + recordSummary(item.remote, item.col) + '\n两份原始内容都已保留。',
-        itemList: ['保留当前版本', '用另一版本'],
-        success: result => resolve(result.tapIndex === 0 ? 'local' : result.tapIndex === 1 ? 'remote' : null),
-        fail: () => resolve(null)
-      });
-    });
-  }
-
-  async function resolveConflicts(snapshot) {
-    if (typeof deps.sync.conflicts !== 'function' || typeof deps.sync.resolveConflict !== 'function') return false;
-    const items = deps.sync.conflicts().filter(item => !item.resolvedAt);
-    let resolved = false;
-    for (const item of items) {
-      const signature = item.key + ':' + JSON.stringify([item.local, item.remote]);
-      if (promptedConflicts.has(signature)) continue;
-      promptedConflicts.add(signature);
-      const choice = await syncConflictChoice(item);
-      check(snapshot);
-      if (!choice) return resolved;
-      deps.sync.resolveConflict(item.key, choice);
-      promptedConflicts.delete(signature);
-      check(snapshot);
-      resolved = true;
-    }
-    return resolved;
   }
 
   function trusted(source, owner) {
@@ -190,10 +148,6 @@ function createRunner(deps) {
       if (deps.sync.status().dead) deps.sync.retryDead();
       result = await deps.sync.syncAll();
       check(snapshot);
-      if (result.conflicts && await resolveConflicts(snapshot)) {
-        result = await deps.sync.syncAll();
-        check(snapshot);
-      }
       if (result.storageError) notifyStorageFailure();
       if (result.ok) {
         attempt = 0;

@@ -26,11 +26,11 @@ function homepage() {
   return { home, navigation: () => navigation };
 }
 
-test('native home binds real current temperature, seasonal phenology and reduced motion', () => {
+test('native home binds real current temperature and seasonal phenology without motion', () => {
   assert.match(markup, /class="farm-temperature num">\{\{weatherTemp\}\}/);
   assert.match(markup, /class="farm-season"[^\n]*\{\{lm\.hou\}\}/);
   assert.match(markup, /class="farm-guide" bindtap="openGuide"[^>]*aria-label="应用使用教程"/);
-  assert.match(styles, /prefers-reduced-motion: reduce/);
+  assert.doesNotMatch(styles, /@keyframes farm-|animation:\s*farm-/);
 });
 
 test('home weather does not expose provider or reverse-geocoding diagnostics', () => {

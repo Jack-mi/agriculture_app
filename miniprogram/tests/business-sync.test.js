@@ -60,7 +60,7 @@ test('legacy plot.locate no-op closes through original flush using only bound qu
   const localBefore = structuredClone(store.plots.get('plot')), cloudBefore = db.dump('plots'), mutationsBefore = db.dump('config');
   assert.notEqual(store.businessDomain.version(localBefore), store.businessDomain.version(cloudBefore[0]));
   const result = await sync.flush();
-  assert.equal(result.pending, 0);
+  assert.equal(result.pending, 0, JSON.stringify({ entry: store.business.entry(entry.command.commandId), calls }));
   assert.equal(result.errors, 0);
   assert.deepEqual(calls, ['getBusinessCommand', 'readBusiness']);
   assert.deepEqual(store.business.entry(entry.command.commandId).command, entry.command);
@@ -69,6 +69,24 @@ test('legacy plot.locate no-op closes through original flush using only bound qu
   assert.deepEqual(store.plots.get('plot'), { ...localBefore, cloudVersion: cloudBefore[0].cloudVersion });
   assert.deepEqual(db.dump('plots'), cloudBefore);
   assert.deepEqual(db.dump('config'), mutationsBefore);
+});
+test('legacy locate no-op accepts only the old missing GCJ02 default without replaying a write', async () => {
+  const { db, entry, receipt } = await legacyLocateNoOp();
+  const legacyPlot = db.dump('plots')[0];
+  delete legacyPlot.coordinateSystem;
+  delete legacyPlot._id;
+  await db.collection('plots').doc('plot').set({ data: legacyPlot });
+  const cloudBefore = db.dump('plots'), mutationsBefore = db.dump('config');
+  const replay = store.businessDomain.execute({ plots: [{ ...cloudBefore[0], coordinateSystem: 'gcj02' }] }, { commandId: entry.command.commandId, commandType: entry.command.commandType, payload: entry.command.payload }, { now: entry.command.occurredAtMs });
+  assert.equal(replay.changes.length, 0, JSON.stringify(replay.changes));
+  const result = await sync.flush();
+  assert.equal(result.pending, 0, JSON.stringify({ entry: store.business.entry(entry.command.commandId), calls }));
+  assert.equal(result.conflicts, 0);
+  assert.equal(store.business.entry(entry.command.commandId).status, 'cloudApplied');
+  assert.deepEqual(store.business.entry(entry.command.commandId).receipt.targetVersions, receipt.targetVersions);
+  assert.deepEqual(db.dump('plots'), cloudBefore);
+  assert.deepEqual(db.dump('config'), mutationsBefore);
+  assert.deepEqual(calls, ['getBusinessCommand', 'readBusiness']);
 });
 test('legacy no-op read failure remains pending and original flush recovers without business replay', async () => {
   const { entry } = await legacyLocateNoOp();

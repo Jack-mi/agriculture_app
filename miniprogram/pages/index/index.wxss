@@ -6,7 +6,7 @@ page { display: flex; flex-direction: column; height: 100%; background: #f4f1e8;
 .home-shell > .hero { flex-shrink: 0; }
 .home-context-scroll { flex: 1 1 auto; min-height: 0; height: 0; margin-bottom: 0; overflow: hidden; }
 .farm-weather { position: relative; height: 336rpx; overflow: hidden; flex: none; color: #fff; text-shadow: 0 2rpx 6rpx rgba(0,0,0,.45); }
-.farm-weather-art, .farm-weather-motion, .farm-weather-depth, .farm-weather-fade, .farm-weather-shade { position: absolute; inset: 0; width: 100%; height: 100%; }
+.farm-weather-art, .farm-weather-fade, .farm-weather-shade { position: absolute; inset: 0; width: 100%; height: 100%; }
 .farm-weather-shade { background: linear-gradient(180deg, rgba(0,0,0,.45) 0%, rgba(0,0,0,0) 36%, rgba(0,0,0,0) 46%, rgba(0,0,0,.60) 100%); }
 .farm-weather-fade { background: linear-gradient(180deg, #f4f1e8 0%, rgba(244,241,232,0) 30%, rgba(244,241,232,0) 72%, rgba(244,241,232,.78) 100%); }
 .farm-weather-content { position: relative; display: flex; flex-direction: column; justify-content: space-between; box-sizing: border-box; height: 100%; padding: 16rpx 32rpx 24rpx; }
@@ -24,36 +24,11 @@ page { display: flex; flex-direction: column; height: 100%; background: #f4f1e8;
 .farm-season .farm-update { opacity: .75; }
 .farm-weather-place { display: flex; align-items: center; gap: 8rpx; }
 .farm-weather-place image { width: 28rpx; height: 28rpx; flex-shrink: 0; }
-.farm-weather-motion, .farm-weather-depth { opacity: .68; animation: farm-drift 6s ease-in-out both; }
-.farm-weather-sun .farm-weather-motion { background: radial-gradient(ellipse at 75% 36%, #ffda85, transparent 45%); }
 .farm-weather-night .farm-weather-art { filter: grayscale(.4) brightness(.61) hue-rotate(175deg); }
-.farm-weather-night .farm-weather-motion { background: radial-gradient(ellipse at 78% 43%, #c5d9f6, transparent 40%); }
-.farm-weather-night .farm-weather-depth { background: radial-gradient(circle at 20% 45%, white 1rpx, transparent 3rpx), radial-gradient(circle at 45% 37%, white 1rpx, transparent 3rpx), radial-gradient(circle at 71% 47%, white 1rpx, transparent 3rpx); animation: farm-twinkle 2s ease-in-out 3; }
-.farm-weather-clouds .farm-weather-motion { background: radial-gradient(ellipse at 44% 41%, #fff, transparent 47%); }
-.farm-weather-clouds .farm-weather-depth { background: radial-gradient(ellipse at 78% 51%, #e6f0ef, transparent 39%); animation-direction: reverse; }
-.farm-weather-overcast .farm-weather-motion, .farm-weather-storm .farm-weather-depth { background: radial-gradient(ellipse at 51% 36%, #5d74758c, transparent 62%); }
 .farm-weather-overcast .farm-weather-art, .farm-weather-rain .farm-weather-art { filter: saturate(.53) brightness(.84); }
 .farm-weather-fog .farm-weather-art { filter: saturate(.45) contrast(.74); }
-.farm-weather-fog .farm-weather-motion, .farm-weather-fog .farm-weather-depth { background: radial-gradient(ellipse at 51% 68%, #fff 5%, transparent 59%); opacity: .86; }
-.farm-weather-fog .farm-weather-depth { animation-direction: reverse; transform-origin: 50% 88%; }
-.farm-weather-rain .farm-weather-motion, .farm-weather-storm .farm-weather-motion { background: repeating-linear-gradient(113deg, transparent 0 22rpx, #f4fbff 24rpx, transparent 26rpx 40rpx); background-size: 53rpx 74rpx; animation: farm-rain .6s linear 10; }
-.farm-weather-rain .farm-weather-depth { background: repeating-linear-gradient(110deg, transparent 0 38rpx, #d2e1ea 39rpx, transparent 40rpx 60rpx); background-size: 67rpx 89rpx; animation: farm-rain .75s linear 8; opacity: .4; }
-.farm-weather-ripple { position: absolute; left: 36%; top: 76%; width: 46rpx; height: 12rpx; border: 1rpx solid #effbff; border-radius: 50%; animation: farm-ripple 1.5s ease-out 4 both; }
 .farm-weather-storm .farm-weather-art { filter: saturate(.48) brightness(.64); }
-.farm-weather-bolt { position: absolute; width: 32rpx; height: 69rpx; left: 65%; top: 39%; background: #f1f8ff; clip-path: polygon(47% 0, 100% 0, 59% 39%, 86% 39%, 12% 100%, 36% 49%, 6% 49%); opacity: 0; animation: farm-thunder 6s ease-in-out 1; }
 .farm-weather-snow .farm-weather-art { filter: saturate(.3) brightness(1.12); }
-.farm-weather-snow .farm-weather-motion, .farm-weather-snow .farm-weather-depth { background-image: radial-gradient(circle at 19rpx 20rpx, white 2rpx, transparent 3rpx); background-size: 78rpx 57rpx; animation: farm-snow 2s linear 3; }
-.farm-weather-snow .farm-weather-depth { background-size: 101rpx 91rpx; opacity: .58; animation-duration: 3s; animation-iteration-count: 2; }
-.farm-weather-wind .farm-weather-motion { top: 47%; height: 43%; background: repeating-linear-gradient(176deg, transparent 0 23rpx, #fff2cf 24rpx, transparent 27rpx 45rpx); animation: farm-drift 3s ease-in-out 2; }
-.farm-weather-wind .farm-weather-depth { background: radial-gradient(ellipse at 10% 66%, #a07b42 3rpx, transparent 6rpx), radial-gradient(ellipse at 28% 74%, #c59a55 3rpx, transparent 6rpx); animation: farm-gust 2s linear 3; }
-@keyframes farm-drift { from { transform: translateX(-20%); } to { transform: translateX(20%); } }
-@keyframes farm-twinkle { 0%, 100% { opacity: .25; } 50% { opacity: .85; } }
-@keyframes farm-rain { to { background-position: -19rpx 74rpx; } }
-@keyframes farm-snow { to { background-position: 20rpx 114rpx; } }
-@keyframes farm-ripple { from { transform: scale(.25); opacity: .8; } to { transform: scale(1.6); opacity: 0; } }
-@keyframes farm-thunder { 0%, 58%, 78%, 100% { opacity: 0; } 66% { opacity: .75; } 72% { opacity: .25; } }
-@keyframes farm-gust { from { transform: translateX(-45%); } to { transform: translateX(105%); } }
-@media (prefers-reduced-motion: reduce) { .farm-weather-motion, .farm-weather-depth, .farm-weather-ripple, .farm-weather-bolt { animation: none !important; } }
 .home-insight { flex: none; margin: 24rpx; padding: 28rpx 32rpx 16rpx; border: 1rpx solid #e5dfcd; border-radius: 32rpx; background: #fffdf7; color: #1f2a1f; box-shadow: 0 2rpx 4rpx rgba(46,91,52,.06); }
 .home-insight-heading { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
 .home-insight-label { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; font-size: 26rpx; font-weight: 700; color: #2e5b34; }

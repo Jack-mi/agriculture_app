@@ -1237,11 +1237,18 @@ const weather = {
       if (w[date] && w[date].src === 'manual') {
         if (w[date].manualOverlay) {
           w[date].apiValues = { t: map[date].t, p: map[date].p, wind: map[date].wind };
-          ['t', 'p', 'wind'].forEach(field => { if (!Object.prototype.hasOwnProperty.call(w[date].manualOverlay, field)) w[date][field] = map[date][field]; });
+          Object.keys(map[date]).forEach(field => {
+            if (['_id', '_openid', 'plotId', 'date', 'src', 'updatedAt', 'apiValues', 'manualOverlay'].includes(field)) return;
+            if (!Object.prototype.hasOwnProperty.call(w[date].manualOverlay, field)) w[date][field] = map[date][field];
+          });
         }
         return;
       }
-      w[date] = { t: map[date].t, p: map[date].p, wind: map[date].wind, src: fromCloud && map[date].src === 'manual' ? 'manual' : 'api', updatedAt: fromCloud && map[date].updatedAt || Date.now() };
+      const incoming = Object.assign({}, map[date]);
+      delete incoming._id; delete incoming._openid; delete incoming.plotId; delete incoming.date;
+      incoming.src = fromCloud && map[date].src === 'manual' ? 'manual' : 'api';
+      incoming.updatedAt = fromCloud && map[date].updatedAt || Date.now();
+      w[date] = incoming;
       if (!fromCloud) notify('weather', 'upsert', weatherId(plotId, date));
     });
     save({ silent: !!fromCloud });
@@ -1452,12 +1459,17 @@ function verifyLocateNoOp(entry, receipt, verifiedRecords, proof) {
   if (targets.length !== 1 || changes.length !== 1 || references.length !== 1 || !Array.isArray(verifiedRecords) || verifiedRecords.length !== 1) unknown();
   const target = targets[0], change = changes[0], verified = verifiedRecords[0], reference = references[0], record = verified.record;
   if (target.collection !== 'plots' || target.id !== command.payload.plotId || [change, verified, reference].some(value => value.collection !== target.collection || value.id !== target.id) || !change.next || change.next.id !== target.id || change.next.deletedAt || !record || record.deletedAt || record.id !== target.id || businessDomain.version(change.next) !== target.version || businessDomain.version(record) !== verified.version) unknown();
-  const withoutCloudVersion = value => { const normalized = businessDomain.stable(value); delete normalized.cloudVersion; return normalized; };
+  const withoutCloudVersion = value => {
+    const normalized = businessDomain.stable(Object.assign({}, value, { coordinateSystem: value.coordinateSystem === undefined ? 'gcj02' : value.coordinateSystem }));
+    delete normalized.cloudVersion;
+    return normalized;
+  };
   if (JSON.stringify(withoutCloudVersion(change.next)) !== JSON.stringify(withoutCloudVersion(record))) unknown();
   for (const remote of entry.remoteChanges || []) {
     if (remote.collection !== target.collection || remote.id !== target.id || !remote.record || businessDomain.version(remote.record) !== verified.version) throw auth.error('VERSION_CONFLICT');
   }
-  const result = businessDomain.execute({ plots: [record] }, { commandId: command.commandId, commandType: command.commandType, payload: command.payload }, { now: command.occurredAtMs });
+  const executableRecord = record.coordinateSystem === undefined ? { ...record, coordinateSystem: 'gcj02' } : record;
+  const result = businessDomain.execute({ plots: [executableRecord] }, { commandId: command.commandId, commandType: command.commandType, payload: command.payload }, { now: command.occurredAtMs });
   if (result.changes.length || result.requiredReferences.length !== 1 || result.requiredReferences[0].collection !== target.collection || result.requiredReferences[0].id !== target.id) unknown();
   return { commandIdentity: copy(identity), accountGeneration: proof.account.generation, target: { collection: target.collection, id: target.id, version: verified.version }, verifiedAt: Date.now() };
 }

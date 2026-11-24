@@ -2,7 +2,7 @@
 <scroll-view scroll-y="{{true}}" class="ledger-scroll" scroll-top="{{scrollTop}}" bindscroll="onScroll">
   <view class="ledger-scroll-body">
     <view class="ledger-hero">
-      <image class="ledger-hero-image" src="/assets/heroes/ledger-hero.webp" mode="aspectFill" lazy-load="{{false}}" />
+      <image class="ledger-hero-image" src="/assets/heroes/ledger-hero.jpg" mode="aspectFill" lazy-load="{{false}}" />
       <view class="ledger-hero-shade"></view>
       <view class="ledger-hero-title">账本</view>
     </view>

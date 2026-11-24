@@ -313,6 +313,59 @@ test('unresolved conflicts retain pending payload without automatic retry or dea
   assert.equal(cloudData.plots[0].name, 'remote');
 });
 
+test('legacy task status merges automatically when only cloud metadata changed', async () => {
+  reset();
+  store.tasks.save({ id: 'task', title: '去巡一次田，看看长势', status: 'open' });
+  await sync.flush();
+  store.db().tasks[0].status = 'expired';
+  store.save();
+  cloudData.tasks[0].updatedAt++;
+  cloudData.tasks[0].businessVersion = 'cloud-metadata';
+  await sync.pull();
+  assert.equal(sync.status().conflicts, 1);
+  const result = await sync.flush();
+  assert.equal(result.conflicts, 0);
+  assert.equal(result.pending, 0);
+  assert.equal(cloudData.tasks[0].status, 'expired');
+  assert.equal(cloudData.tasks[0].title, '去巡一次田，看看长势');
+  assert.equal(store.tasks.get('task').status, 'expired');
+  assert.equal(sync.conflicts()[0].choice, 'auto_merge');
+});
+
+test('legacy three-way merge keeps disjoint local and remote field edits', async () => {
+  reset();
+  store.tasks.save({ id: 'task', title: '原待办', status: 'open' });
+  await sync.flush();
+  store.db().tasks[0].status = 'done';
+  store.save();
+  cloudData.tasks[0].title = '另一设备改的标题';
+  cloudData.tasks[0].updatedAt++;
+  await sync.pull();
+  await sync.flush();
+  assert.equal(cloudData.tasks[0].title, '另一设备改的标题');
+  assert.equal(cloudData.tasks[0].status, 'done');
+  assert.equal(store.tasks.get('task').title, '另一设备改的标题');
+  assert.equal(store.tasks.get('task').status, 'done');
+  assert.equal(sync.status().conflicts, 0);
+});
+
+test('business-identical records discard only stale local metadata without a cloud rewrite', async () => {
+  reset();
+  store.tasks.save({ id: 'task', title: '同一待办', status: 'open' });
+  await sync.flush();
+  store.db().tasks[0].updatedAt++;
+  store.save();
+  cloudData.tasks[0].businessVersion = 'server-version';
+  cloudData.tasks[0].updatedAt += 2;
+  const before = clone(cloudData.tasks[0]);
+  await sync.pull();
+  await sync.flush();
+  assert.equal(sync.status().conflicts, 0);
+  assert.equal(sync.status().pending, 0);
+  assert.deepEqual(cloudData.tasks[0], before);
+  assert.equal(store.tasks.get('task').businessVersion, 'server-version');
+});
+
 test('cloud weather merge respects pending manual edits and preserves remote manual provenance', () => {
   reset();
   store.weather.setManual('p1', '2026-10-29', 99, 5);
@@ -321,6 +374,22 @@ test('cloud weather merge respects pending manual edits and preserves remote man
   assert.equal(store.weather.ofPlot('p1')['2026-10-30'].src, 'manual');
   assert.equal(store.weather.ofPlot('p1')['2026-10-30'].updatedAt, 10);
   assert.equal(store.outbox().length, 1);
+});
+
+test('cloud weather retains high low temperatures and all extended daily fields', async () => {
+  reset();
+  cloudData.weather = [{ _id: 'p1@2026-11-24', plotId: 'p1', date: '2026-11-24', t: 1, tmin: -1.4, tmax: 4.7, p: 0, wind: 3, weatherCode: 3, precipProbabilityPct: 10, businessVersion: 'weather-version', src: 'api', updatedAt: 10 }];
+  await sync.pull();
+  const pulled = store.weather.get('p1', '2026-11-24');
+  assert.equal(pulled.tmin, -1.4);
+  assert.equal(pulled.tmax, 4.7);
+  assert.equal(pulled.weatherCode, 3);
+  assert.equal(pulled.precipProbabilityPct, 10);
+  assert.equal(pulled.businessVersion, 'weather-version');
+  store.weather.putApi('p1', { '2026-11-25': { t: 2, tmin: -2, tmax: 6, p: 0, wind: 2, weatherCode: 1, precipProbabilityPct: 20, src: 'api', updatedAt: 11 } }, { fromCloud: true });
+  assert.equal(store.weather.get('p1', '2026-11-25').tmin, -2);
+  assert.equal(store.weather.get('p1', '2026-11-25').tmax, 6);
+  assert.equal(store.weather.get('p1', '2026-11-25').precipProbabilityPct, 20);
 });
 
 test('backfill preserves saved manual overlays and never promotes them to upstream values', () => {

@@ -287,6 +287,66 @@ function comparable(value) {
   return result;
 }
 function equalRecord(left, right) { return same(comparable(left), comparable(right)); }
+const RECORD_METADATA = new Set(['updatedAt', 'createdAt', 'syncRevision', 'revision', 'recordVersion', 'businessVersion', 'cloudVersion']);
+function businessRecord(value) {
+  const result = comparable(value);
+  if (result && typeof result === 'object' && !Array.isArray(result)) RECORD_METADATA.forEach(field => delete result[field]);
+  return result;
+}
+function mergeRecord(base, local, remote) {
+  if (!local || !remote || Array.isArray(local) || Array.isArray(remote)) return null;
+  if (same(businessRecord(local), businessRecord(remote))) return copy(remote);
+  const merged = copy(remote);
+  const fields = new Set(Object.keys(local).concat(Object.keys(remote), Object.keys(base || {})));
+  for (const field of fields) {
+    if (RECORD_METADATA.has(field)) continue;
+    const before = base && base[field], current = local[field], incoming = remote[field];
+    if (same(current, incoming) || same(before, current)) continue;
+    if (!same(before, incoming)) return null;
+    if (current === undefined) delete merged[field];
+    else merged[field] = copy(current);
+  }
+  merged.updatedAt = Math.max(Date.now(), local.updatedAt || 0, remote.updatedAt || 0);
+  return merged;
+}
+function replaceLocal(data, col, id, record) {
+  if (col === 'weather') {
+    const split = id.indexOf('@');
+    const map = data.weather[id.slice(0, split)] || (data.weather[id.slice(0, split)] = {});
+    map[id.slice(split + 1)] = copy(record);
+  } else if (col !== 'tags') {
+    const index = data[col].findIndex(item => item.id === id);
+    if (index >= 0) data[col][index] = copy(record);
+  }
+}
+function autoResolveConflicts() {
+  const pending = copy(state().conflicts).filter(item => !item.resolvedAt && !item.key.startsWith('command:'));
+  if (!pending.length) return 0;
+  let resolved = 0;
+  store.updateSync((data, sync) => {
+    for (const item of pending) {
+      const current = data._outbox.concat(sync.dead).find(entry => entry.col === item.col && entry.id === item.id && entry.version === item.version);
+      if (!current || current.op === 'remove' || !same(current.data, item.local)) continue;
+      const merged = mergeRecord(item.base, item.local, item.remote);
+      if (!merged) continue;
+      current.base = copy(item.remote);
+      current.data = copy(merged);
+      current.fails = 0;
+      current.error = '';
+      data._outbox = data._outbox.filter(entry => !(entry.col === current.col && entry.id === current.id));
+      sync.dead = sync.dead.filter(entry => !(entry.col === current.col && entry.id === current.id));
+      data._outbox.push(current);
+      replaceLocal(data, current.col, current.id, merged);
+      sync.conflicts.filter(record => !record.resolvedAt && record.key === item.key).forEach(record => {
+        record.resolvedAt = Date.now();
+        record.choice = 'auto_merge';
+        record.merged = copy(merged);
+      });
+      resolved++;
+    }
+  });
+  return resolved;
+}
 function tagsSnapshot(remote) {
   const cost = {};
   constants.COST_CATS.forEach(category => { cost[category.key] = category.subs.slice(); });
@@ -351,10 +411,19 @@ async function pushOne(entry, owner) {
   const previous = await readRemote(entry.col, entry.id, owner);
   checkAccount(owner);
   const remote = remoteRecord(previous, entry.col);
-  const next = entry.op === 'remove' ? null : clean(entry.data);
+  let next = entry.op === 'remove' ? null : clean(entry.data);
+  let merged = null;
   if (!next && entry.op !== 'remove') throw new Error('Pending record has no saved payload');
   if ((previous || next) && equalRecord(remote, next)) return remote;
-  if (previous && (entry.base === undefined || !equalRecord(remote, entry.base))) throw conflictError(entry, remote, 'Record changed on another device');
+  if (previous && (entry.base === undefined || !equalRecord(remote, entry.base))) {
+    if (entry.base !== undefined) merged = mergeRecord(entry.base, entry.data, remote);
+    if (!merged) throw conflictError(entry, remote, 'Record changed on another device');
+    if (equalRecord(merged, remote)) {
+      store.updateSync(data => replaceLocal(data, entry.col, entry.id, remote));
+      return remote;
+    }
+    next = clean(merged);
+  }
   if (!previous && entry.base && next) throw conflictError(entry, null, 'Record deleted on another device');
   if (next) {
     next.syncRevision = entry.version;
@@ -370,6 +439,7 @@ async function pushOne(entry, owner) {
     if (error.code === 'SYNC_RACE') throw conflictError(entry, remoteRecord(await readRemote(entry.col, entry.id, owner), entry.col), message(error));
     throw error;
   }
+  if (merged) store.updateSync(data => replaceLocal(data, entry.col, entry.id, next));
   return next;
 }
 function markFail(entry, error) {
@@ -424,6 +494,8 @@ function flush() {
   if (flushing) return flushingOwner === owner.generation ? flushing : Promise.reject(new Error('account_changed'));
   flushingOwner = owner.generation;
   flushing = (async () => {
+    autoResolveConflicts();
+    checkAccount(owner);
     let pushed = 0;
     let errors = 0;
     const uploaded = await require('./attach.js').flushAll();
@@ -575,7 +647,9 @@ function mergeWeather(data, records) {
     const plotId = record._id.slice(0, split), date = record._id.slice(split + 1);
     const map = data.weather[plotId] || (data.weather[plotId] = {});
     const local = map[date];
-    const incoming = clean({ t: record.t, p: record.p, wind: record.wind, src: record.src || 'api', updatedAt: record.updatedAt || 0, apiValues: record.apiValues, manualOverlay: record.manualOverlay });
+    const incoming = Object.assign({ src: 'api', updatedAt: 0 }, remoteRecord(record, 'weather'));
+    delete incoming.plotId;
+    delete incoming.date;
     if (protectCommand(data, 'weather', record._id, incoming)) return;
     const pending = data._outbox.concat(data._sync.dead).find(entry => entry.col === 'weather' && entry.id === record._id);
     if (pending) {
@@ -717,4 +791,4 @@ function resolveConflict(key, choice) {
   });
 }
 
-module.exports = { init, login, logout, requestDeletion, cancelDeletion, reactivate, accountState, manuallyLoggedOut, flush, pull, status, retryDead, reconcile, profile, updateProfile, subs, registerSubscriptions, flushSubscriptions, subscriptionStatus, uploadFile, fileURLs, syncAll, syncTutorial, authState: auth.state, requireSession: auth.requireSession, conflicts, resolveConflict };
+module.exports = { init, login, logout, requestDeletion, cancelDeletion, reactivate, accountState, manuallyLoggedOut, flush, pull, status, retryDead, reconcile, profile, updateProfile, subs, registerSubscriptions, flushSubscriptions, subscriptionStatus, uploadFile, fileURLs, syncAll, syncTutorial, authState: auth.state, requireSession: auth.requireSession, conflicts, autoResolveConflicts, resolveConflict };

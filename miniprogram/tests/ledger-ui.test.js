@@ -65,7 +65,7 @@ function addCost(id, state) {
 }
 
 test('账本页面顺序、头图和真实动作与设计契约一致', () => {
-  assert.ok(fs.statSync(path.join(root, 'assets/heroes/ledger-hero.webp')).size < 60000);
+  assert.ok(fs.statSync(path.join(root, 'assets/heroes/ledger-hero.jpg')).size < 90000);
   assert.match(wxss, /\.ledger-hero \{[^}]*height: 416rpx/);
   assert.match(wxss, /\.ledger-content \{[^}]*margin-top: -144rpx/);
   assert.ok(wxml.indexOf('class="ledger-hero"') < wxml.indexOf('class="overview-card"'));
