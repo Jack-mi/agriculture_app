@@ -11,6 +11,8 @@ const js = fs.readFileSync(require.resolve('../pages/plot-detail/plot-detail.js'
 
 test('plot detail keeps the 352px map and opens the unified editor for boundaries', () => {
   assert.match(wxss, /\.plot-map-hero \{[^}]*height: 704rpx/);
+  assert.match(wxss, /\.map-fade \{[^}]*var\(--paper\) 97%/);
+  assert.match(wxss, /\.plot-heading::before \{[^}]*top: calc\(var\(--map-overlap\) - 8rpx\);[^}]*background: var\(--paper\); pointer-events: none/);
   assert.match(wxml, /bindtap="drawBoundary"/);
   assert.match(js, /drawBoundary\(\) \{ this\.editPlot\(\); \}/);
   assert.match(js, /\/pages\/plot-edit\/plot-edit\?id=/);

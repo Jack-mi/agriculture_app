@@ -63,6 +63,8 @@ test('plots keeps the redesigned hierarchy and optimized hero asset', () => {
   const wxml = fs.readFileSync(require.resolve('../pages/plots/plots.wxml'), 'utf8');
   const wxss = fs.readFileSync(require.resolve('../pages/plots/plots.wxss'), 'utf8');
   assert.match(wxss, /\.plots-hero \{[^}]*height: 456rpx/);
+  assert.match(wxss, /\.plots-hero-fade \{[^}]*var\(--paper\) 96%/);
+  assert.match(wxss, /\.plots-content \{[^}]*margin-top: -4rpx;[^}]*background: var\(--paper\)/);
   assert.ok(wxml.indexOf('plots-hero') < wxml.indexOf('capability-grid'));
   assert.ok(wxml.indexOf('capability-grid') < wxml.indexOf('stats-card'));
   assert.ok(wxml.indexOf('stats-card') < wxml.indexOf('我的地块'));

@@ -3,7 +3,7 @@ page { --paper: #F4F1E8; --card-bg: #FCFBF5; --moss: #2E5B34; --moss-dark: #244A
 .plot-map-hero { position: relative; width: 100%; height: 704rpx; overflow: hidden; background: #E9E4D4; }
 .plot-map, .map-fallback, .map-fade { position: absolute; inset: 0; width: 100%; height: 100%; }
 .map-fallback { background-color: #E9E4D4; background-image: linear-gradient(#D8D1BC 2rpx, transparent 2rpx), linear-gradient(90deg, #D8D1BC 2rpx, transparent 2rpx); background-size: 52rpx 52rpx; }
-.map-fade { pointer-events: none; background: linear-gradient(180deg, rgba(244,241,232,.7) 0%, rgba(244,241,232,0) 24%, rgba(244,241,232,0) 60%, rgba(244,241,232,.45) 78%, rgba(244,241,232,.85) 92%, #F4F1E8 100%); }
+.map-fade { pointer-events: none; background: linear-gradient(180deg, rgba(244,241,232,.7) 0%, rgba(244,241,232,0) 24%, rgba(244,241,232,0) 60%, rgba(244,241,232,.45) 78%, rgba(244,241,232,.85) 90%, var(--paper) 97%); }
 .map-plot-label { position: absolute; z-index: 2; top: 240rpx; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12rpx; max-width: 80%; padding: 12rpx 24rpx; box-sizing: border-box; border: 2rpx solid rgba(255,255,255,.7); border-radius: 40rpx; background: rgba(252,251,245,.95); box-shadow: 0 8rpx 28rpx rgba(31,42,32,.18); white-space: nowrap; }
 .map-label-dot { width: 16rpx; height: 16rpx; flex-shrink: 0; border-radius: 50%; background: var(--moss); }
 .map-label-name { max-width: 280rpx; overflow: hidden; text-overflow: ellipsis; font-size: 26rpx; font-weight: 600; }
@@ -22,7 +22,8 @@ page { --paper: #F4F1E8; --card-bg: #FCFBF5; --moss: #2E5B34; --moss-dark: #244A
 .patrol-button, .boundary-button { height: 72rpx; padding: 0 28rpx; display: flex; align-items: center; border-radius: 40rpx; box-shadow: 0 8rpx 24rpx rgba(31,42,32,.16); font-size: 26rpx; font-weight: 500; }
 .patrol-button { color: #fff; background: var(--moss); }
 .boundary-button { border: 2rpx solid var(--line); color: var(--moss); background: rgba(252,251,245,.95); }
-.plot-heading { position: relative; z-index: 4; margin-top: -88rpx; padding: 0 32rpx; }
+.plot-heading { --map-overlap: 88rpx; position: relative; z-index: 4; margin-top: calc(-1 * var(--map-overlap)); padding: 0 32rpx; }
+.plot-heading::before { content: ""; position: absolute; z-index: -1; top: calc(var(--map-overlap) - 8rpx); right: 0; left: 0; height: 16rpx; background: var(--paper); pointer-events: none; }
 .plot-title { font-size: 56rpx; line-height: 72rpx; font-weight: 700; overflow-wrap: break-word; }
 .plot-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 12rpx; margin-top: 16rpx; }
 .area-badge, .season-badge { padding: 4rpx 20rpx; border-radius: 40rpx; font-size: 26rpx; font-weight: 500; }
