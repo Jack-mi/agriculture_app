@@ -70,9 +70,12 @@ test('one current catalog drives guide and all registered real page anchors', ()
     assert.match(source(route + '.wxml'), /<coach-guide id="tutorial-coach"/);
     assert.equal(JSON.parse(source(route + '.json')).usingComponents['coach-guide'], '/components/coach-guide/coach-guide');
     assert.ok(step.details.length >= 3);
+    assert.ok(step.image.endsWith('/step-' + step.id + '.jpg'));
+    assert.ok(step.marker && step.caption);
   }
   assert.match(source('pages/guide/guide.js'), /steps: tutorial\.steps\(\)/);
-  assert.doesNotMatch(source('pages/guide/guide.wxml'), /step-[1-4]\.jpg|item\.image/);
+  assert.match(source('pages/guide/guide.wxml'), /class="guide-image" src="\{\{item\.image\}\}"/);
+  assert.doesNotMatch(source('pages/guide/guide.wxml'), /item\.details|item\.desc/);
   assert.doesNotMatch(source('pages/index/index.js') + source('pages/index/index.wxml'), /tutorialPreview/);
   const buttons = [...source('components/coach-guide/coach-guide.wxml').matchAll(/<button\b([^>]*)>([^<]*)<\/button>/g)];
   assert.deepEqual(buttons.map(match => match[2]), ['跳过', '下一步']);

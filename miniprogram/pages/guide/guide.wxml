@@ -1,8 +1,8 @@
 <view class="guide-page">
   <view class="guide-intro">
     <view class="guide-brand"><view class="guide-brand-icon"><image src="/assets/icons/book_w.svg" mode="aspectFit" /></view><view class="guide-kicker">田祖记 · 快速上手</view></view>
-    <view class="guide-title">四步，开始管好每一块地</view>
-    <view class="guide-subtitle">看解读、管地块、问参谋、记账目。每一步都可以直接过去看看。</view>
+    <view class="guide-title">四张图，找到常用入口</view>
+    <view class="guide-subtitle">看图上标出的位置，点按钮就能直接过去。</view>
   </view>
 
   <view wx:for="{{steps}}" wx:key="id" class="guide-step">
@@ -10,11 +10,15 @@
       <text class="guide-number">0{{item.id}}</text>
       <view class="guide-heading-copy"><view class="guide-section">{{item.section}}</view><view class="guide-step-title">{{item.title}}</view></view>
     </view>
-    <view class="guide-details"><view wx:for="{{item.details}}" wx:for-item="detail" wx:key="*this" class="guide-detail"><text class="guide-detail-mark">✓</text><text>{{detail}}</text></view></view>
-    <view class="guide-desc">{{item.desc}}</view>
+    <view class="guide-media">
+      <image class="guide-image" src="{{item.image}}" mode="aspectFill" lazy-load="{{false}}" />
+      <view class="guide-target guide-target-{{item.id}}" aria-hidden="true"></view>
+      <view class="guide-marker guide-marker-{{item.id}}"><text>{{item.marker}}</text><text class="guide-marker-arrow">↓</text></view>
+    </view>
+    <view class="guide-caption">{{item.caption}}</view>
     <view class="guide-action" bindtap="go" data-id="{{item.id}}" role="button" aria-label="{{item.action}}"><text>{{item.action}}</text><text class="guide-action-arrow">›</text></view>
   </view>
 
-  <view class="guide-note">直接打开当前真实页面。游客完成介绍只记在游客设备上，登录后各账号仍分别看一次；“我的”可以随时重播。</view>
+  <view class="guide-note">每一步按钮都可打开对应页面，也可在“我的”重新查看。</view>
   <view class="guide-done" bindtap="back" role="button">知道了</view>
 </view>
