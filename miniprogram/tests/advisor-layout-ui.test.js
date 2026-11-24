@@ -6,6 +6,14 @@ const path = require('node:path');
 const template = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.wxml'), 'utf8');
 const styles = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.wxss'), 'utf8');
 
+test('embedded advisor header keeps its title without the scope badge', () => {
+  const header = template.slice(template.indexOf('class="embedded-advisor-head"'), template.indexOf('class="scope-selector"'));
+  assert.match(header, /class="embedded-advisor-title">参谋<\/view>/);
+  assert.doesNotMatch(header, /生效范围|embedded-advisor-scope|embedded-scope-value/);
+  assert.doesNotMatch(styles, /embedded-advisor-scope|embedded-scope-value/);
+  assert.match(template, /class="scope-selector" bindtap="chooseScope"/);
+});
+
 test('empty prompt and list arrays do not stretch message bubbles', () => {
   assert.match(template, /\{\{\(item\.cards && item\.cards\.length\) \|\| \(item\.prompts && item\.prompts\.length\) \? 'wide' : ''\}\}/);
   assert.doesNotMatch(template, /\|\| item\.prompts \? 'wide'/);

@@ -1,7 +1,6 @@
 <view class="advisor-shell {{embedded ? 'embedded' : 'standalone'}} {{expanded ? 'expanded' : ''}} {{msgs.length <= 1 ? 'fresh' : ''}}" style="{{!embedded && keyboardHeight ? 'padding-bottom:' + keyboardHeight + 'px' : ''}}">
   <view wx:if="{{embedded && conversationScope}}" class="embedded-advisor-head">
     <view class="embedded-advisor-title">参谋</view>
-    <view class="embedded-advisor-scope"><image src="/assets/icons/layers_green.svg" mode="aspectFit" /><text>生效范围：<text class="embedded-scope-value">{{contextLabel === '全部地块' ? '全部地块和账本' : (contextLabel || '全部地块和账本')}}</text></text></view>
   </view>
   <view wx:if="{{!conversationScope}}" class="scope-selector" bindtap="chooseScope">
     <image wx:if="{{head && head.icon}}" class="scope-icon" src="{{head.icon}}" mode="aspectFit" />

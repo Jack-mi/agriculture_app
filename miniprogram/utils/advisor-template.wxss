@@ -3,9 +3,6 @@
 .advisor-shell.embedded { display: block; height: auto; margin: 24rpx 24rpx 0; padding: 20rpx 24rpx 24rpx; border-radius: 32rpx; background: rgba(236,231,216,.6); }
 .embedded-advisor-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding: 0 8rpx; }
 .embedded-advisor-title { flex-shrink: 0; color: #1f2a1f; font-size: 30rpx; font-weight: 600; }
-.embedded-advisor-scope { display: flex; align-items: center; gap: 8rpx; min-width: 0; padding: 8rpx 20rpx; border-radius: 999rpx; background: #fffdf7; color: #2e5b34; font-size: 24rpx; line-height: 1.5; }
-.embedded-advisor-scope > image { width: 28rpx; height: 28rpx; flex-shrink: 0; }
-.embedded-scope-value { color: #1f2a1f; font-weight: 500; }
 .advisor-shell.embedded .body { flex: none; height: auto; min-height: 0; overflow: visible; }
 .advisor-shell.embedded .pad { padding: 20rpx 0 0; }
 .advisor-shell.embedded .bub { max-width: 82%; padding: 20rpx 28rpx; border-radius: 32rpx; font-size: 30rpx; line-height: 46rpx; }
