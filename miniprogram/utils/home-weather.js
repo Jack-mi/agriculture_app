@@ -38,7 +38,6 @@ function storedFallback(seasons, plots, observedOf, today) {
     if (!day || ![day.t, day.tmin, day.tmax].some(valid)) continue;
     const plot = (plots || []).find(item => item.id === season.plotId) || {};
     return {
-      position: { name: (plot.name || '地块') + ' · 地块天气' },
       current: { temperatureC: valid(day.t) ? Number(day.t) : null, weatherCode: valid(day.weatherCode) ? Number(day.weatherCode) : null, windKmh: valid(day.wind) ? Number(day.wind) * 3.6 : null, isDay: true },
       range: valid(day.tmin) && valid(day.tmax) ? Math.round(day.tmin) + '–' + Math.round(day.tmax) + '℃' : '',
       line: (plot.name || '地块') + ' · 今日已存天气'
@@ -55,7 +54,8 @@ async function forecast(position, current) {
   const response = await auth.publicForecast({ lat: Number(position.latitude), lng: Number(position.longitude), coordinateSystem: position.coordinateSystem, includeCurrent: true, ...(position.mode === 'auto' ? { resolvePlace: true } : {}) });
   if (current !== sequence) return state();
   const label = response.result?.place?.label;
-  const named = position.mode === 'auto' && typeof label === 'string' && label.trim() ? { ...position, name: label.trim().slice(0, 60) } : position;
+  const gpsLabel = 'GPS ' + Number(position.latitude).toFixed(4) + '°N, ' + Number(position.longitude).toFixed(4) + '°E';
+  const named = position.mode === 'auto' ? { ...position, name: typeof label === 'string' && label.trim() ? label.trim().slice(0, 60) : position.name || gpsLabel } : position;
   if (!response.result?.ok || !Array.isArray(response.result.days)) {
     update({ position: named });
     throw new Error('weather_failed');

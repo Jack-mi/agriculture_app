@@ -28,7 +28,7 @@ test('homepage requests the user current GPS position once and never a plot name
   assert.equal(f.calls[0].coordinateSystem,'gcj02');
   assert.equal(f.calls[0].resolvePlace,true);
   assert.equal(f.calls[0].lat,31.2);
-  assert.match(f.weather.state().line,/当前位置.*-5–8℃.*雨量缺测/);
+  assert.match(f.weather.state().line,/GPS.*-5–8℃.*雨量缺测/);
   assert.equal(f.weather.state().range, '-5–8℃');
   assert.doesNotMatch(f.weather.state().line,/测试位置|东地|无雨/);
 });
@@ -127,6 +127,15 @@ test('a simulator calibration label is retained only when the location provider 
   await first;
   assert.equal(f.weather.state().position.name, '望京');
 });
+test('a missing reverse-geocoded place shows real GPS coordinates instead of a plot or generic location', async () => {
+  const f = fixture();
+  f.auth.publicForecast = async () => ({ result: { ok: false, place: null } });
+  const first = f.weather.start();
+  f.located({ latitude: 39.9219, longitude: 116.44355 });
+  await first;
+  assert.equal(f.weather.state().position.name, 'GPS 39.9219°N, 116.4436°E');
+  assert.doesNotMatch(f.weather.state().position.name, /东地|地块|当前位置/);
+});
 test('stored plot weather is an honest daily fallback, never a current-location substitute', () => {
   const f = fixture();
   const fallback = f.weather.storedFallback(
@@ -135,7 +144,7 @@ test('stored plot weather is an honest daily fallback, never a current-location 
     (plotId, date) => plotId === 'p2' && date === '2026-11-07' ? { t: 1.2, tmin: -1.9, tmax: 4.9, wind: 2, weatherCode: 3 } : null,
     '2026-11-07'
   );
-  assert.equal(fallback.position.name, '河西地 · 地块天气');
+  assert.equal(fallback.position, undefined);
   assert.equal(fallback.current.temperatureC, 1.2);
   assert.equal(fallback.range, '-2–5℃');
   assert.equal(fallback.current.isDay, true);
@@ -147,7 +156,7 @@ function cloudFixture(platformContext = {OPENID:'platform-owner'}, options = {})
   const calls = [];
   const cloud={init(){},database:()=>({}),getWXContext:()=>platformContext};
   const auth={verify:async()=>{verifications++;if(!options.authenticated)throw Object.assign(new Error('noauth'),{code:'noauth'});},read:async(_,collection,id)=>collection==='plots'&&options.plots?.[id]};
-  const https={get(url,callback){requestedUrl=url;calls.push(url);const req=new EventEmitter();req.destroy=error=>req.emit('error',error);process.nextTick(()=>{const res=new EventEmitter();const geocoder=url.startsWith('https://apis.map.qq.com/');res.statusCode=geocoder&&options.placeStatus||200;callback(res);res.emit('data',Buffer.from(JSON.stringify(geocoder?options.place:{...options.meteo,daily:{time:['2026-11-07'],temperature_2m_min:[-5],temperature_2m_max:[2],wind_speed_10m_max:[10],...((options.meteo||{}).daily||{})}})));res.emit('end');});return req;}};
+  const https={get(url,...args){requestedUrl=url;calls.push(url);const callback=args.at(-1),req=new EventEmitter();req.destroy=error=>req.emit('error',error);process.nextTick(()=>{const res=new EventEmitter(),geocoder=url.startsWith('https://apis.map.qq.com/'),bigDataCloud=url.startsWith('https://api.bigdatacloud.net/');res.statusCode=geocoder&&options.placeStatus||200;callback(res);res.emit('data',Buffer.from(JSON.stringify(geocoder?options.place:bigDataCloud?(options.bigDataCloud||{}):{...options.meteo,daily:{time:['2026-11-07'],temperature_2m_min:[-5],temperature_2m_max:[2],wind_speed_10m_max:[10],...((options.meteo||{}).daily||{})}})));res.emit('end');});return req;}};
   const nativeRequire = createRequire(path.join(__dirname, '../../cloudfunctions/weatherForecast/index.js'));
   const exports={};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../cloudfunctions/weatherForecast/index.js'),'utf8'),{exports,require:name=>name==='wx-server-sdk'?cloud:name==='./auth'?auth:name==='./weather-position'?nativeRequire(name):https,Buffer,URLSearchParams,process:{env:options.env||{}},setTimeout,clearTimeout,console});
   return {main:exports.main,url:()=>requestedUrl,verifications:()=>verifications,calls};
@@ -170,10 +179,21 @@ test('server reverse geocoding sends rounded GCJ-02, returns only an administrat
   assert.equal(fallback.place, null);
   const unset = cloudFixture();
   await unset.main(event);
-  assert.equal(unset.calls.length, 1);
+  assert.equal(unset.calls.length, 2);
   const noOptIn = cloudFixture(undefined, { env, place });
   await noOptIn.main({ ...event, resolvePlace: false });
   assert.equal(noOptIn.calls.length, 1);
+});
+test('current place uses rounded coordinates and administrative names from the no-key fallback', async () => {
+  const f = cloudFixture(undefined, { bigDataCloud: { city: '北京市', locality: '朝阳区', principalSubdivision: '北京市' } });
+  const event = { mode: 'current_location', lat: 39.9219, lng: 116.44355, coordinateSystem: 'gcj02', includeCurrent: true, resolvePlace: true };
+  const result = await f.main(event);
+  assert.equal(result.place.label, '北京市 · 朝阳区');
+  const url = new URL(f.calls.find(value => value.startsWith('https://api.bigdatacloud.net/')));
+  assert.equal(url.searchParams.get('latitude'), '39.92');
+  assert.equal(url.searchParams.get('longitude'), '116.44');
+  assert.equal(url.searchParams.get('localityLanguage'), 'zh-Hans');
+  assert.doesNotMatch(JSON.stringify(result.place), /39\.9219|116\.44355/);
 });
 test('current and hourly data preserve missing values and use the owned plot coordinates only', async () => {
   const f = cloudFixture({ OPENID: 'platform-owner' }, { authenticated: true,

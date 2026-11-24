@@ -41,7 +41,7 @@ Page(tutorial.decorate({
       const current = value.current || fallback && fallback.current;
       const scene = weatherScene.scene(current);
       const source = fallback || value;
-      const place = source.position && (source.position.name || source.position.address || (value.status === 'locationFailed' ? '定位未成功' : '当前位置')) || (value.status === 'locationFailed' ? '定位未成功' : '选择天气位置');
+      const place = value.position && (value.position.name || value.position.address || (value.status === 'locationFailed' ? '定位未成功' : '当前位置')) || (value.status === 'locationFailed' ? '定位未成功' : '选择天气位置');
       this.setData({ wxLine: fallback ? fallback.line : value.line, weatherScene: scene, weatherPlace: place, weatherTemp: current && Number.isFinite(current.temperatureC) ? Math.round(current.temperatureC) + '°' : '—', weatherCondition: fallback ? '日均温' : weatherScene.label(current, scene), weatherRange: source.range || '', weatherTime: fallback ? '今日已存天气' : current && current.time ? current.time.slice(11, 16) + ' 更新' : '', weatherNotice: fallback || value.status === 'ready' ? '' : '点击重新获取' });
     });
     if (!auth.isAuthenticated()) return;

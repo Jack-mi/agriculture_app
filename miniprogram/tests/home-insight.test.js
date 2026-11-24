@@ -74,6 +74,7 @@ test('a growing season without tasks still gets a useful follow-up but no fake t
 test('homepage markup preserves the field hero and orders briefing, four entries, then embedded advisor', () => {
   const markup = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxml'), 'utf8');
   const styles = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxss'), 'utf8');
+  const indexSource = fs.readFileSync(path.join(__dirname, '../pages/index/index.js'), 'utf8');
   const app = JSON.parse(fs.readFileSync(path.join(__dirname, '../app.json'), 'utf8'));
   const hero = markup.indexOf('class="farm-weather-art"');
   const briefing = markup.indexOf('class="home-insight"');
@@ -96,6 +97,8 @@ test('homepage markup preserves the field hero and orders briefing, four entries
   assert.match(styles, /\.home-capability \{[^}]*align-items: center/);
   assert.match(styles, /\.home-capability \.cap-icon image \{[^}]*display: block;[^}]*margin: auto/);
   assert.equal((markup.match(/class="cap-icon"><image [^>]*mode="aspectFit"/g) || []).length, 4);
+  assert.match(indexSource, /const place = value\.position/);
+  assert.doesNotMatch(indexSource, /source\.position/);
   for (const match of markup.matchAll(/class="cap-(?:title|subtitle)">([^<]+)</g)) {
     assert.ok(Array.from(match[1]).length <= 6, match[1]);
   }

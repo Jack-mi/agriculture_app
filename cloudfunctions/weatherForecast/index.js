@@ -8,35 +8,62 @@ const { coordinateSystemForPlot, upstreamPosition } = require('./weather-positio
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 
-function getJSON(url, timeout = 8000) {
+function getJSON(url, timeout = 8000, headers) {
   return new Promise((resolve, reject) => {
     let timer;
-    const req = https.get(url, res => {
+    const onResponse = res => {
       const chunks = [];
       res.on('data', c => chunks.push(c));
       res.on('end', () => { clearTimeout(timer); if (res.statusCode !== 200) return reject(new Error('http_' + res.statusCode)); try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (e) { reject(e); } });
-    }).on('error', reject);
+    };
+    const req = headers ? https.get(url, headers, onResponse) : https.get(url, onResponse);
+    req.on('error', reject);
     timer = setTimeout(() => req.destroy(new Error('upstream_timeout')), timeout);
     req.on('error', () => clearTimeout(timer));
   });
 }
 const r1 = n => (n === null || n === undefined || n === '' || !Number.isFinite(Number(n)) ? null : Math.round(Number(n) * 10) / 10);
 const publicRequests = new Map();
+const placeCache = new Map();
+let placeQueue = Promise.resolve();
+let lastPlaceIssue = '';
 const currentFields = 'temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m';
 const hourlyFields = 'temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation_probability,precipitation,weather_code';
+async function bigDataCloudPlace(position) {
+  const lat = position.lat.toFixed(2), lng = position.lng.toFixed(2), cacheKey = lat + ',' + lng;
+  const cached = placeCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const run = async () => {
+    const params = new URLSearchParams({ latitude: lat, longitude: lng, localityLanguage: 'zh-Hans' });
+    try {
+      const reply = await getJSON('https://api.bigdatacloud.net/data/reverse-geocode-client?' + params, 4000);
+      const label = [...new Set([reply.city || reply.principalSubdivision, reply.locality].filter(value => typeof value === 'string' && value.trim()))].filter(Boolean).join(' · ').slice(0, 60);
+      if (!label) lastPlaceIssue = String(reply.error || 'no_administrative_label').slice(0, 80);
+      const value = label ? { label, source: 'BigDataCloud' } : null;
+      placeCache.set(cacheKey, { value, expiresAt: Date.now() + (value ? 86400000 : 300000) });
+      return value;
+    } catch (error) { lastPlaceIssue = String(error && (error.code || error.message) || 'unknown').slice(0, 80); return null; }
+  };
+  const task = placeQueue.then(run);
+  placeQueue = task.catch(() => null).then(() => new Promise(resolve => setTimeout(resolve, 1100)));
+  return task;
+}
 async function currentPlace(position) {
   const key = process.env.TENCENT_LBS_WEB_SERVICE_KEY;
-  if (!key || position.coordinateSystem !== 'gcj02') return null;
-  const params = new URLSearchParams({ key, location: position.lat.toFixed(2) + ',' + position.lng.toFixed(2), get_poi: '0' });
-  try {
-    const reply = await getJSON('https://apis.map.qq.com/ws/geocoder/v1/?' + params, 2200);
-    const area = reply.status === 0 && reply.result;
-    if (!area) return null;
-    const { city, district, province } = area.address_component || {};
-    const town = area.address_reference?.town;
-    const label = [...new Set([city || province, district, town?._distance === 0 ? town.title : ''])].filter(value => typeof value === 'string' && value.trim()).join(' · ').slice(0, 60);
-    return label ? { label, source: 'TencentLBS' } : null;
-  } catch (error) { return null; }
+  if (key && position.coordinateSystem === 'gcj02') {
+    const params = new URLSearchParams({ key, location: position.lat.toFixed(2) + ',' + position.lng.toFixed(2), get_poi: '0' });
+    try {
+      const reply = await getJSON('https://apis.map.qq.com/ws/geocoder/v1/?' + params, 2200);
+      const area = reply.status === 0 && reply.result;
+      if (area) {
+        const { city, district, province } = area.address_component || {};
+        const town = area.address_reference?.town;
+        const label = [...new Set([city || province, district, town?._distance === 0 ? town.title : ''])].filter(value => typeof value === 'string' && value.trim()).join(' · ').slice(0, 60);
+        if (label) return { label, source: 'TencentLBS' };
+      }
+    } catch (error) {}
+  }
+  return bigDataCloudPlace(position);
 }
 exports.main = async (event = {}) => {
   const openid = (cloud.getWXContext() || {}).OPENID;
@@ -91,7 +118,7 @@ exports.main = async (event = {}) => {
       const current = r.current;
       result.current = current && typeof current.time === 'string' ? { time: current.time, temperatureC: r1(current.temperature_2m), apparentTemperatureC: r1(current.apparent_temperature), weatherCode: r1(current.weather_code), isDay: current.is_day === 0 ? false : current.is_day === 1 ? true : null, windKmh: toKmh(current.wind_speed_10m) } : null;
     }
-    if (placeTask) result.place = await placeTask;
+    if (placeTask) { result.place = await placeTask; if (!result.place && lastPlaceIssue) result.placeIssue = lastPlaceIssue; }
     if (includeHourly) {
       const hourly = r.hourly || {};
       result.hourly = (hourly.time || []).slice(0, 24).map((time, index) => {
@@ -101,6 +128,6 @@ exports.main = async (event = {}) => {
     }
     return result;
   } catch (e) {
-    return { ok: false, reason: e.code || 'upstream', days: [], ...(placeTask ? { place: await placeTask } : {}) };
+    return { ok: false, reason: e.code || 'upstream', days: [], ...(placeTask ? { place: await placeTask, ...(lastPlaceIssue ? { placeIssue: lastPlaceIssue } : {}) } : {}) };
   }
 };
