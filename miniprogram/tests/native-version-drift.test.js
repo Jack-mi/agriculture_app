@@ -35,7 +35,7 @@ function harness(name, create = false, options = {}) {
   const filename = path.join(__dirname, '../pages', name, name + '.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     Page: value => { definition = value; },
-    require: request => request.endsWith('/store.js') ? store : request.endsWith('/auth.js') ? auth : request.endsWith('/business-domain.js') ? domain : request.endsWith('/plot-boundary.js') ? options.boundaries || { draft: () => null } : request.endsWith('/plot-geometry.js') ? require('../utils/plot-geometry') : request.endsWith('/sync.js') ? options.sync : request.endsWith('/util.js') ? { recordQuery: value => value, uid: prefix => prefix + (++nextId), today: () => '2026-11-10', toast: text => messages.push(text) } : request.endsWith('/weather.js') ? { fillSeason: season => new Promise((resolve, reject) => fills.push({ season: structuredClone(season), resolve, reject })) } : {},
+    require: request => request.endsWith('/plot-boundary-editor.js') ? { onLoad() {}, active: () => true } : request.endsWith('/store.js') ? store : request.endsWith('/auth.js') ? auth : request.endsWith('/business-domain.js') ? domain : request.endsWith('/plot-boundary.js') ? options.boundaries || { draft: () => null } : request.endsWith('/plot-geometry.js') ? require('../utils/plot-geometry') : request.endsWith('/sync.js') ? options.sync : request.endsWith('/util.js') ? { recordQuery: value => value, uid: prefix => prefix + (++nextId), today: () => '2026-11-10', toast: text => messages.push(text) } : request.endsWith('/weather.js') ? { fillSeason: season => new Promise((resolve, reject) => fills.push({ season: structuredClone(season), resolve, reject })) } : {},
     wx: { setNavigationBarTitle() {}, chooseLocation: options => locations.push(options), getLocation: options => locations.push(options) },
     setTimeout: () => 0
   }, { filename });
@@ -107,7 +107,7 @@ test('plot update remains retryable after locate fails without adopting later ex
 
 test('a saved new plot resumes its boundary write after restart without a second plot or command', async () => {
   const vertices = [[117, 34], [117.001, 34], [117.001, 34.001]];
-  const drafts = new Map([['@new', { vertices, confirmed: true, version: 0, source: 'manual' }]]);
+  const drafts = new Map([['@new', { vertices, version: 0, source: 'manual' }]]);
   const submitted = [];
   let commands = 0, offline = true, storageFull = false;
   const boundaries = {
@@ -137,11 +137,10 @@ test('a saved new plot resumes its boundary write after restart without a second
   assert.equal(first.writes.filter(write => write.type === 'plot.create').length, 1);
   assert.equal(drafts.has('@new'), false);
   assert.equal(drafts.get(id).command.plotId, id);
-  assert.equal(first.page.data.boundaryPending, true);
+  assert.equal(first.page.data.pending, true);
 
   offline = false;
   const restarted = harness('plot-edit', false, { plotId: id, plots: first.records.plots, boundaries, sync });
-  restarted.page.onShow();
   await restarted.page.save();
   assert.equal(restarted.writes.some(write => write.type === 'plot.create'), false);
   assert.equal(restarted.records.plots[id].area, 20);
@@ -155,7 +154,7 @@ test('a saved new plot resumes its boundary write after restart without a second
   storageFull = true;
   await second.page.save();
   assert.equal(second.page.data.id, otherPlotId);
-  assert.equal(second.page.data.boundaryPending, true);
+  assert.equal(second.page.data.pending, true);
   assert.equal(drafts.get('@new').plotId, otherPlotId);
   assert.equal(drafts.has(otherPlotId), false);
   storageFull = false;

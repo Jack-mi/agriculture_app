@@ -2,30 +2,28 @@ const store = require('../../utils/store.js');
 const U = require('../../utils/util.js');
 const domain = require('../../utils/business-domain.js');
 const auth = require('../../utils/auth.js');
+const boundaries = require('../../utils/plot-boundary.js');
+const editor = require('../../utils/plot-boundary-editor.js');
 
 function selectionGuard(page) {
   const session = auth.requireSession(), id = page.data.id, version = page._plotVersion;
   const generation = page._locationGeneration = (page._locationGeneration || 0) + 1;
   return () => {
-    try { auth.check(session); return page.data.id === id && page._locationGeneration === generation && domain.version(store.plots.get(id)) === version; }
+    try { auth.check(session); return !page._disposed && page.data.id === id && page._locationGeneration === generation && domain.version(store.plots.get(id)) === version; }
     catch (error) { return false; }
   };
 }
 
-function estimateLabel(source) {
-  if (source === 'phone_walk') return '手机绕地估算';
-  return source === 'geojson_import' ? '导入边界估算' : '地图手绘估算';
-}
-
 Page({
-  data: { id: '', name: '', area: '', lat: '', lng: '', address: '', isEdit: false, startSeason: false, reviewChanges: [], estimatedMu: '', estimateLabel: '', boundaryPending: false },
+  ...editor,
+  data: { ...editor.data, id: '', name: '', area: '', lat: '', lng: '', address: '', isEdit: false, startSeason: false, reviewChanges: [], reviewOnly: false, detailsOpen: true, boundarySaving: false },
 
   onLoad(q) {
     this._plotSession = auth.requireSession();
     q = U.recordQuery(q);
+    q.id = q.id || q.plotId || '';
     if (!q.reviewToken) {
       try {
-        const boundaries = require('../../utils/plot-boundary.js');
         const pending = boundaries.draft(this._plotSession, boundaries.NEW);
         if (pending && pending.plotId && (!q.id || q.id === pending.plotId) && store.plots.get(pending.plotId)) {
           q.id = pending.plotId;
@@ -37,72 +35,36 @@ Page({
       } catch (ignored) {}
     }
     this._reviewToken = q.reviewToken || '';
+    this.setData({ reviewOnly: !!this._reviewToken });
     if (this._reviewToken) { try { this.setData({ reviewChanges: require('../../utils/advisor-entry.js').reviewRows(this._reviewToken, 'plot.remove') }); } catch (error) { U.toast('核对凭证已变化，请返回原草稿'); } }
     if (q.id) {
       const p = store.plots.get(q.id);
       if (p) {
         this.setData({ id: p.id, name: p.name, area: String(p.area || ''), lat: p.lat, lng: p.lng, address: p.address || '', isEdit: true });
         wx.setNavigationBarTitle({ title: '编辑地块' });
+      } else {
+        this.setData({ missingPlot: true });
+        return;
       }
     }
     this._plotId = this.data.id;
     this._plotVersion = domain.version(store.plots.get(this._plotId));
-  },
-
-  onShow() {
-    if (this._reviewToken || !this._plotSession) return;
-    const boundaries = require('../../utils/plot-boundary.js');
-    try {
-      const local = boundaries.draft(this._plotSession, this.data.id || boundaries.NEW);
-      const metrics = local && require('../../utils/plot-geometry.js').measure(local.vertices);
-      this.setData({
-        estimatedMu: metrics && !metrics.error && (this.data.id || local.confirmed) ? (metrics.areaM2 * 0.0015).toFixed(2) : '',
-        estimateLabel: estimateLabel(local && local.source),
-        boundaryPending: !!(local && (local.command || !this.data.id && local.vertices && local.vertices.length))
-      });
-      if (!local && this.data.id) {
-        const session = this._plotSession, plotId = this.data.id;
-        boundaries.read(session, plotId).then(result => {
-          auth.check(session);
-          if (this.data.id === plotId && !boundaries.draft(session, plotId)) this.setData({
-            estimatedMu: result.boundary ? (result.boundary.areaM2 * 0.0015).toFixed(2) : '',
-            estimateLabel: estimateLabel(result.boundary && result.boundary.source)
-          });
-        }).catch(() => null);
+    if (!this._reviewToken) {
+      if (this._newPlotId) {
+        try {
+          const pending = boundaries.draft(this._plotSession, boundaries.NEW);
+          if (pending && pending.plotId === this._newPlotId && pending.confirmed) this.stageNewBoundary(this._newPlotId, pending);
+        } catch (error) { U.toast('边界草稿仍保留，请重试保存'); }
       }
-    } catch (error) { U.toast('暂时无法读取边界草稿'); }
+      return editor.onLoad.call(this, q);
+    }
   },
 
-  openBoundary() {
-    if (this._boundarySaving) return;
-    const { id, lat, lng } = this.data;
-    if (id && this._newPlotId === id) {
-      try {
-        const boundaries = require('../../utils/plot-boundary.js');
-        const pending = boundaries.draft(this._plotSession, boundaries.NEW);
-        if (pending && pending.plotId === id && pending.confirmed) this.stageNewBoundary(id, pending);
-      } catch (error) { return U.toast('边界草稿还未关联，请重试'); }
-    }
-    const query = id ? 'id=' + encodeURIComponent(id) :
-      Number.isFinite(lat) && Number.isFinite(lng) ? 'lat=' + lat + '&lng=' + lng : '';
-    wx.navigateTo({ url: '/pages/plot-boundary/plot-boundary' + (query ? '?' + query : '') });
-  },
+  onReady() { if (!this._reviewToken && !this.data.missingPlot) editor.onReady.call(this); },
+  toggleDetails() { this.setData({ detailsOpen: !this.data.detailsOpen }); },
 
   useEstimatedArea() {
-    if (!this.data.isEdit && Number(this.data.estimatedMu) > 0) this.setData({ area: this.data.estimatedMu });
-  },
-
-  discardNewBoundary() {
-    if (this.data.id || this._boundarySaving) return;
-    wx.showModal({ title: '放弃新地块的边界草稿？', content: '填报亩数不受影响。', confirmText: '放弃',
-      success: result => {
-        if (!result.confirm || this.data.id || this._boundarySaving) return;
-        try {
-          const boundaries = require('../../utils/plot-boundary.js');
-          boundaries.write(this._plotSession, boundaries.NEW, null);
-          this.onShow();
-        } catch (error) { U.toast('未能清除草稿'); }
-      } });
+    if (Number(this.data.boundaryArea) > 0) this.setData({ area: this.data.boundaryArea, detailsOpen: true });
   },
 
   onName(e) { this.setData({ name: e.detail.value }); },
@@ -111,13 +73,14 @@ Page({
 
   // 地图选点（需真机/开发者工具授权位置）
   pickLoc() {
+    if (this._boundarySaving || this.data.busy || this.data.walking || this.data.importing || this._finished) return;
     const current = selectionGuard(this);
     const opts = {
       success: r => {
         if (!current()) return;
         this._selectionReceiptId = U.uid('selection');
         this._selectedPosition = { lat: r.latitude, lng: r.longitude, address: r.name || r.address || '已定位', source: 'user_selected', capturedAt: Date.now() };
-        this.setData({ lat: r.latitude, lng: r.longitude, address: r.name || r.address || '已定位' });
+        this.setData({ lat: r.latitude, lng: r.longitude, latitude: r.latitude, longitude: r.longitude, scale: 17, address: r.name || r.address || '已定位' });
       },
       fail: () => { if (current()) U.toast('未选定位置，可重选地图或主动使用当前位置'); }
     };
@@ -127,6 +90,7 @@ Page({
 
   // 站在地头，只使用精确位置；失败时引导用户授权或改在地图选点。
   useCurrent() {
+    if (this._boundarySaving || this.data.busy || this.data.walking || this.data.importing || this._finished) return;
     const current = selectionGuard(this);
     const done = r => {
       if (!current()) return;
@@ -134,39 +98,48 @@ Page({
       const address = '手机定位，需校正' + (accuracy === null ? '' : '（约±' + accuracy + '米）');
       this._selectionReceiptId = U.uid('selection');
       this._selectedPosition = { lat: r.latitude, lng: r.longitude, address, source: 'device_location', accuracy, capturedAt: Date.now() };
-      this.setData({ lat: r.latitude, lng: r.longitude, address });
+      this.setData({ lat: r.latitude, lng: r.longitude, latitude: r.latitude, longitude: r.longitude, scale: 17, address });
     };
     if (!wx.getLocation) return U.toast('当前微信版本不支持定位，请在地图上选位置');
     wx.getLocation({ type: 'gcj02', success: done, fail: () => { if (current()) U.toast('没拿到精确位置，请在设置里允许定位'); } });
   },
 
+  locateMap() { this.pickLoc(); },
+
   save() {
     const d = this.data;
-    if (this._boundarySaving) return;
-    if (!d.name.trim()) return U.toast('请填写地块名称');
+    if (this._boundarySaving || this._finished || d.busy || d.reviewOnly || d.missingPlot || d.loading || d.importing || d.walking) return;
+    if (!d.name.trim()) { this.setData({ detailsOpen: true }); return U.toast('请填写地块名称'); }
     const area = Number(d.area);
-    if (!Number.isFinite(area) || !(area > 0)) return U.toast('请填写有效亩数');
+    if (!Number.isFinite(area) || !(area > 0)) { this.setData({ detailsOpen: true }); return U.toast('请填写有效亩数'); }
+    if (d.samples) return U.toast('请先生成边界或放弃采点');
+    if (d.dirty && !d.pending && !this._newPlotId) {
+      if (this._conflict || !d.canEdit) return U.toast('请先处理边界草稿');
+      if ((d.count || d.hasBoundary) && !d.boundaryArea) return U.toast('请补齐边界，或放弃边界草稿后保存');
+    }
     let id = this._newPlotId || d.id || U.uid('plot');
     let newBoundary;
     try {
       auth.check(this._plotSession);
       if (d.id !== this._plotId || domain.version(store.plots.get(this._plotId)) !== this._plotVersion) return U.toast('地块已变化，请返回重新核对');
       if (!d.isEdit || this._newPlotId) {
-        const boundaries = require('../../utils/plot-boundary.js');
         newBoundary = boundaries.draft(this._plotSession, boundaries.NEW);
-        if (newBoundary && (newBoundary.confirmed !== true || d.isEdit && newBoundary.plotId !== d.id ||
+        if (newBoundary && (d.isEdit && newBoundary.plotId !== d.id ||
           require('../../utils/plot-geometry.js').measure(newBoundary.vertices).error)) {
           newBoundary = null;
         }
         if (newBoundary) {
           id = newBoundary.plotId || id;
-          boundaries.write(this._plotSession, boundaries.NEW, { ...newBoundary, plotId: id });
+          boundaries.write(this._plotSession, boundaries.NEW, { ...newBoundary, confirmed: true, plotId: id });
         }
       }
       if (store.executeBusiness) {
         const values = { name: d.name.trim(), areaDecimal: String(d.area), address: d.address };
-        const result = store.executeBusiness(d.isEdit ? 'plot.update' : 'plot.create', d.isEdit ? { id, patch: values } : Object.assign({ id }, values));
-        if (!result.ok) return U.toast('地块未保存，输入保留');
+        const previous = store.plots.get(id);
+        if (!d.isEdit || previous.name !== values.name || Number(previous.area) !== area || ((previous.address || '') !== values.address && !this._selectionReceiptId)) {
+          const result = store.executeBusiness(d.isEdit ? 'plot.update' : 'plot.create', d.isEdit ? { id, patch: values } : Object.assign({ id }, values));
+          if (!result.ok) return U.toast('地块未保存，输入保留');
+        }
         if (!d.isEdit && newBoundary) this._newPlotId = id;
         this._plotId = id;
         this._plotVersion = domain.version(store.plots.get(id));
@@ -185,17 +158,21 @@ Page({
       }
     } catch (error) {
       if (this._newPlotId && this.data.id === this._newPlotId) {
-        this.setData({ boundaryPending: true });
-        return U.toast('地块已保存，边界待确认');
+        this.setData({ pending: true, canEdit: false, notice: '地块已保存，边界草稿已保留，可重试' });
+        return U.toast('边界草稿已保留');
       }
       return U.toast('保存未完成，输入保留，请核对地块');
     }
     if (this._newPlotId) return this.linkNewBoundary(id);
+    if (d.pending || d.dirty && d.boundaryArea) return this.linkEditedBoundary(id);
+    if (d.dirty && !d.count) {
+      try { boundaries.write(this._plotSession, this._id, null); }
+      catch (error) { return U.toast('草稿未清理，请重试保存'); }
+    }
     return this.finishSave();
   },
 
   stageNewBoundary(id, draft) {
-    const boundaries = require('../../utils/plot-boundary.js');
     const session = this._plotSession;
     if (!boundaries.draft(session, id)) {
       boundaries.write(session, id, { ...draft, basePlotPending: true,
@@ -205,38 +182,62 @@ Page({
   },
 
   async linkNewBoundary(id) {
-    const boundaries = require('../../utils/plot-boundary.js');
     const session = this._plotSession;
     this._boundarySaving = true;
+    this.setData({ boundarySaving: true, pending: true, canEdit: false });
     try {
       await require('../../utils/sync.js').flush();
       const result = await boundaries.submit(session, id);
       const unstaged = !result && boundaries.draft(session, boundaries.NEW);
       if (unstaged && unstaged.plotId === id) throw auth.error('RESULT_UNKNOWN');
       auth.check(session);
+      if (this._disposed) return;
       this._newPlotId = null;
+      this.setData({ pending: false });
       this.finishSave();
     } catch (error) {
       try {
         auth.check(session);
-        this.onShow();
-        U.toast('地块已保存，可继续完善边界');
+        this.setData({ notice: '地块已保存，边界草稿已保留，可重试' });
+        U.toast('地块已保存，边界可重试');
       } catch (ignored) {}
-    } finally { this._boundarySaving = false; }
+    } finally {
+      this._boundarySaving = false;
+      if (this.active()) this.setData({ boundarySaving: false });
+    }
+  },
+
+  async linkEditedBoundary(id) {
+    this._boundarySaving = true;
+    this.setData({ boundarySaving: true });
+    try {
+      if (store.business && store.business.pending().some(entry => entry.command.commandType === 'plot.create' && entry.command.payload.id === id)) {
+        await require('../../utils/sync.js').flush();
+      }
+      if (!this.active() || this.data.id !== id) return;
+      if (await this.saveBoundary()) this.finishSave();
+    } catch (error) {
+      if (this.active()) this.setData({ notice: '资料已保存，边界草稿已保留，可重试' });
+    } finally {
+      this._boundarySaving = false;
+      if (this.active()) this.setData({ boundarySaving: false });
+    }
   },
 
   finishSave() {
+    this._finished = true;
     U.toast('已保存', 'success');
     const { id, startSeason } = this.data;
     const session = this._plotSession;
     setTimeout(() => {
-      try { auth.check(session); } catch (ignored) { return; }
+      try { auth.check(session); if (this._disposed) return; } catch (ignored) { return; }
       if (startSeason) wx.redirectTo({ url: '/pages/season-new/season-new?plotId=' + encodeURIComponent(id) });
       else wx.navigateBack();
     }, 500);
   },
 
   del() {
+    if (this._boundarySaving || this.data.busy || this.data.walking || this.data.importing || this._finished) return;
     let impact, command;
     try {
       impact = domain.plotRemovalImpact(store.db(), this.data.id);

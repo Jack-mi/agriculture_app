@@ -165,7 +165,7 @@ Page({
   },
   editPlot() { if (this.render()) wx.navigateTo({ url: '/pages/plot-edit/plot-edit?id=' + encodeURIComponent(this.plotId) }); },
   newSeason() { if (this.render() && !this.seasonId) wx.navigateTo({ url: '/pages/season-new/season-new?plotId=' + encodeURIComponent(this.plotId) }); },
-  drawBoundary() { if (this.render()) wx.navigateTo({ url: '/pages/plot-boundary/plot-boundary?plotId=' + encodeURIComponent(this.plotId) }); },
+  drawBoundary() { this.editPlot(); },
   mapError() { this.setData({ mapUnavailable: true }); },
   retryMap() { this.setData({ mapUnavailable: false }); },
   centerMap() {

@@ -9,10 +9,11 @@ const wxml = fs.readFileSync(require.resolve('../pages/plot-detail/plot-detail.w
 const wxss = fs.readFileSync(require.resolve('../pages/plot-detail/plot-detail.wxss'), 'utf8');
 const js = fs.readFileSync(require.resolve('../pages/plot-detail/plot-detail.js'), 'utf8');
 
-test('plot detail keeps the 352px map and enables the existing boundary route', () => {
+test('plot detail keeps the 352px map and opens the unified editor for boundaries', () => {
   assert.match(wxss, /\.plot-map-hero \{[^}]*height: 704rpx/);
   assert.match(wxml, /bindtap="drawBoundary"/);
-  assert.match(js, /\/pages\/plot-boundary\/plot-boundary\?plotId=/);
+  assert.match(js, /drawBoundary\(\) \{ this\.editPlot\(\); \}/);
+  assert.match(js, /\/pages\/plot-edit\/plot-edit\?id=/);
   assert.doesNotMatch(wxml, /<button[^>]*disabled[^>]*>画地块/);
   assert.doesNotMatch(wxml, /map-plot-label/);
   assert.match(js, /scale: 18/);

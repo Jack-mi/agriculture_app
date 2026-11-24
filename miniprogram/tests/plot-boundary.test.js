@@ -48,7 +48,7 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   const db = createDatabase(), service = createAuthenticatedService(db);
   await db.collection('plots').doc('p1').set({ data: { _openid: 'owner', id: 'p1', lat: 34, lng: 117, area: 20 } });
   const session = { openid: 'owner' }, local = new Map(), calls = [];
-  let offline = false, definition, missingSatellite = false;
+  let offline = false, missingSatellite = false;
   const auth = {
     requireSession: () => session, check: () => session, error: code => Object.assign(new Error(code), { code }),
     subscribe: () => () => {},
@@ -69,15 +69,28 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
     removeStorageSync: key => local.delete(key)
   };
   const client = load(require.resolve('../utils/plot-boundary'), { wx: storage }, name => name === './auth.js' ? auth : util);
+  const records = new Map([['p1', { id: 'p1', name: '东大块', area: 20, lat: 34, lng: 117 }]]);
   const modules = {
-    'auth.js': auth, 'store.js': { plots: { get: () => ({ name: '东大块', area: 20, lat: 34, lng: 117 }) } },
-    'util.js': util, 'plot-boundary.js': client, 'plot-geometry.js': geometry, 'plot-walk.js': null,
+    'auth.js': auth,
+    'store.js': {
+      plots: { get: id => records.get(id) },
+      executeBusiness(type, payload) {
+        const result = domain.execute({ plots: [...records.values()] }, { commandId: 'local-plot', commandType: type, payload });
+        for (const plot of result.snapshot.plots) records.set(plot.id, plot);
+        return { ok: true };
+      }
+    },
+    'sync.js': { async flush() {
+      for (const [id, plot] of records) await db.collection('plots').doc(id).set({ data: { ...plot, _openid: 'owner' } });
+    } },
+    'util.js': util, 'plot-boundary.js': client, 'plot-geometry.js': geometry, 'plot-walk.js': null, 'business-domain.js': domain,
     'plot-track.js': require('../utils/plot-track'), 'plot-import.js': importer
   };
   const modal = [];
   let fileData = geojson;
   const wx = {
     canIUse: name => !missingSatellite || name !== 'map.enable-satellite',
+    setNavigationBarTitle() {},
     createMapContext: () => ({
       getScale: args => args.success({ scale: 17 }),
       getCenterLocation: args => { args.success({ latitude: 34.0001, longitude: 117 }); args.complete(); }
@@ -86,17 +99,20 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
     chooseMessageFile: args => args.success({ tempFiles: [{ path: 'fixture', size: fileData.length }] }),
     getFileSystemManager: () => ({ readFile: args => args.success({ data: fileData }) })
   };
-  load(require.resolve('../pages/plot-boundary/plot-boundary'), { wx, Page: value => { definition = value; } }, name => modules[name.split('/').at(-1)]);
-  const makePage = async () => {
-    const page = { ...definition, data: structuredClone(definition.data), setData: patch => Object.assign(page.data, patch) };
-    page.onLoad({ id: 'p1' });
+  const resolve = name => modules[name.split('/').at(-1)];
+  modules['plot-boundary-editor.js'] = load(require.resolve('../utils/plot-boundary-editor'), { wx }, resolve);
+  let definition;
+  load(require.resolve('../pages/plot-edit/plot-edit'), { wx, setTimeout: () => {}, Page: value => { definition = value; } }, resolve);
+  const makePage = async (query = { id: 'p1' }) => {
+    const page = { ...definition, data: structuredClone(definition.data), setData: (patch, callback) => { Object.assign(page.data, patch); if (callback) callback(); } };
+    page.onLoad(query);
     page.onReady();
     await new Promise(resolve => setImmediate(resolve));
     return page;
   };
   const page = await makePage();
-  assert.equal(page.data.plotName, '东大块');
-  assert.equal(page.data.reportedArea, '20');
+  assert.equal(page.data.name, '东大块');
+  assert.equal(page.data.area, '20');
   assert.equal(page.data.walkAvailable, false);
   page.switchMode({ currentTarget: { dataset: { mode: 'walk' } } });
   page.mapTap({ detail: { longitude: 117, latitude: 34 } });
@@ -108,21 +124,15 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
     page.mapTap({ detail: { longitude, latitude } });
   }
   assert.equal(page.data.count, 4);
-  assert.ok(Number(page.data.area) > 15);
-  assert.match(page.data.areaDiff, /^估算少 /);
+  assert.ok(Number(page.data.boundaryArea) > 15);
+  assert.equal(page.data.area, '20');
   page.selectVertex({ detail: { markerId: 1 } });
   page.useCenter();
   assert.notEqual(page._vertices[0][1], field[0][1]);
   page.undo();
   assert.equal(page._vertices[0][1], field[0][1]);
   offline = true;
-  page.confirmBoundary();
-  assert.equal(page.data.confirmSheet, true);
-  page.closeConfirm();
-  assert.equal(page.data.confirmSheet, false);
-  page.confirmBoundary();
   await page.saveBoundary();
-  assert.equal(page.data.confirmSheet, false);
   assert.equal(page.data.pending, true);
   assert.equal(page.data.canEdit, false);
   const requestId = calls.at(-1).commandId;
@@ -176,8 +186,6 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   assert.equal(older.data.polygons.length, 0);
   assert.equal(older.data.mode, 'import');
   assert.equal(db.dump('plotBoundaries')[0].ring, undefined);
-  older.confirmBoundary();
-  assert.equal(older.data.confirmSheet, true);
   await older.saveBoundary();
   const saved = db.dump('plotBoundaries')[0];
   assert.equal(saved.crs, 'wgs84');
@@ -187,6 +195,30 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   assert.equal(importedAgain.data.filePreview, true);
   assert.equal(importedAgain.data.polygons.length, 0);
   assert.equal(db.dump('plots')[0].area, 20);
+
+  missingSatellite = false;
+  const fresh = await makePage({});
+  fresh.onName({ detail: { value: '河边地' } });
+  fresh.onArea({ detail: { value: '13' } });
+  for (const [longitude, latitude] of field.slice(0, 2)) fresh.mapTap({ detail: { longitude, latitude } });
+  await fresh.save();
+  assert.equal(records.size, 1, 'incomplete boundary cannot be dropped silently');
+  assert.equal(fresh.data.area, '13');
+  for (const [longitude, latitude] of field.slice(2)) fresh.mapTap({ detail: { longitude, latitude } });
+  await fresh.save();
+  assert.equal(fresh._finished, true);
+  assert.equal(records.size, 2);
+  assert.equal(records.get(fresh.data.id).area, 13);
+  assert.equal(db.dump('plotBoundaries').find(item => item.plotId === fresh.data.id).areaM2, geometry.measure(field).areaM2);
+  assert.equal(local.size, 0);
+
+  const withoutBoundary = await makePage({});
+  withoutBoundary.onName({ detail: { value: '南坡地' } });
+  withoutBoundary.onArea({ detail: { value: '6' } });
+  await withoutBoundary.save();
+  assert.equal(withoutBoundary._finished, true);
+  assert.equal(records.size, 3);
+  assert.equal(db.dump('plotBoundaries').length, 2);
 });
 
 test('walking filter does not bridge long gaps or accept a missing accuracy', () => {

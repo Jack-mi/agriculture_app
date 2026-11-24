@@ -2,10 +2,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
-const page = name => fs.readFileSync(require.resolve(`../pages/plot-boundary/plot-boundary.${name}`), 'utf8');
+const page = name => fs.readFileSync(require.resolve(`../pages/plot-edit/plot-edit.${name}`), 'utf8');
 const wxml = page('wxml');
 const wxss = page('wxss');
-const js = page('js');
+const js = fs.readFileSync(require.resolve('../utils/plot-boundary-editor.js'), 'utf8');
 
 test('native map zoom text centers without flex and undo keeps its original event and guard', () => {
   const zoom = wxss.match(/\.map-zoom > cover-view \{([^}]+)\}/)[1];
@@ -36,28 +36,24 @@ test('native action buttons outrank intrinsic width and disabled surfaces remain
   assert.doesNotMatch(wxss, /button\[disabled\][^}]+opacity: \.|\.confirm-button\[disabled\]/);
 });
 
-test('boundary page keeps the approved header, three modes, map, panels and fixed actions', () => {
-  assert.match(wxml, /圈出\{\{plotName\}\}/);
-  assert.match(wxml, /status-chip/);
-  assert.match(wxml, /busy \? '正在保存'/);
+test('map-first editor keeps three tools and one fixed save action', () => {
+  assert.match(wxml, /位置与边界/);
   assert.doesNotMatch(wxml, /待同步|草稿已存本机/);
   assert.deepEqual([...wxml.matchAll(/class="mode-tab[^"]*" data-mode="(draw|walk|import)"/g)].map(match => match[1]), ['draw', 'walk', 'import']);
   assert.match(wxml, /<map id="boundary-map"/);
   assert.match(wxml, /class="action-grid"/);
   assert.match(wxml, /class="walk-status-card"/);
-  assert.match(wxml, /class="import-help"/);
-  assert.match(wxml, /class="stats-card"/);
-  assert.match(wxml, /经营填报/);
+  assert.match(wxml, /class="import-preview|class="map-shell import-preview/);
+  assert.match(wxml, /class="editor-estimate"/);
+  assert.match(wxml, /经营面积/);
   assert.match(wxml, /class="boundary-bottom-bar"/);
-  assert.match(wxml, /id="boundary-discard"/);
-  assert.match(wxml, /id="boundary-confirm"/);
+  assert.match(wxml, /id="plot-save"[^>]*bindtap="save"/);
+  assert.doesNotMatch(wxml, /id="boundary-confirm"|bindtap="openBoundary"/);
   assert.match(wxss, /\.boundary-bottom-bar \{ position: fixed;/);
   assert.match(wxss, /padding-bottom: calc\(224rpx \+ env\(safe-area-inset-bottom\)\)/);
 });
 
-test('save and discard use explicit sheets without replacing the existing command pipeline', () => {
-  assert.match(wxml, /wx:if="\{\{confirmSheet\}\}"/);
-  assert.match(wxml, /bindtap="saveBoundary"/);
+test('discard still confirms and unified save uses the existing boundary command pipeline', () => {
   assert.match(wxml, /wx:if="\{\{discardSheet\}\}"/);
   assert.match(wxml, /bindtap="confirmDiscard"/);
   assert.match(js, /boundary\.prepare\(this\._id, this\._version, this\._vertices, false, this\._source\)/);

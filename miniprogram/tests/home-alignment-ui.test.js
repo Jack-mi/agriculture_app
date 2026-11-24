@@ -20,9 +20,9 @@ test('four secondary pages share the exact current-home visual tokens', () => {
 test('visual alignment keeps every existing business binding and field marker', () => {
   const expectations = {
     harvest: ['onDate', 'onYield', 'onNote', 'onRowDate', 'onRowJin', 'delRow', 'addRow', 'useManual', 'toggleIncome', 'newSale', 'sellAll', 'onPrice', 'onParty', 'pickSettle', 'pickParty', 'pickAccount', 'reviewSale', 'openSale', 'save'],
-    'plot-edit': ['onName', 'onArea', 'pickLoc', 'useCurrent', 'openBoundary', 'useEstimatedArea', 'discardNewBoundary', 'toggleStartSeason', 'del', 'save'],
+    'plot-edit': ['onName', 'onArea', 'pickLoc', 'useCurrent', 'useEstimatedArea', 'discardDraft', 'toggleStartSeason', 'del', 'save'],
     debt: ['setTab', 'openDetail', 'addDebt', 'closeSheet', 'goCost', 'onSettleAmt', 'onSettleDate', 'onSettleTime', 'pickMethod', 'pickAccount', 'chooseOpening', 'urge', 'doSettle'],
-    report: ['setScope', 'goDebt', 'goBudget', 'toggleFinance', 'goFunds', 'goBalance', 'setBreakdown', 'goSeason', 'openCategory', 'closeCategory', 'openRecord']
+    report: ['pickScope', 'toggleDetails', 'goDebt', 'goBudget', 'toggleFinance', 'goFunds', 'goBalance', 'setBreakdown', 'goSeason', 'openCategory', 'closeCategory', 'openRecord']
   };
   for (const [name, bindings] of Object.entries(expectations)) {
     const source = read(`pages/${name}/${name}.wxml`);
@@ -34,7 +34,7 @@ test('visual alignment keeps every existing business binding and field marker', 
   assert.match(read('pages/report/report.wxml'), /不是现金余额，也不是最终经营利润/);
 });
 
-test('report puts all operating decisions before detailed analysis and centers every scope label', () => {
+test('report starts with one primary action, compact scope and outstanding balances', () => {
   const source = read('pages/report/report.wxml');
   const styles = read('pages/report/report.wxss');
   const ordered = ['report-summary', 'debt-shortcuts', 'season-overview', 'finance-entry', 'breakdown-head'];
@@ -42,8 +42,10 @@ test('report puts all operating decisions before detailed analysis and centers e
   assert.ok(source.indexOf('breakdown-head') < source.indexOf('支出结构'));
   assert.ok(source.indexOf('支出结构') < source.indexOf('{{trendTitle}}'));
   assert.doesNotMatch(source, /成本进度/);
-  assert.match(source, /class="tab \{\{scope === item\.k \? 'on' : ''\}\}"[^>]*><text>\{\{item\.n\}\}<\/text>/);
-  assert.match(styles, /\.report-page \.tabs \.tab text \{[^}]*line-height: 1;[^}]*text-align: center/);
+  assert.match(source, /class="report-range" bindtap="pickScope"/);
+  assert.match(source, /class="report-primary btn" bindtap="toggleDetails"/);
+  assert.match(source, /wx:if="{{detailsOpen}}">\s*<view class="card season-overview">/);
+  assert.match(styles, /\.report-page \.report-primary \{[^}]*align-items: center;[^}]*justify-content: center/);
 });
 
 test('standalone advisor additions cannot leak into the embedded home advisor', () => {

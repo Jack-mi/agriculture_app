@@ -59,7 +59,7 @@ test('five entries stay in plot scope, old child routes become segments, and bou
   assert.equal(routes[0].sourcePage, 'plot-detail');
   assert.equal(page.data.segment, 'ledger');
   page.drawBoundary();
-  assert.equal(routes[1], '/pages/plot-boundary/plot-boundary?plotId=east');
+  assert.equal(routes[1], '/pages/plot-edit/plot-edit?id=east');
   page.record(event({ mode: 'patrol' }));
   assert.match(decodeURIComponent(routes[2]), /log-edit\?seasonId=current&ops=巡田$/);
   page.openPast(event({ id: 'other' }));

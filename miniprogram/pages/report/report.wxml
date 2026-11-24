@@ -1,29 +1,26 @@
 <view class="wrap home-aligned report-page">
-  <view class="tabs">
-    <view wx:for="{{scopes}}" wx:key="k" class="tab {{scope === item.k ? 'on' : ''}}" bindtap="setScope" data-k="{{item.k}}"><text>{{item.n}}</text></view>
-  </view>
   <view wx:if="{{guest}}" class="card"><view class="muted">{{sample.later}}</view></view>
-  <block wx:if="{{!guest}}">
-  <view class="report-scope-row"><view><view class="report-scope-label">当前范围</view><view class="report-scope-name">{{scopeName}}</view></view><view class="report-scope-badge">经营总览</view></view>
-
+  <block wx:else>
   <view class="card flat report-summary">
-    <view class="muted">账面收支差额（收入 − 支出）</view>
+    <view class="report-heading">
+      <text class="report-eyebrow">收支概览</text>
+      <button class="report-range" bindtap="pickScope" aria-label="切换报表范围：{{scopeName}}"><text>{{scopeName}}</text><text>⌄</text></button>
+    </view>
+    <view class="muted">账面收支差额</view>
     <view class="num report-net {{ov.net >= 0 ? 'positive' : 'negative'}}">{{ov.netText2}}</view>
-    <view class="row between" style="margin-top:8rpx">
-      <text class="muted">收入 ¥{{ov.incomeText}}</text>
-      <text class="muted">支出 ¥{{ov.expenseText}}</text>
+    <view class="report-totals">
+      <view><text class="muted">收入</text><text class="num">¥{{ov.incomeText}}</text></view>
+      <view><text class="muted">支出</text><text class="num">¥{{ov.expenseText}}</text></view>
     </view>
-    <view class="stack" style="margin-top:20rpx">
-      <view style="width:{{ov.inPct}}%;background:var(--green)"></view>
-      <view style="width:{{100 - ov.inPct}}%;background:#E5A891"></view>
-    </view>
+    <button class="report-primary btn" bindtap="toggleDetails">{{detailsOpen ? '收起收支明细' : '查看收支明细'}}</button>
   </view>
 
-  <view class="card debt-shortcuts"><view class="kv" bindtap="goDebt" data-dir="in"><text>还没收到</text><text class="num debt-value">¥{{debt.receivableText}} ›</text></view><view class="kv" bindtap="goDebt" data-dir="out"><text>还没付</text><text class="num debt-value">¥{{debt.payableText}} ›</text></view></view>
+  <view class="card debt-shortcuts"><view class="kv" bindtap="goDebt" data-dir="in"><text>待收</text><text class="num debt-value">¥{{debt.receivableText}} ›</text></view><view class="kv" bindtap="goDebt" data-dir="out"><text>待付</text><text class="num debt-value">¥{{debt.payableText}} ›</text></view></view>
 
+  <block wx:if="{{detailsOpen}}">
   <view class="card season-overview">
     <view class="row between season-heading">
-      <text>本季经营</text>
+      <text>经营指标</text>
       <view wx:if="{{budget}}" class="season-action" bindtap="goBudget">{{budget.hasBudget ? '看进度' : '设预算'}}</view>
     </view>
     <view class="k3">
@@ -34,7 +31,7 @@
     <view wx:if="{{ov.yieldMissing}}" class="production-note">{{ov.yieldMissing}} 个种植季产量未完整记录；已知产量不等于总产量。</view>
     <view wx:if="{{budget}}" class="budget-compact">
       <view class="row between">
-        <text>本季预算</text>
+        <text>种植季预算</text>
         <text class="budget-state {{budget.over ? 'warn' : ''}}">{{budget.hasBudget ? (budget.over ? '已超支' : budget.pct + '%') : '还没设'}}</text>
       </view>
       <block wx:if="{{budget.hasBudget}}">
@@ -44,7 +41,7 @@
           <text>{{budget.over ? '超' : '余'}} ¥{{budget.remainText}}</text>
         </view>
       </block>
-      <view wx:else class="budget-copy">给这季设个预算，花超了会提醒。</view>
+      <view wx:else class="budget-copy">这季还没设预算。</view>
     </view>
   </view>
 
@@ -127,9 +124,11 @@
     <view class="legend"><text><text class="dot" style="background:var(--green)"></text>收入</text><text><text class="dot" style="background:#E5A891"></text>支出</text></view>
   </view>
 
-  <view class="muted" style="font-size:24rpx;margin:8rpx">
-    口径：账面收支差额 = 收入 − 支出（均按范围分摊）。它不是现金余额，也不是最终经营利润。账户余额只计实际收付，部分结款只计已结金额；未结部分列应收/应付。固定资产支出按原账计入，未计算折旧等利润调整。
+  </block>
+  <view class="report-definitions">
+    <button class="report-text-action" bindtap="toggleDefinitions" aria-expanded="{{definitionsOpen}}">统计口径 {{definitionsOpen ? '⌃' : '⌄'}}</button>
+    <view wx:if="{{definitionsOpen}}" class="muted">账面收支差额 = 收入 − 支出（均按范围分摊）。它不是现金余额，也不是最终经营利润。余额只计已收付金额，未结部分列为应收或应付。固定资产支出按原账计入，未计算折旧。</view>
   </view>
   </block>
 </view>
-<view wx:if="{{categoryRows}}" class="mask" bindtap="closeCategory"><view class="sheet" catchtap="closeCategory"><view class="sheet-title">{{categoryName}} · 当前范围</view><view wx:for="{{categoryRows}}" wx:key="id" class="kv" catchtap="openRecord" data-id="{{item.id}}"><text>{{item.date}} {{item.title}}</text><text>¥{{item.amount}} ›</text></view><view class="btn ghost" bindtap="closeCategory">返回报表</view></view></view>
+<view wx:if="{{categoryRows}}" class="mask" bindtap="closeCategory"><view class="sheet" catchtap="noop"><view class="sheet-title">{{categoryName}} · 当前范围</view><view wx:for="{{categoryRows}}" wx:key="id" class="kv" catchtap="openRecord" data-id="{{item.id}}"><text>{{item.date}} {{item.title}}</text><text>¥{{item.amount}} ›</text></view><view class="btn ghost" bindtap="closeCategory">返回报表</view></view></view>

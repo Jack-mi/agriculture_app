@@ -1,17 +1,21 @@
 @import "../../utils/home-alignment.wxss";
 
-.report-page .tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4rpx; }
-.report-page .tabs .tab { display: flex; align-items: center; justify-content: center; width: auto; min-width: 0; height: 72rpx; padding: 0; line-height: 1; text-align: center; }
-.report-page .tabs .tab text { display: block; width: 100%; line-height: 1; text-align: center; }
-.report-scope-row { display: flex; align-items: center; justify-content: space-between; margin: 28rpx 8rpx 24rpx; }
-.report-scope-label { color: var(--sub); font-size: 22rpx; line-height: 1.4; }
-.report-scope-name { margin-top: 4rpx; color: var(--ink); font-size: 34rpx; font-weight: 600; line-height: 1.35; }
-.report-scope-badge { flex-shrink: 0; margin-left: 16rpx; padding: 8rpx 16rpx; border-radius: 999rpx; background: var(--green-l); color: var(--green); font-size: 22rpx; }
-.report-summary { padding: 36rpx 32rpx; }
+.report-summary { padding: 30rpx 30rpx 26rpx; }
+.report-heading { display: flex; justify-content: space-between; align-items: center; gap: 16rpx; margin-bottom: 28rpx; }
+.report-eyebrow { flex-shrink: 0; color: var(--ink); font-size: 30rpx; font-weight: 600; }
+.report-page button::after { border: 0; }
+.report-page .report-range { display: flex; align-items: center; justify-content: center; gap: 10rpx; width: auto; max-width: 65%; min-width: 0; min-height: 64rpx; margin: 0; padding: 0 18rpx; border-radius: 999rpx; background: var(--green-l); color: var(--green); font-size: 24rpx; line-height: 1.2; }
+.report-range > text:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.report-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12rpx; margin: 0 0 24rpx; }
+.report-totals > view { display: flex; flex-wrap: wrap; gap: 10rpx; align-items: baseline; font-size: 28rpx; }
+.report-totals .num { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.report-page .report-primary { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 86rpx; margin: 0; padding: 0 16rpx; background: var(--green); color: white; line-height: 1.2; }
+.report-page .report-text-action { min-height: 64rpx; padding: 0 12rpx; background: transparent; color: var(--sub); font-size: 24rpx; line-height: 64rpx; }
+.report-definitions { padding: 0 12rpx; text-align: center; }
+.report-definitions > .muted { padding-bottom: 24rpx; text-align: left; font-size: 24rpx; line-height: 1.65; }
 .report-net { margin: 20rpx 0; font-size: 72rpx; font-weight: 600; line-height: 1.2; }
 .report-net.positive { color: var(--green); }
 .report-net.negative { color: var(--heat); }
-.report-page .stack { height: 16rpx; }
 
 .debt-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0; }
 .debt-shortcuts .kv { display: flex; flex-direction: column; gap: 10rpx; min-width: 0; margin: 0; padding: 24rpx 28rpx; border: 0; font-size: 26rpx; }
@@ -69,7 +73,6 @@
 .blb { margin-top: 10rpx; color: var(--sub); font-size: 23rpx; }
 .legend { display: flex; margin-top: 16rpx; color: var(--sub); font-size: 24rpx; }
 .legend text { margin-right: 24rpx; }
-.report-page > .muted { display: block; line-height: 1.7; }
 
 @media (max-width: 350px) {
   .k3c { padding: 0 8rpx; }

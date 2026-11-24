@@ -11,7 +11,7 @@ const sample = require('../../utils/guest-sample.js');
 const SCOPES = [{ k: 'year', n: '今年' }, { k: 'season', n: '指定季' }, { k: 'month', n: '本月' }, { k: 'all', n: '全部' }];
 
 Page({
-  data: { scopes: SCOPES, scope: 'year', scopeName: '今年', ov: {}, rows: [], st: {}, trend: [], debt: {}, periodText: '', trendTitle: '', financeOpen: false, breakdown: 'plot', sample },
+  data: { scope: 'year', scopeName: '今年', ov: {}, rows: [], st: {}, trend: [], debt: {}, trendTitle: '', financeOpen: false, detailsOpen: false, definitionsOpen: false, breakdown: 'plot', sample },
 
   onShow() { this.render(); },
   onLoad(query = {}) {
@@ -47,14 +47,10 @@ Page({
     const bud = bSeason ? stats.budgetProgress(bSeason.id) : null;
     const acc = stats.accountRows();
     const bs = stats.balanceSheet();
-    const scopeName = scope === 'season' ? ledgerRange.title(this.reportRange) : scope === 'year' ? today.slice(0, 4) + ' 年' : scope === 'month' ? today.slice(0, 7).replace('-', ' 年 ') + ' 月 · ' + this.reportRange.filter.from + '至' + this.reportRange.filter.to : '全部历史';
+    const scopeName = scope === 'season' ? ledgerRange.title(this.reportRange) : scope === 'year' ? today.slice(0, 4) + ' 年' : scope === 'month' ? today.slice(0, 7).replace('-', ' 年 ') + ' 月' : '全部历史';
     this.setData({
-      ov: Object.assign(ov, {
-        netText2: (ov.net >= 0 ? '＋¥' : '−¥') + U.money(Math.abs(ov.net)),
-        inPct: ov.income + ov.expense ? Math.round(ov.income / (ov.income + ov.expense) * 100) : 0
-      }),
+      ov: Object.assign(ov, { netText2: (ov.net >= 0 ? '＋¥' : '−¥') + U.money(Math.abs(ov.net)) }),
       st, trend, rows, scopeName,
-      periodText: '',
       trendTitle: '月度趋势（近 6 个月）',
       debt: {
         payableText: U.money(ds.payable), receivableText: U.money(ds.receivable),
@@ -66,6 +62,13 @@ Page({
     });
   },
 
+  pickScope() {
+    wx.showActionSheet({ itemList: SCOPES.map(item => item.n), success: result => {
+      const option = SCOPES[result.tapIndex];
+      if (option) this.setScope({ currentTarget: { dataset: { k: option.k } } });
+    } });
+  },
+
   setScope(e) {
     const scope = e.currentTarget.dataset.k;
     if (!SCOPES.some(item => item.k === scope)) return;
@@ -75,12 +78,16 @@ Page({
     const groups = [];
     for (let index = 0; index < seasons.length; index += 5) groups.push(seasons.slice(index, index + 5));
     const pick = groupIndex => wx.showActionSheet({ itemList: groups[groupIndex].map(season => ((store.plots.get(season.plotId) || {}).name || '地块') + ' · ' + stats.seasonYearLabel(season)).concat(groupIndex + 1 < groups.length ? ['更多种植季'] : []), success: result => {
-      if (result.tapIndex >= groups[groupIndex].length) return pick(groupIndex + 1);
+      if (result.tapIndex === groups[groupIndex].length && groups[groupIndex + 1]) return pick(groupIndex + 1);
+      if (!groups[groupIndex][result.tapIndex]) return;
       this.setData({ scope, selectedSeasonId: groups[groupIndex][result.tapIndex].id }); this.render();
     } });
     pick(0);
   },
   setBreakdown(e) { this.setData({ breakdown: e.currentTarget.dataset.k === 'season' ? 'season' : 'plot' }); this.render(); },
+  toggleDetails() { this.setData({ detailsOpen: !this.data.detailsOpen }); },
+  toggleDefinitions() { this.setData({ definitionsOpen: !this.data.definitionsOpen }); },
+  noop() {},
   toggleFinance() { this.setData({ financeOpen: !this.data.financeOpen }); },
   openCategory(e) {
     const category = e.currentTarget.dataset.k;

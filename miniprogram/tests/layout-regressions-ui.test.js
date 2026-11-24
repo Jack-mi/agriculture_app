@@ -146,18 +146,18 @@ test('draft action labels are centered in both axes', () => {
   assert.match(styles, /\.act-b \.btn\.small-b \{ line-height: 1.3; \}/);
 });
 
-test('plot editor reuses the aligned form surface without nested boundary cards', () => {
+test('plot editor gives the map priority over compact inline fields', () => {
   const markup = read('pages/plot-edit/plot-edit.wxml');
   const styles = read('pages/plot-edit/plot-edit.wxss');
   assert.match(styles, /@import "\.\.\/\.\.\/utils\/home-alignment\.wxss"/);
-  assert.match(markup, /class="card plot-basic-card"/);
-  assert.match(markup, /class="card boundary-card"/);
-  assert.doesNotMatch(markup, /class="row between loc"/);
+  assert.ok(markup.indexOf('<map id="boundary-map"') < markup.indexOf('class="editor-fields"'));
+  assert.match(markup, /wx:if="{{detailsOpen}}" class="editor-details"/);
+  assert.doesNotMatch(markup, /bindtap="openBoundary"/);
 });
 
-test('current location action stays centered and overrides legacy button line height', () => {
+test('current location is an explicit action with a fixed touch target', () => {
   const markup = read('pages/plot-edit/plot-edit.wxml');
   const styles = read('pages/plot-edit/plot-edit.wxss');
-  assert.match(markup, /class="btn ghost small current-location-btn"/);
-  assert.match(styles, /page \.plot-edit-page \.btn\.current-location-btn \{[^}]*display: flex[^}]*align-items: center[^}]*justify-content: center[^}]*line-height: 1\.35/);
+  assert.match(markup, /class="editor-link" bindtap="useCurrent">用当前位置/);
+  assert.match(styles, /\.boundary-page \.editor-link \{[^}]*min-height: 64rpx;[^}]*line-height: 64rpx/);
 });

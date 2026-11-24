@@ -655,15 +655,20 @@ test('report opens a selected season using its complete records without a fifth 
 test('report exposes four meaningful scopes and has no CSV export, preview, copy or share path', () => {
   seed();
   const report = page('report');
-  assert.deepEqual(JSON.parse(JSON.stringify(report.data.scopes)).map(item => item.k), ['year', 'season', 'month', 'all']);
+  assert.equal(report.data.detailsOpen, false);
+  report.toggleDetails();
+  assert.equal(report.data.detailsOpen, true);
+  assert.equal(report.data.definitionsOpen, false);
+  report.pickScope();
+  assert.deepEqual(Array.from(state.actionSheet.itemList), ['今年', '指定季', '本月', '全部']);
   for (const method of ['exportCSV', 'copyCSV', 'shareCSV', 'closeExport']) assert.equal(report[method], undefined);
   report.setScope(event({ k: 'current' }));
   assert.equal(report.data.scope, 'year');
   const markup = fs.readFileSync(path.join(__dirname, '../pages/report/report.wxml'), 'utf8');
   assert.doesNotMatch(markup, /CSV|exportCSV|shareCSV|copyCSV|exportOpen|当前筛选/);
-  report.setScope(event({ k: 'month' }));
-  assert.match(report.data.scopeName, /2026-11-30/);
-  assert.equal(report.data.periodText, '');
+  state.actionSheet.success({ tapIndex: 2 });
+  assert.equal(report.data.scopeName, '2026 年 11 月');
+  assert.equal(report.reportRange.filter.to, '2026-11-30');
 });
 
 test('legacy ledger filters cannot create a fifth report mode or silently hide records', () => {
