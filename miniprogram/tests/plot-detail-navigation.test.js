@@ -48,7 +48,7 @@ function fixture() {
   return { page, event, routes, season, plot, store, auth, costs };
 }
 
-test('five entries stay in plot scope, old child routes become segments, and boundary keeps plot id', () => {
+test('five entries stay in plot scope, plot editing keeps its id and recording opens the farm form', () => {
   const { page, event, routes } = fixture();
   page.onLoad({ plotId: 'east' });
   page.render();
@@ -58,10 +58,10 @@ test('five entries stay in plot scope, old child routes become segments, and bou
   assert.equal(routes[0].seasonId, 'current');
   assert.equal(routes[0].sourcePage, 'plot-detail');
   assert.equal(page.data.segment, 'ledger');
-  page.drawBoundary();
+  page.editPlot();
   assert.equal(routes[1], '/pages/plot-edit/plot-edit?id=east');
-  page.record(event({ mode: 'patrol' }));
-  assert.match(decodeURIComponent(routes[2]), /log-edit\?seasonId=current&ops=巡田$/);
+  page.record();
+  assert.equal(routes[2], '/pages/log-edit/log-edit?seasonId=current');
   page.openPast(event({ id: 'other' }));
   assert.equal(routes.at(-1), '种植季已变化，请返回核对');
   page.recordAt({ detail: { value: '2026-02-31' } });

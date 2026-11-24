@@ -145,9 +145,9 @@ Page({
     if (!auth.isAuthenticated() || !log || log.deletedAt || log.seasonId !== this.seasonId || !this.seasonId) return U.toast('农事记录已变化');
     wx.navigateTo({ url: '/pages/log-edit/log-edit?id=' + encodeURIComponent(log.id) });
   },
-  record(e) {
+  record() {
     if (!this.render() || !this.seasonId) return U.toast('这块地暂无当前种植季');
-    this.openLogForm(e.currentTarget.dataset.mode === 'patrol' ? '&ops=' + encodeURIComponent('巡田') : '');
+    this.openLogForm('');
   },
   recordAt(e) {
     const date = e.detail.value;
@@ -165,7 +165,6 @@ Page({
   },
   editPlot() { if (this.render()) wx.navigateTo({ url: '/pages/plot-edit/plot-edit?id=' + encodeURIComponent(this.plotId) }); },
   newSeason() { if (this.render() && !this.seasonId) wx.navigateTo({ url: '/pages/season-new/season-new?plotId=' + encodeURIComponent(this.plotId) }); },
-  drawBoundary() { this.editPlot(); },
   mapError() { this.setData({ mapUnavailable: true }); },
   retryMap() { this.setData({ mapUnavailable: false }); },
   centerMap() {

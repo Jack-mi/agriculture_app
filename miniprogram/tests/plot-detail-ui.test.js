@@ -9,14 +9,13 @@ const wxml = fs.readFileSync(require.resolve('../pages/plot-detail/plot-detail.w
 const wxss = fs.readFileSync(require.resolve('../pages/plot-detail/plot-detail.wxss'), 'utf8');
 const js = fs.readFileSync(require.resolve('../pages/plot-detail/plot-detail.js'), 'utf8');
 
-test('plot detail keeps the 352px map and opens the unified editor for boundaries', () => {
+test('plot detail keeps the map and one clear row for editing plots and recording farm work', () => {
   assert.match(wxss, /\.plot-map-hero \{[^}]*height: 704rpx/);
   assert.match(wxss, /\.map-fade \{[^}]*var\(--paper\) 97%/);
   assert.match(wxss, /\.plot-heading::before \{[^}]*top: calc\(var\(--map-overlap\) - 8rpx\);[^}]*background: var\(--paper\); pointer-events: none/);
-  assert.match(wxml, /bindtap="drawBoundary"/);
-  assert.match(js, /drawBoundary\(\) \{ this\.editPlot\(\); \}/);
+  assert.doesNotMatch(wxml + wxss, /map-actions|patrol-button|boundary-button|画地块|巡田/);
+  assert.match(wxml, /class="plot-actions"><view class="edit-button" bindtap="editPlot">✎ 编辑地块<\/view><view class="record-button" bindtap="record">＋ 记录农事<\/view>/);
   assert.match(js, /\/pages\/plot-edit\/plot-edit\?id=/);
-  assert.doesNotMatch(wxml, /<button[^>]*disabled[^>]*>画地块/);
   assert.doesNotMatch(wxml, /map-plot-label/);
   assert.match(js, /scale: 18/);
   assert.match(js, /plot-vertex\.png/);

@@ -18,10 +18,6 @@ page { --paper: #F4F1E8; --card-bg: #FCFBF5; --moss: #2E5B34; --moss-dark: #244A
 .map-message-title { margin-top: 8rpx; font-size: 30rpx; font-weight: 600; }
 .map-message-desc { margin-top: 8rpx; color: var(--ink-muted); font-size: 26rpx; line-height: 1.5; }
 .map-message-button { width: max-content; height: 72rpx; margin: 24rpx auto 0; padding: 0 32rpx; display: flex; align-items: center; border-radius: 40rpx; color: #fff; background: var(--moss); font-size: 26rpx; }
-.map-actions { position: absolute; z-index: 3; top: 496rpx; left: 32rpx; right: 32rpx; display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.patrol-button, .boundary-button { height: 72rpx; padding: 0 28rpx; display: flex; align-items: center; border-radius: 40rpx; box-shadow: 0 8rpx 24rpx rgba(31,42,32,.16); font-size: 26rpx; font-weight: 500; }
-.patrol-button { color: #fff; background: var(--moss); }
-.boundary-button { border: 2rpx solid var(--line); color: var(--moss); background: rgba(252,251,245,.95); }
 .plot-heading { --map-overlap: 88rpx; position: relative; z-index: 4; margin-top: calc(-1 * var(--map-overlap)); padding: 0 32rpx; }
 .plot-heading::before { content: ""; position: absolute; z-index: -1; top: calc(var(--map-overlap) - 8rpx); right: 0; left: 0; height: 16rpx; background: var(--paper); pointer-events: none; }
 .plot-title { font-size: 56rpx; line-height: 72rpx; font-weight: 700; overflow-wrap: break-word; }
