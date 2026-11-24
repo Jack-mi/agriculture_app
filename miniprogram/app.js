@@ -25,6 +25,7 @@ App({
   onLaunch() {
     const timing = startupTrace.span('app.on_launch');
     try {
+      this._initUpdateManager();
       const restoreIntended = auth.canRestore();
       startupTrace.context({ restoreIntended });
       activity.install(store);
@@ -74,6 +75,32 @@ App({
     } finally { timing.end(); }
   },
 
+  _initUpdateManager() {
+    if (this._updateManager || typeof wx.getUpdateManager !== 'function') return;
+    const manager = this._updateManager = wx.getUpdateManager();
+    manager.onUpdateReady(() => {
+      this._updateReady = true;
+      this._offerUpdate();
+    });
+    manager.onUpdateFailed(error => { diagnostics.report('app.update_download', error); });
+  },
+
+  _offerUpdate() {
+    if (!this._updateReady || this._updatePromptVisible) return;
+    this._updatePromptVisible = true;
+    wx.showModal({
+      title: '新版本已就绪',
+      content: '已下载最新版本。请先保留未保存的输入，再立即更新；重启不会删除已保存的数据。',
+      confirmText: '立即更新',
+      cancelText: '稍后',
+      success: result => {
+        this._updatePromptVisible = false;
+        if (result.confirm) this._updateManager.applyUpdate();
+      },
+      fail: () => { this._updatePromptVisible = false; }
+    });
+  },
+
   _newAccountNotice() {
     if (!wx.getStorageSync('guyuji_account_created_notice')) return;
     wx.removeStorageSync('guyuji_account_created_notice');
@@ -117,6 +144,8 @@ App({
 
   onShow() {
     startupTrace.mark('app.onShow');
+    this._initUpdateManager();
+    this._offerUpdate();
     if (!auth.canRestore()) return;
     sync.login().then(async () => {
       if (!auth.isAuthenticated()) return;
