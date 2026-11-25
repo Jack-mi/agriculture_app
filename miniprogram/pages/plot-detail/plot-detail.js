@@ -9,6 +9,7 @@ const weatherScene = require('../../utils/weather-scene.js');
 const { coordinateSystemForPlot } = require('../../utils/weather-position.js');
 const growth = require('../../utils/growth.js');
 const advisor = require('../../utils/advisor.js');
+const boundaryStore = require('../../utils/plot-boundary.js');
 
 const links = [
   { key: 'farm', title: '最近农事', icon: '/assets/icons/clipboard_list_green.svg' },
@@ -24,7 +25,7 @@ const shortDate = date => date ? date.slice(5) : '';
 const weekday = date => date ? ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][U.parse(date).getDay()] : '';
 
 Page({
-  data: { segment: 'overview', plot: null, brief: null, markers: [], scale: 18, logs: [], recentLogs: [], history: [], weatherDays: [], hourly: [], forecastDays: [], wxError: '', weatherMeta: '待获取', weatherMode: 'forecast', hourIndex: 0, links, openLog: '', ledger: null },
+  data: { segment: 'overview', plot: null, brief: null, markers: [], polygons: [], boundaryPoints: [], hasBoundary: false, mapAvailable: false, fitBoundary: false, boundaryError: false, scale: 18, logs: [], recentLogs: [], history: [], weatherDays: [], hourly: [], forecastDays: [], wxError: '', weatherMeta: '待获取', weatherMode: 'forecast', hourIndex: 0, links, openLog: '', ledger: null },
 
   onLoad(query) {
     const route = U.recordQuery(query);
@@ -33,8 +34,12 @@ Page({
     this.setData({ segment: deepLinks[route.view] || 'overview' });
     wx.setNavigationBarTitle({ title: '地块详情' });
   },
-  onShow() { if (this.render()) return this.loadForecast(); },
-  onHide() { this._request = (this._request || 0) + 1; },
+  onShow() {
+    if (!this.render()) return;
+    this.loadBoundary();
+    return this.loadForecast();
+  },
+  onHide() { this._request = (this._request || 0) + 1; this._boundaryRequest = (this._boundaryRequest || 0) + 1; },
   onUnload() { this.onHide(); },
 
   render() {
@@ -109,8 +114,9 @@ Page({
     } : null;
     const data = {
       plot: { id: plot.id, name: plot.name, area: plot.area, address: plot.address || '未填写地块地址' }, brief,
-      seasonName: brief ? brief.yearLabel + ' ' + brief.cropFull : '', seasonStage, dateEnd: U.today(), hasLocation, latitude, longitude,
-      markers: hasLocation ? [{ id: 1, latitude, longitude, title: plot.name, iconPath: '/assets/icons/plot-vertex.png', width: 24, height: 24 }] : [],
+      seasonName: brief ? brief.yearLabel + ' ' + brief.cropFull : '', seasonStage, dateEnd: U.today(), hasLocation, latitude: this.data.hasBoundary ? this.data.latitude : latitude, longitude: this.data.hasBoundary ? this.data.longitude : longitude, weatherLatitude: latitude, weatherLongitude: longitude,
+      markers: hasLocation && !this.data.hasBoundary ? [{ id: 1, latitude, longitude, title: plot.name, iconPath: '/assets/icons/plot-vertex.png', width: 24, height: 24 }] : [],
+      mapAvailable: hasLocation || this.data.hasBoundary,
       locationHint: plot.locationSource === 'device_location' ? '手机定位' + (available(plot.locationAccuracy) ? '约±' + plot.locationAccuracy + '米' : '，精度未记录') + '，可在编辑地块中校正' : plot.address || '已选位置',
       logs, recentLogs: logs.slice(0, 3), history, weatherDays, ledger
     };
@@ -168,11 +174,40 @@ Page({
   mapError() { this.setData({ mapUnavailable: true }); },
   retryMap() { this.setData({ mapUnavailable: false }); },
   centerMap() {
-    if (!this.data.hasLocation) return this.editPlot();
+    if (!this.data.mapAvailable) return this.editPlot();
     // Re-center on the saved plot coordinates, never replace them with the phone's current location.
-    this.setData({ latitude: this.data.latitude, longitude: this.data.longitude, scale: 18 });
+    this.setData({ latitude: this.data.latitude, longitude: this.data.longitude, scale: 18, fitBoundary: this.data.hasBoundary });
   },
-  zoom(e) { this.setData({ scale: Math.min(20, Math.max(3, this.data.scale + Number(e.currentTarget.dataset.delta))) }); },
+  zoom(e) { this.setData({ scale: Math.min(20, Math.max(3, this.data.scale + Number(e.currentTarget.dataset.delta))), fitBoundary: false }); },
+
+  async loadBoundary() {
+    if (!this.plotId) return;
+    const session = auth.requireSession();
+    const request = this._boundaryRequest = (this._boundaryRequest || 0) + 1;
+    try {
+      const result = await boundaryStore.read(session, this.plotId);
+      auth.check(session);
+      if (request !== this._boundaryRequest || !this.data.plot || this.data.plot.id !== this.plotId) return;
+      const ring = result.boundary && Array.isArray(result.boundary.ring) ? result.boundary.ring : [];
+      const vertices = ring.length > 1 && String(ring[0]) === String(ring.at(-1)) ? ring.slice(0, -1) : ring;
+      const points = vertices.filter(point => Array.isArray(point) && coordinate(point[1], 90) && coordinate(point[0], 180)).map(point => ({ longitude: Number(point[0]), latitude: Number(point[1]) }));
+      if (points.length < 3) {
+        const hasLocation = coordinate(this.data.plot.lat, 90) && coordinate(this.data.plot.lng, 180);
+        return this.setData({ hasBoundary: false, mapAvailable: hasLocation, polygons: [], boundaryPoints: [], fitBoundary: false, boundaryError: false,
+          markers: hasLocation ? [{ id: 1, latitude: Number(this.data.plot.lat), longitude: Number(this.data.plot.lng), title: this.data.plot.name, iconPath: '/assets/icons/plot-vertex.png', width: 24, height: 24 }] : [] });
+      }
+      const center = points.reduce((sum, point) => ({ latitude: sum.latitude + point.latitude / points.length, longitude: sum.longitude + point.longitude / points.length }), { latitude: 0, longitude: 0 });
+      this.setData({ hasBoundary: true, mapAvailable: true, boundaryError: false, boundaryPoints: points, fitBoundary: true, markers: [],
+        latitude: center.latitude, longitude: center.longitude,
+        polygons: [{ points, strokeColor: '#FFF4BB', strokeWidth: 3, fillColor: '#48825255' }] }, () => {
+        if (typeof wx.createMapContext !== 'function') return;
+        try { wx.createMapContext('plot-map', this).includePoints({ points, padding: [56, 32, 112, 32] }); }
+        catch (error) {}
+      });
+    } catch (error) {
+      if (request === this._boundaryRequest) this.setData({ boundaryError: true });
+    }
+  },
   closeUnavailable() { wx.navigateBack({ fail: () => wx.switchTab({ url: '/pages/plots/plots' }) }); },
   selectHour(e) { const index = Number(e.currentTarget.dataset.index); if (this.data.hourly[index]) this.setData({ hourIndex: index, hour: this.data.hourly[index] }); },
   retryForecast() { if (this.render()) return this.loadForecast(true); },
@@ -185,7 +220,7 @@ Page({
     }
     const plot = store.plots.get(this.plotId);
     const session = auth.requireSession();
-    const key = [session.openid, session.generation, 'Open-Meteo', 'Asia/Shanghai', 'hourly', this.plotId, this.data.latitude, this.data.longitude, coordinateSystemForPlot(plot)].join(':');
+    const key = [session.openid, session.generation, 'Open-Meteo', 'Asia/Shanghai', 'hourly', this.plotId, this.data.weatherLatitude, this.data.weatherLongitude, coordinateSystemForPlot(plot)].join(':');
     const pendingPosition = store.outbox().some(item => item.col === 'plots' && item.id === this.plotId) || store.business.pending().some(item => item.changes.some(change => change.collection === 'plots' && change.id === this.plotId && (!change.previous || Number(change.previous.lat) !== Number(change.next?.lat) || Number(change.previous.lng) !== Number(change.next?.lng))));
     if (pendingPosition) {
       this._request = (this._request || 0) + 1;
@@ -200,7 +235,7 @@ Page({
       const { result } = await auth.call({ name: 'weatherForecast', data: { plotId: this.plotId, includeHourly: true, includeCurrent: true } });
       auth.check(session);
       const plot = store.plots.get(this.plotId);
-      if (this._request !== request || !plot || Number(plot.lat) !== this.data.latitude || Number(plot.lng) !== this.data.longitude) return;
+      if (this._request !== request || !plot || Number(plot.lat) !== this.data.weatherLatitude || Number(plot.lng) !== this.data.weatherLongitude) return;
       if (!result || !result.ok) throw Object.assign(new Error('天气不可用'), { code: result && result.reason });
       const hourly = (result.hourly || []).map(hour => ({ ...hour, label: hour.time.slice(11, 16) }));
       const forecastDays = (result.days || []).slice(0, 7).map((day, index) => {

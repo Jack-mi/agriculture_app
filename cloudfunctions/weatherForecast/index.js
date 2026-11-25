@@ -48,6 +48,18 @@ async function bigDataCloudPlace(position) {
   placeQueue = task.catch(() => null).then(() => new Promise(resolve => setTimeout(resolve, 1100)));
   return task;
 }
+async function nominatimPlace(position) {
+  const params = new URLSearchParams({ format: 'jsonv2', lat: position.lat.toFixed(2), lon: position.lng.toFixed(2), zoom: '12', 'accept-language': 'zh-CN' });
+  try {
+    const reply = await getJSON('https://nominatim.openstreetmap.org/reverse?' + params, 3000, { 'User-Agent': 'TianzujiMiniProgram/1.0', 'Accept-Language': 'zh-CN' });
+    const address = reply.address || {};
+    const label = [...new Set([address.city || address.state, address.county || address.city_district || address.district, address.town || address.village || address.suburb]
+      .filter(value => typeof value === 'string' && value.trim()).map(value => value.trim()))].join(' · ').slice(0, 60);
+    if (label) return { label, source: 'Nominatim' };
+    lastPlaceIssue = 'no_administrative_label';
+  } catch (error) { lastPlaceIssue = String(error && (error.code || error.message) || 'unknown').slice(0, 80); }
+  return null;
+}
 async function currentPlace(position) {
   const key = process.env.TENCENT_LBS_WEB_SERVICE_KEY;
   if (key && position.coordinateSystem === 'gcj02') {
@@ -57,13 +69,13 @@ async function currentPlace(position) {
       const area = reply.status === 0 && reply.result;
       if (area) {
         const { city, district, province } = area.address_component || {};
-        const town = area.address_reference?.town;
-        const label = [...new Set([city || province, district, town?._distance === 0 ? town.title : ''])].filter(value => typeof value === 'string' && value.trim()).join(' · ').slice(0, 60);
+        const town = area.address_reference?.town?.title || area.address_component?.town || area.address_component?.street;
+        const label = [...new Set([city || province, district, town])].filter(value => typeof value === 'string' && value.trim()).join(' · ').slice(0, 60);
         if (label) return { label, source: 'TencentLBS' };
       }
     } catch (error) {}
   }
-  return bigDataCloudPlace(position);
+  return await bigDataCloudPlace(position) || nominatimPlace(position);
 }
 exports.main = async (event = {}) => {
   const openid = (cloud.getWXContext() || {}).OPENID;

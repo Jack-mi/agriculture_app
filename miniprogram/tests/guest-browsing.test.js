@@ -194,9 +194,8 @@ test('guest can open the shared inventory from plots without logging in', () => 
 test('attaching the home advisor and opening the plot tab do not prompt guests to log in', () => {
   const harness = setup();
   const home = harness.page('index');
-  home.onHomeKeyboard({ detail: { height: 0 } });
-  home.onHomeKeyboard({ detail: { height: 180 } });
-  assert.equal(home.data.homeKeyboard, 180);
+  assert.equal(home.onHomeKeyboard, undefined);
+  assert.equal(home.data.homeKeyboard, undefined);
   assert.deepEqual(harness.state.routes, []);
   home.homeCapability({ currentTarget: { dataset: { intent: 'plots' } } });
   assert.deepEqual(harness.state.routes, [{ method: 'switchTab', url: '/pages/plots/plots' }]);

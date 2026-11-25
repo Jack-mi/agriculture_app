@@ -487,22 +487,23 @@ function status() {
   const ownershipPending = store.ownershipPending();
   return Object.assign({ enabled, loggedIn: true, pending: pending.length + commandQueue.length, failed, dead: current.dead.length, conflicts, commandConflicts, pullError, pullErrors: copy(current.pullErrors), ownershipPending, dirty: !!(commandQueue.length || pending.length || current.dead.length || conflicts || files.attachments || pullError || store.storageError()), syncedAt: current.syncedAt || 0, lastPullAt: Math.max(0, ...Object.values(current.pullAt)), collectionPullAt: copy(current.pullAt), storageError: store.storageError(), busy: !!flushing, pulling: !!pulling }, files);
 }
-function flush() {
+function flush(options = {}) {
   if (!enabled || syncBlocked()) return Promise.resolve(status());
   const owner = auth.requireSession();
 
   if (flushing) return flushingOwner === owner.generation ? flushing : Promise.reject(new Error('account_changed'));
   flushingOwner = owner.generation;
+  const plotId = options.plotId;
   flushing = (async () => {
     autoResolveConflicts();
     checkAccount(owner);
     let pushed = 0;
     let errors = 0;
-    const uploaded = await require('./attach.js').flushAll();
+    const uploaded = plotId ? 0 : await require('./attach.js').flushAll();
     checkAccount(owner);
-    const journal = store.business.pending();
+    const journal = store.business.pending().filter(entry => !plotId || entry.changes.some(change => change.collection === 'plots' && change.id === plotId));
     const frozen = journal.flatMap(requiredLegacyDependencies).filter(entry => !(store.db()._sync.appliedLegacyVersions || []).includes(entry.version));
-    const current = store.outbox().filter(entry => !pendingCommands(store.db(), entry.col, entry.id).length);
+    const current = store.outbox().filter(entry => (!plotId || entry.col === 'plots' && entry.id === plotId) && !pendingCommands(store.db(), entry.col, entry.id).length);
     const queue = Array.from(new Map(frozen.concat(current).map(entry => [entry.version, entry])).values()).sort((left, right) => left.at - right.at);
     for (const entry of queue) {
       checkAccount(owner);
@@ -522,7 +523,7 @@ function flush() {
       }
     }
     const completedCommands = new Set((store.db()._commandJournal || []).filter(entry => entry.status === 'cloudApplied').map(entry => entry.command.commandId));
-    for (const pending of store.business.pending()) {
+    for (const pending of journal) {
       const entry = store.business.entry(pending.command.commandId);
       checkAccount(owner);
       const conflicted = entry.status === 'conflict';

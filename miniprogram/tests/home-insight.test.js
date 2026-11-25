@@ -87,6 +87,8 @@ test('homepage markup preserves the field hero and orders briefing, four entries
   assert.match(markup, />AI参谋</);
   assert.doesNotMatch(markup, /农事参谋 <text class="cap-ai"/);
   assert.match(markup, /scroll-y class="home-context-scroll"/);
+  assert.match(markup, /<view class="home-shell">/);
+  assert.doesNotMatch(markup, /homeKeyboard|bind:keyboard/);
   assert.equal(app.window.navigationBarTitleText, '田祖记：种粮大户的 AI 参谋');
   assert.match(styles, /\.home-insight \{[^}]*margin: 24rpx/);
   assert.match(styles, /\.farm-weather \{[^}]*height: 336rpx/);

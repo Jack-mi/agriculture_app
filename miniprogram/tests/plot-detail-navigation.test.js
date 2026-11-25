@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function fixture() {
+function fixture(boundary = null) {
   const routes = [];
   const plot = { id: 'east', name: '东地', area: 12, address: '村东', lat: 37, lng: 116 };
   const season = { id: 'current', plotId: plot.id, status: 'growing', crop: 'wheat', sowDate: '2026-10-01' };
@@ -37,7 +37,8 @@ function fixture() {
     'weather-scene.js': require('../utils/weather-scene'),
     'weather-position.js': require('../utils/weather-position'),
     'growth.js': { current: () => ({ stage: { name: '出苗期' }, next: { name: '三叶期' }, idx: 1, list: [{ key: 'sow' }, { key: 'emerge' }, { key: 'leaf3' }] }) },
-    'advisor.js': { forecastOf: () => [] }
+    'advisor.js': { forecastOf: () => [] },
+    'plot-boundary.js': { read: async () => ({ ok: true, version: boundary ? 1 : 0, boundary }) }
   };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/plot-detail/plot-detail.js'), 'utf8'), {
     require: name => modules[name.split('/').at(-1)], Page: value => { page = value; },
@@ -68,6 +69,25 @@ test('five entries stay in plot scope, plot editing keeps its id and recording o
   assert.equal(routes.at(-1), '未找到有效种植季或日期');
   page.recordAt({ detail: { value: '2026-11-17' } });
   assert.match(routes.at(-1), /log-edit\?seasonId=current&date=2026-11-17$/);
+});
+
+test('saved boundary replaces the location marker and fits the plot outline without changing weather coordinates', async () => {
+  const { page, plot } = fixture({ ring: [[116, 37], [116.002, 37], [116.002, 37.002], [116, 37.002], [116, 37]] });
+  page.onLoad({ plotId: 'east' });
+  page.render();
+  await page.loadBoundary();
+  assert.equal(page.data.hasBoundary, true);
+  assert.equal(page.data.mapAvailable, true);
+  assert.equal(page.data.polygons[0].points.length, 4);
+  assert.equal(page.data.fitBoundary, true);
+  assert.equal(page.data.markers.length, 0);
+  assert.ok(Math.abs(page.data.latitude - 37.001) < 1e-9);
+  assert.equal(page.data.weatherLatitude, plot.lat);
+  assert.equal(page.data.weatherLongitude, plot.lng);
+  page.zoom({ currentTarget: { dataset: { delta: 1 } } });
+  assert.equal(page.data.fitBoundary, false);
+  page.centerMap();
+  assert.equal(page.data.fitBoundary, true);
 });
 
 test('legacy view deep links select the matching in-page segment', () => {

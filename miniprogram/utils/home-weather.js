@@ -54,13 +54,13 @@ async function forecast(position, current) {
   const response = await auth.publicForecast({ lat: Number(position.latitude), lng: Number(position.longitude), coordinateSystem: position.coordinateSystem, includeCurrent: true, ...(position.mode === 'auto' ? { resolvePlace: true } : {}) });
   if (current !== sequence) return state();
   const label = response.result?.place?.label;
-  const gpsLabel = 'GPS ' + Number(position.latitude).toFixed(4) + '°N, ' + Number(position.longitude).toFixed(4) + '°E';
-  const named = position.mode === 'auto' ? { ...position, name: typeof label === 'string' && label.trim() ? label.trim().slice(0, 60) : position.name || gpsLabel } : position;
+  const placeName = typeof label === 'string' && label.trim() ? label.trim().slice(0, 60) : '';
+  const named = position.mode === 'auto' ? { ...position, name: placeName || position.name || '', placeFailed: !position.name && !placeName } : position;
   if (!response.result?.ok || !Array.isArray(response.result.days)) {
     update({ position: named });
     throw new Error('weather_failed');
   }
-  update({ status: 'ready', position: named, line: lineFor(response.result.days, named), current: response.result.current || null, range: rangeFor(response.result.days), fetchedAt: response.result.fetchedAt || Date.now() });
+  update({ status: 'ready', position: named, line: lineFor(response.result.days, named.placeFailed ? { ...named, name: '位置待确认' } : named), current: response.result.current || null, range: rangeFor(response.result.days), fetchedAt: response.result.fetchedAt || Date.now() });
   return state();
 }
 function start(options = {}) {

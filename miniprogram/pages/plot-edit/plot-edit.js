@@ -186,7 +186,7 @@ Page({
     this._boundarySaving = true;
     this.setData({ boundarySaving: true, pending: true, canEdit: false });
     try {
-      await require('../../utils/sync.js').flush();
+      await require('../../utils/sync.js').flush({ plotId: id });
       const result = await boundaries.submit(session, id);
       const unstaged = !result && boundaries.draft(session, boundaries.NEW);
       if (unstaged && unstaged.plotId === id) throw auth.error('RESULT_UNKNOWN');
@@ -212,7 +212,7 @@ Page({
     this.setData({ boundarySaving: true });
     try {
       if (store.business && store.business.pending().some(entry => entry.command.commandType === 'plot.create' && entry.command.payload.id === id)) {
-        await require('../../utils/sync.js').flush();
+        await require('../../utils/sync.js').flush({ plotId: id });
       }
       if (!this.active() || this.data.id !== id) return;
       if (await this.saveBoundary()) this.finishSave();

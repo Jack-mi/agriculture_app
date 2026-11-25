@@ -472,7 +472,7 @@ module.exports = {
     this.setData({ busy: true, pending: true, canEdit: false, notice: '正在保存边界…' });
     try {
       const pending = boundary.draft(this._session, this._id);
-      if (pending && pending.basePlotPending) await require('../../utils/sync.js').flush();
+      if (pending && pending.basePlotPending) await require('../../utils/sync.js').flush({ plotId: this._id });
       if (!this.active()) return;
       const result = await boundary.submit(this._session, this._id);
       if (!result || !this.active()) return;

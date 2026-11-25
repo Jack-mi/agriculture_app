@@ -35,6 +35,14 @@ test('plot detail exposes all five entries and all in-page panels', () => {
   assert.doesNotMatch(wxml, /wx:else[^>]*wx:for/);
 });
 
+test('plot map reads and fits the saved polygon instead of substituting the current-location marker', () => {
+  assert.match(wxml, /polygons="{{polygons}}"/);
+  assert.match(wxml, /include-points="{{fitBoundary \? boundaryPoints : \[\]}}"/);
+  assert.match(js, /boundaryStore\.read\(session, this\.plotId\)/);
+  assert.match(js, /hasBoundary: true[\s\S]*markers: \[\]/);
+  assert.match(js, /weatherLatitude: latitude, weatherLongitude: longitude/);
+});
+
 test('plot detail has no demo facts and maps real backend fields with missing fallbacks', () => {
   assert.doesNotMatch(wxml + js, /东大块|小王庄村|今晚 19 点|演示中|未来 5 天无需再浇/);
   assert.match(wxml, /current\.conditionLabel/);

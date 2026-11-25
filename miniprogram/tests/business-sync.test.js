@@ -37,6 +37,21 @@ async function setup() {
   return db;
 }
 function createPlot() { return store.executeBusiness('plot.create', { id: 'plot', name: '验证地', areaDecimal: '10' }, { commandId: 'create' }); }
+test('boundary save flushes only its base plot and leaves unrelated pending business untouched', async () => {
+  const db = await setup();
+  createPlot();
+  store.executeBusiness('plot.create', { id: 'other', name: '暂不处理的地块', areaDecimal: '20' }, { commandId: 'other-create' });
+  const result = await sync.flush({ plotId: 'plot' });
+  assert.equal(result.errors, 0);
+  assert.deepEqual(db.dump('plots').map(record => record._id), ['plot']);
+  assert.equal(store.business.entry('create').status, 'cloudApplied');
+  assert.notEqual(store.business.entry('other-create').status, 'cloudApplied');
+  assert.ok(store.business.pending().some(entry => entry.command.commandId === 'other-create'));
+  assert.equal(calls.filter(action => action === 'applyBusinessCommand').length, 1);
+  await sync.flush();
+  assert.deepEqual(db.dump('plots').map(record => record._id).sort(), ['other', 'plot']);
+  assert.equal(store.business.pending().length, 0);
+});
 async function legacyLocateNoOp(selectedPosition) {
   const db = await setup(); createPlot(); await sync.flush();
   store.updateSync(data => { data.plots[0].cloudVersion = 'local-version'; });

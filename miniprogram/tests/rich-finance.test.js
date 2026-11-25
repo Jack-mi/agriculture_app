@@ -456,7 +456,7 @@ test('离开种植季后的异步render不能覆盖当前页导航标题', () =>
   wx.setNavigationBarTitle = options => titles.push(options.title);
   try {
     const season = page('season', { id: 's1' });
-    assert.equal(titles.at(-1), '东地 · 玉米');
+    assert.equal(titles.at(-1), '东地 · 种植季');
     wx.setNavigationBarTitle({ title: '田祖记' });
     season.render();
     assert.equal(titles.at(-1), '田祖记');

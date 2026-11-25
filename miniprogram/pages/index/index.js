@@ -41,7 +41,7 @@ Page(tutorial.decorate({
       const current = value.current || fallback && fallback.current;
       const scene = weatherScene.scene(current);
       const source = fallback || value;
-      const place = value.position && (value.position.name || value.position.address || (value.status === 'locationFailed' ? '定位未成功' : '当前位置')) || (value.status === 'locationFailed' ? '定位未成功' : '选择天气位置');
+      const place = value.position && (value.position.name || value.position.address || (value.position.placeFailed ? '位置待确认 · 点击重试' : value.position.mode === 'auto' ? '正在解析位置' : value.status === 'locationFailed' ? '定位未成功' : '所选位置')) || (value.status === 'locationFailed' ? '定位未成功' : '选择天气位置');
       this.setData({ wxLine: fallback ? fallback.line : value.line, weatherScene: scene, weatherPlace: place, weatherTemp: current && Number.isFinite(current.temperatureC) ? Math.round(current.temperatureC) + '°' : '—', weatherCondition: fallback ? '日均温' : weatherScene.label(current, scene), weatherRange: source.range || '', weatherTime: fallback ? '今日已存天气' : current && current.time ? current.time.slice(11, 16) + ' 更新' : '', weatherNotice: fallback || value.status === 'ready' ? '' : '点击重新获取' });
     });
     if (!auth.isAuthenticated()) return;
@@ -171,7 +171,6 @@ Page(tutorial.decorate({
     if (briefing.primaryKind === 'start') return this.startMine();
     return this.homeInsightFollow();
   },
-  onHomeKeyboard(e) { this.setData({ homeKeyboard: e.detail.height || 0 }); },
   talk() {
     const context = Object.assign({}, this.data.advisorContext, { returnState: { scrollTop: this._homeScrollTop || 0 } });
     wx.navigateTo({

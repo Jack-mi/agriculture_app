@@ -1,5 +1,5 @@
 <brand-nav />
-<view class="home-shell" style="{{homeKeyboard ? 'padding-bottom:' + homeKeyboard + 'px;' : ''}}">
+<view class="home-shell">
 <view wx:if="{{!showAI}}" class="hero">
   <view class="row between" style="align-items:flex-start">
     <view class="flex1" style="min-width:0">
@@ -52,7 +52,7 @@
   <view class="home-capability" bindtap="homeCapability" data-intent="log" role="button"><view class="cap-icon"><image src="/assets/icons/home_log.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">记一笔农事</view><text class="cap-title">农活随手记</text><text class="cap-subtitle">时间·用量</text></view></view>
   <view class="home-capability" bindtap="homeCapability" data-intent="cost" role="button"><view class="cap-icon"><image src="/assets/icons/home_cost.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">记账</view><text class="cap-title">收支说一笔</text><text class="cap-subtitle">金额·用途</text></view></view>
 </view>
-<advisor-panel wx:if="{{showAI}}" id="home-advisor" class="home-advisor-panel" context="{{advisorContext}}" embedded="{{true}}" bind:keyboard="onHomeKeyboard" />
+<advisor-panel wx:if="{{showAI}}" id="home-advisor" class="home-advisor-panel" context="{{advisorContext}}" embedded="{{true}}" />
 </scroll-view>
 
 <scroll-view wx:if="{{!showAI}}" scroll-y class="home-scroll" scroll-top="{{homeScrollTop}}" bindscroll="onHomeScroll">

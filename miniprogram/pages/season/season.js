@@ -37,7 +37,7 @@ Page({
     // 在种的季默认打开「参谋」；已收获的季默认「账本」
     this.setData({ id: q.id, singleMode: q.single === '1' && ['weather', 'ledger'].includes(q.tab), tab: q.tab === 'overview' || !q.tab ? 'advisor' : q.tab === 'weather' ? 'wx' : q.tab === 'ledger' ? 'cost' : q.tab });
   },
-  onShow() { this._visible = true; if (!store.seasons.get(this.data.id)) return wx.navigateBack(); this.render(); const plot = store.plots.get(this.data.season.plotId) || {}; wx.setNavigationBarTitle({ title: this.data.singleMode ? this.data.tab === 'wx' ? '逐日天气' : '本季账本' : (plot.name || '地块') + ' · ' + this.data.brief.crop }); if (!this.data.singleMode) this.loadWeather(); },
+  onShow() { this._visible = true; if (!store.seasons.get(this.data.id)) return wx.navigateBack(); this.render(); const plot = store.plots.get(this.data.season.plotId) || {}; wx.setNavigationBarTitle({ title: this.data.singleMode ? this.data.tab === 'wx' ? '逐日天气' : '本季账本' : (plot.name || '地块') + ' · 种植季' }); if (!this.data.singleMode) this.loadWeather(); },
   onHide() { this._visible = false; this._weatherRequest = (this._weatherRequest || 0) + 1; },
   onUnload() { this._visible = false; this._weatherRequest = (this._weatherRequest || 0) + 1; },
 
