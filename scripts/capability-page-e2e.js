@@ -498,9 +498,11 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
       (run.pageAttempts ||= []).push({ ...run.pageActive, status: 'paused_before_write', reason: 'native_keypad_unavailable' }); run.pageActive = null; save();
     }
     if (!run.pageEvidence['stock.item.create']) {
-      await begin('stock.item.create', '/pages/stock/stock'); await tap('.new-stock-item'); await input('input[data-k="name"]', run.name + '页面农资');
+      // 「新增品项」并入入库弹层：先打开入库，再打开「只建品项」开关（保留 new-stock-item 作为验收选择器）
+      await begin('stock.item.create', '/pages/stock/stock');
+      await tap('.stock-fixed-bar .primary'); await tap('.new-stock-item'); await input('input[data-k="name"]', run.name + '页面农资');
       await tap('.sh-close'); await unchanged();
-      await tap('.new-stock-item'); await input('input[data-k="name"]', run.name + '页面农资'); await tap('.save-stock-move');
+      await tap('.stock-fixed-bar .primary'); await tap('.new-stock-item'); await input('input[data-k="name"]', run.name + '页面农资'); await tap('.save-stock-move');
       await finish('stock.item.create', 'tags', row => row.stock.some(item => item.name === run.name + '页面农资') && !row.stockMoves.some(item => item.name === run.name + '页面农资'));
     }
     if (!run.pageEvidence['stock.initialize']) {
@@ -665,7 +667,7 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     await finish('recurring.update', 'tags', row => row.recurring.some(item => item.id === rule.id && item.name === run.name + '页面周期更正'));
   }
   if (!run.pageEvidence['debt.settle']) {
-    await begin('debt.settle', '/pages/debt/debt?dir=out');
+    await begin('debt.settle', '/pages/report/report?view=debt&dir=out');
     await tap('.flow[data-id="' + cost + '"]'); await input('input', '10'); await tap('.sh-close'); await unchanged();
     await tap('.flow[data-id="' + cost + '"]'); await input('input', '10'); await tap('.save-settlement');
     await finish('debt.settle', 'costs', row => domain.paidCents(row) === 5000 && domain.remainingCents(row) === 5000);

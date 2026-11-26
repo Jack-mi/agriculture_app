@@ -23,9 +23,11 @@ test('stock uses the current off-white navigation and shared card palette', () =
 });
 
 test('stock redesign preserves every existing business entry and acceptance selector', () => {
-  for (const handler of ['setTab', 'newItem', 'editItem', 'openMove', 'save', 'initStock', 'initLogOnly', 'sellGrain', 'openHarvest', 'editMovement', 'saveMovement']) {
+  // 「新增品项」不再是页面上的独立按钮：newItem 仍可从页内调用，用户入口是入库弹层里的开关 toggleItemOnly
+  for (const handler of ['setTab', 'editItem', 'openMove', 'save', 'initStock', 'initLogOnly', 'sellGrain', 'openHarvest', 'editMovement', 'saveMovement', 'toggleItemOnly']) {
     assert.match(markup, new RegExp('bindtap="' + handler + '"'));
   }
+  assert.doesNotMatch(markup, /bindtap="newItem"/);
   for (const selector of ['new-stock-item', 'save-stock-move', 'save-movement', 'initialize-stock-item', 'save-stock-threshold', 'remove-stock-item']) {
     assert.match(markup, new RegExp(selector));
   }

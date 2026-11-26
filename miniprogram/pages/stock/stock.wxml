@@ -35,7 +35,6 @@
 
       <view class="section-head">
         <view class="section-title">库存明细</view>
-        <view class="add-item-button new-stock-item" bindtap="newItem" role="button" aria-label="新增品项，不入库"><text>＋</text>新增品项</view>
       </view>
       <view class="list-card">
         <view wx:if="{{!items.length}}" class="empty-state">
@@ -121,6 +120,7 @@
   <view class="sheet stock-sheet" catchtap="noop">
     <view class="sh-close" bindtap="closeSheet" role="button" aria-label="关闭">×</view>
     <view class="sheet-title">{{move.itemOnly ? '新增库存品项' : move.initial ? '填现在剩的 · 库存起点' : move.dir === 'in' ? '入库' : '出库'}}</view>
+    <view class="record-mode new-stock-item {{move.itemOnly ? 'on' : ''}}" bindtap="toggleItemOnly" role="switch" aria-checked="{{move.itemOnly}}" aria-label="只建品项，暂不入库">{{move.itemOnly ? '只建品项，暂不入库' : '连同数量一起入库'}}</view>
     <view wx:if="{{!move.itemOnly}}" class="record-mode {{move.recordOnly ? 'on' : ''}}" bindtap="toggleRecordOnly" role="button">{{move.recordOnly ? '只记录，不改余量' : '明确改变余量'}}</view>
     <view wx:if="{{!move.itemOnly}}" class="sheet-segment">
       <view class="{{move.dir === 'in' ? 'on' : ''}}" bindtap="pickDir" data-k="in">入库</view>

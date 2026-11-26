@@ -145,11 +145,47 @@ test('AI keyboard preferences take effect immediately without visiting the setti
 test('stock page can create an empty item and initialize it without an expense or duplicate movement', () => {
   seed(); const stock = page('stock'); stock.onShow();
   const beforeCosts = JSON.stringify(store.db().costs), beforeMoves = JSON.stringify(store.db().tags.stockMoves || []);
-  stock.newItem(); stock.onField({ currentTarget: { dataset: { k: 'name' } }, detail: { value: '测试空品项' } }); stock.save();
+  // 用户入口：打开入库弹层，把「只建品项」开关打开
+  stock.openMove(event({ dir: 'in' }));
+  assert.equal(stock.data.move.itemOnly, false);
+  stock.onField({ currentTarget: { dataset: { k: 'qty' } }, detail: { value: '3' } }); stock.onField({ currentTarget: { dataset: { k: 'price' } }, detail: { value: '2' } });
+  stock.toggleItemOnly();
+  assert.equal(stock.data.move.itemOnly, true);
+  // 切到「只建品项」时清掉数量与单价，避免带着无效的入库数据保存
+  assert.equal(stock.data.move.qty, ''); assert.equal(stock.data.move.price, '');
+  stock.onField({ currentTarget: { dataset: { k: 'name' } }, detail: { value: '测试空品项' } }); stock.save();
   const item = store.stock.find('测试空品项'); assert.ok(item); assert.equal(JSON.stringify(store.db().costs), beforeCosts); assert.equal(JSON.stringify(store.db().tags.stockMoves || []), beforeMoves);
   stock.editItem(event({ n: item.name })); stock.initializeItem();
   stock.onField({ currentTarget: { dataset: { k: 'qty' } }, detail: { value: '5' } }); stock.save();
   assert.equal(store.stock.find(item.name).onHand, 5); assert.equal(JSON.stringify(store.db().costs), beforeCosts);
+});
+
+test('the stock sheet toggles between item-only and a real stock-in without losing the typed name', () => {
+  seed(); const stock = page('stock'); stock.onShow();
+  // 入库弹层默认是正常入库：能填数量，保存后是一条入库流水
+  stock.openMove(event({ dir: 'in' }));
+  assert.equal(stock.data.move.itemOnly, false);
+  // 输到一半改成「只建品项」：品名保留，数量/单价清空，不产生流水
+  stock.onField({ currentTarget: { dataset: { k: 'name' } }, detail: { value: '临时农资' } });
+  stock.onField({ currentTarget: { dataset: { k: 'qty' } }, detail: { value: '4' } });
+  stock.toggleItemOnly();
+  assert.equal(stock.data.move.name, '临时农资');
+  assert.equal(stock.data.move.qty, '');
+  stock.save();
+  assert.ok(store.stock.find('临时农资'));
+  assert.equal(store.stock.find('临时农资').onHand, 0);
+  assert.equal((store.db().tags.stockMoves || []).length, 0);
+  // 再从「只建品项」切回入库：品名仍在，可以接着填数量入库
+  stock.closeSheet();
+  stock.openMove(event({ dir: 'in' }));
+  stock.toggleItemOnly();
+  stock.onField({ currentTarget: { dataset: { k: 'name' } }, detail: { value: '临时农资' } });
+  stock.toggleItemOnly();
+  assert.equal(stock.data.move.itemOnly, false);
+  assert.equal(stock.data.move.name, '临时农资');
+  stock.onField({ currentTarget: { dataset: { k: 'qty' } }, detail: { value: '6' } }); stock.save();
+  assert.equal(store.stock.find('临时农资').onHand, 6);
+  assert.equal((store.db().tags.stockMoves || []).length, 1);
 });
 
 test('report decodes the original season identifier before looking it up', () => {
@@ -655,17 +691,81 @@ test('report opens a selected season using its complete records without a fifth 
   assert.equal(report.data.rows[0].id, 'p1');
   assert.equal(report.data.rows[0].expense, 123.33);
   assert.equal(report.data.debt.payable, 19.99);
+  // 待收 / 待付不再跳页：留在报表页切到欠款分段的「还没付」，范围沿用当前报表范围
+  const routesBefore = state.routes.length;
   report.goDebt(event({ dir: 'out' }));
-  const route = state.routes.at(-1).url;
-  const query = Object.fromEntries(new URLSearchParams(route.split('?')[1]));
-  const debt = page('debt', query);
-  assert.equal(debt.data.tab, 'out');
-  assert.equal(debt.data.open.length, 1);
-  assert.equal(debt.data.sum.total, '19.99');
+  assert.equal(state.routes.length, routesBefore);
+  assert.equal(report.data.view, 'debt');
+  assert.equal(report.data.debtTab, 'out');
+  assert.equal(report.data.debtOpen.length, 1);
+  assert.equal(report.data.debtSum.total, '19.99');
   report.setBreakdown(event({ k: 'season' }));
   assert.equal(report.data.rows[0].id, 's1');
   report.setBreakdown(event({ k: 'plot' }));
   assert.equal(report.data.rows[0].id, 'p1');
+  report.goDebt(event({ dir: 'in' }));
+  assert.equal(report.data.debtTab, 'in');
+  report.setView(event({ view: 'report' }));
+  assert.equal(report.data.view, 'report');
+});
+
+test('every former debt entry reaches the report debt segment with its original scope and direction', () => {
+  seed();
+  // seed 里唯一的欠款 split 是支出（我欠别人），所以在「还没付」里；「还没收到」为空是正确行为
+  // 种植季页：只带 seasonId → 默认落在「还没收到」
+  const bySeason = page('report', { view: 'debt', seasonId: 's1' });
+  assert.equal(bySeason.data.view, 'debt');
+  assert.equal(bySeason.data.debtTab, 'in');
+  assert.equal(bySeason.data.scope, 'season');
+  assert.equal(bySeason.data.debtScoped, true);
+  assert.equal(bySeason.data.debtOpen.length, 0);
+  bySeason.setDebtTab(event({ k: 'out' }));
+  assert.equal(bySeason.data.debtOpen.length, 1);
+  assert.equal(bySeason.data.debtSum.total, '19.99');
+  // 资产负债页：只带 dir
+  assert.equal(page('report', { view: 'debt', dir: 'out' }).data.debtTab, 'out');
+  assert.equal(page('report', { view: 'debt', dir: 'out' }).data.debtOpen.length, 1);
+  assert.equal(page('report', { view: 'debt', dir: 'in' }).data.debtTab, 'in');
+  // 周期账页：什么都不带，沿用报表默认范围（今年），默认「还没收到」
+  const plain = page('report', { view: 'debt' });
+  assert.equal(plain.data.view, 'debt');
+  assert.equal(plain.data.scope, 'year');
+  assert.equal(plain.data.debtTab, 'in');
+  plain.setDebtTab(event({ k: 'out' }));
+  assert.equal(plain.data.debtOpen.length, 1);
+  assert.equal(plain.data.debtSum.total, '60');
+  // 这笔账详情页 / 账本页：带完整 range
+  const scoped = page('report', { view: 'debt', dir: 'out', range: encodeRange({ seasonId: 's1', from: '2026-11-01', to: '2026-11-03' }) });
+  assert.equal(scoped.data.debtTab, 'out');
+  assert.equal(scoped.data.debtOpen.length, 1);
+  assert.equal(scoped.data.debtSum.total, '19.99');
+  // 空范围对象等于全局欠款，和原欠款页一致
+  const global = page('report', { view: 'debt', dir: 'out', range: encodeRange({}) });
+  assert.equal(global.data.debtScoped, true);
+  assert.equal(global.data.debtOpen.length, 1);
+  assert.equal(global.data.debtSum.total, '60');
+  // 不带 view 时不进欠款分段，报表页原来的入口行为不变
+  assert.equal(page('report', { dir: 'out' }).data.view, 'report');
+  assert.equal(page('report').data.view, 'report');
+  // 调用方的目标地址
+  const ledger = page('ledger');
+  ledger.goDebt();
+  assert.match(state.routes.at(-1).url, /^\/pages\/report\/report\?view=debt&range=/);
+  ledger.goReport();
+  assert.match(state.routes.at(-1).url, /^\/pages\/report\/report\?range=/);
+  for (const [name, method, pattern] of [['balance', 'go', /^\/pages\/report\/report\?view=debt&dir=out$/], ['recurring', 'goDebt', /^\/pages\/report\/report\?view=debt$/], ['season', 'goDebt', /^\/pages\/report\/report\?view=debt&seasonId=/]]) {
+    const target = page(name);
+    target[method]({ currentTarget: { dataset: name === 'balance' ? { go: 'payable' } : {} } });
+    assert.match(state.routes.at(-1).url, pattern, name);
+  }
+  // 资产负债页的「应收」落到「还没收到」
+  const balance = page('balance');
+  balance.go({ currentTarget: { dataset: { go: 'receivable' } } });
+  assert.match(state.routes.at(-1).url, /^\/pages\/report\/report\?view=debt&dir=in$/);
+  const detail = page('cost-detail', { id: 'split' });
+  detail.range = { filter: { seasonId: 's1' } };
+  detail.goDebt();
+  assert.match(state.routes.at(-1).url, /^\/pages\/report\/report\?view=debt&dir=out&range=/);
 });
 
 test('report exposes four meaningful scopes and has no CSV export, preview, copy or share path', () => {
@@ -774,9 +874,9 @@ test('report year/month/all and selected-season navigation retain the actual row
 
 test('debt shows scoped remainder but settles the original bill, rejects stale/oversized/nonfinite payments', () => {
   seed();
-  const debt = page('debt', { dir: 'out', seasonId: 's1' });
-  assert.equal(debt.data.open[0].remainText, '19.99');
-  assert.equal(debt.data.open[0].paidText, '40');
+  const debt = page('report', { view: 'debt', dir: 'out', seasonId: 's1' });
+  assert.equal(debt.data.debtOpen[0].remainText, '19.99');
+  assert.equal(debt.data.debtOpen[0].paidText, '40');
   debt.openDetail(event({ id: 'split' }));
   assert.equal(debt.data.detail.remain, 60);
   assert.equal(debt.data.detail.scopeRemainText, '19.99');
@@ -791,8 +891,31 @@ test('debt shows scoped remainder but settles the original bill, rejects stale/o
   assert.equal(store.costs.get('split').debt.settled, true);
   debt.doSettle();
   assert.equal(store.costs.get('split').debt.paidAmount, 100);
-  assert.equal(debt.data.open.length, 0);
-  assert.equal(debt.data.closed[0].amountText, '33.33');
+  assert.equal(debt.data.debtOpen.length, 0);
+  assert.equal(debt.data.debtClosed[0].amountText, '33.33');
+});
+
+test('report debt segment follows the report scope unless the caller brought its own', () => {
+  seed();
+  // 没带 range：欠款范围跟随报表的范围选择
+  // 补一笔去年的欠款，让「今年」和「全部」的欠款合计真正不同，范围是否生效才测得出来
+  store.costs.save({ id: 'last-year', date: '2025-10-01', cat: 'agri', allocations: [{ seasonId: 's1', amount: 7 }], debt: { party: '去年供货商', settled: false } });
+  const report = page('report', { view: 'debt', dir: 'out' });
+  assert.equal(report.data.scope, 'year');
+  assert.equal(report.data.debtSum.total, '60');
+  report.setScope(event({ k: 'all' }));
+  assert.equal(report.data.debtSum.total, '67');
+  // 切回收支分段，报表本身的数据不受欠款分段影响
+  report.setView(event({ view: 'report' }));
+  assert.equal(report.data.scope, 'all');
+  // 上面补的 last-year 是一笔 7 元支出，所以「全部」的支出是 190 + 7
+  assert.equal(report.data.ov.expense, 197);
+  // 带了 range 进来：初始范围就是入口带来的（指定季 s1 → 19.99）
+  const fixed = page('report', { view: 'debt', dir: 'out', range: encodeRange({ seasonId: 's1', from: '2026-11-01', to: '2026-11-03' }) });
+  assert.equal(fixed.data.debtSum.total, '19.99');
+  // 但范围选择器是页面上唯一的范围控制点：用户一改，欠款就跟随报表，不再固定在入口带来的范围
+  fixed.setScope(event({ k: 'all' }));
+  assert.equal(fixed.data.debtSum.total, '67');
 });
 
 function sell(id, allocations, calc, quantities) {

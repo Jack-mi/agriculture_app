@@ -77,7 +77,13 @@ Page({
     const d = e.currentTarget.dataset || {};
     this.startMove(d.dir || 'in', d.name || '');
   },
+  // 页面上不再有独立的「新增品项」入口：它成为入库弹层里的一个开关，和入库共用同一张表单
   newItem() { this.startMove('in'); this.setData({ 'move.itemOnly': true }); },
+  toggleItemOnly() {
+    const next = !this.data.move.itemOnly;
+    // 从「只建品项」切回入库时，沿用刚填的品名；反向切过去时清掉数量和日期，避免带出无效的入库数据
+    this.setData({ 'move.itemOnly': next, ...(next ? { 'move.qty': '', 'move.price': '', 'move.makeCost': false, 'move.recordOnly': false } : {}) });
+  },
   initializeItem() { const name = this.data.itemDetail.name; this.closeItem(); this.startMove('in', name); this.setData({ 'move.initial': true }); },
   closeSheet() { this.setData({ sheet: '' }); },
   noop() {},
