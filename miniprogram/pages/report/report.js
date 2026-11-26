@@ -74,7 +74,13 @@ Page({
     if (query.view === 'debt') this.setData({ view: 'debt' });
     if (['in', 'out'].includes(query.dir)) this.setData({ debtTab: query.dir });
     if (query.range) {
-      try { this.debtRange = ledgerRange.normalize(JSON.parse(decodeURIComponent(query.range))); }
+      try {
+        const normalized = ledgerRange.normalize(JSON.parse(decodeURIComponent(query.range)));
+        // 空范围（如这笔账详情带过来的 {}）等于不筛选：当作没带，跟随报表范围，避免同一页两个分段显示两个范围名
+        const filter = normalized.filter || {};
+        const substantive = Object.keys(filter).some(key => { const value = filter[key]; return Array.isArray(value) ? value.length > 0 : value && value !== 'all'; });
+        this.debtRange = substantive ? normalized : null;
+      }
       catch (error) { this.debtRange = null; U.toast('范围无效，显示当前范围的欠款'); }
     }
     if (query.seasonId && !query.range) this.debtRange = ledgerRange.normalize({ seasonId });
@@ -235,7 +241,8 @@ Page({
   // 待收 / 待付不再跳页：留在本页切到欠款分段的对应方向
   goDebt(e) {
     const dir = (e && e.currentTarget.dataset.dir) === 'out' ? 'out' : 'in';
-    this.debtRange = this.reportRange;
+    // 不另设 debtRange：待收 / 待付始终跟随报表当前范围，范围名也与报表一致
+    this.debtRange = null;
     this.setData({ view: 'debt', debtTab: dir });
     loadDebt(this);
     if (typeof wx.pageScrollTo === 'function') wx.pageScrollTo({ scrollTop: 0, duration: 0 });

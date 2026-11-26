@@ -699,6 +699,9 @@ test('report opens a selected season using its complete records without a fifth 
   assert.equal(report.data.debtTab, 'out');
   assert.equal(report.data.debtOpen.length, 1);
   assert.equal(report.data.debtSum.total, '19.99');
+  // 同一个页面只能有一个范围名：待收 / 待付跟随报表范围，不沿用入口自带范围的叫法
+  assert.equal(report.data.debtScopeName, report.data.scopeName);
+  assert.equal(report.debtRange, null);
   report.setBreakdown(event({ k: 'season' }));
   assert.equal(report.data.rows[0].id, 's1');
   report.setBreakdown(event({ k: 'plot' }));
@@ -739,11 +742,16 @@ test('every former debt entry reaches the report debt segment with its original 
   assert.equal(scoped.data.debtTab, 'out');
   assert.equal(scoped.data.debtOpen.length, 1);
   assert.equal(scoped.data.debtSum.total, '19.99');
-  // 空范围对象等于全局欠款，和原欠款页一致
+  // 空范围对象（这笔账详情会带 range={} 过来）等于不筛选：当作没带，跟随报表范围，范围名与报表一致
+  store.costs.save({ id: 'last-year', date: '2025-10-01', cat: 'agri', allocations: [{ seasonId: 's1', amount: 7 }], debt: { party: '去年供货商', settled: false } });
   const global = page('report', { view: 'debt', dir: 'out', range: encodeRange({}) });
   assert.equal(global.data.debtScoped, true);
   assert.equal(global.data.debtOpen.length, 1);
   assert.equal(global.data.debtSum.total, '60');
+  assert.equal(global.data.debtScopeName, global.data.scopeName);
+  global.setScope(event({ k: 'all' }));
+  assert.equal(global.data.debtOpen.length, 2);
+  assert.equal(global.data.debtSum.total, '67');
   // 不带 view 时不进欠款分段，报表页原来的入口行为不变
   assert.equal(page('report', { dir: 'out' }).data.view, 'report');
   assert.equal(page('report').data.view, 'report');
