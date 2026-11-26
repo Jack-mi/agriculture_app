@@ -5,7 +5,10 @@
 - [x] 0.16.11 开发包上传成功（任务 `confirmation_upload_36b5b7aa-31f2-42bb-9273-9326701e7d3c`，2,028,054 字节），随上传切换体验版；`weatherForecast/index.js` 已增量部署，Active、10 秒。详见 [发布记录](docs/releases.md)。
 - [x] 拦下并修复 `8a42a61` 的回归：无已保存边界的地块进入详情后地图被关闭。补「有定位无边界」「无定位无边界」两个用例，模拟器实证两条分支。
 - [ ] 0.16.11 未提审、未发布；线上仍为 0.16.10。
-- [ ] 首页位置名解析失败（显示「位置待确认 · 点击重试」并回退已存天气）：`8a42a61` 新增的 Nominatim 兜底未观察到生效。需查云函数日志里的 `placeIssue`，再决定是否配置 `TENCENT_LBS_WEB_SERVICE_KEY` 或换逆地址来源。
+- [ ] **线上问题：云函数访问 Open-Meteo 预报接口稳定超时。** `weatherForecast` 调 `api.open-meteo.com` 稳定在 8 秒超时上限返回 `{ok:false, reason:"upstream", days:[]}`；首页当前位置天气、地块逐小时预报均取不到，回退已存天气。2026-11-26 08:11 线上正式版 0.16.10 真实设备也记录了 `weather.fill` 失败，早于 11-25 22:00 的任何部署，与本次改动无关。`archive-api.open-meteo.com`（历史回补）慢但部分可通。需决定：换天气源、加代理/缓存，或调整超时与降级。
+- [ ] 逆地址解析时好时坏：BigDataCloud 多数情况下成功（「北京市 · 朝阳区」），偶尔超时。`8a42a61` 新增的 Nominatim 兜底在 5 次实测中未被触发，且它在 BigDataCloud 之后串行增加最多 3 秒，会把总时长推向函数 10 秒上限。考虑改为并行或去掉，或配置 `TENCENT_LBS_WEB_SERVICE_KEY`。
+- [ ] `weatherForecast` / `weatherBackfill` 没有任何 `console.*` 输出，失败原因只在返回值里，云端日志查不到。建议把 `placeIssue` 与上游超时写一行结构化日志。
+- [ ] 冷启动时会用**已过期的旧会话凭证**发一轮请求（`getMessages`、`weatherBackfill`），在 `login` 返回前 3 秒即失败并上报 `-404006`；登录完成后重发成功，稳定后 `pullErrors` 为空。不影响数据，只污染日志。需让这些入口等待 `sync.login()` 完成或先校验凭证有效期。
 - [ ] `scripts/wxrun.sh` 无条件要求 CLI 令牌，而 IDE 报告 `cliTokenRequired:false`，本次绕开脚本单独执行版本门后直接上传。需让脚本在 IDE 未启用令牌时可直接运行。
 - [ ] 本次只增量部署了 `weatherForecast/index.js`，未逐文件回读云端代码；其余 7 个函数只核对了状态与超时。
 - [ ] 既有定位记录缺坐标系且 1 条命令仍待核对；保留旧记录，不自动认领、选版本或清队列。
