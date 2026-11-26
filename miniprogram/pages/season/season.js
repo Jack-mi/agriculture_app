@@ -188,7 +188,7 @@ Page({
   weekPrev() { this.setData({ wkStart: U.addDays(this.data.wkStart, -7) }); this.render(); },
   weekNext() { this.setData({ wkStart: U.addDays(this.data.wkStart, 7) }); this.render(); },
   goCatchup() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?batch=1&seasonId=' + this.data.id }); },
-  goDebt() { wx.navigateTo({ url: '/pages/debt/debt?seasonId=' + encodeURIComponent(this.data.id) }); },
+  goDebt() { wx.navigateTo({ url: '/pages/report/report?view=debt&seasonId=' + encodeURIComponent(this.data.id) }); },
   goBudget() { wx.navigateTo({ url: '/pages/budget/budget?seasonId=' + this.data.id }); },
   // 点日历某天：弹出当天记事 + 账目，可按该日期补记
   openDay(e) {

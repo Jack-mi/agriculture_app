@@ -559,7 +559,7 @@ test('最终页面链经新命令与同步闭环：建地开季、库存农事�
     const sale = store.costs.all().find(record => record.cat === 'grain');
     assert.ok(sale, effects.messages.join(';'));
     assert.equal(domain.paidCents(sale), 200000);
-    const debt = businessPage('debt', { seasonId: season.id }, effects);
+    const debt = businessPage('report', { view: 'debt', seasonId: season.id }, effects);
     debt.openDetail({ currentTarget: { dataset: { id: sale.id } } });
     debt.setData({ 'settle.amount': '800', 'settle.date': '2026-11-05' });
     debt.doSettle();

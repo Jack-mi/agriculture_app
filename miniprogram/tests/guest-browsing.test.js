@@ -128,7 +128,7 @@ test('cancelled map after account change settles the old operation instead of ha
 });
 
 test('all browsing pages load real empty views without login, cloud calls or local writes', async () => {
-  for (const name of ['index', 'ledger', 'plots', 'mine', 'chat', 'report', 'debt', 'stock', 'budget', 'funds', 'balance', 'recurring', 'tags', 'ledger-settings', 'keypanel', 'trash']) {
+  for (const name of ['index', 'ledger', 'plots', 'mine', 'chat', 'report', 'stock', 'budget', 'funds', 'balance', 'recurring', 'tags', 'ledger-settings', 'keypanel', 'trash']) {
     const harness = setup();
     harness.page(name);
     await tick();
@@ -137,6 +137,64 @@ test('all browsing pages load real empty views without login, cloud calls or loc
     assert.equal(harness.state.cloudCalls.length, 0, name);
     assert.deepEqual(harness.memory, {}, name);
   }
+});
+
+test('guest can open the report debt segment without login, cloud calls or local writes', async () => {
+  for (const query of [{ view: 'debt' }, { view: 'debt', dir: 'out' }, { view: 'debt', range: encodeURIComponent(JSON.stringify({ mode: 'all' })) }]) {
+    const harness = setup();
+    const report = harness.page('report', query);
+    await tick();
+    assert.equal(report.data.view, 'debt', JSON.stringify(query));
+    assert.equal(report.data.guest, true);
+    assert.equal(harness.state.routes.length, 0);
+    assert.equal(harness.state.modals.length, 0);
+    assert.equal(harness.state.cloudCalls.length, 0);
+    assert.deepEqual(harness.memory, {});
+  }
+  // 浏览类操作：切换分段、切换还没收到 / 还没付、关闭弹层，都不该要求登录
+  const harness = setup();
+  const report = harness.page('report');
+  await tick();
+  assert.equal(report.data.view, 'report');
+  report.setView({ currentTarget: { dataset: { view: 'debt' } } });
+  assert.equal(report.data.view, 'debt');
+  report.setDebtTab({ currentTarget: { dataset: { k: 'out' } } });
+  assert.equal(report.data.debtTab, 'out');
+  report.closeSheet();
+  report.goDebt({ currentTarget: { dataset: { dir: 'in' } } });
+  assert.equal(report.data.debtTab, 'in');
+  report.setView({ currentTarget: { dataset: { view: 'report' } } });
+  assert.equal(report.data.view, 'report');
+  assert.equal(harness.state.routes.length, 0);
+  assert.equal(harness.state.cloudCalls.length, 0);
+  assert.deepEqual(harness.memory, {});
+});
+
+test('guest cannot settle, add or open a debt from the report segment without login', async () => {
+  // 欠款并入报表页后，写操作与业务操作必须和原欠款页一样要求登录
+  const harness = setup();
+  const report = harness.page('report', { view: 'debt' });
+  await tick();
+  assert.equal(report.data.view, 'debt');
+  const event = dataset => ({ currentTarget: { dataset } });
+  const guarded = [
+    ['openDetail', [event({ id: 'c1' })]],
+    ['doSettle', []],
+    ['addDebt', []],
+    ['urge', []],
+    ['pickAccount', [event({ k: 'cash' })]],
+    ['goCost', [event({ id: 'c1' })]]
+  ];
+  for (const [method, args] of guarded) {
+    const before = harness.state.routes.length;
+    report[method](...args);
+    assert.equal(harness.state.routes.length, before + 1, method + ' 应当被导向登录');
+    assert.match(harness.state.routes.at(-1).url, /pages\/mine\/mine/, method);
+  }
+  assert.equal(report.data.sheet, '');
+  assert.equal(report.data.detail, null);
+  assert.equal(harness.state.cloudCalls.length, 0);
+  assert.deepEqual(harness.memory, {});
 });
 
 test('guest sees one labeled sample day without writing it, then login opens add plot', async () => {

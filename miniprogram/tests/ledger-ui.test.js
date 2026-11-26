@@ -70,22 +70,28 @@ test('账本页面顺序、头图和真实动作与设计契约一致', () => {
   assert.match(wxss, /\.ledger-content \{[^}]*margin-top: -144rpx/);
   assert.ok(wxml.indexOf('class="ledger-hero"') < wxml.indexOf('class="overview-card"'));
   assert.ok(wxml.indexOf('class="overview-card"') < wxml.indexOf('class="ledger-toolbar"'));
-  for (const handler of ['pickScope', 'goReport', 'goDebt', 'askLedger', 'goDue', 'onSearch', 'openFilter', 'setView', 'goCatchup', 'addCost', 'openCost']) {
+  // 欠款并入收支报表：账本页不再有独立的欠款入口
+  for (const handler of ['pickScope', 'goReport', 'askLedger', 'goDue', 'onSearch', 'openFilter', 'setView', 'goCatchup', 'addCost', 'openCost']) {
     assert.match(wxml, new RegExp('bindtap="' + handler + '"'), handler);
   }
+  assert.doesNotMatch(wxml, /id="ledger-debt"|bindtap="goDebt"/);
+  assert.match(wxml, /bindtap="goReport"[^>]*aria-label="收支报表与欠款"/);
   assert.match(wxml, /bindtap="quickSettlement" data-k="unknown"/);
   assert.match(wxml, /待收[\s\S]*待付[\s\S]*结款未知/);
   assert.match(source, /k: 'list', n: '列表'[\s\S]*k: 'cal', n: '月历'[\s\S]*k: 'week', n: '周历'/);
   assert.doesNotMatch(source, /guest-sample|demo|mock/i);
   assert.doesNotMatch(source, /syncNow|sync\.flush\(\)|syncIssueCount|unsynced/);
-  assert.match(wxss, /\.overview-actions \{[^}]*grid-template-columns: 1fr 1fr 1\.55fr/);
+  // 欠款入口并入收支报表后，这排从三个按钮变成两个
+  assert.match(wxss, /\.overview-actions \{[^}]*grid-template-columns: 1fr 1\.55fr/);
   assert.match(wxss, /\.overview-action \{[^}]*box-sizing: border-box/);
   assert.match(wxss, /\.status-summary \{[^}]*box-sizing: border-box/);
   assert.match(wxml, /<view class="status-summary" bindtap="toggleStatus" role="button"/);
   assert.match(wxss, /\.srch \{[^}]*font-size: 28rpx/);
-  for (const icon of ['map_pinned_green.svg', 'trending_up_green.svg', 'hand_coins_green.svg', 'sparkles_green.svg', 'bell_ring_wheat.svg', 'search_sub.svg', 'sliders_ink.svg', 'list_plus_green.svg']) {
+  // hand_coins_green.svg 随欠款按钮一起离开账本页，现在用在报表页的欠款分段里
+  for (const icon of ['map_pinned_green.svg', 'trending_up_green.svg', 'sparkles_green.svg', 'bell_ring_wheat.svg', 'search_sub.svg', 'sliders_ink.svg', 'list_plus_green.svg']) {
     assert.ok(wxml.includes('/assets/icons/' + icon), icon);
   }
+  assert.ok(fs.readFileSync(path.join(root, 'pages/report/report.wxml'), 'utf8').includes('/assets/icons/hand_coins_green.svg'));
   assert.doesNotMatch(wxml, /<button[^>]*class="overview-action/);
   assert.match(wxml, /<view class="record-button" bindtap="addCost"/);
   assert.match(wxml, /<view class="filter-button/);
@@ -159,8 +165,10 @@ test('范围清空不丢地块，固定记账和连续补账仍进入原页面',
   page.goCatchup();
   page.goReport();
   page.goDebt();
+  // 收支报表与欠款现在是同一页；账本当前范围完整带过去，两处金额才对得上
+  const carried = 'range=' + encodeURIComponent(JSON.stringify(page.range()));
   assert.deepEqual(routes, [
     '/pages/cost-edit/cost-edit', '/pages/cost-edit/cost-edit?batch=1',
-    '/pages/report/report', '/pages/debt/debt?range=' + encodeURIComponent(JSON.stringify(page.range()))
+    '/pages/report/report?' + carried, '/pages/report/report?view=debt&' + carried
   ]);
 });

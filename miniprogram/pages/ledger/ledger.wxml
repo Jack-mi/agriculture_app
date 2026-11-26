@@ -40,8 +40,7 @@
         </view>
 
         <view class="overview-actions">
-          <view id="ledger-report" class="overview-action" bindtap="goReport" role="button" aria-label="收支报表"><image src="/assets/icons/trending_up_green.svg" mode="aspectFit" /><text>收支报表</text></view>
-          <view id="ledger-debt" class="overview-action" bindtap="goDebt" role="button" aria-label="欠款"><image src="/assets/icons/hand_coins_green.svg" mode="aspectFit" /><text>欠款</text></view>
+          <view id="ledger-report" class="overview-action" bindtap="goReport" role="button" aria-label="收支报表与欠款"><image src="/assets/icons/trending_up_green.svg" mode="aspectFit" /><text>收支报表</text></view>
           <view class="overview-action ai-action" bindtap="askLedger" role="button" aria-label="问 AI 账本参谋"><image src="/assets/icons/sparkles_green.svg" mode="aspectFit" /><text>问 AI 账本参谋</text></view>
         </view>
       </view>

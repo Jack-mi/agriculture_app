@@ -3,7 +3,6 @@
     "pages/index/index",
     "pages/ledger/ledger",
     "pages/report/report",
-    "pages/debt/debt",
     "pages/stock/stock",
     "pages/trash/trash",
     "pages/recurring/recurring",

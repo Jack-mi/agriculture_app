@@ -32,6 +32,6 @@ Page({
     const k = e.currentTarget.dataset.go;
     if (k === 'funds') return wx.navigateTo({ url: '/pages/funds/funds' });
     if (k === 'stock') return wx.navigateTo({ url: '/pages/stock/stock' });
-    if (k === 'receivable' || k === 'payable') return wx.navigateTo({ url: '/pages/debt/debt?dir=' + (k === 'payable' ? 'out' : 'in') });
+    if (k === 'receivable' || k === 'payable') return wx.navigateTo({ url: '/pages/report/report?view=debt&dir=' + (k === 'payable' ? 'out' : 'in') });
   }
 });

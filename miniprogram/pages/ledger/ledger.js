@@ -244,8 +244,9 @@ Page(tutorial.decorate({
   openCost(e) { this.rememberPosition(); wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + e.currentTarget.dataset.id + '&range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
   editCost(e) { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + e.currentTarget.dataset.id }); },
   addCost() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit' }); },
-  goReport() { const seasonId = this.range().filter.seasonId; wx.navigateTo({ url: '/pages/report/report' + (seasonId ? '?seasonId=' + encodeURIComponent(seasonId) : '') }); },
-  goDebt() { wx.navigateTo({ url: '/pages/debt/debt?range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
+  // 收支报表与欠款现在是同一页的两个分段；把账本当前范围完整带过去，金额才对得上
+  goReport() { wx.navigateTo({ url: '/pages/report/report?range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
+  goDebt() { wx.navigateTo({ url: '/pages/report/report?view=debt&range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
   goStock() { wx.navigateTo({ url: '/pages/stock/stock' }); },
   goBudget() { wx.navigateTo({ url: '/pages/budget/budget' }); },
   goFunds() { wx.navigateTo({ url: '/pages/funds/funds' }); },

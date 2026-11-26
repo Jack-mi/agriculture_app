@@ -119,7 +119,7 @@ Page({
     } });
   },
   goLog() { wx.navigateTo({ url: '/pages/log-edit/log-edit?id=' + this.data.log.id }); },
-  goDebt() { wx.navigateTo({ url: '/pages/debt/debt?dir=' + (this.data.c.inc ? 'in' : 'out') + '&range=' + encodeURIComponent(JSON.stringify(this.range || {})) }); },
+  goDebt() { wx.navigateTo({ url: '/pages/report/report?view=debt&dir=' + (this.data.c.inc ? 'in' : 'out') + '&range=' + encodeURIComponent(JSON.stringify(this.range || {})) }); },
   retryUpload() {
     attach.flush(this.data.id).then(n => { U.toast(n ? '传上去 ' + n + ' 张' : '还没传成功，联网后自动重试'); this.render(); });
   },

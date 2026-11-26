@@ -76,10 +76,12 @@ test('v5 keeps finance routes while the ledger exposes only core farmer tasks', 
   assert.ok(app.pages.includes('pages/plot-boundary/plot-boundary'));
   assert.ok(app.pages.includes('pages/guide/guide'));
   assert.deepEqual(app.tabBar.list.map(item => item.text), ['参谋', '地块', '账本', '我的']);
-  for (const name of ['report', 'debt', 'stock', 'budget', 'funds', 'balance', 'recurring']) assert.ok(app.pages.includes(`pages/${name}/${name}`));
+  for (const name of ['report', 'stock', 'budget', 'funds', 'balance', 'recurring']) assert.ok(app.pages.includes(`pages/${name}/${name}`));
+  // 欠款并入收支报表，不再是独立页面
+  assert.ok(!app.pages.includes('pages/debt/debt'));
   const source = fs.readFileSync(path.join(__dirname, '../pages/ledger/ledger.wxml'), 'utf8');
   assert.match(source, /id="ledger-report"/);
-  assert.match(source, /id="ledger-debt"/);
+  assert.doesNotMatch(source, /id="ledger-debt"|pages\/debt\/debt/);
   assert.doesNotMatch(source, /id="ledger-(?:stock|budget|funds|balance)"|class="reccard"/);
   assert.doesNotMatch(source, /农资与粮食/);
   assert.doesNotMatch(source, /范围内原账计一次|细分（可多选）|金额区间|只看带附件|只看关联记事/);
@@ -920,7 +922,7 @@ test('same-day payment requires explicit opening inclusion or a real timestamp',
   seed();
   cost({ settlement: { state: 'unpaid', party: '粮站' }, soldQtyJinDecimal: null, grainAllocations: null });
   store.executeBusiness('accounts.update', { listPatch: [{ operation: 'update', accountKey: 'cash', values: { name: '现金', openingKnown: true, openingDate: '2026-11-05', openingAsOfAt: '2026-11-05T10:00:00+08:00', openingCents: 10000 } }] });
-  const debt = page('debt'); debt.render(); debt.openDetail(event({ id: 'sale' }));
+  const debt = page('report', { view: 'debt' }); debt.render(); debt.openDetail(event({ id: 'sale' }));
   debt.pickAccount(event({ k: 'cash' })); debt.setData({ 'settle.amount': '100' }); debt.doSettle();
   assert.equal(domain.paidCents(store.costs.get('sale')), 0);
   debt.chooseOpening(event({ k: 'after' })); debt.doSettle();
@@ -930,9 +932,9 @@ test('same-day payment requires explicit opening inclusion or a real timestamp',
 test('scoped remaining cents uses one domain split and does not independently round each season', () => {
   seed();
   cost({ totalCents: 10000, allocationLedger: [{ seasonId: 's1', originSeasonId: 's1', amountCents: 3333, attributionState: 'active' }, { seasonId: 's2', originSeasonId: 's2', amountCents: 6667, attributionState: 'active' }], settlement: { state: 'partial', party: '粮站', initialPayments: [{ id: 'partial', amountCents: 4000, occurredOn: '2026-11-01', timePrecision: 'date' }] }, soldQtyJinDecimal: null, grainAllocations: null });
-  const debt = page('debt', { seasonId: 's1' }); debt.render(); debt.openDetail(event({ id: 'sale' }));
+  const debt = page('report', { view: 'debt', seasonId: 's1' }); debt.render(); debt.openDetail(event({ id: 'sale' }));
   assert.equal(debt.data.detail.scopeRemainText, '19.99');
-  assert.equal(debt.data.sum.total, '19.99');
+  assert.equal(debt.data.debtSum.total, '19.99');
   assert.equal(domain.remainingAllocations(store.costs.get('sale')).reduce((sum, item) => sum + item.amountCents, 0), 6000);
 });
 test('ledger new default is growing seasons, explicit history survives same-account return', () => {

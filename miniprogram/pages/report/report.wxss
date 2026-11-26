@@ -17,6 +17,18 @@
 .report-net.positive { color: var(--green); }
 .report-net.negative { color: var(--heat); }
 
+/* 收支 / 欠款 两个分段共用一个页面 */
+.report-segments { display: flex; gap: 8rpx; margin: 0 0 24rpx; padding: 6rpx; border-radius: 999rpx; background: rgba(228,223,207,.6); }
+.report-segment { flex: 1; min-width: 0; padding: 18rpx 16rpx; border-radius: 999rpx; color: var(--sub); font-size: 28rpx; font-weight: 500; line-height: 1.2; text-align: center; }
+.report-segment.on { background: var(--card); color: var(--green); font-weight: 700; box-shadow: 0 2rpx 4rpx rgba(35,41,31,.08); }
+.debt-tabs { margin: 0 0 20rpx; }
+.debt-total { color: var(--debt); }
+.debt-scope-note { font-size: 24rpx; line-height: 1.6; }
+.debt-note { display: block; margin: 16rpx 8rpx; font-size: 24rpx; }
+/* 欠款分段的范围只是标签：范围由收支分段顶部的选择器统一控制 */
+.report-page .report-range-static { display: flex; align-items: center; max-width: 65%; min-width: 0; min-height: 64rpx; padding: 0 18rpx; border-radius: 999rpx; background: var(--green-l); color: var(--green); font-size: 24rpx; line-height: 1.2; }
+.report-range-static > text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .debt-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0; }
 .debt-shortcuts .kv { display: flex; flex-direction: column; gap: 10rpx; min-width: 0; margin: 0; padding: 24rpx 28rpx; border: 0; font-size: 26rpx; }
 .debt-shortcuts .kv + .kv { border-left: 2rpx solid var(--line); }
@@ -73,6 +85,23 @@
 .blb { margin-top: 10rpx; color: var(--sub); font-size: 23rpx; }
 .legend { display: flex; margin-top: 16rpx; color: var(--sub); font-size: 24rpx; }
 .legend text { margin-right: 24rpx; }
+
+/* 欠款分段（原 pages/debt 的样式） */
+.debt-list .f-t { font-size: 32rpx; font-weight: 700; }
+.debt-list .f-a { font-size: 34rpx; font-weight: 800; color: var(--ink); }
+.fic { width: 72rpx; height: 72rpx; margin-right: 20rpx; border-radius: 20rpx; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 30rpx; font-weight: 800; background: #EDE9F4; color: var(--debt); }
+.fic-img { width: 40rpx; height: 40rpx; }
+.debt-list .flow { gap: 0; }
+.debt-list .fic { display: flex; align-items: center; justify-content: center; }
+.debt-list .f-a { color: var(--ink); }
+.debt-list .link { display: inline-block; margin-top: 8rpx; }
+.home-aligned-modal .save-settlement { width: 100%; margin-top: 24rpx; }
+.home-aligned-modal .card { box-shadow: none; }
+.home-aligned-modal .debt-detail-head { display: block; padding-right: 96rpx; }
+.home-aligned-modal .debt-detail-head .sheet-title { padding-right: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.home-aligned-modal .debt-detail-head .tag { margin: 12rpx 0 0; }
+.home-aligned-modal .kv > text:first-child { flex-shrink: 0; margin-right: 24rpx; }
+.home-aligned-modal .kv > text:last-child { flex: 1; min-width: 0; text-align: right; overflow-wrap: anywhere; }
 
 @media (max-width: 350px) {
   .k3c { padding: 0 8rpx; }

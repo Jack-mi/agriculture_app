@@ -283,8 +283,9 @@ const BROWSE_METHODS = {
   ledger: ['predicate', 'row', 'calOpt', 'rangeRows', 'groupDays', 'mondayCells', 'onQ', 'onSearch', 'clearSearch', 'toggleStatus', 'quickSettlement', 'setView', 'goReport', 'goDebt', 'goStock', 'goBudget', 'goFunds', 'goBalance', 'goRecurring', 'goDue', 'goAll', 'pickScope', 'calPrev', 'calNext', 'weekPrev', 'weekNext', 'openDay', 'closeDay', 'openFilter', 'closeSheet', 'toggleFilterSection', 'fPickDir', 'fPickCat', 'fToggleCat', 'fToggleSub', 'fAmt', 'fAmtPreset', 'fTime', 'fDate', 'fPlot', 'fFlag', 'fSettlement', 'fClear', 'pickAcct', 'fApply', 'dropChip'],
   plots: ['askPlot', 'goStock', 'setView', 'markPlot', 'openPlot', 'closeAdvisor', 'maybeStartTutorial', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial'],
   chat: ['setHello', 'toggleType', 'onInput', 'toggleThink', 'toggleReason', 'toggleSteps', 'goAdvisorMemory'],
-  report: ['setScope', 'goLedger', 'goDebt', 'goBudget', 'goFunds', 'goBalance'],
-  debt: ['setTab', 'closeSheet'],
+  // 欠款并入报表页成为分段：原欠款页游客可用的 setTab / closeSheet 原样搬过来（改名为 setDebtTab），
+  // 再加上分段切换 setView。销账、记赊账、打开详情、复制催款文案仍需登录。
+  report: ['setScope', 'goLedger', 'goDebt', 'goBudget', 'goFunds', 'goBalance', 'setView', 'setDebtTab', 'closeSheet'],
   stock: ['setTab', 'closeSheet'],
   budget: [],
   funds: ['setScope'],

@@ -281,5 +281,5 @@ Page({
       } catch (error) { U.toast('未释放，原期次保留，请稍后重试'); }
     } }, () => { require('../../utils/business-domain.js').execute(store.db(), command, { today: U.today() }); });
   },
-  goDebt() { wx.navigateTo({ url: '/pages/debt/debt' }); }
+  goDebt() { wx.navigateTo({ url: '/pages/report/report?view=debt' }); }
 });

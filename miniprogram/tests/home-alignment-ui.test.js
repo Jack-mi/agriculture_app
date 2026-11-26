@@ -4,9 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const read = relative => fs.readFileSync(path.join(__dirname, '..', relative), 'utf8');
-const pages = ['harvest', 'plot-edit', 'debt', 'report'];
+const pages = ['harvest', 'plot-edit', 'report'];
 
-test('four secondary pages share the exact current-home visual tokens', () => {
+test('three secondary pages share the exact current-home visual tokens', () => {
   const shared = read('utils/home-alignment.wxss');
   for (const token of ['#F4F1E8', '#FCFBF5', '#2E5B34', '#6C7062', '#E4DFCF']) assert.ok(shared.includes(token), token);
   for (const name of pages) {
@@ -21,8 +21,9 @@ test('visual alignment keeps every existing business binding and field marker', 
   const expectations = {
     harvest: ['onDate', 'onYield', 'onNote', 'onRowDate', 'onRowJin', 'delRow', 'addRow', 'useManual', 'toggleIncome', 'newSale', 'sellAll', 'onPrice', 'onParty', 'pickSettle', 'pickParty', 'pickAccount', 'reviewSale', 'openSale', 'save'],
     'plot-edit': ['onName', 'onArea', 'pickLoc', 'useCurrent', 'useEstimatedArea', 'discardDraft', 'toggleStartSeason', 'del', 'save'],
-    debt: ['setTab', 'openDetail', 'addDebt', 'closeSheet', 'goCost', 'onSettleAmt', 'onSettleDate', 'onSettleTime', 'pickMethod', 'pickAccount', 'chooseOpening', 'urge', 'doSettle'],
-    report: ['pickScope', 'toggleDetails', 'goDebt', 'goBudget', 'toggleFinance', 'goFunds', 'goBalance', 'setBreakdown', 'goSeason', 'openCategory', 'closeCategory', 'openRecord']
+    // 欠款台账并入报表页成为分段：原有的事件绑定一个不少，只是 setTab 改名以免与报表冲突
+    report: ['pickScope', 'toggleDetails', 'goDebt', 'goBudget', 'toggleFinance', 'goFunds', 'goBalance', 'setBreakdown', 'goSeason', 'openCategory', 'closeCategory', 'openRecord',
+      'setView', 'setDebtTab', 'openDetail', 'addDebt', 'closeSheet', 'goCost', 'onSettleAmt', 'onSettleDate', 'onSettleTime', 'pickMethod', 'pickAccount', 'chooseOpening', 'urge', 'doSettle']
   };
   for (const [name, bindings] of Object.entries(expectations)) {
     const source = read(`pages/${name}/${name}.wxml`);
@@ -46,6 +47,25 @@ test('report starts with one primary action, compact scope and outstanding balan
   assert.match(source, /class="report-primary btn" bindtap="toggleDetails"/);
   assert.match(source, /wx:if="{{detailsOpen}}">\s*<view class="card season-overview">/);
   assert.match(styles, /\.report-page \.report-primary \{[^}]*align-items: center;[^}]*justify-content: center/);
+});
+
+test('debt ledger lives inside the report page as a segment instead of its own page', () => {
+  const source = read('pages/report/report.wxml');
+  const script = read('pages/report/report.js');
+  // 页面已不存在，欠款内容在报表页里由 view 切换
+  assert.equal(fs.existsSync(path.join(__dirname, '..', 'pages/debt')), false);
+  assert.ok(!JSON.parse(read('app.json')).pages.includes('pages/debt/debt'));
+  assert.match(source, /data-view="report"[^>]*>收支<\/view>/);
+  assert.match(source, /data-view="debt"[^>]*>欠款<\/view>/);
+  assert.match(source, /<block wx:if="\{\{view !== 'debt'\}\}">/);
+  assert.match(source, /<block wx:if="\{\{view === 'debt'\}\}">/);
+  // 收支分段原有的首屏结构不变
+  const income = source.slice(source.indexOf('wx:if="{{view !== \'debt\'}}"'), source.indexOf('wx:if="{{view === \'debt\'}}"'));
+  assert.ok(income.indexOf('report-summary') < income.indexOf('debt-shortcuts'));
+  // 底部「记一笔赊账」只在欠款分段出现
+  assert.match(source, /wx:if="\{\{!guest && view === 'debt'\}\}" class="fixed-bar home-aligned-bar"/);
+  // 销账的关键路径逐项保留
+  for (const marker of ['store.executeBusiness(\'debt.settle\'', 'domain.remainingCents', '销账不能超过原账剩余款', '同日起点请核对已含还是之后发生', 'openingInclusion', 'timePrecision']) assert.ok(script.includes(marker), marker);
 });
 
 test('standalone advisor additions cannot leak into the embedded home advisor', () => {
