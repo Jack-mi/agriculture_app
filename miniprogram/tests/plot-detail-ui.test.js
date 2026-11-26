@@ -40,7 +40,9 @@ test('plot map reads and fits the saved polygon instead of substituting the curr
   assert.match(wxml, /include-points="{{fitBoundary \? boundaryPoints : \[\]}}"/);
   assert.match(js, /boundaryStore\.read\(session, this\.plotId\)/);
   assert.match(js, /hasBoundary: true[\s\S]*markers: \[\]/);
-  assert.match(js, /weatherLatitude: latitude, weatherLongitude: longitude/);
+  assert.match(js, /weatherLatitude = hasLocation \? Number\(plot\.lat\) : null/);
+  assert.match(js, /weatherLongitude = hasLocation \? Number\(plot\.lng\) : null/);
+  assert.match(js, /weatherLatitude, weatherLongitude/);
 });
 
 test('plot detail has no demo facts and maps real backend fields with missing fallbacks', () => {

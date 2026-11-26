@@ -840,20 +840,36 @@ const definition = {
     this.setCardState(id, 'confirming');
     if (card.type === 'plot.locate') {
       this._busy = id;
+      const generation = this._sessionGeneration, account = this._account, authGeneration = auth.state().generation;
+      const plotId = card.payload.plotId, plotBefore = JSON.stringify(store.plots.get(plotId));
+      const selection = this._locationSelection = (this._locationSelection || 0) + 1;
+      let settled = false;
+      const current = () => !this._closed && generation === this._sessionGeneration && account === this._account && account === wx.getStorageSync('guyuji_openid') && authGeneration === auth.state().generation && selection === this._locationSelection && this.cards[id] === card && card.payload.plotId === plotId && this._busy === id;
       wx.chooseLocation({
         success: async (loc) => {
-          const plot = store.plots.get(card.payload.plotId);
-          if (!plot) { this._busy = ''; return wx.showToast({ title: '找不到这块地', icon: 'none' }); }
+          if (settled || !current()) return;
+          settled = true;
+          const plot = store.plots.get(plotId);
+          if (!plot || JSON.stringify(plot) !== plotBefore) {
+            this._busy = ''; this.setCardState(id, 'open');
+            return wx.showToast({ title: plot ? '这块地已变化，请重新核对位置' : '找不到这块地', icon: 'none' });
+          }
+          const capturedAt = Date.now();
           let result;
-          try { result = await chat.executeConfirmed(card, undefined, { selectedPosition: { lat: loc.latitude, lng: loc.longitude, address: loc.name || loc.address || plot.address || '已定位' }, selectionReceiptId: 'selected:' + Date.now() }); }
-          catch (error) { this._busy = ''; this.setCardState(id, 'uncertain'); return; }
+          try { result = await chat.executeConfirmed(card, undefined, { selectedPosition: { lat: loc.latitude, lng: loc.longitude, address: loc.name || loc.address || '', source: 'user_selected', accuracy: loc.accuracy, capturedAt }, selectionReceiptId: 'selected:' + capturedAt }); }
+          catch (error) { if (current()) { this._busy = ''; this.setCardState(id, 'uncertain'); } return; }
+          if (!current()) return;
           this._busy = '';
           if (!result.ok) return this.setCardState(id, 'uncertain');
           this.noteCard(card, '农户已选位置');
           this.setCardState(id, 'done');
           this.trackActionCompletion(card);
         },
-        fail: () => { this._busy = ''; this.setCardState(id, 'open'); wx.showToast({ title: '没选成位置，尚未保存，可重选', icon: 'none' }); }
+        fail: () => {
+          if (settled || !current()) return;
+          settled = true;
+          this._busy = ''; this.setCardState(id, 'open'); wx.showToast({ title: '没选成位置，尚未保存，可重选', icon: 'none' });
+        }
       });
       return;
     }

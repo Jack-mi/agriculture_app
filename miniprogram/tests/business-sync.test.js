@@ -328,8 +328,8 @@ test('legacy locate no-op honors domain defaults and optional metadata without i
   assert.equal(entry.changes[0].next.address, '');
   assert.equal(entry.changes[0].next.locationSource, 'user_selected');
   assert.equal(entry.changes[0].next.coordinateSystem, 'gcj02');
-  assert.equal(entry.changes[0].next.locationAccuracy, undefined);
-  assert.equal(entry.changes[0].next.locationCapturedAt, undefined);
+  assert.equal(entry.changes[0].next.locationAccuracy, null);
+  assert.equal(entry.changes[0].next.locationCapturedAt, null);
   await sync.flush();
   assert.equal(store.business.pending().length, 0);
   assert.deepEqual(store.business.entry(entry.command.commandId).command, entry.command);

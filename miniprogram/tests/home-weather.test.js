@@ -46,6 +46,33 @@ test('unresolved auto location never exposes GPS coordinates and stays retryable
   assert.doesNotMatch(f.weather.state().line, /位置待确认|定位未成功|定位失败|未定位/);
   assert.doesNotMatch(JSON.stringify(f.weather.state().line), /GPS|40\.0216|116\.4677|°N|°E/);
 });
+test('domestic place appears before slow weather and survives weather failure', async () => {
+  const f = fixture();
+  let finishWeather;
+  const placeCalls = [];
+  f.auth.publicPlace = async position => { placeCalls.push(position); return { result: { ok: true, place: { label: '北京市 · 朝阳区', source: 'TencentLBS' } } }; };
+  f.auth.publicForecast = () => new Promise(resolve => { finishWeather = resolve; });
+  const first = f.weather.start(); f.located({ latitude: 39.9219, longitude: 116.44355 });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.weather.state().position.name, '北京市 · 朝阳区');
+  assert.equal(f.weather.state().status, 'weather');
+  assert.equal(placeCalls.length, 1);
+  finishWeather({ result: { ok: false, reason: 'upstream', days: [] } });
+  await first;
+  assert.equal(f.weather.state().status, 'weatherFailed');
+  assert.equal(f.weather.state().position.name, '北京市 · 朝阳区');
+  assert.equal(f.weather.state().position.placeFailed, false);
+});
+test('late domestic geocoding cannot overwrite a newer manually selected position', async () => {
+  const f = fixture(); let finishPlace;
+  f.auth.publicPlace = () => new Promise(resolve => { finishPlace = resolve; });
+  const first = f.weather.start(); f.located({ latitude: 31, longitude: 121 });
+  await new Promise(resolve => setImmediate(resolve));
+  const manual = f.weather.choose(); f.chosen({ latitude: 40, longitude: 116, name: '新选地块' }); await manual;
+  finishPlace({ result: { ok: true, place: { label: '旧位置' } } }); await first;
+  assert.equal(f.weather.state().position.name, '新选地块');
+  assert.equal(f.weather.state().position.latitude, 40);
+});
 test('denied location stays actionable without re-prompting on every page show and retries on click',async()=>{
   const f=fixture(),first=f.weather.start();f.denied();await first;
   assert.equal(f.weather.state().status,'locationFailed');
@@ -183,11 +210,11 @@ test('server reverse geocoding sends rounded GCJ-02, returns only an administrat
   const place = { status: 0, result: { address: '不返回门牌号', address_component: { city: '德州市', district: '陵城区', province: '山东省' }, address_reference: { town: { title: '义渡口镇', _distance: 0 } }, location: { lat: 37.445321, lng: 116.366123 } } };
   const good = cloudFixture(undefined, { env, place });
   const result = await good.main(event);
-  assert.equal(result.place.label, '德州市 · 陵城区 · 义渡口镇');
+  assert.equal(result.place.label, '德州市 · 陵城区');
   assert.doesNotMatch(JSON.stringify(result), /fixture-key|门牌号|37\.445321/);
   const request = new URL(good.calls[0]);
   assert.equal(request.hostname, 'apis.map.qq.com');
-  assert.equal(request.searchParams.get('location'), '37.45,116.37');
+  assert.equal(request.searchParams.get('location'), '37.44532,116.36612');
   assert.equal(request.searchParams.get('get_poi'), '0');
   const failed = cloudFixture(undefined, { env, place: { status: 110 } });
   const logged = [];
@@ -197,8 +224,8 @@ test('server reverse geocoding sends rounded GCJ-02, returns only an administrat
   try { fallback = await failed.main(event); } finally { console.log = realLog; }
   assert.equal(fallback.ok, true);
   assert.equal(fallback.place, null);
-  // 腾讯没给出结果时落到境外兜底；返回里是最外层的原因，腾讯自己的原因必须出现在日志行里，不能被静默吞掉
-  assert.equal(fallback.placeIssue, 'no_administrative_label');
+  // 腾讯失败原因独立保留；不能掉到境外兜底。
+  assert.equal(fallback.placeIssue, 'tencent_status_110');
   const trace = logged.map(line => { try { return JSON.parse(line); } catch (error) { return null; } }).find(item => item && item.evt === 'weatherForecast');
   assert.ok(trace, '应输出一行结构化日志');
   assert.equal(trace.tencent, 'tencent_status_110');
@@ -207,28 +234,41 @@ test('server reverse geocoding sends rounded GCJ-02, returns only an administrat
   assert.doesNotMatch(logged.join('\n'), /fixture-key/);
   const unset = cloudFixture();
   await unset.main(event);
-  assert.equal(unset.calls.length, 3);
+  assert.equal(unset.calls.length, 1);
   const noOptIn = cloudFixture(undefined, { env, place });
   await noOptIn.main({ ...event, resolvePlace: false });
   assert.equal(noOptIn.calls.length, 1);
 });
-test('no-key fallback uses another administrative-name source instead of exposing coordinates', async () => {
-  const f = cloudFixture(undefined, { bigDataCloud: {}, nominatim: { address: { city: '北京市', county: '顺义区', town: '杨镇' } } });
+test('missing Tencent key never sends location to a foreign geocoding service', async () => {
+  const f = cloudFixture();
   const result = await f.main({ mode: 'current_location', lat: 40.0216, lng: 116.4677, coordinateSystem: 'gcj02', includeCurrent: true, resolvePlace: true });
-  assert.deepEqual({ ...result.place }, { label: '北京市 · 顺义区 · 杨镇', source: 'Nominatim' });
-  assert.equal(new URL(f.calls.at(-1)).hostname, 'nominatim.openstreetmap.org');
+  assert.equal(result.place, null);
+  assert.equal(result.placeIssue, 'tencent_not_configured');
+  assert.equal(f.calls.length, 1); // 只有天气请求；地名缺配置不能出境兜底。
+  assert.ok(f.calls.every(url => !/bigdatacloud|nominatim/.test(url)));
   assert.doesNotMatch(JSON.stringify(result.place), /40\.0216|116\.4677/);
 });
-test('current place uses rounded coordinates and administrative names from the no-key fallback', async () => {
-  const f = cloudFixture(undefined, { bigDataCloud: { city: '北京市', locality: '朝阳区', principalSubdivision: '北京市' } });
-  const event = { mode: 'current_location', lat: 39.9219, lng: 116.44355, coordinateSystem: 'gcj02', includeCurrent: true, resolvePlace: true };
+test('place-only resolves domestically without waiting for or requesting weather', async () => {
+  const f = cloudFixture(undefined, { env: { TENCENT_LBS_WEB_SERVICE_KEY: 'fixture-key' }, place: { status: 0, result: { address_component: { city: '北京市', district: '朝阳区', street: '不返回街道' } } } });
+  const event = { mode: 'current_location', lat: 39.9219, lng: 116.44355, coordinateSystem: 'gcj02', placeOnly: true, resolvePlace: true };
   const result = await f.main(event);
+  assert.equal(result.ok, true);
   assert.equal(result.place.label, '北京市 · 朝阳区');
-  const url = new URL(f.calls.find(value => value.startsWith('https://api.bigdatacloud.net/')));
-  assert.equal(url.searchParams.get('latitude'), '39.92');
-  assert.equal(url.searchParams.get('longitude'), '116.44');
-  assert.equal(url.searchParams.get('localityLanguage'), 'zh-Hans');
-  assert.doesNotMatch(JSON.stringify(result.place), /39\.9219|116\.44355/);
+  assert.equal(result.place.source, 'TencentLBS');
+  assert.equal(f.calls.length, 1);
+  assert.equal(new URL(f.calls[0]).hostname, 'apis.map.qq.com');
+  assert.equal(new URL(f.calls[0]).searchParams.get('location'), '39.92190,116.44355');
+  assert.doesNotMatch(JSON.stringify(result), /fixture-key|39\.9219|116\.44355|不返回街道/);
+  await f.main(event);
+  assert.equal(f.calls.length, 1, '同点短时重复查地名命中缓存，不额外消耗配额');
+});
+test('place-only missing configuration or invalid opt-in performs no upstream requests', async () => {
+  const f = cloudFixture();
+  const event = { mode: 'current_location', lat: 31, lng: 121, coordinateSystem: 'gcj02', placeOnly: true, resolvePlace: true };
+  assert.equal((await f.main(event)).placeIssue, 'tencent_not_configured');
+  assert.equal((await f.main({ ...event, resolvePlace: false })).reason, 'badargs');
+  assert.equal((await f.main({ ...event, includeHourly: true })).reason, 'badargs');
+  assert.equal(f.calls.length, 0);
 });
 test('current and hourly data preserve missing values and use the owned plot coordinates only', async () => {
   const f = cloudFixture({ OPENID: 'platform-owner' }, { authenticated: true,

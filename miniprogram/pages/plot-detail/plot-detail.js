@@ -10,6 +10,7 @@ const { coordinateSystemForPlot } = require('../../utils/weather-position.js');
 const growth = require('../../utils/growth.js');
 const advisor = require('../../utils/advisor.js');
 const boundaryStore = require('../../utils/plot-boundary.js');
+const { DEFAULT_VIEWPORT, mapPositionForPlot, mapPointsForBoundary, positionNeedsVerification } = require('../../utils/map-position.js');
 
 const links = [
   { key: 'farm', title: '最近农事', icon: '/assets/icons/clipboard_list_green.svg' },
@@ -25,7 +26,7 @@ const shortDate = date => date ? date.slice(5) : '';
 const weekday = date => date ? ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][U.parse(date).getDay()] : '';
 
 Page({
-  data: { segment: 'overview', plot: null, brief: null, markers: [], polygons: [], boundaryPoints: [], hasBoundary: false, mapAvailable: false, fitBoundary: false, boundaryError: false, scale: 18, logs: [], recentLogs: [], history: [], weatherDays: [], hourly: [], forecastDays: [], wxError: '', weatherMeta: '待获取', weatherMode: 'forecast', hourIndex: 0, links, openLog: '', ledger: null },
+  data: { segment: 'overview', plot: null, brief: null, markers: [], polygons: [], boundaryPoints: [], hasBoundary: false, mapAvailable: false, locationUnverified: false, boundaryNotice: '', mapPurposeHint: '', fitBoundary: false, boundaryError: false, latitude: DEFAULT_VIEWPORT.latitude, longitude: DEFAULT_VIEWPORT.longitude, scale: 18, logs: [], recentLogs: [], history: [], weatherDays: [], hourly: [], forecastDays: [], wxError: '', weatherMeta: '待获取', weatherMode: 'forecast', hourIndex: 0, links, openLog: '', ledger: null },
 
   onLoad(query) {
     const route = U.recordQuery(query);
@@ -57,7 +58,14 @@ Page({
     }
     this.seasonId = season && season.id || '';
     const hasLocation = coordinate(plot.lat, 90) && coordinate(plot.lng, 180);
-    const latitude = hasLocation ? Number(plot.lat) : 0, longitude = hasLocation ? Number(plot.lng) : 0;
+    const position = mapPositionForPlot(plot);
+    const locationUnverified = positionNeedsVerification(plot);
+    const latitude = position ? position.latitude : DEFAULT_VIEWPORT.latitude;
+    const longitude = position ? position.longitude : DEFAULT_VIEWPORT.longitude;
+    // Weather always uses the saved representative point and its original CRS,
+    // never the display conversion or the boundary's browsing center.
+    const weatherLatitude = hasLocation ? Number(plot.lat) : null;
+    const weatherLongitude = hasLocation ? Number(plot.lng) : null;
     const brief = season ? stats.seasonBrief(season) : null;
     const stage = season ? growth.current(season, advisor.forecastOf(plot.id, plot)) : null;
     const seasonStage = stage ? {
@@ -114,10 +122,12 @@ Page({
     } : null;
     const data = {
       plot: { id: plot.id, name: plot.name, area: plot.area, address: plot.address || '未填写地块地址' }, brief,
-      seasonName: brief ? brief.yearLabel + ' ' + brief.cropFull : '', seasonStage, dateEnd: U.today(), hasLocation, latitude: this.data.hasBoundary ? this.data.latitude : latitude, longitude: this.data.hasBoundary ? this.data.longitude : longitude, weatherLatitude: latitude, weatherLongitude: longitude,
-      markers: hasLocation && !this.data.hasBoundary ? [{ id: 1, latitude, longitude, title: plot.name, iconPath: '/assets/icons/plot-vertex.png', width: 24, height: 24 }] : [],
-      mapAvailable: hasLocation || this.data.hasBoundary,
-      locationHint: plot.locationSource === 'device_location' ? '手机定位' + (available(plot.locationAccuracy) ? '约±' + plot.locationAccuracy + '米' : '，精度未记录') + '，可在编辑地块中校正' : plot.address || '已选位置',
+      seasonName: brief ? brief.yearLabel + ' ' + brief.cropFull : '', seasonStage, dateEnd: U.today(), hasLocation, locationUnverified,
+      latitude: this.data.hasBoundary ? this.data.latitude : latitude, longitude: this.data.hasBoundary ? this.data.longitude : longitude, weatherLatitude, weatherLongitude,
+      markers: position && !this.data.hasBoundary ? [{ id: 1, latitude, longitude, title: plot.name, iconPath: '/assets/icons/plot-vertex.png', width: 24, height: 24 }] : [],
+      mapAvailable: !!position || this.data.hasBoundary,
+      mapPurposeHint: this.data.hasBoundary ? this.boundaryPurposeHint(position) : '',
+      locationHint: locationUnverified ? '地块坐标基准未核验，请重新选择位置；原记录未改动' : plot.locationSource === 'device_location' ? '手机定位' + (available(plot.locationAccuracy) && Number(plot.locationAccuracy) >= 0 ? '约±' + plot.locationAccuracy + '米' : '，精度未记录') + '，可在编辑地块中校正' : plot.address || (hasLocation ? '已选位置' : '未填写地块位置'),
       logs, recentLogs: logs.slice(0, 3), history, weatherDays, ledger
     };
     this.setData(data);
@@ -175,10 +185,25 @@ Page({
   retryMap() { this.setData({ mapUnavailable: false }); },
   centerMap() {
     if (!this.data.mapAvailable) return this.editPlot();
-    // Re-center on the saved plot coordinates, never replace them with the phone's current location.
-    this.setData({ latitude: this.data.latitude, longitude: this.data.longitude, scale: 18, fitBoundary: this.data.hasBoundary });
+    // Boundary center is a browsing aid only, not a plot/weather location.
+    const center = this.data.hasBoundary ? this._boundaryCenter : mapPositionForPlot(store.plots.get(this.plotId));
+    if (center) this.setData({ ...center, scale: 18, fitBoundary: this.data.hasBoundary });
   },
   zoom(e) { this.setData({ scale: Math.min(20, Math.max(3, this.data.scale + Number(e.currentTarget.dataset.delta))), fitBoundary: false }); },
+
+  boundaryPurposeHint(position) {
+    return '地图按边界居中，仅用于边界展示；' + (position ? '天气使用独立保存的地块代表点' : '地块代表点尚未定位或坐标基准待核验，不能以边界中心获取天气') + '，不会自动改写地块定位。';
+  },
+
+  restorePointMap(boundaryNotice = '') {
+    const current = store.plots.get(this.plotId);
+    const position = mapPositionForPlot(current);
+    this._boundaryCenter = null;
+    this.setData({ hasBoundary: false, mapAvailable: !!position, polygons: [], boundaryPoints: [], fitBoundary: false, boundaryError: false,
+      boundaryNotice, mapPurposeHint: '', locationUnverified: positionNeedsVerification(current),
+      ...(position || DEFAULT_VIEWPORT), scale: position ? 18 : DEFAULT_VIEWPORT.scale,
+      markers: position ? [{ id: 1, ...position, title: current.name, iconPath: '/assets/icons/plot-vertex.png', width: 24, height: 24 }] : [] });
+  },
 
   async loadBoundary() {
     if (!this.plotId) return;
@@ -188,19 +213,16 @@ Page({
       const result = await boundaryStore.read(session, this.plotId);
       auth.check(session);
       if (request !== this._boundaryRequest || !this.data.plot || this.data.plot.id !== this.plotId) return;
-      const ring = result.boundary && Array.isArray(result.boundary.ring) ? result.boundary.ring : [];
-      const vertices = ring.length > 1 && String(ring[0]) === String(ring.at(-1)) ? ring.slice(0, -1) : ring;
-      const points = vertices.filter(point => Array.isArray(point) && coordinate(point[1], 90) && coordinate(point[0], 180)).map(point => ({ longitude: Number(point[0]), latitude: Number(point[1]) }));
-      if (points.length < 3) {
-        // data.plot only carries display fields; re-read the saved location so a located plot keeps its map.
-        const current = store.plots.get(this.plotId);
-        const hasLocation = !!current && coordinate(current.lat, 90) && coordinate(current.lng, 180);
-        return this.setData({ hasBoundary: false, mapAvailable: hasLocation, polygons: [], boundaryPoints: [], fitBoundary: false, boundaryError: false,
-          markers: hasLocation ? [{ id: 1, latitude: Number(current.lat), longitude: Number(current.lng), title: current.name, iconPath: '/assets/icons/plot-vertex.png', width: 24, height: 24 }] : [] });
+      if (!result.boundary) return this.restorePointMap();
+      if (!['wgs84', 'gcj02'].includes(result.boundary.crs)) {
+        return this.restorePointMap('边界坐标基准未核验，未叠加地图；请重新核验或重绘边界，原记录未改动。');
       }
+      const points = mapPointsForBoundary(result.boundary);
+      if (!points) return this.restorePointMap('边界坐标无效，未绘制；请重新核验边界，原记录未改动。');
       const center = points.reduce((sum, point) => ({ latitude: sum.latitude + point.latitude / points.length, longitude: sum.longitude + point.longitude / points.length }), { latitude: 0, longitude: 0 });
-      this.setData({ hasBoundary: true, mapAvailable: true, boundaryError: false, boundaryPoints: points, fitBoundary: true, markers: [],
-        latitude: center.latitude, longitude: center.longitude,
+      this._boundaryCenter = center;
+      this.setData({ hasBoundary: true, mapAvailable: true, boundaryError: false, boundaryNotice: '', boundaryPoints: points, fitBoundary: true, markers: [],
+        ...center, mapPurposeHint: this.boundaryPurposeHint(mapPositionForPlot(store.plots.get(this.plotId))),
         polygons: [{ points, strokeColor: '#FFF4BB', strokeWidth: 3, fillColor: '#48825255' }] }, () => {
         if (typeof wx.createMapContext !== 'function') return;
         try { wx.createMapContext('plot-map', this).includePoints({ points, padding: [56, 32, 112, 32] }); }

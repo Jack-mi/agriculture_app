@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 function fixture(boundary = null) {
-  const routes = [];
-  const plot = { id: 'east', name: '东地', area: 12, address: '村东', lat: 37, lng: 116 };
+  const routes = [], fittedPoints = [];
+  const plot = { id: 'east', name: '东地', area: 12, address: '村东', lat: 37, lng: 116, coordinateSystem: 'gcj02' };
   const season = { id: 'current', plotId: plot.id, status: 'growing', crop: 'wheat', sowDate: '2026-10-01' };
   const past = { id: 'past', plotId: plot.id, status: 'done', crop: 'corn', sowDate: '2026-06-01', harvestDate: '2026-09-30' };
   const other = { id: 'other', plotId: 'west', status: 'growing' };
@@ -36,17 +36,19 @@ function fixture(boundary = null) {
     'advisor-entry.js': { open: value => routes.push(value) },
     'weather-scene.js': require('../utils/weather-scene'),
     'weather-position.js': require('../utils/weather-position'),
+    'map-position.js': require('../utils/map-position'),
     'growth.js': { current: () => ({ stage: { name: '出苗期' }, next: { name: '三叶期' }, idx: 1, list: [{ key: 'sow' }, { key: 'emerge' }, { key: 'leaf3' }] }) },
     'advisor.js': { forecastOf: () => [] },
     'plot-boundary.js': { read: async () => ({ ok: true, version: boundary ? 1 : 0, boundary }) }
   };
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/plot-detail/plot-detail.js'), 'utf8'), {
     require: name => modules[name.split('/').at(-1)], Page: value => { page = value; },
-    wx: { setNavigationBarTitle() {}, navigateTo: ({ url }) => routes.push(url), pageScrollTo() {}, navigateBack() {}, switchTab() {} }
+    wx: { setNavigationBarTitle() {}, navigateTo: ({ url }) => routes.push(url), pageScrollTo() {}, navigateBack() {}, switchTab() {},
+      createMapContext: () => ({ includePoints: ({ points }) => fittedPoints.push(points) }) }
   });
   page.setData = function (patch, callback) { Object.assign(this.data, patch); if (callback) callback(); };
   const event = dataset => ({ currentTarget: { dataset } });
-  return { page, event, routes, season, plot, store, auth, costs };
+  return { page, event, routes, season, plot, store, auth, costs, fittedPoints, setBoundary: value => { boundary = value; } };
 }
 
 test('five entries stay in plot scope, plot editing keeps its id and recording opens the farm form', () => {
@@ -72,7 +74,7 @@ test('five entries stay in plot scope, plot editing keeps its id and recording o
 });
 
 test('saved boundary replaces the location marker and fits the plot outline without changing weather coordinates', async () => {
-  const { page, plot } = fixture({ ring: [[116, 37], [116.002, 37], [116.002, 37.002], [116, 37.002], [116, 37]] });
+  const { page, plot } = fixture({ crs: 'gcj02', ring: [[116, 37], [116.002, 37], [116.002, 37.002], [116, 37.002], [116, 37]] });
   page.onLoad({ plotId: 'east' });
   page.render();
   await page.loadBoundary();
@@ -125,6 +127,122 @@ test('a plot without a saved boundary or its own location still shows no map aft
   assert.equal(page.data.mapAvailable, false);
   assert.equal(page.data.markers.length, 0);
   assert.equal(page.data.polygons.length, 0);
+});
+
+test('WGS84 point and boundary align on GCJ02 map while weather keeps the frozen raw representative point', async () => {
+  const ring = [[116.39747, 39.908823], [116.39947, 39.908823], [116.39947, 39.910823], [116.39747, 39.910823], [116.39747, 39.908823]].map(Object.freeze);
+  const boundary = Object.freeze({ crs: 'wgs84', source: 'geojson_import', ring: Object.freeze(ring) });
+  const { page, plot, fittedPoints } = fixture(boundary);
+  Object.assign(plot, { lat: 39.908823, lng: 116.39747, coordinateSystem: 'wgs84' });
+  Object.freeze(plot);
+  const before = JSON.stringify({ plot, boundary });
+  page.onLoad({ plotId: 'east' });
+  page.render();
+  assert.ok(Math.abs(page.data.markers[0].latitude - 39.91022649807321) < 1e-9);
+  assert.ok(Math.abs(page.data.markers[0].longitude - 116.4037135824225) < 1e-9);
+  await page.loadBoundary();
+  assert.equal(page.data.hasBoundary, true);
+  assert.equal(page.data.boundaryPoints.length, 4);
+  assert.ok(Math.abs(page.data.boundaryPoints[0].latitude - 39.91022649807321) < 1e-9);
+  assert.ok(Math.abs(page.data.boundaryPoints[0].longitude - 116.4037135824225) < 1e-9);
+  assert.equal(fittedPoints[0], page.data.boundaryPoints);
+  assert.equal(page.data.weatherLatitude, plot.lat);
+  assert.equal(page.data.weatherLongitude, plot.lng);
+  assert.match(page.data.mapPurposeHint, /仅用于边界展示.*独立保存.*不会自动改写地块定位/);
+  const boundaryCenter = page.data.latitude;
+  page.render();
+  assert.equal(page.data.latitude, boundaryCenter);
+  assert.equal(page.data.weatherLatitude, plot.lat);
+  assert.equal(JSON.stringify({ plot, boundary }), before);
+});
+
+test('removing a boundary restores the converted saved single-point viewport instead of the old boundary center', async () => {
+  const { page, plot, setBoundary } = fixture({ crs: 'gcj02', ring: [[117, 38], [117.002, 38], [117.002, 38.002], [117, 38]] });
+  plot.coordinateSystem = 'wgs84';
+  page.onLoad({ plotId: 'east' });
+  page.render();
+  const point = { latitude: page.data.latitude, longitude: page.data.longitude };
+  await page.loadBoundary();
+  assert.notEqual(page.data.latitude, point.latitude);
+  setBoundary(null);
+  await page.loadBoundary();
+  assert.equal(page.data.hasBoundary, false);
+  assert.equal(page.data.latitude, point.latitude);
+  assert.equal(page.data.longitude, point.longitude);
+  assert.equal(page.data.markers[0].latitude, point.latitude);
+  assert.equal(page.data.weatherLatitude, plot.lat);
+  assert.equal(page.data.weatherLongitude, plot.lng);
+  assert.equal(page.data.mapPurposeHint, '');
+  page.centerMap();
+  assert.equal(page.data.latitude, point.latitude);
+});
+
+test('unknown point or boundary CRS is not guessed, not drawn, and explicitly needs user reverification', async () => {
+  const ring = [[116, 37], [116.002, 37], [116.002, 37.002], [116, 37]];
+  const { page, plot, setBoundary, fittedPoints } = fixture({ crs: 'gcj02', ring });
+  page.onLoad({ plotId: 'east' });
+  page.render();
+  await page.loadBoundary();
+  assert.equal(page.data.hasBoundary, true);
+  for (const crs of [undefined, 'unknown', 'bd09']) {
+    setBoundary({ crs, source: 'manual', ring });
+    await page.loadBoundary();
+    assert.equal(page.data.hasBoundary, false);
+    assert.equal(page.data.polygons.length, 0);
+    assert.equal(page.data.markers[0].latitude, plot.lat);
+    assert.match(page.data.boundaryNotice, /坐标基准未核验.*重新核验.*原记录未改动/);
+  }
+  assert.equal(fittedPoints.length, 1);
+  plot.coordinateSystem = 'unknown';
+  page.render();
+  setBoundary(null);
+  await page.loadBoundary();
+  assert.equal(page.data.mapAvailable, false);
+  assert.equal(page.data.markers.length, 0);
+  assert.equal(page.data.locationUnverified, true);
+  assert.match(page.data.locationHint, /重新选择位置.*原记录未改动/);
+  assert.equal(plot.lat, 37);
+  assert.equal(plot.lng, 116);
+});
+
+test('a known boundary without a representative point never invents a weather point or saves its center', async () => {
+  const { page, plot, auth } = fixture({ crs: 'gcj02', ring: [[116, 37], [116.002, 37], [116.002, 37.002], [116, 37]] });
+  plot.lat = null;
+  plot.lng = null;
+  const calls = [];
+  auth.call = request => { calls.push(request); return Promise.resolve({ result: {} }); };
+  page.onLoad({ plotId: 'east' });
+  page.render();
+  await page.loadBoundary();
+  assert.equal(page.data.hasBoundary, true);
+  assert.equal(page.data.mapAvailable, true);
+  assert.equal(page.data.hasLocation, false);
+  assert.equal(page.data.weatherLatitude, null);
+  assert.equal(page.data.weatherLongitude, null);
+  assert.match(page.data.mapPurposeHint, /不能以边界中心获取天气.*不会自动改写/);
+  await page.loadForecast();
+  assert.equal(calls.length, 0);
+  assert.equal(plot.lat, null);
+  assert.equal(plot.lng, null);
+});
+
+test('missing device accuracy is not displayed as zero precision', () => {
+  const { page, plot } = fixture();
+  plot.locationSource = 'device_location';
+  page.onLoad({ plotId: 'east' });
+  for (const accuracy of [null, undefined, '', -1]) {
+    plot.locationAccuracy = accuracy;
+    page.render();
+    assert.match(page.data.locationHint, /精度未记录/);
+    assert.doesNotMatch(page.data.locationHint, /±0/);
+  }
+  plot.locationAccuracy = 8;
+  page.render();
+  assert.match(page.data.locationHint, /约±8米/);
+  const wxml = fs.readFileSync(require.resolve('../pages/plot-detail/plot-detail.wxml'), 'utf8');
+  assert.match(wxml, /地块坐标基准待核验/);
+  assert.match(wxml, /\{\{mapPurposeHint\}\}/);
+  assert.match(wxml, /\{\{boundaryNotice\}\}/);
 });
 
 test('legacy view deep links select the matching in-page segment', () => {

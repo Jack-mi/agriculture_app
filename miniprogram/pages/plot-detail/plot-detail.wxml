@@ -6,13 +6,15 @@
       <view wx:else class="map-fallback"></view>
       <view class="map-fade"></view>
       <view class="map-controls"><view class="map-control" bindtap="centerMap" aria-label="{{mapAvailable ? '定位到地块' : '补充地块位置'}}">◎</view><view wx:if="{{mapAvailable && !mapUnavailable}}" class="map-zoom"><view bindtap="zoom" data-delta="1" aria-label="放大">＋</view><view bindtap="zoom" data-delta="-1" aria-label="缩小">－</view></view></view>
-      <view wx:if="{{!mapAvailable || mapUnavailable}}" class="map-message"><view class="map-message-icon">⌖</view><view class="map-message-title">{{mapAvailable ? '地图暂时无法加载' : '还没有地块定位'}}</view><view class="map-message-desc">{{mapAvailable ? '地块信息、天气和账本仍可正常使用，可稍后重试。' : '补充位置后可看地图与天气；农事和账本不受影响。'}}</view><view wx:if="{{mapAvailable}}" class="map-message-button" bindtap="retryMap">重新加载</view><view wx:else class="map-message-button" bindtap="centerMap">补充位置</view></view>
+      <view wx:if="{{!mapAvailable || mapUnavailable}}" class="map-message"><view class="map-message-icon">⌖</view><view class="map-message-title">{{mapAvailable ? '地图暂时无法加载' : locationUnverified ? '地块坐标基准待核验' : '还没有地块定位'}}</view><view class="map-message-desc">{{mapAvailable ? '地块信息和账本仍可正常使用，可稍后重试地图。' : locationUnverified ? '请重新选择位置核验坐标基准；不会猜测转换或修改原记录。' : '补充位置后可看地图与天气；农事和账本不受影响。'}}</view><view wx:if="{{mapAvailable}}" class="map-message-button" bindtap="retryMap">重新加载</view><view wx:else class="map-message-button" bindtap="centerMap">{{locationUnverified ? '重新选择位置' : '补充位置'}}</view></view>
     </view>
 
     <view class="plot-heading">
       <view class="plot-title">{{plot.name}}</view>
       <view class="plot-badges"><text class="area-badge">{{plot.area}} 亩</text><text wx:if="{{brief}}" class="season-badge">{{seasonName}}</text><text wx:else class="season-badge empty">暂无种植季</text></view>
       <view class="plot-address"><text class="address-pin">●</text><text>{{locationHint}}</text></view>
+      <view wx:if="{{mapPurposeHint}}" class="plot-address">{{mapPurposeHint}}</view>
+      <view wx:if="{{boundaryNotice}}" class="plot-address">{{boundaryNotice}}</view>
       <view wx:if="{{boundaryError}}" class="outline-button" bindtap="loadBoundary">边界线暂未显示，点此重试</view>
       <view class="plot-actions"><view class="edit-button" bindtap="editPlot">✎ 编辑地块</view><view class="record-button" bindtap="record">＋ 记录农事</view></view>
     </view>

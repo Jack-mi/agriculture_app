@@ -51,11 +51,22 @@ async function forecast(position, current) {
   const samePosition = view.position && view.position.latitude === position.latitude && view.position.longitude === position.longitude && view.position.coordinateSystem === position.coordinateSystem;
   if (samePosition && !position.name && view.position.name) position = { ...position, name: view.position.name };
   update({ status: 'weather', position, current: samePosition ? view.current : null, range: samePosition ? view.range : '', fetchedAt: samePosition ? view.fetchedAt : 0, line: (position.name || (position.mode === 'manual' ? '所选位置' : '当前位置')) + ' · 正在获取天气' });
-  const response = await auth.publicForecast({ lat: Number(position.latitude), lng: Number(position.longitude), coordinateSystem: position.coordinateSystem, includeCurrent: true, ...(position.mode === 'auto' ? { resolvePlace: true } : {}) });
+  const coordinates = { lat: Number(position.latitude), lng: Number(position.longitude), coordinateSystem: position.coordinateSystem };
+  const separatePlace = typeof auth.publicPlace === 'function';
+  // 地名独立返回并立即刷新；天气慢或断网不能挡住已成功的定位。sequence 拦住旧定位/切号的迟到结果。
+  const placeTask = separatePlace && position.mode === 'auto' && !position.name ? auth.publicPlace(coordinates).then(response => {
+    if (current !== sequence) return;
+    const label = response.result?.place?.label;
+    const name = typeof label === 'string' ? label.trim().slice(0, 60) : '';
+    update({ position: { ...position, name, placeFailed: !name, placeIssue: response.result?.placeIssue || '' } });
+  }).catch(() => { if (current === sequence) update({ position: { ...position, name: '', placeFailed: true, placeIssue: 'place_unavailable' } }); }) : null;
+  const response = await auth.publicForecast({ ...coordinates, includeCurrent: true, ...(!separatePlace && position.mode === 'auto' ? { resolvePlace: true } : {}) });
   if (current !== sequence) return state();
-  const label = response.result?.place?.label;
+  if (placeTask) await placeTask;
+  if (current !== sequence) return state();
+  const label = response.result?.place?.label || view.position?.name || position.name;
   const placeName = typeof label === 'string' && label.trim() ? label.trim().slice(0, 60) : '';
-  const named = position.mode === 'auto' ? { ...position, name: placeName || position.name || '', placeFailed: !position.name && !placeName } : position;
+  const named = position.mode === 'auto' ? { ...position, name: placeName, placeFailed: !placeName, ...(view.position?.placeIssue ? { placeIssue: view.position.placeIssue } : {}) } : position;
   if (!response.result?.ok || !Array.isArray(response.result.days)) {
     update({ position: named });
     throw new Error('weather_failed');

@@ -46,7 +46,7 @@ test('geometry matches across runtimes, including reversed orientation; rejects 
 
 test('draw, refine, undo, retry with the same command, reopen and remove through the page', async () => {
   const db = createDatabase(), service = createAuthenticatedService(db);
-  await db.collection('plots').doc('p1').set({ data: { _openid: 'owner', id: 'p1', lat: 34, lng: 117, area: 20 } });
+  await db.collection('plots').doc('p1').set({ data: { _openid: 'owner', id: 'p1', lat: 34, lng: 117, coordinateSystem: 'gcj02', area: 20 } });
   const session = { openid: 'owner' }, local = new Map(), calls = [];
   let offline = false, missingSatellite = false;
   const auth = {
@@ -69,7 +69,7 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
     removeStorageSync: key => local.delete(key)
   };
   const client = load(require.resolve('../utils/plot-boundary'), { wx: storage }, name => name === './auth.js' ? auth : util);
-  const records = new Map([['p1', { id: 'p1', name: '东大块', area: 20, lat: 34, lng: 117 }]]);
+  const records = new Map([['p1', { id: 'p1', name: '东大块', area: 20, lat: 34, lng: 117, coordinateSystem: 'gcj02' }]]);
   const modules = {
     'auth.js': auth,
     'store.js': {
@@ -84,7 +84,7 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
       for (const [id, plot] of records) await db.collection('plots').doc(id).set({ data: { ...plot, _openid: 'owner' } });
     } },
     'util.js': util, 'plot-boundary.js': client, 'plot-geometry.js': geometry, 'plot-walk.js': null, 'business-domain.js': domain,
-    'plot-track.js': require('../utils/plot-track'), 'plot-import.js': importer
+    'plot-track.js': require('../utils/plot-track'), 'plot-import.js': importer, 'map-position.js': require('../utils/map-position')
   };
   const modal = [];
   let fileData = geojson;
@@ -165,6 +165,10 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   modal.pop().success({ confirm: true });
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(reopened.data.hasBoundary, false);
+  assert.equal(reopened.data.latitude, 34, 'removing editor boundary restores the saved representative-point viewport');
+  assert.equal(reopened.data.longitude, 117);
+  assert.equal(db.dump('plots')[0].lat, 34);
+  assert.equal(db.dump('plots')[0].lng, 117);
   assert.equal(db.dump('plots')[0].area, 20);
   assert.equal(Object.hasOwn(db.dump('plotBoundaries')[0], 'ring'), false);
   missingSatellite = true;
@@ -209,6 +213,8 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   assert.equal(fresh._finished, true);
   assert.equal(records.size, 2);
   assert.equal(records.get(fresh.data.id).area, 13);
+  assert.equal(records.get(fresh.data.id).lat, undefined, 'a boundary browsing center is not a plot representative point');
+  assert.equal(records.get(fresh.data.id).lng, undefined);
   assert.equal(db.dump('plotBoundaries').find(item => item.plotId === fresh.data.id).areaM2, geometry.measure(field).areaM2);
   assert.equal(local.size, 0);
 
@@ -218,6 +224,8 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   await withoutBoundary.save();
   assert.equal(withoutBoundary._finished, true);
   assert.equal(records.size, 3);
+  assert.equal(records.get(withoutBoundary.data.id).lat, undefined, 'default browsing coordinates cannot be saved as an empty plot location');
+  assert.equal(records.get(withoutBoundary.data.id).lng, undefined);
   assert.equal(db.dump('plotBoundaries').length, 2);
 });
 

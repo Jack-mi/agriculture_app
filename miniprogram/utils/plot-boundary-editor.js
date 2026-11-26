@@ -6,6 +6,7 @@ const geometry = require('./plot-geometry.js');
 const walk = require('./plot-walk.js');
 const track = require('./plot-track.js');
 const imported = require('./plot-import.js');
+const { DEFAULT_VIEWPORT, mapPositionForPlot, positionNeedsVerification } = require('./map-position.js');
 
 function point(latitude, longitude) {
   const value = [longitude, latitude];
@@ -34,7 +35,7 @@ module.exports = {
   data: {
     loading: true, busy: false, available: true, notice: '', canReload: false, canEdit: false, hasBoundary: false,
     pending: false, dirty: false, markers: [], polygons: [], polyline: [], count: 0, selected: -1, boundaryArea: '', perimeter: '',
-    problem: '', estimateLabel: '地图估算', sourceKey: 'manual', sourceLabel: '地图手绘', latitude: 34.75, longitude: 113.62, scale: 5, satellite: true, centering: false,
+    problem: '', estimateLabel: '地图估算', sourceKey: 'manual', sourceLabel: '地图手绘', ...DEFAULT_VIEWPORT, satellite: true, centering: false,
     walkAvailable: false, walking: false, samples: 0, trackLine: [], walkNotice: '',
     canImportFile: false, importing: false, filePreview: false, outline: [], importName: '', importError: '',
     mode: 'draw', walkAccuracy: '', walked: 0,
@@ -55,8 +56,12 @@ module.exports = {
       this.setData({ loading: false, available: false, notice: '地块不存在或已删除' });
       return;
     }
-    const initial = plot ? point(plot.lat, plot.lng) : options.lat && options.lng ? point(Number(options.lat), Number(options.lng)) : null;
-    if (initial) this.setData({ latitude: initial[1], longitude: initial[0], scale: 17 });
+    const initialPlot = plot || { lat: options.lat, lng: options.lng, coordinateSystem: options.coordinateSystem, locationSource: options.locationSource };
+    const initial = mapPositionForPlot(initialPlot);
+    this._initialPosition = initial;
+    this._positionNotice = positionNeedsVerification(initialPlot) ? '地块坐标基准未核验，请重新选择位置；当前仅显示浏览视野，不会改动已保存定位。' : '';
+    // latitude/longitude are a display viewport; lat/lng and the saved plot stay untouched.
+    this.setData(initial ? { ...initial, scale: 17 } : { ...DEFAULT_VIEWPORT });
     this.setData({ walkAvailable: !!(walk && walk.available()),
       canImportFile: typeof wx.chooseMessageFile === 'function' && typeof wx.getFileSystemManager === 'function' });
     this._unsubscribe = auth.subscribe(() => {
@@ -143,7 +148,9 @@ module.exports = {
         notice: error.code === 'PLOT_UNAVAILABLE' ? '地块不存在或已删除' :
           canContinue ? '当前离线，修改会先保留为草稿，联网后可继续保存' : '暂时读不到已保存的边界，当前草稿不会丢失' });
     } finally {
-      if (this.active()) this.setData({ loading: false }, () => { if (this._mapReady) this.mountMap(); });
+      if (this.active()) this.setData({ loading: false,
+        notice: [!this._selectionReceiptId && this._positionNotice, this.data.notice].filter(Boolean).join(' ') },
+      () => { if (this._mapReady) this.mountMap(); });
     }
   },
 
@@ -179,7 +186,10 @@ module.exports = {
     const result = geometry.measure(vertices);
     const filePreview = this._source === 'geojson_import';
     const areaMu = result.error ? null : result.areaM2 * 0.0015;
-    const viewport = !filePreview && fit && path.length && !this._selectionReceiptId ? { longitude: path[0].longitude, latitude: path[0].latitude, scale: 17 } : {};
+    const position = !path.length && fit ? (this._id === boundary.NEW ? this._initialPosition : mapPositionForPlot(store.plots.get(this._id))) : null;
+    const viewport = !filePreview && fit && !this._selectionReceiptId ?
+      path.length ? { longitude: path[0].longitude, latitude: path[0].latitude, scale: 17 } :
+        position ? { ...position, scale: 17 } : { ...DEFAULT_VIEWPORT } : {};
     this.setData({
       ...viewport, selected, count: vertices.length, markers: filePreview ? [] : markers(vertices, selected),
       filePreview, outline: filePreview && !result.error ? imported.outline(vertices) : [],
@@ -480,7 +490,7 @@ module.exports = {
       this._version = result.version;
       this._history = [];
       this._source = result.boundary ? result.boundary.source : 'manual';
-      this.renderBoundary(result.boundary ? result.boundary.ring.slice(0, -1) : [], -1, false);
+      this.renderBoundary(result.boundary ? result.boundary.ring.slice(0, -1) : [], -1, !result.boundary);
       this.setData({ pending: false, dirty: false, hasBoundary: !!result.boundary, canEdit: true, mode: modeForSource(this._source),
         notice: result.duplicate && result.appliedVersion !== result.version ? '已显示较新的边界版本' : '边界已保存' }, () => this.mountMap());
       return result;

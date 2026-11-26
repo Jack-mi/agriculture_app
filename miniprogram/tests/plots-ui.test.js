@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 function fixture() {
-  const plots = [{ id: 'east', name: '东地', area: 12, address: '村东', lat: 37, lng: 116 }, { id: 'west', name: '西地', area: 8, address: '', lat: '', lng: '' }];
+  const plots = [{ id: 'east', name: '东地', area: 12, address: '村东', lat: 37, lng: 116, coordinateSystem: 'gcj02' }, { id: 'west', name: '西地', area: 8, address: '', lat: '', lng: '' }];
   const routes = [], contexts = [], messages = [], actionSheets = [];
   const store = {
     plots: { all: () => plots, get: id => plots.find(plot => plot.id === id) },
@@ -15,7 +15,8 @@ function fixture() {
     'stats.js': { seasonBrief: season => ({ id: season.id, cropFull: '小麦', yearLabel: '2026–27', cropIcon: '/assets/crops/wheat.svg' }), weatherSeries: () => ({ missing: 0 }) },
     'const.js': {}, 'auth.js': { isAuthenticated: () => true },
     'advisor-entry.js': { open: context => contexts.push(context) },
-    'guest-sample.js': {}, 'tutorial.js': require('../utils/tutorial.js'), 'sync.js': {}
+    'guest-sample.js': {}, 'tutorial.js': require('../utils/tutorial.js'), 'sync.js': {},
+    'map-position.js': require('../utils/map-position.js')
   };
   let page;
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/plots/plots.js'), 'utf8'), {
@@ -32,7 +33,7 @@ function fixture() {
     });
     if (callback) callback();
   };
-  return { page, routes, contexts, messages, actionSheets };
+  return { page, plots, routes, contexts, messages, actionSheets };
 }
 
 test('plots overview uses real area, groups, location and scoped routes', () => {
@@ -57,6 +58,26 @@ test('plots overview uses real area, groups, location and scoped routes', () => 
   page.mapError();
   assert.equal(page.data.showMap, false);
   assert.match(messages[0], /地图暂不可用/);
+});
+
+test('plots map converts WGS84 display copies, preserves GCJ02 and asks to reverify unknown positions', () => {
+  const { page, plots, messages } = fixture();
+  plots.push({ id: 'wgs', name: 'WGS地', area: 2, lat: 39.908823, lng: 116.39747, coordinateSystem: 'wgs84' });
+  plots.push({ id: 'unknown', name: '旧地', area: 3, lat: 37, lng: 116, coordinateSystem: 'unknown' });
+  const before = JSON.stringify(plots);
+  plots.forEach(Object.freeze);
+  page.onShow();
+  assert.equal(page.data.markers.length, 2);
+  const wgs = page.data.markers.find(marker => marker.plotId === 'wgs');
+  assert.ok(Math.abs(wgs.latitude - 39.91022649807321) < 1e-9);
+  assert.ok(Math.abs(wgs.longitude - 116.4037135824225) < 1e-9);
+  assert.equal(page.data.markers.find(marker => marker.plotId === 'east').latitude, 37);
+  assert.equal(page.data.list.find(plot => plot.id === 'unknown').hasLoc, false);
+  assert.equal(page.data.list.find(plot => plot.id === 'unknown').lat, null);
+  assert.match(page.data.farmLocation, /坐标基准待核验.*重新选择位置/);
+  page.setView({ currentTarget: { dataset: { view: 'map' } } });
+  assert.match(messages[0], /重新选择位置.*原记录未改动/);
+  assert.equal(JSON.stringify(plots), before);
 });
 
 test('plots keeps the redesigned hierarchy and optimized hero asset', () => {

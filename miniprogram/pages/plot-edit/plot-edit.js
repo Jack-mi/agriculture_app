@@ -4,6 +4,7 @@ const domain = require('../../utils/business-domain.js');
 const auth = require('../../utils/auth.js');
 const boundaries = require('../../utils/plot-boundary.js');
 const editor = require('../../utils/plot-boundary-editor.js');
+const { mapPositionForPlot } = require('../../utils/map-position.js');
 
 function selectionGuard(page) {
   const session = auth.requireSession(), id = page.data.id, version = page._plotVersion;
@@ -84,7 +85,8 @@ Page({
       },
       fail: () => { if (current()) U.toast('未选定位置，可重选地图或主动使用当前位置'); }
     };
-    if (this.data.lat !== '' && this.data.lat !== undefined) { opts.latitude = this.data.lat; opts.longitude = this.data.lng; }
+    const initial = this._selectedPosition ? { latitude: this._selectedPosition.lat, longitude: this._selectedPosition.lng } : mapPositionForPlot(store.plots.get(this.data.id));
+    if (initial) { opts.latitude = initial.latitude; opts.longitude = initial.longitude; }
     wx.chooseLocation(opts);
   },
 
@@ -94,7 +96,7 @@ Page({
     const current = selectionGuard(this);
     const done = r => {
       if (!current()) return;
-      const accuracy = Number.isFinite(Number(r.accuracy)) && Number(r.accuracy) >= 0 ? Number(r.accuracy) : null;
+      const accuracy = typeof r.accuracy === 'number' && Number.isFinite(r.accuracy) && r.accuracy >= 0 ? r.accuracy : null;
       const address = '手机定位，需校正' + (accuracy === null ? '' : '（约±' + accuracy + '米）');
       this._selectionReceiptId = U.uid('selection');
       this._selectedPosition = { lat: r.latitude, lng: r.longitude, address, source: 'device_location', accuracy, capturedAt: Date.now() };

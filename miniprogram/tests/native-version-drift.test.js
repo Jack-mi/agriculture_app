@@ -35,7 +35,7 @@ function harness(name, create = false, options = {}) {
   const filename = path.join(__dirname, '../pages', name, name + '.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     Page: value => { definition = value; },
-    require: request => request.endsWith('/plot-boundary-editor.js') ? { onLoad() {}, active: () => true } : request.endsWith('/store.js') ? store : request.endsWith('/auth.js') ? auth : request.endsWith('/business-domain.js') ? domain : request.endsWith('/plot-boundary.js') ? options.boundaries || { draft: () => null } : request.endsWith('/plot-geometry.js') ? require('../utils/plot-geometry') : request.endsWith('/sync.js') ? options.sync : request.endsWith('/util.js') ? { recordQuery: value => value, uid: prefix => prefix + (++nextId), today: () => '2026-11-10', toast: text => messages.push(text) } : request.endsWith('/weather.js') ? { fillSeason: season => new Promise((resolve, reject) => fills.push({ season: structuredClone(season), resolve, reject })) } : {},
+    require: request => request.endsWith('/map-position.js') ? require('../utils/map-position.js') : request.endsWith('/plot-boundary-editor.js') ? { onLoad() {}, active: () => true } : request.endsWith('/store.js') ? store : request.endsWith('/auth.js') ? auth : request.endsWith('/business-domain.js') ? domain : request.endsWith('/plot-boundary.js') ? options.boundaries || { draft: () => null } : request.endsWith('/plot-geometry.js') ? require('../utils/plot-geometry') : request.endsWith('/sync.js') ? options.sync : request.endsWith('/util.js') ? { recordQuery: value => value, uid: prefix => prefix + (++nextId), today: () => '2026-11-10', toast: text => messages.push(text) } : request.endsWith('/weather.js') ? { fillSeason: season => new Promise((resolve, reject) => fills.push({ season: structuredClone(season), resolve, reject })) } : {},
     wx: { setNavigationBarTitle() {}, chooseLocation: options => locations.push(options), getLocation: options => locations.push(options) },
     setTimeout: () => 0
   }, { filename });
@@ -49,6 +49,29 @@ function harness(name, create = false, options = {}) {
   return { page, records, session, writes, locations, fills, messages, failLocate() { failLocate = true; } };
 }
 
+test('plot picker converts only its viewing position and never rewrites the saved source coordinates', () => {
+  for (const coordinateSystem of ['gcj02', 'wgs84', 'unknown']) {
+    const plot = { id: 'plot', name: 'Field', area: 10, address: '原地址', lat: 39.9, lng: 116.4, coordinateSystem };
+    const f = harness('plot-edit', false, { plots: { plot } });
+    const before = structuredClone(f.records.plots.plot);
+    f.page.pickLoc();
+    const expected = require('../utils/map-position.js').mapPositionForPlot(plot);
+    if (expected) { assert.equal(f.locations[0].latitude, expected.latitude); assert.equal(f.locations[0].longitude, expected.longitude); }
+    else { assert.equal(f.locations[0].latitude, undefined); assert.equal(f.locations[0].longitude, undefined); }
+    f.locations[0].fail();
+    assert.deepEqual(f.records.plots.plot, before);
+    assert.equal(f.page.data.lat, 39.9);
+    assert.equal(f.writes.length, 0);
+  }
+});
+test('missing device accuracy cannot become zero metres in the location editor', () => {
+  for (const accuracy of [undefined, null, '', '0']) {
+    const f = harness('plot-edit'); f.page.useCurrent();
+    f.locations[0].success({ latitude: 31, longitude: 121, accuracy });
+    assert.equal(f.page._selectedPosition.accuracy, null);
+    assert.doesNotMatch(f.page.data.address, /±0米/);
+  }
+});
 test('both location entrances share one generation and ignore out-of-order success and failure', () => {
   for (const methods of [['pickLoc', 'useCurrent'], ['useCurrent', 'pickLoc']]) {
     const f = harness('plot-edit');

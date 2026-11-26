@@ -176,8 +176,12 @@ function publicForecast(position) {
   const data = { mode: 'current_location', lat: position.lat, lng: position.lng, coordinateSystem: position.coordinateSystem || 'wgs84' };
   if (position.includeCurrent === true) data.includeCurrent = true;
   if (position.resolvePlace === true) data.resolvePlace = true;
+  if (position.placeOnly === true) data.placeOnly = true;
   if (!Number.isFinite(data.lat) || !Number.isFinite(data.lng) || Math.abs(data.lat) > 90 || Math.abs(data.lng) > 180 || !['wgs84', 'gcj02'].includes(data.coordinateSystem)) return Promise.reject(error('badargs'));
   return rawCall({ name: 'weatherForecast', data, config: { timeout: 12000 } });
+}
+function publicPlace(position) {
+  return publicForecast({ ...position, includeCurrent: false, resolvePlace: true, placeOnly: true });
 }
 function lifecycle(result) {
   const previous = wx.getStorageSync('guyuji_user_cache_' + current.openid) || {};
@@ -340,4 +344,4 @@ function restoreRoute() {
   const url = pageURL(target.route, target.query);
   if (tabs.includes(target.route)) wx.switchTab({ url: '/' + target.route }); else wx.navigateTo({ url });
 }
-module.exports = { state, authState: state, requireSession, requireView, check, login, logout, call, publicForecast, installCloud, installPages, cacheUser, userCache, lifecycle, subscribe, setOnline, isAuthenticated, error, restoreRoute, revocations, canBrowse, requestLogin, consumeLoginRequest, cancelLogin, canRestore, pageURL };
+module.exports = { state, authState: state, requireSession, requireView, check, login, logout, call, publicForecast, publicPlace, installCloud, installPages, cacheUser, userCache, lifecycle, subscribe, setOnline, isAuthenticated, error, restoreRoute, revocations, canBrowse, requestLogin, consumeLoginRequest, cancelLogin, canRestore, pageURL };

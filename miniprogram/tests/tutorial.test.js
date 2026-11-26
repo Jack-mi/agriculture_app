@@ -260,6 +260,7 @@ test('all real page definitions retain business lifecycle while coordinating the
   const stubs = {
     '../../utils/tutorial.js': run.tutorial,
     '../../utils/startup-trace.js': { mark() {} },
+    '../../utils/map-position.js': require('../utils/map-position.js'),
     '../../utils/home-weather.js': { start() {}, subscribe: () => () => {} },
     '../../utils/auth.js': run.auth,
     '../../utils/store.js': { plots: { all: () => [] } },
