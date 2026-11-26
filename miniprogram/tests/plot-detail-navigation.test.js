@@ -90,6 +90,43 @@ test('saved boundary replaces the location marker and fits the plot outline with
   assert.equal(page.data.fitBoundary, true);
 });
 
+test('a plot without a saved boundary keeps its own location marker and map after the boundary read returns', async () => {
+  const { page, plot } = fixture();
+  page.onLoad({ plotId: 'east' });
+  page.render();
+  assert.equal(page.data.mapAvailable, true);
+  assert.equal(page.data.markers.length, 1);
+  await page.loadBoundary();
+  assert.equal(page.data.hasBoundary, false);
+  assert.equal(page.data.mapAvailable, true);
+  assert.equal(page.data.polygons.length, 0);
+  assert.equal(page.data.fitBoundary, false);
+  assert.equal(page.data.boundaryError, false);
+  assert.equal(page.data.markers.length, 1);
+  assert.equal(page.data.markers[0].latitude, plot.lat);
+  assert.equal(page.data.markers[0].longitude, plot.lng);
+  assert.equal(page.data.markers[0].title, plot.name);
+  assert.equal(page.data.markers[0].iconPath, '/assets/icons/plot-vertex.png');
+  assert.equal(page.data.latitude, plot.lat);
+  assert.equal(page.data.longitude, plot.lng);
+  page.centerMap();
+  assert.equal(page.data.fitBoundary, false);
+});
+
+test('a plot without a saved boundary or its own location still shows no map after the boundary read returns', async () => {
+  const { page, plot } = fixture();
+  plot.lat = '';
+  plot.lng = '';
+  page.onLoad({ plotId: 'east' });
+  page.render();
+  assert.equal(page.data.mapAvailable, false);
+  await page.loadBoundary();
+  assert.equal(page.data.hasBoundary, false);
+  assert.equal(page.data.mapAvailable, false);
+  assert.equal(page.data.markers.length, 0);
+  assert.equal(page.data.polygons.length, 0);
+});
+
 test('legacy view deep links select the matching in-page segment', () => {
   for (const [view, segment] of Object.entries({ detail: 'overview', activity: 'farm', weather: 'weather', history: 'history', ledger: 'ledger' })) {
     const { page } = fixture();

@@ -192,9 +192,11 @@ Page({
       const vertices = ring.length > 1 && String(ring[0]) === String(ring.at(-1)) ? ring.slice(0, -1) : ring;
       const points = vertices.filter(point => Array.isArray(point) && coordinate(point[1], 90) && coordinate(point[0], 180)).map(point => ({ longitude: Number(point[0]), latitude: Number(point[1]) }));
       if (points.length < 3) {
-        const hasLocation = coordinate(this.data.plot.lat, 90) && coordinate(this.data.plot.lng, 180);
+        // data.plot only carries display fields; re-read the saved location so a located plot keeps its map.
+        const current = store.plots.get(this.plotId);
+        const hasLocation = !!current && coordinate(current.lat, 90) && coordinate(current.lng, 180);
         return this.setData({ hasBoundary: false, mapAvailable: hasLocation, polygons: [], boundaryPoints: [], fitBoundary: false, boundaryError: false,
-          markers: hasLocation ? [{ id: 1, latitude: Number(this.data.plot.lat), longitude: Number(this.data.plot.lng), title: this.data.plot.name, iconPath: '/assets/icons/plot-vertex.png', width: 24, height: 24 }] : [] });
+          markers: hasLocation ? [{ id: 1, latitude: Number(current.lat), longitude: Number(current.lng), title: current.name, iconPath: '/assets/icons/plot-vertex.png', width: 24, height: 24 }] : [] });
       }
       const center = points.reduce((sum, point) => ({ latitude: sum.latitude + point.latitude / points.length, longitude: sum.longitude + point.longitude / points.length }), { latitude: 0, longitude: 0 });
       this.setData({ hasBoundary: true, mapAvailable: true, boundaryError: false, boundaryPoints: points, fitBoundary: true, markers: [],
