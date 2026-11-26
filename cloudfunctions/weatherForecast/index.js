@@ -27,6 +27,7 @@ const publicRequests = new Map();
 const placeCache = new Map();
 let placeQueue = Promise.resolve();
 let lastPlaceIssue = '';
+let lastTencentIssue = '';
 const currentFields = 'temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m';
 const hourlyFields = 'temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation_probability,precipitation,weather_code';
 async function bigDataCloudPlace(position) {
@@ -62,6 +63,9 @@ async function nominatimPlace(position) {
 }
 async function currentPlace(position) {
   const key = process.env.TENCENT_LBS_WEB_SERVICE_KEY;
+  lastPlaceIssue = '';
+  lastTencentIssue = '';
+  // 首选腾讯位置服务（国内机房直连）；没有配 key 才落到境外兜底
   if (key && position.coordinateSystem === 'gcj02') {
     const params = new URLSearchParams({ key, location: position.lat.toFixed(2) + ',' + position.lng.toFixed(2), get_poi: '0' });
     try {
@@ -72,8 +76,10 @@ async function currentPlace(position) {
         const town = area.address_reference?.town?.title || area.address_component?.town || area.address_component?.street;
         const label = [...new Set([city || province, district, town])].filter(value => typeof value === 'string' && value.trim()).join(' · ').slice(0, 60);
         if (label) return { label, source: 'TencentLBS' };
-      }
-    } catch (error) {}
+        lastPlaceIssue = lastTencentIssue = 'tencent_no_label';
+      } else lastPlaceIssue = lastTencentIssue = 'tencent_status_' + (reply.status === undefined ? 'empty' : reply.status);
+    } catch (error) { lastPlaceIssue = lastTencentIssue = 'tencent_' + String(error && (error.code || error.message) || 'unknown').slice(0, 60); }
+    // 腾讯没给出结果时仍然落到境外兜底；腾讯自己的原因单独留在 lastTencentIssue 里，不被后面的结果覆盖
   }
   return await bigDataCloudPlace(position) || nominatimPlace(position);
 }
@@ -114,6 +120,18 @@ exports.main = async (event = {}) => {
     '&timezone=Asia%2FShanghai&wind_speed_unit=ms&forecast_days=16' +
     (includeCurrent ? '&current=' + currentFields : '') + (includeHourly ? '&hourly=' + hourlyFields + '&forecast_hours=24' : '');
   const placeTask = publicLocation && includeCurrent && event.resolvePlace === true ? currentPlace(position) : null;
+  const startedAt = Date.now();
+  // 每次请求输出一行结构化日志：天气与地名各自的结果、来源、原因和耗时。不含 key、openid 和完整坐标。
+  const trace = async (outcome, weatherError) => {
+    try {
+      console.log(JSON.stringify({ evt: 'weatherForecast', mode: publicLocation ? 'current_location' : includeHourly ? 'plot_hourly' : 'plot_daily', tencentKey: !!process.env.TENCENT_LBS_WEB_SERVICE_KEY,
+        weather: weatherError ? { ok: false, reason: String(weatherError.code || weatherError.message || 'unknown').slice(0, 40) } : { ok: !!outcome.ok, days: (outcome.days || []).length },
+        place: placeTask ? (outcome.place ? { ok: true, source: outcome.place.source } : { ok: false, reason: outcome.placeIssue || 'none' }) : null,
+        tencent: placeTask && process.env.TENCENT_LBS_WEB_SERVICE_KEY ? lastTencentIssue || 'ok' : 'not_configured',
+        ms: Date.now() - startedAt }));
+    } catch (error) {}
+    return outcome;
+  };
   try {
     const r = await getJSON(url);
     if (!publicLocation) await auth.verify(db, openid, event);
@@ -138,8 +156,10 @@ exports.main = async (event = {}) => {
         return { time, temperatureC: r1(field('temperature_2m')), humidityPct: r1(field('relative_humidity_2m')), windKmh: toKmh(field('wind_speed_10m')), windDirectionDeg: r1(field('wind_direction_10m')), precipProbabilityPct: r1(field('precipitation_probability')), precipMm: r1(field('precipitation')), weatherCode: r1(field('weather_code')) };
       });
     }
-    return result;
+    return await trace(result, null);
   } catch (e) {
-    return { ok: false, reason: e.code || 'upstream', days: [], ...(placeTask ? { place: await placeTask, ...(lastPlaceIssue ? { placeIssue: lastPlaceIssue } : {}) } : {}) };
+    // 天气失败不影响已查到的地名：地名结果照常带回，原因分开记
+    const place = placeTask ? await placeTask.catch(() => null) : null;
+    return await trace({ ok: false, reason: e.code || 'upstream', days: [], ...(placeTask ? { place, ...(lastPlaceIssue ? { placeIssue: lastPlaceIssue } : {}) } : {}) }, e);
   }
 };

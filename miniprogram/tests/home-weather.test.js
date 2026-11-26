@@ -41,7 +41,9 @@ test('unresolved auto location never exposes GPS coordinates and stays retryable
   await first;
   assert.equal(f.weather.state().position.name, '');
   assert.equal(f.weather.state().position.placeFailed, true);
-  assert.match(f.weather.state().line, /位置待确认/);
+  // 坐标拿到了就是定位成功：地名没查出来只能说「已定位」，绝不能说成定位有问题或待确认
+  assert.match(f.weather.state().line, /已定位/);
+  assert.doesNotMatch(f.weather.state().line, /位置待确认|定位未成功|定位失败|未定位/);
   assert.doesNotMatch(JSON.stringify(f.weather.state().line), /GPS|40\.0216|116\.4677|°N|°E/);
 });
 test('denied location stays actionable without re-prompting on every page show and retries on click',async()=>{
@@ -188,9 +190,21 @@ test('server reverse geocoding sends rounded GCJ-02, returns only an administrat
   assert.equal(request.searchParams.get('location'), '37.45,116.37');
   assert.equal(request.searchParams.get('get_poi'), '0');
   const failed = cloudFixture(undefined, { env, place: { status: 110 } });
-  const fallback = await failed.main(event);
+  const logged = [];
+  const realLog = console.log;
+  console.log = line => logged.push(line);
+  let fallback;
+  try { fallback = await failed.main(event); } finally { console.log = realLog; }
   assert.equal(fallback.ok, true);
   assert.equal(fallback.place, null);
+  // 腾讯没给出结果时落到境外兜底；返回里是最外层的原因，腾讯自己的原因必须出现在日志行里，不能被静默吞掉
+  assert.equal(fallback.placeIssue, 'no_administrative_label');
+  const trace = logged.map(line => { try { return JSON.parse(line); } catch (error) { return null; } }).find(item => item && item.evt === 'weatherForecast');
+  assert.ok(trace, '应输出一行结构化日志');
+  assert.equal(trace.tencent, 'tencent_status_110');
+  assert.equal(trace.tencentKey, true);
+  assert.equal(trace.place.ok, false);
+  assert.doesNotMatch(logged.join('\n'), /fixture-key/);
   const unset = cloudFixture();
   await unset.main(event);
   assert.equal(unset.calls.length, 3);

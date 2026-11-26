@@ -60,7 +60,7 @@ async function forecast(position, current) {
     update({ position: named });
     throw new Error('weather_failed');
   }
-  update({ status: 'ready', position: named, line: lineFor(response.result.days, named.placeFailed ? { ...named, name: '位置待确认' } : named), current: response.result.current || null, range: rangeFor(response.result.days), fetchedAt: response.result.fetchedAt || Date.now() });
+  update({ status: 'ready', position: named, line: lineFor(response.result.days, named.placeFailed ? { ...named, name: '已定位' } : named), current: response.result.current || null, range: rangeFor(response.result.days), fetchedAt: response.result.fetchedAt || Date.now() });
   return state();
 }
 function start(options = {}) {
