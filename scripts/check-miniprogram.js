@@ -117,8 +117,31 @@ pages.forEach(rel => {
   });
 });
 
-// 组件同理（只查方法）
-['components/keypad/keypad', 'components/advisor-panel/advisor-panel'].forEach(rel => {
+// 组件清单由引用关系推导，不写死：页面 usingComponents 引用的每个组件 + components/ 下的每个目录。
+// 没被任何页面引用的组件（如 advisor-launcher）也要查，避免事件绑定了却没人声明。
+function componentSources() {
+  const list = new Set();
+  const componentRoot = path.join(ROOT, 'components');
+  if (fs.existsSync(componentRoot)) fs.readdirSync(componentRoot, { withFileTypes: true }).filter(entry => entry.isDirectory()).forEach(entry => list.add('components/' + entry.name + '/' + entry.name));
+  [...pages.map(page => page + '.json'), 'app.json'].forEach(relative => {
+    const filename = path.join(ROOT, relative);
+    if (!fs.existsSync(filename)) return;
+    Object.values(JSON.parse(read(filename)).usingComponents || {}).forEach(target => {
+      // 插件组件没有本地源码
+      if (/^plugin:\/\//.test(target)) return;
+      list.add(target.replace(/^\//, '').replace(/\.js$/, ''));
+    });
+  });
+  return [...list].sort();
+}
+
+// 组件同理（只查事件处理函数）
+const components = componentSources();
+components.forEach(rel => {
+  if (!fs.existsSync(path.join(ROOT, rel + '.js')) || !fs.existsSync(path.join(ROOT, rel + '.wxml'))) {
+    errors.push(`组件缺文件：${rel}.js / ${rel}.wxml`);
+    return;
+  }
   let js = read(path.join(ROOT, rel + '.js'));
   let wxml = read(path.join(ROOT, rel + '.wxml'));
   if (js.includes('advisor-runtime.js')) js += '\n' + read(path.join(ROOT, 'utils/advisor-runtime.js'));
@@ -133,7 +156,7 @@ pages.forEach(rel => {
   });
 });
 
-console.log(`检查 ${pages.length} 个页面 + keypad / advisor-panel 组件及共用模板`);
+console.log(`检查 ${pages.length} 个页面 + ${components.length} 个组件（${components.join('、')}）及共用模板`);
 if (warns.length) console.log('警告：\n  ' + warns.join('\n  '));
 if (errors.length) {
   console.log(`\n✖ 发现 ${errors.length} 个问题：`);

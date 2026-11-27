@@ -5,6 +5,10 @@ const crypto = require('node:crypto');
 const { skillVersion } = require('./local-data-backup');
 
 function responseResult(response, tool) {
+  // IDE 开启了令牌校验而本机没配置令牌：这是环境前置，按 blocked 处理，不是候选的代码失败
+  if (response && (response.reason === 'cli_token_required' || response.errorType === 'cli_token_required')) {
+    throw Object.assign(new Error('微信 CLI 需要令牌：设置 WECHATIDE_TOKEN 或写入 ~/.wechatide-token'), { code: 'BLOCKED' });
+  }
   if (!response.ok || response.result === undefined || response.result === null || response.result?.success === false) throw Object.assign(new Error('微信工具拒绝或失败: ' + tool + ' / ' + (response.reason || response.errorType || 'unknown')), { code: 'TOOL_FAILURE' });
   if (tool !== 'polling_task_result' && (response.result.status === 'pending' || response.result.taskId)) {
     const error = new Error('原任务需确认或轮询；不重复发送');
@@ -14,12 +18,17 @@ function responseResult(response, tool) {
 }
 
 function createClient(root, signal) {
-  const token = process.env.WECHATIDE_TOKEN || fs.readFileSync(path.join(os.homedir(), '.wechatide-token'), 'utf8').trim();
-  if (!token) throw new Error('微信 CLI 令牌未就绪');
+  // CLI 令牌是可选的：IDE 未开启令牌校验（cliTokenRequired:false）时不带 --token 也能调用。
+  // 配置了 WECHATIDE_TOKEN 或 ~/.wechatide-token 才带；IDE 明确要求令牌时 responseResult 按 blocked 处理。
+  let token = process.env.WECHATIDE_TOKEN || '';
+  if (!token) {
+    try { token = fs.readFileSync(path.join(os.homedir(), '.wechatide-token'), 'utf8').trim(); } catch { /* 本机没有令牌文件 */ }
+  }
+  const tokenFlags = token ? ['--token', token] : [];
   return async (tool, flags = []) => {
     if (signal?.aborted) throw Object.assign(new Error('本轮已取消'), { code: 'CANCELLED' });
     const { runProcess } = require('./regression');
-    const result = await runProcess({ root, command: 'wechatide', args: ['-c', 'codex', tool, '--project', root, ...flags, '--token', token], timeoutMs: 30000, signal, redactOutput: false });
+    const result = await runProcess({ root, command: 'wechatide', args: ['-c', 'codex', tool, '--project', root, ...flags, ...tokenFlags], timeoutMs: 30000, signal, redactOutput: false });
     if (result.cancelled) throw Object.assign(new Error('本轮已取消'), { code: 'CANCELLED' });
     const output = result.output;
     if (!output.includes('{')) throw Object.assign(new Error('微信工具调用未完成: ' + tool + '；不自动重复任务'), { code: 'TOOL_FAILURE' });

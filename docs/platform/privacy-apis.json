@@ -1,0 +1,99 @@
+{
+  "_comment": "隐私敏感接口声明清单。守卫：miniprogram/tests/mp-platform.test.js —— 非测试代码里每处使用（含 wx['接口名'] 这类动态调用里的接口名字面量）都必须命中一条声明且位于其 files 内；每条声明必须有真实使用（过期声明同样失败）。files 为相对 miniprogram/ 的路径或 glob。",
+  "apis": [
+    {
+      "api": "wx.chooseMedia",
+      "purpose": "记一笔时给收支记录拍照或从相册选图做附件（最多 9 张）；参谋对话里拍一张现场照交给 AI 解读",
+      "guide": "用户隐私保护指引 → 选择的照片或视频信息、摄像头",
+      "files": [
+        "pages/cost-edit/cost-edit.js",
+        "utils/advisor-runtime.js"
+      ]
+    },
+    {
+      "api": "wx.chooseLocation",
+      "purpose": "在地图上选点，为地块设置经纬度与地址；参谋核对地块卡片时重新选位置；首页天气手动选择天气位置",
+      "guide": "用户隐私保护指引 → 位置信息",
+      "files": [
+        "pages/plot-edit/plot-edit.js",
+        "utils/advisor-runtime.js",
+        "utils/home-weather.js"
+      ]
+    },
+    {
+      "api": "wx.getLocation",
+      "purpose": "添加地块时读取手机当前位置作为地块位置的起点并提示精度；首页天气重新获取当前位置，用于区县解析与天气查询",
+      "guide": "用户隐私保护指引 → 位置信息",
+      "files": [
+        "pages/plot-edit/plot-edit.js",
+        "utils/home-weather.js"
+      ]
+    },
+    {
+      "api": "wx.authorize",
+      "purpose": "按住说话前申请麦克风权限（scope.record），拒绝后退回文字输入",
+      "guide": "用户隐私保护指引 → 麦克风",
+      "files": [
+        "utils/advisor-runtime.js"
+      ]
+    },
+    {
+      "api": "scope.record",
+      "purpose": "语音输入所需的麦克风授权范围",
+      "guide": "用户隐私保护指引 → 麦克风",
+      "files": [
+        "utils/advisor-runtime.js"
+      ]
+    },
+    {
+      "api": "wx.openSetting",
+      "purpose": "首页天气位置菜单里打开定位权限设置，用户手动允许后重新取当前位置",
+      "guide": "用户隐私保护指引 → 位置信息",
+      "files": [
+        "utils/home-weather.js"
+      ]
+    },
+    {
+      "api": "scope.userLocation",
+      "purpose": "app.json 里声明定位用途；从设置页返回后判断定位权限是否已开启",
+      "guide": "用户隐私保护指引 → 位置信息",
+      "files": [
+        "app.json",
+        "utils/home-weather.js"
+      ]
+    },
+    {
+      "api": "wx.setClipboardData",
+      "purpose": "欠款明细里把催款文案复制到剪切板，方便粘贴到微信发送",
+      "guide": "用户隐私保护指引 → 剪切板",
+      "files": [
+        "pages/report/report.js"
+      ]
+    },
+    {
+      "api": "open-type=\"chooseAvatar\"",
+      "purpose": "我的页与资料设置页由用户选择微信头像作为账号头像",
+      "guide": "用户隐私保护指引 → 用户信息（头像昵称）",
+      "files": [
+        "pages/mine/mine.wxml",
+        "pages/profile-setup/profile-setup.wxml"
+      ]
+    },
+    {
+      "api": "wx.requestSubscribeMessage",
+      "purpose": "用户点击后请求一次性订阅天气、任务等待确认等提醒消息",
+      "guide": "用户隐私保护指引（订阅消息不属于隐私接口，但需在说明里交代用途）",
+      "files": [
+        "utils/submsg.js"
+      ]
+    },
+    {
+      "api": "requirePlugin",
+      "purpose": "加载微信同声传译插件 WechatSI，把语音转成文字输入",
+      "guide": "用户隐私保护指引 → 麦克风",
+      "files": [
+        "utils/advisor-runtime.js"
+      ]
+    }
+  ]
+}

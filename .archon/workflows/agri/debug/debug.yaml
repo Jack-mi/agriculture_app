@@ -1,0 +1,221 @@
+name: agri-debug
+description: >-
+  只读诊断一个症状：调查者定界 → 独立复核诊断 → diagnosed 或 blocked。全程只读，不改代码，不修。
+  需要人在模拟器或平台上操作时会暂停提问，回答后从原线程继续。
+worktree:
+  enabled: false
+inputs:
+  goal:
+    required: true
+    description: 一个可诊断的症状：期望结果、实际结果、已有的失败证据
+
+nodes:
+  - id: investigator
+    command: investigate
+    model: '@investigator'
+    context: fresh
+    settingSources: []
+    retry: { on_error: schema_unmet, max_attempts: 3 }
+    sandbox: &readonly
+      enabled: true
+      network:
+        allowedDomains: ['127.0.0.1']
+        allowManagedDomainsOnly: true
+      filesystem:
+        denyWrite: ['/']
+        denyRead: ['.env', 'project.private.config.json']
+    codex: &codexReadonly
+      sandbox: read-only
+    mutates_checkout: false
+    idle_timeout: 900000
+    output_format: &roleOutput
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [completed, needs_changes, awaiting_human, blocked] }
+        summary: { type: string }
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              severity: { type: string, enum: [P0, P1, P2, P3] }
+              kind: { type: string, enum: [code, test, evidence, environment] }
+              file: { type: string }
+              line: { type: integer }
+              detail: { type: string }
+            required: [severity, kind, file, line, detail]
+        changed_files: { type: array, items: { type: string } }
+        next_action: { type: string }
+      required: [status, summary, findings, changed_files, next_action]
+
+  - id: diagnosis
+    command: verify-diagnosis
+    depends_on: [investigator]
+    mutates_checkout: false
+    model: '@verifier'
+    context: fresh
+    settingSources: []
+    retry: { on_error: schema_unmet, max_attempts: 3 }
+    sandbox: &readonly
+      enabled: true
+      network:
+        allowedDomains: ['127.0.0.1']
+        allowManagedDomainsOnly: true
+      filesystem:
+        denyWrite: ['/']
+        denyRead: ['.env', 'project.private.config.json']
+    codex: &codexReadonly
+      sandbox: read-only
+    idle_timeout: 900000
+    output_format: &roleOutput
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [completed, needs_changes, awaiting_human, blocked] }
+        summary: { type: string }
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              severity: { type: string, enum: [P0, P1, P2, P3] }
+              kind: { type: string, enum: [code, test, evidence, environment] }
+              file: { type: string }
+              line: { type: integer }
+              detail: { type: string }
+            required: [severity, kind, file, line, detail]
+        changed_files: { type: array, items: { type: string } }
+        next_action: { type: string }
+      required: [status, summary, findings, changed_files, next_action]
+
+  - id: verdict1
+    script: debug-verdict
+    runtime: bun
+    depends_on: [diagnosis]
+    with:
+      diagnosis: $diagnosis.output
+    mutates_checkout: false
+    output_format: &debugVerdict
+      type: object
+      additionalProperties: false
+      properties:
+        verdict: { type: string, enum: [diagnosed, needs_human, blocked] }
+        question: { type: string }
+        summary: { type: string }
+      required: [verdict, question, summary]
+
+  - id: human
+    depends_on: [verdict1]
+    when: $verdict1.output.verdict == 'needs_human'
+    wait:
+      attention: $verdict1.output.question
+
+  - id: investigator-again
+    command: investigate-again
+    depends_on: [human]
+    mutates_checkout: false
+    model: '@investigator'
+    context: { resume: investigator }
+    settingSources: []
+    retry: { on_error: schema_unmet, max_attempts: 3 }
+    sandbox: &readonly
+      enabled: true
+      network:
+        allowedDomains: ['127.0.0.1']
+        allowManagedDomainsOnly: true
+      filesystem:
+        denyWrite: ['/']
+        denyRead: ['.env', 'project.private.config.json']
+    codex: &codexReadonly
+      sandbox: read-only
+    idle_timeout: 900000
+    output_format: &roleOutput
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [completed, needs_changes, awaiting_human, blocked] }
+        summary: { type: string }
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              severity: { type: string, enum: [P0, P1, P2, P3] }
+              kind: { type: string, enum: [code, test, evidence, environment] }
+              file: { type: string }
+              line: { type: integer }
+              detail: { type: string }
+            required: [severity, kind, file, line, detail]
+        changed_files: { type: array, items: { type: string } }
+        next_action: { type: string }
+      required: [status, summary, findings, changed_files, next_action]
+
+  - id: diagnosis-again
+    command: verify-diagnosis-again
+    depends_on: [investigator-again]
+    mutates_checkout: false
+    model: '@verifier'
+    context: fresh
+    settingSources: []
+    retry: { on_error: schema_unmet, max_attempts: 3 }
+    sandbox: &readonly
+      enabled: true
+      network:
+        allowedDomains: ['127.0.0.1']
+        allowManagedDomainsOnly: true
+      filesystem:
+        denyWrite: ['/']
+        denyRead: ['.env', 'project.private.config.json']
+    codex: &codexReadonly
+      sandbox: read-only
+    idle_timeout: 900000
+    output_format: &roleOutput
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [completed, needs_changes, awaiting_human, blocked] }
+        summary: { type: string }
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              severity: { type: string, enum: [P0, P1, P2, P3] }
+              kind: { type: string, enum: [code, test, evidence, environment] }
+              file: { type: string }
+              line: { type: integer }
+              detail: { type: string }
+            required: [severity, kind, file, line, detail]
+        changed_files: { type: array, items: { type: string } }
+        next_action: { type: string }
+      required: [status, summary, findings, changed_files, next_action]
+
+  - id: verdict2
+    script: debug-verdict
+    runtime: bun
+    depends_on: [diagnosis-again]
+    with:
+      diagnosis: $diagnosis-again.output
+    mutates_checkout: false
+    output_format: *debugVerdict
+
+  - id: outcome
+    script: pick
+    runtime: bun
+    depends_on: [verdict1, verdict2]
+    trigger_rule: all_done
+    mutates_checkout: false
+    output_format:
+      type: object
+      additionalProperties: false
+      properties:
+        outcome: { type: string, enum: [diagnosed, needs_human, blocked] }
+        summary: { type: string }
+      required: [outcome, summary]
+
+returns: { node: outcome, outcome: outcome }

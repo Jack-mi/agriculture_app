@@ -1,5 +1,13 @@
 # 项目 TODO
 
+## agri factory（2026-11-27）· `develop` 暂不可用
+
+问题、迭代方案和完整的高优 TODO 见 [docs/agri-factory-issues.md](docs/agri-factory-issues.md)。最靠前的三条：
+
+- [ ] P0-1 修 HEAD 守卫：改成和进入时的基线比较，否则检出里已有的暂存内容会被当成越权，`agri.sh develop` 一跑就被取消。
+- [ ] P0-2 实测只读沙箱的读保护：确认只读节点读不到 `.env`；不生效就改成绝对真实路径。
+- [ ] P0-3 提交前把 `docs/plot-season-binding-plan.md` 第 11 行的真实用户姓名改成匿名的写法。
+
 ## 0.16.13 正式发布候选（2026-11-26）· 已上传，用户自行提审
 
 - [x] 国内腾讯定位已真正配置并在小程序端验证：北京/德州均 `source:TencentLBS`，约 0.4 秒；首页 `placeFailed:false`。境外地名兜底已删除，地名不再等待天气。

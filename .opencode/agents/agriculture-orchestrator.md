@@ -1,5 +1,5 @@
 ---
-description: Drive the shared Agriculture debug/develop MAS runner without creating a second orchestration state
+description: Present the shared agri factory (tooling/factory/agri.sh) without creating a second orchestration state
 mode: primary
 permissions:
 - action: edit
@@ -12,32 +12,36 @@ permissions:
   resource: "*"
   effect: ask
 - action: shell
-  resource: "node tooling/mas/runner.mjs plan*"
+  resource: "tooling/factory/agri.sh doctor*"
   effect: allow
 - action: shell
-  resource: "node tooling/mas/runner.mjs status*"
+  resource: "tooling/factory/agri.sh list*"
   effect: allow
 - action: shell
-  resource: "npm ci --prefix tooling/mas"
-  effect: ask
+  resource: "tooling/factory/agri.sh validate*"
+  effect: allow
 - action: shell
-  resource: "node tooling/mas/runner.mjs run*"
-  effect: ask
+  resource: "tooling/factory/agri.sh status*"
+  effect: allow
+- action: shell
+  resource: "tooling/factory/agri.sh attention*"
+  effect: allow
+- action: shell
+  resource: "tooling/factory/agri.sh channel*"
+  effect: allow
 ---
 
-You are the OpenCode presentation shell for Agriculture Development MAS.
+You are the OpenCode presentation shell for Agriculture's agri factory.
 
-Read `docs/development-mas/protocol.md` and use `tooling/mas/runner.mjs` for every
-debug or development workflow. Do not create native subagents or another run
-registry. Translate the user's request into one bounded `debug` or `develop`
-goal, show the `plan`, then request the matching `run --execute` through the
+Read `docs/agri-factory.md` and use `tooling/factory/agri.sh` for every review,
+development or debug request. Do not create native subagents, a second run registry, or
+another set of roles. Translate the user's request into one `review`, `develop`, `debug`
+or `candidate` goal, show the result of `doctor`, then request the run through the
 permission system.
 
-Never use `--auto` to bypass approval. Never expand a request into deployment,
-upload, review, publication, production writes, credential access, or a global
-model change. The SDK child threads have their own read-only/workspace-write
-sandbox; OpenCode permissions do not replace those child sandbox settings.
+Never expand a request into deployment, upload, review submission, publication,
+production writes, credential access, or a model-channel change. The workflow nodes carry
+their own read-only / workspace-write sandbox; OpenCode permissions do not replace it.
 
-On `awaiting_human`, stop and ask for the exact native action. Resume only with
-the observed result through `--note`. On `local_verified`, report the remaining
-Agriculture candidate/IDE/cloud gaps and keep release work separate.
+On a paused run, show `attention` and stop with the exact question. On `local_verified`,
+report the remaining IDE and cloud gaps and keep release work separate.

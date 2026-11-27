@@ -13,7 +13,10 @@ description: >-
 
 ## Scope and source of truth
 
-- Project: `/Users/miller/Projects/Agriculture`.
+- Project: the repository this skill lives in (`.codex/skills/agriculture-release/`,
+  so three levels above this file). Do not
+  trust a hard-coded path from an older machine; resolve it from the skill location
+  or the user's current project directory.
 - AppID: `wxd63b1265355b0538`; production CloudBase environment:
   `cloud1-d5gzevmwkdff99eb5`, Shanghai. Compare these with current project
   configuration and the authenticated account before any mutation.
@@ -55,6 +58,13 @@ withdraw unrelated reviews, change ownership, or publish an unrequested version.
    as a release step. Any change to packaged content after an upload, including
    image-only fixes, requires a new version before another upload; documentation-
    only changes do not require a new package.
+1b. Run `node scripts/check-release-ready.js` (local only). A `FAIL` line means
+    the candidate is not releasable: report each failing rule to the user before any
+    upload. A `BYPASS` line appears only when `AGRICULTURE_UPLOAD_GATE=0` is set;
+    require `AGRI_GATE_BYPASS_REASON` from the user and record it in
+    `docs/releases.md`. When `miniprogram/` changed since the last release commit,
+    bump `miniprogram/utils/build-version.js` first.
+
 2. Read the authenticated platform's development, review, and online sections
    when platform access is allowed. Keep all three states separate. A pending
    task or matching review must be inspected before issuing another submission.
@@ -113,7 +123,7 @@ CLI token from `WECHATIDE_TOKEN` or `~/.wechatide-token`; do not search applicat
 internals for tokens, print credentials, or source/print the entire `.env`.
 
 ```bash
-PROJECT=/Users/miller/Projects/Agriculture
+PROJECT=<repository root, three levels above this SKILL.md>   # e.g. ~/Projects/agriculture_app
 VERSION=$(node -p "require('$PROJECT/miniprogram/utils/build-version.js')")
 node "$PROJECT/scripts/check-release-version.js" upload --project "$PROJECT" --upload-version "$VERSION"
 bash "$PROJECT/scripts/wxrun.sh" upload --project "$PROJECT" --upload-version "$VERSION" --desc "$RELEASE_DESCRIPTION"
@@ -152,6 +162,16 @@ continuing. `success:false` is a hard stop: do not repeat the click, reopen the
 same dialogs, or bypass the failed check through a direct form route. Check the
 current certification, filing, service categories, interface permissions, and
 sanitized response body to identify the actual blocker.
+
+When `selfCheck` returns `success:false`, the response body has repeatedly carried
+no reason (0.16.0 and 0.16.12). Before leaving the page, also capture the redacted
+response bodies of the two requests the review form makes just before the check:
+the AI capability status request (`getVersionAiCapabilityStatus`) and the major
+category request (`getMajorCategory`). Keep only method, URL path, status code and
+response body; never headers, cookies or token-bearing URLs. Record them, with the
+selfCheck body, in this version's `docs/releases.md` entry under a "预检查" line so
+the cause can be diagnosed offline. A check that cannot be captured is recorded as
+"未抓到", never guessed.
 
 Network diagnostics may retain only filtered URLs, methods, status codes, and
 redacted response bodies. Never print or persist `requestHeaders`, Cookie,

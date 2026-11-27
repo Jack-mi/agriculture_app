@@ -1,0 +1,11 @@
+{
+  "_comment": "request 合法域名白名单，按实际代码得出。守卫：miniprogram/tests/mp-platform.test.js —— 小程序非测试代码与云函数代码里出现的每个 https?://<host> 都必须在对应列表里；列表里的 host 也必须在代码中出现（过期条目同样失败）。package-lock.json 与 SVG 命名空间不计。",
+  "miniprogram": [],
+  "cloudfunctions": [
+    "api.deepseek.com",
+    "api.open-meteo.com",
+    "api.weixin.qq.com",
+    "apis.map.qq.com",
+    "archive-api.open-meteo.com"
+  ]
+}

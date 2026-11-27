@@ -1,0 +1,65 @@
+name: agri-candidate
+description: >-
+  G2 候选验收：对当前工作区跑完整的本地检查、IDE 真实编译和四 TAB 冒烟，并确认候选在过程中没变。
+  没有模型节点，不改代码。IDE 没开或没登录时结果是 blocked。
+worktree:
+  enabled: false
+
+nodes:
+  - id: hash-in
+    script: hash
+    runtime: bun
+    mutates_checkout: false
+    output_format: &hashOutput
+      type: object
+      additionalProperties: false
+      properties:
+        hash: { type: string }
+      required: [hash]
+
+  - id: ide
+    bash: |
+      mkdir -p "$ARTIFACTS_DIR/agri"
+      node scripts/regression.js --mode candidate --run --ide > "$ARTIFACTS_DIR/agri/ide.log" 2>&1
+      printf '%s' "$?" > "$ARTIFACTS_DIR/agri/ide.exit"
+      exit 0
+    depends_on: [hash-in]
+    mutates_checkout: false
+    timeout: 1800000
+
+  # R2 的状态看回执里的 G2；整次验收因 G3 被阻塞时，编译与四 TAB 其实已经通过。
+  - id: ide_status
+    script: ide-status
+    runtime: bun
+    depends_on: [ide]
+    mutates_checkout: false
+    output_format:
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [passed, failed, blocked, skipped] }
+        note: { type: string }
+      required: [status, note]
+
+  - id: hash-out
+    script: hash
+    runtime: bun
+    depends_on: [ide]
+    mutates_checkout: false
+    output_format: *hashOutput
+
+  - id: settle
+    script: candidate-settle
+    runtime: bun
+    depends_on: [hash-in, ide_status, hash-out]
+    trigger_rule: all_done
+    mutates_checkout: false
+    output_format:
+      type: object
+      additionalProperties: false
+      properties:
+        outcome: { type: string, enum: [passed, failed, blocked, invalidated] }
+        summary: { type: string }
+      required: [outcome, summary]
+
+returns: { node: settle, outcome: outcome, final: [passed, failed, blocked, invalidated] }

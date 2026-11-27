@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { capabilities, auditCoverage, renderReport, verifyEvidence } = require('../../scripts/capability-matrix');
+const { capabilities, auditCoverage, renderReport, verifyEvidence, inputHash } = require('../../scripts/capability-matrix');
 
 test('50 commands are complete and profile stays on its dedicated non-AI path', () => {
   const commands = capabilities.filter(item => item.kind === 'command');
@@ -97,6 +97,47 @@ test('default repository audit exposes current gaps instead of a green result', 
   assert.equal(audit.verified, 0);
   assert.ok(audit.failed > 0);
   assert.match(renderReport(audit), /Capability coverage: FAIL/);
+});
+
+test('inputHash covers every cloud function, so a weatherForecast change invalidates acceptance evidence', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const os = require('node:os');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agriculture-input-hash-'));
+  try {
+    const put = (name, content) => { fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true }); fs.writeFileSync(path.join(root, name), content); };
+    put('miniprogram/app.js', 'App({})');
+    put('scripts/capability-matrix.js', ''); put('scripts/capability-page-e2e.js', ''); put('project.config.json', '{}');
+    const names = fs.readdirSync(path.join(__dirname, '../../cloudfunctions'), { withFileTypes: true }).filter(entry => entry.isDirectory() && fs.existsSync(path.join(__dirname, '../../cloudfunctions', entry.name, 'package.json'))).map(entry => entry.name);
+    assert.equal(names.length, 8);
+    names.forEach(name => put(`cloudfunctions/${name}/index.js`, `// ${name}\n`));
+    const before = inputHash(root);
+    // 原有输入仍然参与
+    put('miniprogram/app.js', 'App({ changed: true })');
+    assert.notEqual(inputHash(root), before);
+    // 此前未被哈希的六个函数：任一文件变化都要让证据失效
+    // 夹具里的函数目录要有 package.json 才会被当作云函数（与部署脚本的判定同一口径）
+    for (const name of names) put(`cloudfunctions/${name}/package.json`, '{ "name": "' + name + '" }');
+    for (const name of names.filter(item => !['userRecords', 'advisorAgent'].includes(item))) {
+      const stable = inputHash(root);
+      put(`cloudfunctions/${name}/index.js`, `// ${name} changed\n`);
+      assert.notEqual(inputHash(root), stable, name);
+    }
+    // 没有 package.json 的目录（代理工具留下的隐藏目录等）不是云函数，不参与哈希
+    const beforeHidden = inputHash(root);
+    put('cloudfunctions/.claude/.cc-writes/x', 'tool scratch');
+    assert.equal(inputHash(root), beforeHidden);
+    // node_modules 与 .test.js 不属于云端运行代码，不参与
+    const beforeExcluded = inputHash(root);
+    put('cloudfunctions/weatherForecast/node_modules/dep/index.js', 'dep');
+    put('cloudfunctions/weatherForecast/x.test.js', 'test');
+    assert.equal(inputHash(root), beforeExcluded);
+    // 小程序运行目录里被引用的 *.test.js 可会上包（packOptions.ignore 只排除 tests 目录），必须参与哈希
+    put('miniprogram/utils/price.test.js', 'module.exports = 100');
+    const beforeRuntimeTest = inputHash(root);
+    put('miniprogram/utils/price.test.js', 'module.exports = 200');
+    assert.notEqual(inputHash(root), beforeRuntimeTest);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('old disconnected probe receipts cannot become full-chain acceptance', () => {

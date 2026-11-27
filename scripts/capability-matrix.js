@@ -162,13 +162,23 @@ function inputHash(root = ROOT) {
   const files = [];
   function collect(directory) {
     for (const entry of fs.readdirSync(path.join(root, directory), { withFileTypes: true })) {
-      if (['node_modules', 'tests'].includes(entry.name)) continue;
+      // 小程序：与 packOptions.ignore 同一口径，只排除 tests 目录（运行目录里被 require 的 *.test.js 会上包，必须参与哈希）
+      if (entry.name === 'node_modules') continue;
+      if (directory === 'miniprogram' || directory.startsWith('miniprogram/')) { if (entry.name === 'tests') continue; }
+      // 云函数：与部署 zip 同一口径，*.test.js 不上云，不参与哈希（tests 目录会上云，参与哈希）
+      if (directory.startsWith('cloudfunctions/') && entry.name.endsWith('.test.js')) continue;
       const filename = path.join(directory, entry.name);
       if (entry.isDirectory()) collect(filename);
       else if (entry.isFile()) files.push(filename);
     }
   }
-  collect('miniprogram'); collect('cloudfunctions/userRecords'); collect('cloudfunctions/advisorAgent');
+  collect('miniprogram');
+  // 验收证据绑定全部云函数代码：此前只哈希 userRecords 与 advisorAgent，改 weatherForecast 等函数不会让证据失效。
+  // 回执的 inputHash 一旦与当前不符即作废（见 verifyEvidence），所以这里必须覆盖 cloudfunctions/ 下每个目录。
+  for (const entry of fs.readdirSync(path.join(root, 'cloudfunctions'), { withFileTypes: true })) {
+    // 只算真正的云函数目录（有自己的 package.json）；代理工具留下的隐藏目录不是代码
+    if (entry.isDirectory() && fs.existsSync(path.join(root, 'cloudfunctions', entry.name, 'package.json'))) collect('cloudfunctions/' + entry.name);
+  }
   files.push('scripts/capability-matrix.js', 'scripts/capability-page-e2e.js', 'project.config.json');
   const hash = crypto.createHash('sha256');
   for (const filename of files.sort()) { hash.update(filename); hash.update(fs.readFileSync(path.join(root, filename))); }

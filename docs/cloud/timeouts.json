@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "_comment": "云函数 SCF 超时的唯一取值来源。scripts/fix-fn-timeout.sh 按此表写回线上；scripts/deploy-records.js timeout-verify 按此表只读比对。改表前先读回线上实际值并写明原因，不要为了让比对通过而改表。取值依据见每项 why；未写明实测依据的取值是沿用历史脚本值，不代表已验证足够。",
+  "functions": {
+    "login": {
+      "timeoutSeconds": 20,
+      "why": "无参数调用时只做 openid 静默建档；带 action 时还在事务里处理会话撤销、资料更新、注销申请、撤销注销、账号重新激活和教程状态更新，任一步都不调用外部模型或天气上游。20 秒沿用现有脚本取值，未在真实事务下验证是否足够。"
+    },
+    "userRecords": {
+      "timeoutSeconds": 30,
+      "why": "承载地块、账目、农事、库存等业务命令的事务写入与查询读回；30 秒沿用现有脚本取值，未验证是否足够。"
+    },
+    "accountCleanup": {
+      "timeoutSeconds": 60,
+      "why": "每日定时触发，清理到期注销账号：对每个业务集合执行一次 where(_openid).remove() 再 count() 复核剩余数，附件清单（收支附件、配置附件）按每页 100 条分页读取后逐批删除云文件；耗时主要随集合数量和附件页数增长。60 秒沿用现有脚本取值，未在真实到期账号上验证是否足够。"
+    },
+    "advisorAgent": {
+      "timeoutSeconds": 120,
+      "why": "参谋多轮模型工具调用循环：模型阶段内部截止为 45 秒，编排任务为 100 秒（index.js 的 deadlineAt），函数超时必须高于内部截止；120 秒为 2026-11-24 读回的线上生效值（docs/releases.md 0.16.0 节）。config.json 里的 60 与旧脚本的 60 均已过时，不要改回。"
+    },
+    "advisorChat": {
+      "timeoutSeconds": 30,
+      "why": "自带 Key 的大模型代理：鉴权、按用户限流后转发一次请求。代码里的请求截止是 30 秒（index.js 的 req.setTimeout），与这里的 SCF 30 秒相等，没有余量：上游挂起不回包时，socket 超时和平台杀进程同时到点，客户端可能拿到平台超时而不是函数本该返回的 network 失败。30 秒沿用现有脚本取值，未验证是否足够；要留余量应调大 SCF 值或调小内部截止。"
+    },
+    "weatherBackfill": {
+      "timeoutSeconds": 20,
+      "why": "开季或手动回补天气：函数内部有 15 秒截止（index.js 的 deadline），到点即返回 timeout；截止之内上游请求另有 8 秒超时，再按日期排序逐日串行写入并逐日提交事务。所以先起作用的是 15 秒内部截止，SCF 的 20 秒是它之上的余量，与 docs/releases.md 读回的线上值和旧脚本一致。整季回补是否会被 15 秒截止掐断未验证。"
+    },
+    "weatherDaily": {
+      "timeoutSeconds": 120,
+      "why": "设计上每日 08:30 定时触发，扫描全部在种季、逐地块拉取昨日天气（上游内部 8 秒超时）并顺带发送三类订阅消息，耗时随在种季数量增长。但仓库里的 config.json 目前 triggers 为空，docs/releases.md 也记录未重新创建定时任务，所以当前并没有在每日自动运行；120 秒是沿用现有脚本取值，未在实际触发下验证是否足够。"
+    },
+    "weatherForecast": {
+      "timeoutSeconds": 10,
+      "why": "只读的 16 天天气预报与地名解析，上游请求内部 8 秒超时（index.js 的 timeout），函数超时只需略高于它；10 秒为 2026-11-26 多次读回的线上生效值（docs/releases.md 0.16.13 节）。"
+    }
+  }
+}

@@ -6,11 +6,24 @@
 # 链路：.env(AppID/AppSecret) → stable_token → tcb/getqcloudtoken 换腾讯云凭证
 #       → TC3-HMAC-SHA256 签名直调 SCF UpdateFunctionConfiguration。
 # 用法：scripts/fix-fn-timeout.sh
+# 超时取值唯一来源：docs/cloud/timeouts.json（脚本不再自带函数表，避免与线上核对值不一致）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ENV_ID="cloud1-d5gzevmwkdff99eb5"
 REGION="ap-shanghai"
+
+# 先在本地校验并导出超时表；表坏了直接退出，此时还没有任何网络请求或线上写入。
+TIMEOUTS="$(node -e '
+  const table = JSON.parse(require("fs").readFileSync("docs/cloud/timeouts.json", "utf8"));
+  if (table.version !== 1 || !table.functions || typeof table.functions !== "object") { console.error("[fix-fn-timeout] docs/cloud/timeouts.json 格式无效"); process.exit(1); }
+  const rows = Object.entries(table.functions).map(([name, row]) => {
+    if (!/^[A-Za-z0-9_-]+$/.test(name) || !row || !Number.isSafeInteger(row.timeoutSeconds) || row.timeoutSeconds <= 0) { console.error("[fix-fn-timeout] 超时表条目无效: " + name); process.exit(1); }
+    return { FunctionName: name, Timeout: row.timeoutSeconds };
+  });
+  if (!rows.length) { console.error("[fix-fn-timeout] 超时表为空"); process.exit(1); }
+  process.stdout.write(JSON.stringify(rows));
+')"
 
 eval "$(grep -v '^#' .env | sed 's/^/export /')"
 
@@ -28,10 +41,12 @@ assert d.get('errcode') == 0, d
 print('[fix-fn-timeout] qcloud token OK, expired_time:', d['expired_time'])
 EOF
 
-python3 - "$ENV_ID" "$REGION" <<'EOF'
+python3 - "$ENV_ID" "$REGION" "$TIMEOUTS" <<'EOF'
 import sys, json, hmac, hashlib, datetime, urllib.request
 
 env_id, region = sys.argv[1], sys.argv[2]
+# 函数与超时来自 docs/cloud/timeouts.json，与 scripts/deploy-records.js timeout-verify 读同一张表
+targets = json.loads(sys.argv[3])
 cred = json.load(open('/tmp/guyuji_qcloud_token.json'))
 secret_id, secret_key, token = cred['secretid'], cred['secretkey'], cred['token']
 
@@ -57,8 +72,8 @@ def tc3(action, params):
         'X-TC-Region': region, 'X-TC-Token': token})
     return json.load(urllib.request.urlopen(req))
 
-for fn, timeout in [('login', 20), ('userRecords', 30), ('accountCleanup', 60), ('advisorAgent', 60), ('advisorChat', 30),
-                    ('weatherBackfill', 20), ('weatherDaily', 120), ('weatherForecast', 10)]:
+for target in targets:
+    fn, timeout = target['FunctionName'], target['Timeout']
     r = tc3('UpdateFunctionConfiguration',
             {'FunctionName': fn, 'Namespace': env_id, 'Timeout': timeout})
     err = r.get('Response', {}).get('Error')

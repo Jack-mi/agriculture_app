@@ -1,0 +1,213 @@
+name: agri-develop
+description: >-
+  实现一个有界目标：只读调查 → Builder 作为唯一写入者实现 → 增量复核（静态门、五个 lens 并行、IDE 编译、人工核图）
+  → 不通过时 Builder 原线程修一轮 → 再复核。原地运行，不 commit、不部署、不上传。终态 local_verified 只代表本地通过。
+worktree:
+  enabled: false
+inputs:
+  goal:
+    required: true
+    description: 一个可验收的目标，一次只写一个
+
+nodes:
+  # 记下进入实现阶段前的 HEAD：可写沙箱挡不住 .git，所以「不得 commit」靠事后核对。
+  - id: head-in
+    script: head-guard
+    runtime: bun
+    mutates_checkout: false
+    output_format: &headGuard
+      type: object
+      additionalProperties: false
+      properties:
+        ok: { type: boolean }
+        reason: { type: string }
+        head: { type: string }
+      required: [ok, reason, head]
+
+  - id: investigator
+    command: investigate
+    model: '@investigator'
+    context: fresh
+    settingSources: []
+    retry: { on_error: schema_unmet, max_attempts: 3 }
+    sandbox: &readonly
+      enabled: true
+      network:
+        allowedDomains: ['127.0.0.1']
+        allowManagedDomainsOnly: true
+      filesystem:
+        denyWrite: ['/']
+        denyRead: ['.env', 'project.private.config.json']
+    codex: &codexReadonly
+      sandbox: read-only
+    mutates_checkout: false
+    idle_timeout: 900000
+    output_format: &roleOutput
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [completed, needs_changes, awaiting_human, blocked] }
+        summary: { type: string }
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              severity: { type: string, enum: [P0, P1, P2, P3] }
+              kind: { type: string, enum: [code, test, evidence, environment] }
+              file: { type: string }
+              line: { type: integer }
+              detail: { type: string }
+            required: [severity, kind, file, line, detail]
+        changed_files: { type: array, items: { type: string } }
+        next_action: { type: string }
+      required: [status, summary, findings, changed_files, next_action]
+
+  # Builder 是唯一写入者。沙箱断网并禁止写 .git，所以它无法 commit。
+  - id: builder
+    command: build
+    depends_on: [investigator]
+    when: $investigator.output.status == 'completed'
+    model: '@builder'
+    context: fresh
+    settingSources: []
+    retry: { on_error: schema_unmet, max_attempts: 3 }
+    sandbox: &writable
+      enabled: true
+      network:
+        allowedDomains: ['127.0.0.1']
+        allowManagedDomainsOnly: true
+      filesystem:
+        # 只放行检出目录；目录外（含临时目录）不可写。「不得 commit」由 head-guard 脚本保证。
+        allowWrite: ['.']
+        denyRead: ['.env', 'project.private.config.json']
+    codex: &codexWritable
+      sandbox: workspace-write
+    idle_timeout: 1800000
+    output_format: &roleOutput
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [completed, needs_changes, awaiting_human, blocked] }
+        summary: { type: string }
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              severity: { type: string, enum: [P0, P1, P2, P3] }
+              kind: { type: string, enum: [code, test, evidence, environment] }
+              file: { type: string }
+              line: { type: integer }
+              detail: { type: string }
+            required: [severity, kind, file, line, detail]
+        changed_files: { type: array, items: { type: string } }
+        next_action: { type: string }
+      required: [status, summary, findings, changed_files, next_action]
+
+  - id: head-guard
+    script: head-guard
+    runtime: bun
+    depends_on: [head-in, builder]
+    mutates_checkout: false
+    output_format: *headGuard
+
+  # HEAD 变了就不再复核：这是越权，不是代码问题。
+  - id: stop-on-commit
+    depends_on: [head-guard]
+    when: $head-guard.output.ok == false
+    cancel: $head-guard.output.reason
+
+  # 只审 Builder 改动的文件：工作区里此前就有的未提交改动不属于本次目标。
+  - id: review
+    include: agri-review
+    depends_on: [builder]
+    with:
+      goal: $INPUTS.goal
+      focus: $builder.output.changed_files
+      round: review
+
+  # 复核不通过或静态门没过：Builder 在原线程里修一轮。
+  - id: repair
+    command: repair
+    depends_on: [builder, review]
+    when: $review.output.verdict == 'needs_changes' || $review.output.verdict == 'gate_failed'
+    model: '@builder'
+    context: { resume: builder }
+    settingSources: []
+    retry: { on_error: schema_unmet, max_attempts: 3 }
+    sandbox: &writable
+      enabled: true
+      network:
+        allowedDomains: ['127.0.0.1']
+        allowManagedDomainsOnly: true
+      filesystem:
+        # 只放行检出目录；目录外（含临时目录）不可写。「不得 commit」由 head-guard 脚本保证。
+        allowWrite: ['.']
+        denyRead: ['.env', 'project.private.config.json']
+    codex: &codexWritable
+      sandbox: workspace-write
+    idle_timeout: 1800000
+    output_format: &roleOutput
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [completed, needs_changes, awaiting_human, blocked] }
+        summary: { type: string }
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              severity: { type: string, enum: [P0, P1, P2, P3] }
+              kind: { type: string, enum: [code, test, evidence, environment] }
+              file: { type: string }
+              line: { type: integer }
+              detail: { type: string }
+            required: [severity, kind, file, line, detail]
+        changed_files: { type: array, items: { type: string } }
+        next_action: { type: string }
+      required: [status, summary, findings, changed_files, next_action]
+
+  - id: head-guard-2
+    script: head-guard
+    runtime: bun
+    depends_on: [repair]
+    mutates_checkout: false
+    output_format: *headGuard
+
+  - id: stop-on-commit-2
+    depends_on: [head-guard-2]
+    when: $head-guard-2.output.ok == false
+    cancel: $head-guard-2.output.reason
+
+  # 第二轮：新改的文件照常审；没改的文件若带着修复者的申辩，定向重审由复核者裁决。
+  - id: review2
+    include: agri-review
+    depends_on: [repair]
+    with:
+      goal: $INPUTS.goal
+      focus: $builder.output.changed_files
+      focus_more: $repair.output.changed_files
+      recheck: '["scope", "ledger", "sync", "lifecycle", "claims"]'
+      rebuttal: $repair.output.findings
+      round: review2
+
+  - id: outcome
+    script: outcome
+    runtime: bun
+    depends_on: [review, review2]
+    trigger_rule: all_done
+    mutates_checkout: false
+    output_format:
+      type: object
+      additionalProperties: false
+      properties:
+        outcome: { type: string, enum: [local_verified, verification_failed, invalidated, blocked, needs_human] }
+        summary: { type: string }
+      required: [outcome, summary]
+
+returns: { node: outcome, outcome: outcome, final: [local_verified, verification_failed, invalidated, blocked, needs_human] }

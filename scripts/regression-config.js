@@ -25,11 +25,12 @@ const scenarios = [
 ];
 
 module.exports = {
-  version: 4,
+  version: 5,
   modes: ['dev', 'candidate', 'full'],
   localConcurrency: 4,
   localTimeoutMs: 120000,
-  roots: ['miniprogram', 'cloudfunctions', 'scripts', 'docs', '.codex/skills/agriculture-release'],
+  // agri factory 的 workflow 和包装脚本会改变复核结论，属于验收输入；改动会让已有验收回执作废，这是有意的
+  roots: ['miniprogram', 'cloudfunctions', 'scripts', 'docs', '.codex/skills/agriculture-release', '.archon/workflows/agri', 'tooling/factory'],
   rootFiles: ['project.config.json', 'project.private.config.json', 'package.json', 'package-lock.json', 'AGENTS.md', '.gitignore', 'README.md'],
   privateConfigKeys: ['libVersion', 'simulatorLibVersion', 'setting'],
   scenarios,
@@ -41,24 +42,40 @@ module.exports = {
     { match: /(?:account|ownership|profile|data-status|local-backup|store-owner|sync|business|rich-data|rich-flow)[^/]*\.test\.js$/, full: true, scenarios: ['business-chain', 'account-data'] },
     { match: /(?:advisor|ai-|chat|rich-agent|rich-cloud)[^/]*\.test\.js$/, scenarios: ['advisor-ui', 'real-ai'] }
   ],
+  // families 里的路径必须真实存在（miniprogram/tests/mp-platform.test.js 守卫）。
+  // 2026-11-26 清理：pages/debt 已并入 pages/report（?view=debt）；pages/catchup 是 cost-edit?batch=1；
+  // utils 下的 money-flow / recurring / accounts / ai-model / scope / money / split / backup / local-ownership 已不存在。
   families: [
     { id: 'home', match: /miniprogram\/pages\/index\//, scenarios: ['home-workspace'] },
     { id: 'ledger', match: /miniprogram\/pages\/ledger\//, scenarios: ['ledger-range'] },
-    { id: 'bookkeeping', match: /miniprogram\/(?:pages\/(?:cost-edit|cost-detail|keypanel|tags|catchup)|components\/keypad|utils\/(?:keypad|pref|money-flow))/, scenarios: ['bookkeeping'] },
+    { id: 'bookkeeping', match: /miniprogram\/(?:pages\/(?:cost-edit|cost-detail|keypanel|tags)|components\/keypad|utils\/(?:keypad|pref))/, scenarios: ['bookkeeping'] },
     { id: 'reports', match: /miniprogram\/pages\/report/, scenarios: ['finance', 'ledger-range'] },
-    { id: 'finance', match: /miniprogram\/(?:pages\/(?:debt|budget|funds|balance|recurring)|utils\/(?:recurring|accounts))/, scenarios: ['finance'] },
+    { id: 'finance', match: /miniprogram\/pages\/(?:report|budget|funds|balance|recurring)/, scenarios: ['finance'] },
     { id: 'inventory', match: /miniprogram\/(?:pages\/stock|utils\/stock)/, scenarios: ['inventory', 'finance'] },
     { id: 'plots', match: /miniprogram\/pages\/(?:plots|plot-edit|season|harvest|trash)\//, scenarios: ['plots-seasons', 'inventory', 'finance'] },
     { id: 'tasks', match: /miniprogram\/(?:pages\/(?:log-edit|task|alert)|utils\/(?:advisor|submsg))/, scenarios: ['farm-tasks', 'home-workspace'] },
     { id: 'weather', match: /(?:miniprogram\/utils\/(?:weather|home-weather|growth)|cloudfunctions\/(?:weather|[^/]+\/meteo)|(?:miniprogram|cloudfunctions\/advisorAgent)\/kb\/stages)/, scenarios: ['weather'], cloud: ['real-weather'] },
     { id: 'location', match: /^miniprogram\/(?:utils\/(?:home-weather|weather|auth)\.js|pages\/(?:index|plot-edit|season-new)\/[^/]+\.js)$/, scenarios: [], conditional: { patterns: /\b(?:getLocation|getFuzzyLocation|chooseLocation|userLocation)\b/, scenarios: ['native-location'] } },
     { id: 'advisor', match: /miniprogram\/(?:pages\/chat|components\/advisor-panel|utils\/(?:advisor-(?:runtime|entry|template)|chatlog|trace|md))/, scenarios: ['advisor-ui'], conditional: { patterns: /voice|record|microphone|permission|authorize|chooseImage|chooseMedia|camera|transcri/, scenarios: ['native-media'] } },
-    { id: 'ai-cloud', match: /cloudfunctions\/(?:advisorAgent|advisorChat)|(?:miniprogram\/utils\/(?:ai-model|scope)|miniprogram\/kb\/)/, scenarios: ['advisor-ui', 'real-ai'] },
-    { id: 'statistics', match: /miniprogram\/utils\/(?:stats|ledger-range|money|split)/, scenarios: ['home-workspace', 'ledger-range', 'finance', 'plots-seasons', 'inventory'] },
+    { id: 'ai-cloud', match: /cloudfunctions\/(?:advisorAgent|advisorChat)|miniprogram\/kb\//, scenarios: ['advisor-ui', 'real-ai'] },
+    { id: 'statistics', match: /miniprogram\/utils\/(?:stats|ledger-range)/, scenarios: ['home-workspace', 'ledger-range', 'finance', 'plots-seasons', 'inventory'] },
     { id: 'data-core', match: /(?:miniprogram\/(?:app\.js|utils\/(?:auth|store|sync|attach|business-))|cloudfunctions\/(?:userRecords|login|accountCleanup))/, full: true, scenarios: ['business-chain', 'account-data', 'real-ai'] },
-    { id: 'mine', match: /miniprogram\/(?:pages\/(?:mine|profile-setup)|utils\/(?:data-status|backup|activity|diagnostics|local-ownership))/, scenarios: ['account-data'] },
+    { id: 'mine', match: /miniprogram\/(?:pages\/(?:mine|profile-setup)|utils\/(?:data-status|activity|diagnostics))/, scenarios: ['account-data'] },
     { id: 'global-ui', match: /miniprogram\/(?:app\.(?:json|wxss)|components\/(?!keypad\/|advisor-panel\/))/, full: true, scenarios: ['native-layout'] },
-    { id: 'release-tooling', match: /^(?:scripts\/|\.codex\/|project\.|(?:package(?:-lock)?\.json|AGENTS\.md|\.gitignore)$)|(?:^|\/)(?:package(?:-lock)?\.json|config\.json)$|\/build-version\.js$/, scenarios: [] }
+    { id: 'release-tooling', match: /^(?:scripts\/|\.codex\/|project\.|(?:package(?:-lock)?\.json|AGENTS\.md|\.gitignore)$)|(?:^|\/)(?:package(?:-lock)?\.json|config\.json)$|\/build-version\.js$/, scenarios: [] },
+    // agri factory 自身：只跑契约测试，不选业务场景
+    { id: 'agri-factory', match: /^(?:\.archon\/|tooling\/factory\/)/, scenarios: [] },
+    // 平台声明清单：被 mp-platform.test.js 读取，是运行输入而不是普通文档
+    { id: 'platform-declarations', match: /^docs\/platform\//, scenarios: [] }
+  ],
+  // 静态守卫：这些输入一变，即使没有 require 依赖也必须重跑对应测试（regression.js 在 dev 选测时读取）
+  staticGuards: [
+    { test: 'miniprogram/tests/mp-platform.test.js', match: /^(?:miniprogram\/|cloudfunctions\/|docs\/platform\/|project\.config\.json$|scripts\/(?:regression-config|check-miniprogram|check-kb-sync)\.js$)/ },
+    // agri factory 的契约（沙箱、禁止 commit/上传/部署）在 workflow 和包装脚本改动时重跑
+    { test: 'miniprogram/tests/agri-factory.test.js', match: /^(?:\.archon\/|tooling\/factory\/)/ },
+    { test: 'miniprogram/tests/agri-factory-select.test.js', match: /^\.archon\/workflows\/agri\/\.shared\/scripts\// },
+    // 云函数超时表：deploy-records.js 读取并校验，表或部署脚本变了就重跑它的测试
+    { test: 'miniprogram/tests/cloud-deploy-readback.test.js', match: /^(?:docs\/cloud\/|scripts\/deploy-records\.js$)/ }
   ],
   layoutPattern: /\.(?:wxml|wxss)$|\/keypad[^/]*\.js$|\/keypanel\/|\/app\.json$/,
   writePattern: /(?:cloudfunctions\/.*\.js$|miniprogram\/utils\/(?:business-|stock|store|sync|auth)|miniprogram\/pages\/(?:harvest|log-edit|stock)\/.*\.js$)/,

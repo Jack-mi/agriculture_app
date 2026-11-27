@@ -1,13 +1,15 @@
 ---
-description: Debug or develop Agriculture through the shared MAS runner
+description: Review, develop or debug Agriculture through the agri factory
 agent: agriculture-orchestrator
 ---
 
-Drive Agriculture Development MAS for this request:
+Drive the agri factory for this request:
 
 $ARGUMENTS
 
-Use `debug` for read-only diagnosis and `develop` for a scoped implementation.
-Run the no-side-effect `plan` first, then use `run --execute` only for the
-requested mode. Do not create another orchestrator or subagent team. Preserve
-the shared run ID, candidate hash, structured result, and human-handoff state.
+- 复核当前改动 → `tooling/factory/agri.sh review "<目标>"`（不动 IDE 加 `--ide off`）
+- 实现一个有界目标 → `tooling/factory/agri.sh develop "<目标>"`
+- 只读诊断 → `tooling/factory/agri.sh debug "<症状>"`
+- IDE 候选验收 → `tooling/factory/agri.sh candidate`
+
+先跑 `tooling/factory/agri.sh doctor`，再只执行请求对应的那一条。不要另起一套编排或子代理团队。

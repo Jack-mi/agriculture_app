@@ -14,8 +14,8 @@ const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 const fingerprint = files => digest(JSON.stringify(Object.entries(files).sort(([first], [second]) => first.localeCompare(second))));
 const slash = value => value.split(path.sep).join('/');
 const privateName = file => /(?:^|\/)(?:\.env(?:\..*)?|[^/]*(?:token|credential|secret)[^/]*)$/i.test(file) && !file.endsWith('.example');
-const sourceFile = file => /\.(?:js|mjs|cjs|json|wxml|wxss|wxs|md|html|sh|swift|ya?ml|png|jpe?g|webp|svg|gif|woff2?|ttf|wasm)$/.test(file) || file.endsWith('AGENTS.md') || file.endsWith('.gitignore');
-const isDoc = file => /^(?:docs\/|README\.md$)/.test(file);
+const sourceFile = file => /\.(?:js|mjs|cjs|ts|json|wxml|wxss|wxs|md|html|sh|swift|ya?ml|png|jpe?g|webp|svg|gif|woff2?|ttf|wasm)$/.test(file) || file.endsWith('AGENTS.md') || file.endsWith('.gitignore');
+const isDoc = file => /^(?:docs\/(?!(?:platform|cloud)\/)|README\.md$)/.test(file); // docs/platform、docs/cloud 是脚本读取的配置，按运行输入处理
 
 function walk(root, directory, files, issues) {
   const absolute = path.join(root, directory);
@@ -237,6 +237,9 @@ function buildPlan({ manifest, texts = new Map(), baseline = null, mode = 'dev',
     const unknown = !usableBaseline || changed.some(file => !isDoc(file) && (config.fullPatterns.some(pattern => pattern.test(file)) || manifest.issues.some(issue => issue.file === file))) || runtime && !localTestFiles.length;
     if (unknown) { localTestFiles = allTests; localTestReason = '无可信依赖基线或依赖无法解析，保守执行全量'; }
     else localTestReason = 'dev仅执行改动文件及其传递依赖消费者的测试';
+    // 静态守卫（regression-config staticGuards）：按文件内容扫描的测试没有 require 依赖边，改动命中其输入就必须重跑
+    for (const guard of config.staticGuards || []) if (changed.some(file => guard.match.test(file)) && !localTestFiles.includes(guard.test)) localTestFiles.push(guard.test);
+    localTestFiles.sort();
   }
   if (runtime && mode !== 'dev') select('startup-tabs', '每个新体验候选必须检查启动与四 Tab');
   const pages = expanded ? Object.keys(manifest.files).filter(file => /^miniprogram\/pages\/[^/]+\/[^/]+\.wxml$/.test(file)) : affected.filter(file => /^miniprogram\/pages\/[^/]+\/[^/]+\.wxml$/.test(file));
@@ -575,5 +578,6 @@ async function main(args) {
   }
 }
 
-if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(JSON.stringify({ error: error.message, code: error.code, holder: error.holder }));process.exitCode = 1; });
+// BLOCKED 与 RESOURCE_LOCKED 是环境前置不满足：退出码 2，与回执的 blocked 同一口径
+if (require.main === module) main(process.argv.slice(2)).catch(error => { console.error(JSON.stringify({ error: error.message, code: error.code, holder: error.holder }));process.exitCode = ['BLOCKED', 'RESOURCE_LOCKED'].includes(error.code) ? 2 : 1; });
 module.exports = { captureManifest, buildPlan, changedFiles, closure, validBaseline, acquireLock, runProcess, executeLocal, finishReceipt, coverWithCapabilityEvidence, parseArgs, fingerprint, redact, validateDocuments, packIgnored, reuseEvidence, evidenceBundle, resumeScenario };
