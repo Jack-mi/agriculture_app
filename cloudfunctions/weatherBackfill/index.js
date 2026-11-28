@@ -31,32 +31,48 @@ async function runTransaction(callback, deadline) {
 }
 
 exports.main = async (event) => {
+  const startedAt = Date.now();
+  // 每次请求输出一行结构化日志：结果、原因、写入天数与耗时。不含 key、openid、plotId 和完整坐标。
+  const trace = outcome => {
+    try {
+      console.log(JSON.stringify({
+        evt: 'weatherBackfill',
+        ok: !!outcome.ok,
+        reason: outcome.reason || '',
+        added: outcome.added || 0,
+        days: outcome.map ? Object.keys(outcome.map).length : 0,
+        ms: Date.now() - startedAt,
+      }));
+    } catch (error) {}
+    return outcome;
+  };
+
   const { plotId, start, end, expectedOpenid } = event || {};
   const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
-  if (typeof plotId !== 'string' || !plotId || plotId.length > 160 || !validDate(start) || !validDate(end) || start > end || (Date.parse(end) - Date.parse(start)) / 86400000 > 732) return { ok: false, reason: 'badargs', map: {} };
+  if (typeof plotId !== 'string' || !plotId || plotId.length > 160 || !validDate(start) || !validDate(end) || start > end || (Date.parse(end) - Date.parse(start)) / 86400000 > 732) return trace({ ok: false, reason: 'badargs', map: {} });
   const openid = (cloud.getWXContext() || {}).OPENID || '';
-  if (!openid) return { ok: false, reason: 'noauth', map: {} };
+  if (!openid) return trace({ ok: false, reason: 'noauth', map: {} });
   try { await auth.verify(db, openid, event); }
-  catch (error) { return { ok: false, reason: error.code || 'storage', map: {} }; }
+  catch (error) { return trace({ ok: false, reason: error.code || 'storage', map: {} }); }
 
   const plots = await db.collection('plots').where({ _id: plotId, _openid: openid }).limit(1).get();
   const plot = plots.data[0];
-  if (!plot) return { ok: false, reason: 'forbidden', map: {} };
+  if (!plot) return trace({ ok: false, reason: 'forbidden', map: {} });
   if (plot.lat === undefined || plot.lat === null || plot.lat === '' || plot.lng === undefined || plot.lng === null || plot.lng === '' || !Number.isFinite(Number(plot.lat)) || !Number.isFinite(Number(plot.lng)) || Math.abs(Number(plot.lat)) > 90 || Math.abs(Number(plot.lng)) > 180) {
-    return { ok: false, reason: 'nolocation', map: {} };
+    return trace({ ok: false, reason: 'nolocation', map: {} });
   }
 
   const deadline = Date.now() + 15000;
   let map;
   try { map = await meteo.fetchRange(plot.lat, plot.lng, start, end, coordinateSystemForPlot(plot)); }
-  catch (error) { return { ok: false, reason: error.code || 'upstream', map: {} }; }
+  catch (error) { return trace({ ok: false, reason: error.code || 'upstream', map: {} }); }
   const dates = Object.keys(map);
-  if (!dates.length) return { ok: false, reason: 'upstream', map: {} };
+  if (!dates.length) return trace({ ok: false, reason: 'upstream', map: {} });
 
   const saved = {};
   let added = 0;
   for (const date of dates.sort()) {
-    if (Date.now() >= deadline) return { ok: false, reason: 'timeout', added, map: saved };
+    if (Date.now() >= deadline) return trace({ ok: false, reason: 'timeout', added, map: saved });
     try {
       const value = await runTransaction(async txn => {
         await auth.touch(txn, openid, event);
@@ -74,8 +90,8 @@ exports.main = async (event) => {
       saved[value.date] = value.record;
       if (value.written) added++;
     } catch (error) {
-      return { ok: false, reason: error.code || 'storage', added, map: saved };
+      return trace({ ok: false, reason: error.code || 'storage', added, map: saved });
     }
   }
-  return { ok: true, added, map: saved };
+  return trace({ ok: true, added, map: saved });
 };

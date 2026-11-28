@@ -316,3 +316,43 @@ test('boot weather failures retry, incomplete maps stay retryable and success is
   assert.equal(storage.guyuji_wx_bootdate, 'two:2026-10-30');
   assert.equal(calls, 5);
 });
+
+test('weatherBackfill logs structured outcome without leaking sensitive fields', async () => {
+  const db = createDatabase();
+  const auth = require('../../cloudfunctions/weatherBackfill/auth');
+  const sessionToken = 'b'.repeat(64);
+  await db.collection('users').doc('u1').set({ data: { _openid: 'secret-openid', status: 'active' } });
+  await db.collection('config').doc('session_' + auth.digest(sessionToken)).set({ data: { _openid: 'secret-openid', userId: 'u1', expiresAt: Date.now() + 86400000 } });
+  await db.collection('plots').doc('secret-plot-id').set({ data: { _openid: 'secret-openid', lat: 31.23456, lng: 121.45678 } });
+  const cloud = { init() {}, getWXContext: () => ({ OPENID: 'secret-openid' }), database: () => db };
+  const weather = load('weatherBackfill/index.js', name => name === 'wx-server-sdk' ? cloud : name === './auth' ? auth : {
+    fetchRange: async () => { throw Object.assign(new Error('upstream timeout'), { code: 'upstream' }); }
+  });
+  const logs = [];
+  const origLog = console.log;
+  console.log = msg => logs.push(String(msg));
+  try {
+    const res = await weather.main({ plotId: 'secret-plot-id', start: '2026-10-29', end: '2026-10-30', expectedOpenid: 'secret-openid', sessionToken });
+    assert.equal(res.ok, false);
+    assert.equal(res.reason, 'upstream');
+    assert.deepEqual(Object.keys(res.map), []);
+  } finally {
+    console.log = origLog;
+  }
+  assert.equal(logs.length, 1);
+  const entry = JSON.parse(logs[0]);
+  assert.equal(entry.evt, 'weatherBackfill');
+  assert.equal(entry.ok, false);
+  assert.equal(entry.reason, 'upstream');
+  assert.equal(typeof entry.ms, 'number');
+  for (const secret of ['secret-openid', 'secret-plot-id', '31.23456', '121.45678', sessionToken]) {
+    assert.equal(logs[0].includes(secret), false, `log must not leak ${secret}`);
+  }
+});
+
+test('scripts/wxrun.sh treats CLI token as optional', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../../scripts/wxrun.sh'), 'utf8');
+  assert.doesNotMatch(source, /缺少令牌/);
+  assert.match(source, /TOKEN_ARGS=\(\)/);
+  assert.match(source, /"\$\{TOKEN_ARGS\[@\]\}"/);
+});

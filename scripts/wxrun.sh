@@ -5,7 +5,7 @@
 #   scripts/wxrun.sh upload --project /Users/miller/Projects/Agriculture --upload-version 0.7.13 --desc "说明"
 #   scripts/wxrun.sh simulator_refresh --project /Users/miller/Projects/Agriculture
 #
-# 令牌（不入库）：环境变量 WECHATIDE_TOKEN，或 ~/.wechatide-token
+# 令牌（可选，不入库）：环境变量 WECHATIDE_TOKEN，或 ~/.wechatide-token
 set -uo pipefail
 
 CLIENT="${WECHATIDE_CLIENT:-codex}"
@@ -18,9 +18,9 @@ TOKEN="${WECHATIDE_TOKEN:-}"
 if [ -z "$TOKEN" ] && [ -f "$HOME/.wechatide-token" ]; then
   TOKEN="$(tr -d '[:space:]' < "$HOME/.wechatide-token")"
 fi
-if [ -z "$TOKEN" ]; then
-  echo "[wxrun] 缺少令牌：export WECHATIDE_TOKEN=... 或写入 ~/.wechatide-token" >&2
-  exit 2
+TOKEN_ARGS=()
+if [ -n "$TOKEN" ]; then
+  TOKEN_ARGS=(--token "$TOKEN")
 fi
 
 jget() {
@@ -37,7 +37,7 @@ if [ ! -x "$BIN" ] || [ "$HERE/wx-allow.swift" -nt "$BIN" ]; then
   swiftc -O -o "$BIN" "$HERE/wx-allow.swift" || { echo "[wxrun] 编译 wx-allow.swift 失败" >&2; exit 2; }
 fi
 
-out="$(wechatide -c "$CLIENT" "$@" --token "$TOKEN")"
+out="$(wechatide -c "$CLIENT" "$@" "${TOKEN_ARGS[@]}")"
 printf '%s\n' "$out"
 ok="$(printf '%s' "$out" | jget 'd.get("ok",False) and (not isinstance(d.get("result"),dict) or d["result"].get("success",True)) and (not isinstance(d.get("result"),str) or "MCP error" not in d["result"])' )" || exit 1
 [ "$ok" = "True" ] || exit 1
@@ -63,7 +63,7 @@ for _ in $(seq 1 60); do
         NEED_CONFIRM=0 ;;   # 确认点掉了就不再重复点
     esac
   fi
-  res="$(wechatide -c "$CLIENT" polling_task_result --task-id "$task" --token "$TOKEN")"
+  res="$(wechatide -c "$CLIENT" polling_task_result --task-id "$task" "${TOKEN_ARGS[@]}")"
   status="$(printf '%s' "$res" | jget 'd.get("result",{}).get("status","")')"
   if [ "$status" != "pending" ]; then
     printf '%s\n' "$res"
