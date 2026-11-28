@@ -294,10 +294,10 @@ test('引擎版本固定到一个 commit，且指向带 Codex 沙箱补丁的检
   assert.match(wrapper, /\[ "\$head" = "\$ARCHON_COMMIT" \]/, '必须核对引擎 commit');
 });
 
-test('包装脚本把两条通路都写成 Archon 别名，workflow 里不出现具体模型名', () => {
+test('包装脚本把通路写成 Archon 别名，workflow 里不出现具体模型名', () => {
   const wrapper = read(path.join(ROOT, 'tooling', 'factory', 'agri.sh'));
   for (const role of ['investigator', 'builder', 'verifier']) assert.match(wrapper, new RegExp(`'@${role}': \\{ provider: claude`));
-  assert.match(wrapper, /'@verifier': \{ provider: codex, model: friday-team\/gpt-6\.1-sol \}/);
+  assert.doesNotMatch(wrapper, /friday-team/, 'friday 备用通路已移除');
   for (const workflow of WORKFLOWS) {
     assert.doesNotMatch(read(path.join(PACK, workflow)), /catpaw-cli|friday-team/, `${workflow} 不应写死模型，模型由通路决定`);
   }

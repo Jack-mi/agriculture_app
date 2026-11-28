@@ -2,7 +2,7 @@
 # agri factory 的唯一入口：补 PATH、关遥测、核对引擎版本、按通路写 Archon 配置，然后转发给 Archon CLI。
 #
 #   agri.sh doctor                 检查引擎、通路、网关与额度
-#   agri.sh channel [catpaw|friday]  查看或切换模型通路
+#   agri.sh channel                查看或刷新模型通路（catpaw）
 #   agri.sh list | validate        列出 / 校验 workflow
 #   agri.sh plan <目标>            只读调查，不实现
 #   agri.sh build <目标>           单次实现和定向测试，不自动复核
@@ -50,22 +50,12 @@ check_engine() {
   fi
 }
 
-codex_binary() {
-  local user_cfg="$HOME/.archon/config.yaml" path=""
-  if [ -f "$user_cfg" ]; then
-    path="$(sed -nE 's/^[[:space:]]*codexBinaryPath:[[:space:]]*"?([^"]+)"?[[:space:]]*$/\1/p' "$user_cfg" | head -1)"
-  fi
-  printf '%s\n' "${path:-/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex}"
-}
-
 write_config() {
-  local channel="$1" codex
-  codex="$(codex_binary)"
+  local channel="catpaw"
   mkdir -p "$ARCHON_HOME" && chmod 700 "$ARCHON_HOME"
   {
-    echo "# 由 tooling/factory/agri.sh 生成，不要手改：agri.sh channel <catpaw|friday>"
-    if [ "$channel" = catpaw ]; then
-      cat <<YAML
+    echo "# 由 tooling/factory/agri.sh 生成，不要手改：agri.sh channel"
+    cat <<YAML
 defaultAssistant: claude
 tiers:
   small: { provider: claude, model: catpaw-cli/glm-5.4 }
@@ -76,23 +66,6 @@ aliases:
   '@builder': { provider: claude, model: catpaw-cli/glm-5.4 }
   '@verifier': { provider: claude, model: catpaw-cli/glm-5.4 }
 YAML
-    else
-      cat <<YAML
-defaultAssistant: codex
-tiers:
-  small: { provider: codex, model: friday-team/glm-5.4 }
-  medium: { provider: codex, model: friday-team/glm-5.4 }
-  large: { provider: codex, model: friday-team/gpt-6.1-sol }
-aliases:
-  '@investigator': { provider: codex, model: friday-team/gpt-6.1-sol }
-  '@builder': { provider: codex, model: friday-team/gpt-6.1-sol }
-  '@verifier': { provider: codex, model: friday-team/gpt-6.1-sol }
-assistants:
-  codex:
-    codexBinaryPath: "$codex"
-    webSearchMode: disabled
-YAML
-    fi
   } > "$CONFIG.tmp"
   mv "$CONFIG.tmp" "$CONFIG" && chmod 600 "$CONFIG"
   printf '%s\n' "$channel" > "$CHANNEL_FILE"
@@ -134,7 +107,7 @@ cleanup_scratch() {
 }
 
 current_channel() {
-  [ -f "$CHANNEL_FILE" ] && cat "$CHANNEL_FILE" || printf 'catpaw\n'
+  printf 'catpaw\n'
 }
 
 ensure_config() {
@@ -149,21 +122,15 @@ probe_quota() {
   # set -e 下命令替换失败会直接退出，所以 rc 先置 0，再用 || rc=$? 接住 curl 的退出码。
   local channel="$1" rc http body url payload out
   rc=0
-  if [ "$channel" = catpaw ]; then
-    url="$AGRI_GATEWAY_URL/v1/messages"
-    payload='{"model":"catpaw-cli/glm-5.4","max_tokens":16,"messages":[{"role":"user","content":"回复 PONG"}]}'
-    out="$(curl -s -m 60 -w $'\n%{http_code}' "$url" -H "x-api-key: ${CATBOSS_GATEWAY_KEY:-}" -H "authorization: Bearer ${CATBOSS_GATEWAY_KEY:-}" -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d "$payload")" || rc=$?
-  else
-    url="$AGRI_GATEWAY_URL/v1/responses"
-    payload='{"model":"friday-team/glm-5.4","input":"回复 PONG","max_output_tokens":16}'
-    out="$(curl -s -m 60 -w $'\n%{http_code}' "$url" -H "Authorization: Bearer $CATBOSS_GATEWAY_KEY" -H 'content-type: application/json' -d "$payload")" || rc=$?
-  fi
+  url="$AGRI_GATEWAY_URL/v1/messages"
+  payload='{"model":"catpaw-cli/glm-5.4","max_tokens":16,"messages":[{"role":"user","content":"回复 PONG"}]}'
+  out="$(curl -s -m 60 -w $'\n%{http_code}' "$url" -H "x-api-key: ${CATBOSS_GATEWAY_KEY:-}" -H "authorization: Bearer ${CATBOSS_GATEWAY_KEY:-}" -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d "$payload")" || rc=$?
   if [ "$rc" != 0 ]; then log "通路探测失败：网关 $url 没有响应（curl 退出码 ${rc}）"; return 1; fi
   http="${out##*$'\n'}"; body="${out%$'\n'*}"
   if [ "$http" != "200" ]; then log "通路探测失败：HTTP ${http:-无} $(printf '%s' "$body" | head -c 200)"; return 1; fi
   case "$body" in
     '') log "通路探测失败：HTTP 200 但响应为空"; return 1 ;;
-    *额度*) log "catpaw 通路额度已用完，需等次日重置或切换：agri.sh channel friday"; return 1 ;;
+    *额度*) log "catpaw 通路额度已用完，需等次日重置"; return 1 ;;
   esac
   local verdict=0
   printf '%s' "$body" | node -e '
@@ -213,7 +180,9 @@ main() {
     help|-h|--help) sed -n '2,/^set -euo pipefail/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//' ;;
     channel)
       check_engine
-      if [ "${1:-}" = catpaw ] || [ "${1:-}" = friday ]; then write_config "$1"; log "已切换到 $1 通路"; else log "当前通路：$(current_channel)（agri.sh channel catpaw|friday 切换）"; fi ;;
+      if [ -z "${1:-}" ]; then log "当前通路：$(current_channel)"
+      elif [ "$1" = catpaw ]; then write_config catpaw; log "已刷新 catpaw 通路配置"
+      else die "仅支持 catpaw 通路（friday 备用通路已移除）"; fi ;;
     doctor)
       check_engine; ensure_config
       local channel; channel="$(current_channel)"
