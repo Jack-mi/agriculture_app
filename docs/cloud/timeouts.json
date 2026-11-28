@@ -16,7 +16,7 @@
     },
     "advisorAgent": {
       "timeoutSeconds": 120,
-      "why": "参谋多轮模型工具调用循环：模型阶段内部截止为 45 秒，编排任务为 100 秒（index.js 的 deadlineAt），函数超时必须高于内部截止；120 秒为 2026-11-24 读回的线上生效值（docs/releases.md 0.16.0 节）。config.json 里的 60 与旧脚本的 60 均已过时，不要改回。"
+      "why": "参谋多轮模型工具调用循环：模型阶段内部截止为 45 秒，编排任务为 100 秒（index.js 的 deadlineAt），函数超时必须高于内部截止；120 秒为 2026-11-24 读回的线上生效值（docs/releases.md 0.16.0 节）。config.json 已同步为 120，旧脚本的 60 已过时，不要改回。"
     },
     "advisorChat": {
       "timeoutSeconds": 30,

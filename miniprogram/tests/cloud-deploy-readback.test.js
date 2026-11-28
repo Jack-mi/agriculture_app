@@ -190,3 +190,26 @@ test('入库的超时表能被 timeoutTable 读取，并覆盖 cloudfunctions �
   for (const [name, row] of Object.entries(table)) assert.ok(Number.isSafeInteger(row.timeoutSeconds) && row.timeoutSeconds > 0 && row.why.trim(), name + ' 的取值与依据必须完整');
 });
 
+test('cloudfunctions/<函数>/config.json 的 timeout 与 docs/cloud/timeouts.json 一致，config.json 一改就重跑本测试', () => {
+  const cloud = path.join(__dirname, '../../cloudfunctions');
+  const table = require('../../scripts/deploy-records').timeoutTable();
+  const declared = [];
+  for (const name of fs.readdirSync(cloud, { withFileTypes: true })) {
+    const file = path.join(cloud, name.name, 'config.json');
+    if (!name.isDirectory() || !fs.existsSync(file)) continue;
+    const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+    // 没有 timeout 字段的 config.json（只有 triggers）不参与比对
+    if (!('timeout' in config)) continue;
+    declared.push(name.name);
+    assert.ok(table[name.name], name.name + ' 的 config.json 声明了 timeout，但超时表里没有这个函数');
+    assert.equal(config.timeout, table[name.name].timeoutSeconds, name.name + ' 的 config.json timeout 与 docs/cloud/timeouts.json 不一致');
+  }
+  // 曾经漂移过的 advisorAgent（config.json 60 对超时表 120）必须仍在比对范围内
+  assert.ok(declared.includes('advisorAgent') && declared.includes('advisorChat'), '声明了 timeout 的函数：' + declared.join(', '));
+  // 静态守卫：只改 config.json 时 dev 选测也必须重跑本测试，因为它不 require config.json
+  const guards = require('../../scripts/regression-config').staticGuards.filter(guard => guard.test === 'miniprogram/tests/cloud-deploy-readback.test.js');
+  assert.equal(guards.length, 1);
+  assert.ok(guards[0].match.test('cloudfunctions/advisorAgent/config.json'));
+  assert.ok(!guards[0].match.test('cloudfunctions/advisorAgent/nested/config.json'), '只匹配函数目录下一层的 config.json');
+});
+

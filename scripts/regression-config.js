@@ -74,8 +74,8 @@ module.exports = {
     // agri factory 的契约（沙箱、禁止 commit/上传/部署）在 workflow 和包装脚本改动时重跑
     { test: 'miniprogram/tests/agri-factory.test.js', match: /^(?:\.archon\/|tooling\/factory\/)/ },
     { test: 'miniprogram/tests/agri-factory-select.test.js', match: /^\.archon\/workflows\/agri\/\.shared\/scripts\// },
-    // 云函数超时表：deploy-records.js 读取并校验，表或部署脚本变了就重跑它的测试
-    { test: 'miniprogram/tests/cloud-deploy-readback.test.js', match: /^(?:docs\/cloud\/|scripts\/deploy-records\.js$)/ }
+    // 云函数超时表：deploy-records.js 读取并校验，表、部署脚本或函数目录下的 config.json 变了就重跑它的测试
+    { test: 'miniprogram/tests/cloud-deploy-readback.test.js', match: /^(?:docs\/cloud\/|scripts\/deploy-records\.js$|cloudfunctions\/[^/]+\/config\.json$)/ }
   ],
   layoutPattern: /\.(?:wxml|wxss)$|\/keypad[^/]*\.js$|\/keypanel\/|\/app\.json$/,
   writePattern: /(?:cloudfunctions\/.*\.js$|miniprogram\/utils\/(?:business-|stock|store|sync|auth)|miniprogram\/pages\/(?:harvest|log-edit|stock)\/.*\.js$)/,
