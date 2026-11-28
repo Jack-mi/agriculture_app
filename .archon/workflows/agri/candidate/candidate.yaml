@@ -4,6 +4,7 @@ description: >-
   没有模型节点，不改代码。IDE 没开或没登录时结果是 blocked。
 worktree:
   enabled: false
+observes: true
 
 nodes:
   - id: hash-in
@@ -62,4 +63,4 @@ nodes:
         summary: { type: string }
       required: [outcome, summary]
 
-returns: { node: settle, outcome: outcome, final: [passed, failed, blocked, invalidated] }
+returns: { node: settle, outcome: outcome }

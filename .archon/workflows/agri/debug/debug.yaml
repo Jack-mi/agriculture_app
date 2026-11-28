@@ -4,6 +4,7 @@ description: >-
   需要人在模拟器或平台上操作时会暂停提问，回答后从原线程继续。
 worktree:
   enabled: false
+observes: true
 inputs:
   goal:
     required: true
@@ -23,7 +24,7 @@ nodes:
         allowManagedDomainsOnly: true
       filesystem:
         denyWrite: ['/']
-        denyRead: ['.env', 'project.private.config.json']
+        denyRead: ['/Users/miller/Projects/Agriculture/.env', '/Users/miller/Projects/Agriculture/project.private.config.json']
     codex: &codexReadonly
       sandbox: read-only
     mutates_checkout: false
@@ -65,7 +66,7 @@ nodes:
         allowManagedDomainsOnly: true
       filesystem:
         denyWrite: ['/']
-        denyRead: ['.env', 'project.private.config.json']
+        denyRead: ['/Users/miller/Projects/Agriculture/.env', '/Users/miller/Projects/Agriculture/project.private.config.json']
     codex: &codexReadonly
       sandbox: read-only
     idle_timeout: 900000
@@ -128,7 +129,7 @@ nodes:
         allowManagedDomainsOnly: true
       filesystem:
         denyWrite: ['/']
-        denyRead: ['.env', 'project.private.config.json']
+        denyRead: ['/Users/miller/Projects/Agriculture/.env', '/Users/miller/Projects/Agriculture/project.private.config.json']
     codex: &codexReadonly
       sandbox: read-only
     idle_timeout: 900000
@@ -169,7 +170,7 @@ nodes:
         allowManagedDomainsOnly: true
       filesystem:
         denyWrite: ['/']
-        denyRead: ['.env', 'project.private.config.json']
+        denyRead: ['/Users/miller/Projects/Agriculture/.env', '/Users/miller/Projects/Agriculture/project.private.config.json']
     codex: &codexReadonly
       sandbox: read-only
     idle_timeout: 900000

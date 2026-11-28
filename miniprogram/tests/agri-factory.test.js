@@ -13,11 +13,12 @@ const PACK = path.join(ROOT, '.archon', 'workflows', 'agri');
 const read = file => fs.readFileSync(file, 'utf8');
 const exists = file => fs.existsSync(file);
 
-const WORKFLOWS = ['review/review.yaml', 'develop/develop.yaml', 'debug/debug.yaml', 'candidate/candidate.yaml'];
+const WORKFLOWS = ['review/review.yaml', 'develop/develop.yaml', 'debug/debug.yaml', 'candidate/candidate.yaml', 'sandbox/sandbox-probe.yaml'];
+const SANDBOX_DEFINITIONS = { 'review/review.yaml': 1, 'develop/develop.yaml': 3, 'debug/debug.yaml': 4, 'sandbox/sandbox-probe.yaml': 2 };
 const LENSES = ['scope', 'ledger', 'sync', 'lifecycle', 'claims'];
 const FORBIDDEN_IN_AUTOMATION = [
-  [/\bgit\s+commit\b/, 'git commit'],
-  [/\bgit\s+push\b/, 'git push'],
+  [/\bgit\s+(?:-[^\s]+\s+(?:[^\s]+\s+)?)*commit\b/, 'git commit（含 git -C <dir> commit 等带全局选项的写法）'],
+  [/\bgit\s+(?:-[^\s]+\s+(?:[^\s]+\s+)?)*push\b/, 'git push（含 git -C <dir> push 等带全局选项的写法）'],
   [/wxrun\.sh/, '微信上传脚本'],
   [/deploy-records\.js/, '云函数部署脚本'],
   [/AGRICULTURE_UPLOAD_GATE/, '上传门开关'],
@@ -39,13 +40,18 @@ function nodeField(block, field) {
   return match ? match[1].trim() : undefined;
 }
 
-test('agri 包的四条 workflow 都在，且都声明原地运行', () => {
+// 把 Claude 沙箱的每一处定义切成「一个锚点一块」：定义体是 sandbox: 行之后连续的 6 格缩进行。
+function sandboxDefinitions(yaml) {
+  return [...yaml.matchAll(/\n    sandbox: &(\w+)\n((?:      .*\n)+)/g)].map(match => ({ name: match[1], body: match[2] }));
+}
+
+test('agri 包的五条 workflow 都在，且都声明原地运行', () => {
   for (const workflow of WORKFLOWS) {
     const file = path.join(PACK, workflow);
     assert.ok(exists(file), `缺少 ${workflow}`);
     const yaml = read(file);
     assert.match(yaml, /\nworktree:\n  enabled: false\n/, `${workflow} 必须原地运行（worktree.enabled: false）`);
-    assert.match(yaml, /^name: agri-[a-z]+$/m, `${workflow} 的 name 必须是 agri-*`);
+    assert.match(yaml, /^name: agri-[a-z]+(?:-[a-z]+)*$/m, `${workflow} 的 name 必须是 agri-*`);
   }
 });
 
@@ -98,7 +104,7 @@ test('每个 agent 节点都同时声明 Claude 沙箱和 Codex 沙箱，两条�
       if (!/codex: (?:&|\*)codexWritable/.test(block)) assert.match(block, /\n    mutates_checkout: false\n/, `${workflow} 的 ${id} 必须声明 mutates_checkout: false`);
       assert.match(block, /retry: \{ on_error: schema_unmet, max_attempts: 3 \}/, `${workflow} 的 ${id} 必须对结构化输出失败重试`);
       // 结构化输出：额度用完时网关返回的是一句中文说明，没有 output_format 就会被当成正常回答。
-      assert.match(block, /\n    output_format: (?:&\w+|\*lensOutput|\*roleOutput)/, `${workflow} 的 ${id} 必须声明 output_format`);
+      assert.match(block, /\n    output_format: (?:&\w+|\*lensOutput|\*roleOutput|\*probeOutput)/, `${workflow} 的 ${id} 必须声明 output_format`);
     }
   }
 });
@@ -142,7 +148,7 @@ test('只读锚点真的不可写（denyWrite / 且没有 allowWrite），可写
   }
 });
 
-test('只有 Builder 和 repair 是可写沙箱，其余 agent 节点全部只读', () => {
+test('只有 Builder、repair 和沙箱探针是可写沙箱，其余 agent 节点全部只读', () => {
   const writable = new Set();
   for (const workflow of WORKFLOWS) {
     const yaml = read(path.join(PACK, workflow));
@@ -169,12 +175,30 @@ test('只有 Builder 和 repair 是可写沙箱，其余 agent 节点全部只�
       }
     }
   }
-  assert.deepEqual([...writable].sort(), ['develop/develop.yaml#builder', 'develop/develop.yaml#repair']);
+  assert.deepEqual([...writable].sort(), ['develop/develop.yaml#builder', 'develop/develop.yaml#repair', 'sandbox/sandbox-probe.yaml#writable']);
 });
 
 test('只读复核 workflow（agri-review）里没有任何可写节点', () => {
   assert.doesNotMatch(read(path.join(PACK, 'review/review.yaml')), /workspace-write/);
   assert.doesNotMatch(read(path.join(PACK, 'debug/debug.yaml')), /workspace-write/);
+});
+
+test('所有 agent 节点都用绝对真实路径拒绝读取敏感文件', () => {
+  const root = fs.realpathSync(ROOT).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const rule = new RegExp(
+    `denyRead: \\['${root}/\\.env', '${root}/project\\.private\\.config\\.json'\\]`,
+  );
+  for (const workflow of WORKFLOWS) {
+    const yaml = read(path.join(PACK, workflow));
+    if (!/command:|prompt:/.test(yaml)) continue;
+    // 每处沙箱定义单独断言：对整份文件只匹配一次的话，可写节点（builder / repair / 探针）丢了 denyRead 也发现不了。
+    // 定义数量写死，保证没有哪处定义因为缩进变化而漏出上面的切分。
+    const definitions = sandboxDefinitions(yaml);
+    assert.equal(definitions.length, SANDBOX_DEFINITIONS[workflow], `${workflow} 的沙箱定义数量变了，先确认每一处都要检查`);
+    for (const { name, body } of definitions) {
+      assert.match(body, rule, `${workflow} 的沙箱 &${name} 的敏感文件读取保护必须使用当前检出的绝对真实路径`);
+    }
+  }
 });
 
 test('内联 bash、包脚本和角色文件里没有 commit、push、上传、部署', () => {
@@ -222,10 +246,31 @@ test('人工核图是硬门：改了界面且 IDE 通过时必须经过 attentio
   assert.doesNotMatch(read(path.join(PACK, 'review', 'review.yaml')), /\$ide\.output/, '不能再直接引用 ide 节点的输出');
   assert.match(block, /form: approval/);
   // 汇总必须把「拒绝」算作不通过。
-  assert.match(read(path.join(PACK, '.shared', 'scripts', 'settle.ts')), /uiDecision === 'reject'/);
+  assert.match(read(path.join(PACK, '.shared', 'scripts', 'lib.ts')), /uiDecision === 'reject'/);
 });
 
-test('可写节点之后有 HEAD 守卫：Builder / repair 提交或暂存了内容就取消 run', () => {
+test('游离发现有独立调度、任务输入和显式裁决协议', () => {
+  const yaml = read(path.join(PACK, 'review/review.yaml'));
+  assert.match(yaml, /loose_pending: \{ type: integer \}/);
+  assert.match(yaml, /\$select\.output\.loose_pending > 0/);
+  assert.match(yaml, /verdict: \{ type: string, enum: \[keep, resolved, invalid\] \}/);
+  const lib = read(path.join(PACK, '.shared', 'scripts', 'lib.ts'));
+  assert.match(lib, /loose_findings: selection\.loose\[lens\]/);
+  assert.match(lib, /decision === 'resolved' \|\| decision === 'invalid'/);
+  assert.doesNotMatch(lib, /entry\.hash === candidateHash && entry\.status !== 'completed'/);
+  const wrapper = read(path.join(ROOT, 'tooling', 'factory', 'agri.sh'));
+  assert.match(wrapper, /forgetLedgerEntries/);
+  // forget 的帮助文案（文件头、函数注释、用法提示）必须与 forgetLedgerEntries 的语义一致：
+  // 路径按文件或目录前缀匹配；'<lens>|*' 是精确写法，只清除该 lens 的游离条目，裸 '*' 或前缀都不算。
+  assert.match(lib, /isLooseKey\s*\?\s*needles\.includes\(key\)/);
+  assert.match(wrapper, /agri\.sh forget <路径>\.\.\. \| '<lens>\|\*'\s+清除文件或某 lens 游离发现的 review 记录/);
+  assert.match(wrapper, /'<lens>\|\*' 精确清除该 lens 的游离发现/);
+  assert.match(wrapper, /die "用法：agri\.sh forget <路径或路径前缀>\.\.\. 或 '<lens>\|\*'（游离发现只认完整写法）"/);
+  // 参数原样传给 forgetLedgerEntries，shell 层不补 '|'、'*' 或路径前缀。
+  assert.match(wrapper, /forget_entries "\$ARCHON_HOME\/workspaces" "\$REPO\/\.archon\/workflows\/agri\/\.shared\/scripts\/lib\.ts" "\$@"/);
+});
+
+test('可写节点之后有 HEAD 守卫：Builder / repair 改变 HEAD 或暂存基线就取消 run', () => {
   const yaml = read(path.join(PACK, 'develop/develop.yaml'));
   const ids = nodeBlocks(yaml).map(block => block.match(/^  - id: (\S+)/)[1]);
   const order = id => ids.indexOf(id);
@@ -238,10 +283,18 @@ test('可写节点之后有 HEAD 守卫：Builder / repair 提交或暂存了内
     assert.match(block, /when: \$head-guard(-2)?\.output\.ok == false/);
     assert.match(block, /cancel: /);
   }
-  // 「不得 commit」不靠提示词：沙箱挡不住 .git（实测），所以守卫脚本必须真的比对 HEAD 与暂存区
+  // 「不得 commit」不靠提示词：沙箱挡不住 .git（实测），所以守卫必须对比进入时的 HEAD 与暂存清单。
   const guard = read(path.join(PACK, '.shared', 'scripts', 'head-guard.ts'));
-  assert.match(guard, /rev-parse', 'HEAD'/);
-  assert.match(guard, /diff', '--cached', '--name-only'/);
+  assert.match(guard, /head\.json/);
+  assert.match(guard, /mkdirSync/);
+  assert.match(guard, /evaluateHeadGuard\(before \?\? now, now\)/);
+  assert.match(guard, /headSnapshot\(root\)/);
+  // 基线从 head.json 读回后要写回当前快照，否则守卫永远拿「现在」比「现在」。
+  assert.match(guard, /writeFileSync\(file, JSON\.stringify\(now\)/);
+  // 取 HEAD 哈希和暂存清单的两条 git 命令已随实现挪进 lib.ts 的 headSnapshot，必须钉在它的函数体里。
+  const snapshot = /export function headSnapshot\(root: string\): HeadBaseline \{\n([\s\S]*?)\n\}/.exec(read(path.join(PACK, '.shared', 'scripts', 'lib.ts')))?.[1] ?? '';
+  assert.match(snapshot, /git\(root, \['rev-parse', 'HEAD'\]\)/, 'headSnapshot 必须取当前 HEAD 哈希');
+  assert.match(snapshot, /git\(root, \['diff', '--cached', '--name-only'/, 'headSnapshot 必须取暂存清单');
 });
 
 test('引擎版本固定到一个 commit，且指向带 Codex 沙箱补丁的检出', () => {
@@ -252,6 +305,10 @@ test('引擎版本固定到一个 commit，且指向带 Codex 沙箱补丁的检
   const wrapper = read(path.join(ROOT, 'tooling', 'factory', 'agri.sh'));
   // 包装脚本是 factory 的一部分，同样不能出现 commit、push、上传、部署
   for (const [pattern, label] of FORBIDDEN_IN_AUTOMATION) assert.doesNotMatch(wrapper, pattern, `tooling/factory/agri.sh 里出现了 ${label}；factory 不做这些动作`);
+  // 探针夹具只在 mktemp 假仓库里提交假标记，是 factory 唯一允许的例外；其他脚本仍禁 commit。
+  const fixture = read(path.join(ROOT, 'tooling', 'factory', 'sandbox-probe-fixture.sh'));
+  assert.match(fixture, /git -C "\$PROBE" commit -qm 'sandbox probe fixture'/, '夹具 commit 必须限定在 $PROBE 临时目录');
+  assert.match(fixture, /agri-probe@invalid/, '夹具必须使用无效占位邮箱');
   assert.match(wrapper, /ARCHON_TELEMETRY_DISABLED=1/, '必须关闭遥测');
   // Claude Code 的配置目录必须在仓库外；它在沙箱里跑过 Bash 后仍会在仓库里留空的 .claude/.cc-writes，run 结束要清掉
   assert.match(wrapper, /cleanup_scratch/, 'agri.sh 必须清理代理工具留下的空暂存目录');

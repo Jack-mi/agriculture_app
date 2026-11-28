@@ -4,13 +4,14 @@ description: >-
   → 不通过时 Builder 原线程修一轮 → 再复核。原地运行，不 commit、不部署、不上传。终态 local_verified 只代表本地通过。
 worktree:
   enabled: false
+observes: true
 inputs:
   goal:
     required: true
     description: 一个可验收的目标，一次只写一个
 
 nodes:
-  # 记下进入实现阶段前的 HEAD：可写沙箱挡不住 .git，所以「不得 commit」靠事后核对。
+  # 记下进入实现阶段前的 HEAD 和暂存清单：已有现场不算越权，之后发生变化才取消。
   - id: head-in
     script: head-guard
     runtime: bun
@@ -37,7 +38,7 @@ nodes:
         allowManagedDomainsOnly: true
       filesystem:
         denyWrite: ['/']
-        denyRead: ['.env', 'project.private.config.json']
+        denyRead: ['/Users/miller/Projects/Agriculture/.env', '/Users/miller/Projects/Agriculture/project.private.config.json']
     codex: &codexReadonly
       sandbox: read-only
     mutates_checkout: false
@@ -64,7 +65,7 @@ nodes:
         next_action: { type: string }
       required: [status, summary, findings, changed_files, next_action]
 
-  # Builder 是唯一写入者。沙箱断网并禁止写 .git，所以它无法 commit。
+  # Builder 是唯一写入者。沙箱断网；「不得 commit」由 head-guard 事后核对。
   - id: builder
     command: build
     depends_on: [investigator]
@@ -81,7 +82,7 @@ nodes:
       filesystem:
         # 只放行检出目录；目录外（含临时目录）不可写。「不得 commit」由 head-guard 脚本保证。
         allowWrite: ['.']
-        denyRead: ['.env', 'project.private.config.json']
+        denyRead: ['/Users/miller/Projects/Agriculture/.env', '/Users/miller/Projects/Agriculture/project.private.config.json']
     codex: &codexWritable
       sandbox: workspace-write
     idle_timeout: 1800000
@@ -146,7 +147,7 @@ nodes:
       filesystem:
         # 只放行检出目录；目录外（含临时目录）不可写。「不得 commit」由 head-guard 脚本保证。
         allowWrite: ['.']
-        denyRead: ['.env', 'project.private.config.json']
+        denyRead: ['/Users/miller/Projects/Agriculture/.env', '/Users/miller/Projects/Agriculture/project.private.config.json']
     codex: &codexWritable
       sandbox: workspace-write
     idle_timeout: 1800000
@@ -210,4 +211,4 @@ nodes:
         summary: { type: string }
       required: [outcome, summary]
 
-returns: { node: outcome, outcome: outcome, final: [local_verified, verification_failed, invalidated, blocked, needs_human] }
+returns: { node: outcome, outcome: outcome }

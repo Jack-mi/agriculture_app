@@ -15,7 +15,9 @@ tooling/factory/agri.sh review "改动目标" [--ide auto|off]   # 只复核当�
 tooling/factory/agri.sh develop "一个可验收目标"       # 调查 → 实现 → 复核 → 最多修一轮 → 再复核
 tooling/factory/agri.sh debug "症状与证据"            # 只读诊断
 tooling/factory/agri.sh candidate                    # G2：本地检查 + IDE 编译 + 四 TAB（不需要目标参数）
+tooling/factory/agri.sh probe-sandbox                # 临时假仓库里实测只读/可写节点都读不到敏感文件
 tooling/factory/agri.sh forget <路径>...              # 清除这些文件的 review 记录，下次复核重审
+tooling/factory/agri.sh forget 'scope|*'              # 精确清除 scope lens 的游离发现
 tooling/factory/agri.sh status | attention           # 在跑的 run、等人的问题
 tooling/factory/agri.sh answer <run-id> approve|reject|<选项> [文本]
 tooling/factory/agri.sh resume <run-id> | cancel <run-id>
@@ -68,7 +70,14 @@ R0 通过后 R1 和 R2 并行：R1 不占 IDE，R2 不花模型额度。
 
 ### R2 IDE 编译与冒烟
 
-`node scripts/regression.js --mode candidate --run --ide`。这是唯一能发现 WXML/WXSS 编译问题的地方。IDE 没开、没登录或没有 CLI 令牌（`~/.wechatide-token` 或 `WECHATIDE_TOKEN`）时结果是 `blocked`：不算代码失败，但结论里会写明 R2 没有执行。IDE 跑了但没通过，结论是 `gate_failed`。改了 WXML/WXSS/`app.json` 且 IDE 通过时，run 会暂停等人核图，`approve` 才继续。
+`node scripts/regression.js --mode candidate --run --ide`。这是唯一能发现 WXML/WXSS 编译问题的地方。IDE 没开、没登录或没有 CLI 令牌（`~/.wechatide-token` 或 `WECHATIDE_TOKEN`）时结果是 `blocked`：不算代码失败，但结论里会写明 R2 没有执行。IDE 跑了但没通过，结论是 `gate_failed`。说明按回执里失败的场景和原因分类，结论都一样：
+
+- IDE 工具调用超时或没有返回：不是页面断言失败。回归脚本按设计不重试；代码没变时可以在 IDE 稳定后重跑一次，仍失败再按页面问题查。
+- IDE 工具明确拒绝或报错（例如编译工具返回失败）：不是超时，重跑不一定能过。代码没变时可以重跑一次，仍失败就按页面问题查。
+- 页面没有在限时内到达预期路由（`PAGE_TIMEOUT`），或编译摘要、冒烟断言失败：先修页面。
+- 验收被取消，或页面检查期间登录账号、业务数据变化：不是页面问题，这次回执不能当作页面证据，原因排除后重跑。
+
+读不到回执时只给通用说明。分类只靠回执里的 `failureKind` 和脚本写下的错误文案：`product-assertion` 是脚本对没有错误码的失败的兜底分类，所以后两类靠文案分开，脚本改了这些文案时测试会失败。改了 WXML/WXSS/`app.json` 且 IDE 通过时，run 会暂停等人核图，`approve` 才继续。
 
 ### R3 云函数复核
 
@@ -99,6 +108,7 @@ R0 通过后 R1 和 R2 并行：R1 不占 IDE，R2 不花模型额度。
 6. policy 文件改了，对应 lens 全量重审。
 7. `agri-develop` 只审 Builder 报告的 `changed_files`：工作区里此前就有的未提交改动不属于本次目标，由单独的 `agri-review` 覆盖。
 8. 修复者对某条发现不服时，可以在修复结果里用 `kind: evidence` 写明理由而不改代码。第二轮复核会带着这些申辩，对记录里仍有阻断发现的文件做定向重审，由复核者裁决；裁决结果覆盖旧记录。
+9. 没有归属文件的发现挂在 `<lens>|*`。它带稳定 ID 跨轮、跨候选保留，每轮进入对应 lens 的任务清单；复核者用 `loose_decisions` 返回 `keep / resolved / invalid`，只有后两者才清除。`agri.sh forget '<lens>|*'` 是人工清理入口，普通路径参数不会误删这些伪条目。
 
 复核期间候选发生了变化，结论是 `invalidated`，旧证据不能沿用。
 
@@ -117,7 +127,7 @@ agri-debug    investigator ─> diagnosis ─> 需要人操作则暂停提问 �
 agri-candidate  hash ─> ide ─> ide_status ─> hash ─> settle
 ```
 
-四条都原地运行（`worktree.enabled: false`）：IDE 令牌、回归基线、证据和锁都绑定主目录的 realpath，而且 Archon 自带“checkout 被占用”保护，同一目录同时只有一个 run。
+五条都原地运行（`worktree.enabled: false`）并声明 `observes: true`（只验证和建议，不结束任何 item）；另有 `agri-sandbox-probe` 在临时假仓库里实测读保护。IDE 令牌、回归基线、证据和锁都绑定主目录的 realpath，而且 Archon 自带“checkout 被占用”保护，同一目录同时只有一个 run。
 
 ### 结论
 
@@ -129,7 +139,7 @@ agri-candidate  hash ─> ide ─> ide_status ─> hash ─> settle
 | `blocked`（`agri-candidate`） | R2 自己的场景没跑完：IDE 没开、这个项目没在 IDE 里打开，或 IDE 要求令牌而本机没有 | 补前置后重跑 |
 | `local_verified`（`agri-develop`） | 实现通过了复核 | 同 `agri-review` 的 `passed` |
 | `needs_changes` | 有 P0–P2 发现，或人工核图被拒 | 看 `$ARTIFACTS_DIR/agri/report.json`，修完再跑 |
-| `gate_failed` | 机械门禁没过、IDE 编译或四 TAB 没过、R2 状态没判定出来，或 lens 没给出结构化结论 | 先修门禁，看 `agri/ide.log` |
+| `gate_failed` | 机械门禁没过、IDE 编译或四 TAB 没过、R2 状态没判定出来，或 lens 没给出结构化结论 | 先修门禁，看 `agri/ide.log`。IDE 工具调用超时、IDE 明确拒绝、验收被取消和页面失败都是 `gate_failed`，区别只在说明里；前两种和被取消时代码没变可在 IDE 稳定后重跑一次 |
 | `invalidated` | 复核期间候选变了 | 重跑 |
 | `verification_failed` | 修了一轮仍未通过 | 不再循环，看发现 |
 | `blocked` | 有 lens 没拿到足够证据 | 按 `report.json` 里的说明补证据或环境 |
@@ -159,14 +169,15 @@ agri-candidate  hash ─> ide ─> ide_status ─> hash ─> settle
 | Investigator、Verifier 各 lens | 只读：`denyWrite: ['/']`，检出内、`.git`、检出外、临时目录都写不了 | 只放行本地网关（模型请求的代理出站） |
 | Builder、repair | 只能写检出目录（`allowWrite: ['.']`），检出外和临时目录写不了；`.git` 沙箱挡不住，由 HEAD 守卫事后核对 | 只放行本地网关（模型请求的代理出站） |
 
-Claude Code 的沙箱对 `.git` 的相对拒绝规则不生效（实测，2026-11-27 catpaw 通路），所以 `agri-develop` 在 Builder 和 repair 之后各有一个 `head-guard` 脚本核对 HEAD 和暂存区：变了就取消 run 并说明原因。沙箱里的命令连 `127.0.0.1` 也连不上（实测 curl 退出码 7），网络白名单约束的是模型请求走的代理。`miniprogram/tests/agri-factory.test.js` 断言 workflow、包脚本和 `tooling/factory/agri.sh` 里没有 `git commit`、`git push`、上传和部署脚本。
+Claude Code 的沙箱对 `.git` 的相对拒绝规则不生效（实测，2026-11-27 catpaw 通路），所以 `agri-develop` 在进入时保存 HEAD 与暂存清单，并在 Builder 和 repair 之后各用一个 `head-guard` 对比基线：已有暂存不算越权，之后新增/移除暂存或移动 HEAD 才取消 run。沙箱里的命令连 `127.0.0.1` 也连不上（实测 curl 退出码 7），网络白名单约束的是模型请求走的代理。`miniprogram/tests/agri-factory.test.js` 断言 workflow、包脚本和 `tooling/factory/agri.sh` 里没有 `git commit`、`git push`、上传和部署脚本。
 
 ## 7. 引擎与补丁
 
-- 引擎检出在 `~/.local/share/agriculture/factory/archon`，是 fork `Jack-mi/Archon` 的分支 `agri/codex-node-sandbox`，commit 固定在 `tooling/factory/archon.env`。
+- 引擎检出在仓库内的 `.agri/archon`（`AGRI_ARCHON_DIR` 可覆盖），是 fork `Jack-mi/Archon` 的分支 `agri/codex-node-sandbox-rebuilt`，commit 固定在 `tooling/factory/archon.env`。
 - 分支上只有一个补丁：让 workflow 节点可以用 `codex: { sandbox: read-only | workspace-write }` 指定 Codex 沙箱并断网。上游对所有 Codex 节点写死 `danger-full-access`，因为 run worktree 的 git 元数据放在主仓库的 `.git` 下；原地运行不需要这个口子。
-- 补丁还没推到 fork，也没提 PR 给上游。
+- 重建的分支目前只有本地分支，没有推送记录（未联网核对远端），本会话也没有提 PR。
 - 主通路（Claude Code provider）不需要这个补丁。
+- 2026-11-27 换过一次 pin。原固定提交 `09666dbf8` 的默认引擎目录 `~/.local/share/agriculture/factory/archon` 已不存在，本机另一份 `Projects/Archon` 也不含它，当时 `doctor` 会停止。17:02 在 `.agri/archon` 里于 `origin/dev`（`052f83d9`）之上重建了一个补丁提交 `6be1054f`（分支 `agri/codex-node-sandbox-rebuilt`），17:03 `archon.env` 改为指向它，`doctor` 能过。当天的两次真实 `agri-develop`（17:13、17:20）都跑在它上面。不要直接用其他 Archon 版本替代固定引擎。
 
 ## 8. 相对旧开发 MAS 的变化
 
@@ -182,20 +193,25 @@ Claude Code 的沙箱对 `.git` 的相对拒绝规则不生效（实测，2026-1
 已验证：
 
 - 沙箱矩阵（2026-11-27，catpaw 通路，Claude Code）：只读节点写检出内文件、写检出外、写临时目录、`git commit` 全部失败；可写节点能写检出内，写检出外失败。`allowWrite` 里的 `.` 指检出目录。
-- 沙箱矩阵（2026-11-26，Friday 通路，Codex，带补丁的引擎）：只读节点写文件、`git commit`、联网都失败；可写节点能写目录内，写目录外、`git commit`、联网都失败。
+- 沙箱矩阵（2026-11-26，Friday 通路，Codex，带补丁的引擎）：只读节点写文件、`git commit`、联网都失败；可写节点能写目录内，写目录外、`git commit`、联网都失败。这份矩阵是在重建前的旧补丁提交上测的，没有在重建后的 `6be1054f` 上重测。
 - 沙箱挡不住 `.git`（catpaw 通路）：Claude Code 的 `denyWrite` 用相对写法（`.git`、`.git/**`、`.git/index`）都不生效，所以 `agri-develop` 用 `head-guard` 在可写节点之后核对 HEAD 和暂存区。这条守卫只有脚本级和契约测试，没有在真实 `develop` run 里被触发过。
 - 节点返回结构化输出；`context: { resume: … }` 能接上原线程；回答 attention 后 run 续跑。
 - R2 真实跑通（2026-11-26，微信开发者工具里打开本项目）：全量候选验收里 36 个编译场景（30 个页面、5 个组件、`utils/advisor-template`）的 WXML/WXSS 真实编译通过，四个 Tab 实际切换并截图（回执 `2026-11-26T12-21-46-974Z-921e50fd`）。之后的候选验收里编译场景数为 0、四 TAB 为 `reused`，是复用这份证据；`agri-candidate` 终态 `passed`。整次候选验收仍为 `blocked`，因为另有 13 个必需场景没有自动化执行器，需要业务证据。
-- `agri-review` 在真实改动上跑了九轮。选择与 R2 状态判定的关键行为有 `miniprogram/tests/agri-factory-select.test.js` 的行为测试；汇总（`settle.ts`）和 `outcome.ts` 没有测试。第九轮留下的未修问题见 [问题清单](agri-factory-issues.md)。
+- `agri-review` 此前在真实改动上跑了九轮。选择、R2 状态、`settleReview` 汇总、`developOutcome` 终态和游离发现生命周期现在都有 `miniprogram/tests/agri-factory-select.test.js` 的直接行为测试；连同 `agri-factory.test.js`，两个文件共 47 个测试。
+- G2 failed 时区分工具超时、IDE 明确拒绝、页面失败和被取消的说明（`r2Failures` / `g2FailedNote`）有用构造回执写的测试，其中数据变化一例照真实回执 `2026-11-18T18-55-02-389Z-44791288` 的形状。这个说明还没有在真实 run 的结论里出现过。
+- 候选门禁 run `2026-11-27T08-22-24-794Z-9e02ea91`（16:22）：1410/1410 Node 测试及 G1 通过，没有执行该 run 的 IDE 或业务场景；那时还没有上一条这批改动。第一轮复核的门禁 run `2026-11-27T09-30-33-100Z-aa64d591`（17:30）：1420/1420、G1 通过，37 个 IDE 场景全部 `blocked`（本机缺 `wechatide-skill/SKILL.md`），同样没有 R2 证据。
+- 主通路（catpaw）下 2026-11-27 跑过两次真实 `agri-develop`，都在重建后的引擎上：17:13 的 run `5ededb27` 在 `head-in` 失败（写 `agri/head.json` 时目录不存在，之后已修），终态 `verification_failed`「复核被跳过，结论未知」；17:20 的 run `0e23ac50` 带着已有的暂存内容进入，`head-guard` 返回 `ok:true`，走到第一轮复核（`needs_changes`，R2 `blocked`）。
 - `agri-develop` 在 Friday 通路上两次跑通全链路，终态 `local_verified`。
 - `doctor`：网关不通、额度用完、workflow 加载错误都会以非零退出码停下。
 
 未验证：
 
-- 主通路（catpaw）下的 `agri-develop` 全链路，以及 `head-guard` 在真实 run 里的表现。
+- 主通路（catpaw）下走到 `local_verified` 的 `agri-develop` 全链路，以及 `head-guard` 在真实 run 里拦截越权（它目前只在 17:20 的 run 里核对通过过）。
 - R3 的云端回读与超时比对需要仓库根目录的 `.env`（AppID 和 AppSecret），本机这个检出里没有，所以对真实云端没有跑过，只有 mock 测试。
-- 修复者申辩后的定向重审、`blocked` / `needs_human` 结论、候选失效时不写记录：没有测试，也没有在真实 run 里发生过。
-- `agri-develop` 目前不可用：HEAD 守卫会把检出里已有的暂存内容误判为越权并取消 run（问题清单 P0-1）。只读沙箱的读保护（`denyRead`）没有实测过（P0-2）。
+- 修复者申辩后的定向重审、`blocked` / `needs_human` 结论、候选失效时不写记录已有纯函数测试，但没有在真实 run 里发生过。
+- 读保护（`denyRead`）已实测：相对路径写法无效（run `970504c6` 两种节点都读到了假敏感文件），改成绝对真实路径后通过（run `ef3a04aa`、`f98302b2`）。`agri.sh probe-sandbox` 可重跑。
+- IDE 场景 2026-11-28 已恢复：`agri-candidate` run `35886721` 的 37 个编译/冒烟场景全部 `passed`，终态 `passed`；回执 `2026-11-28T02-39-46-830Z-86de8c96`。此前 `wechatide-skill` 软链接目标缺失导致的 `blocked` 已消除。
+- 固定引擎已换成重建提交 `6be1054f`（第 7 节）。真实 `agri-develop` 和独立 review 已在它上面跑过，但都没走到通过；head-guard 拦截越权、Friday 通路的 Codex 沙箱在这个提交上的表现，都不能声称已验证。
 
 ## 10. 以后再考虑
 

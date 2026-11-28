@@ -1,12 +1,16 @@
 # 项目 TODO
 
-## agri factory（2026-11-27）· `develop` 暂不可用
+## agri factory（2026-11-28）· 修复、真实 run 与 IDE 验收全部完成，剩提交
 
 问题、迭代方案和完整的高优 TODO 见 [docs/agri-factory-issues.md](docs/agri-factory-issues.md)。最靠前的三条：
 
-- [ ] P0-1 修 HEAD 守卫：改成和进入时的基线比较，否则检出里已有的暂存内容会被当成越权，`agri.sh develop` 一跑就被取消。
-- [ ] P0-2 实测只读沙箱的读保护：确认只读节点读不到 `.env`；不生效就改成绝对真实路径。
-- [ ] P0-3 提交前把 `docs/plot-season-binding-plan.md` 第 11 行的真实用户姓名改成匿名的写法。
+- [ ] P0-1 已修并在真实 `agri-develop` 中验证：带着已有暂存内容进入，两个 head-guard 都返回 `ok:true`。只剩“可写节点真的 commit 时在真实 run 被拦截”未触发过。
+- [x] P0-2 实测并修复：相对路径 `denyRead` 无效，改成绝对真实路径后只读与可写节点都读不到假 `.env` 与私有配置（`agri.sh probe-sandbox` 通过）。
+- [x] P0-3 所述 `docs/plot-season-binding-plan.md` 当前不在检出中，没有可继续提交的姓名内容。
+
+P1 全部与 P2-2、P2-4、P2-5 已落地：汇总结论使用 IDE 状态说明，focus 约束 R2/核图，`settle` / `outcome` 纯函数覆盖全部终态，游离发现跨候选保留并需显式裁决，R2 说明区分超时/拒绝/页面/取消，超时表与 `config.json` 一致。真实 `agri-develop` run `0e23ac50` 走完两轮复核，门禁 **1421/1421** 通过，终态 `needs_human`。
+
+引擎已重建在项目内 `.agri/archon`（pin `6be1054f`，已加入 `.gitignore`），`doctor` 通过。2026-11-28 恢复开发者工具后，`agri-candidate` run `35886721` 的 37 个 IDE 编译/冒烟场景全部 `passed`，终态 `passed`。factory 自身没有阻塞项；剩 13 个业务/真机/真实 AI 场景不在本次范围。所有改动都未提交。
 
 ## 0.16.13 正式发布候选（2026-11-26）· 已上传，用户自行提审
 

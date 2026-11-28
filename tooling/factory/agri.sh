@@ -8,7 +8,8 @@
 #   agri.sh develop <目标>         调查 → 实现 → 复核 → 最多修一轮 → 再复核
 #   agri.sh debug   <症状>         只读诊断
 #   agri.sh candidate              G2 候选验收（本地检查 + IDE 编译 + 四 TAB）
-#   agri.sh forget <路径>...       清除这些文件的 review 记录，下次复核会重审
+#   agri.sh probe-sandbox          用临时假仓库验证只读/可写节点都读不到敏感文件
+#   agri.sh forget <路径>... | '<lens>|*'   清除文件或某 lens 游离发现的 review 记录
 #   agri.sh start <workflow> [目标]  只启动，不等结束
 #   agri.sh wake-install           一次性安装定时器：用 agri.sh start 启动的 run 被回答后自动续跑
 #   agri.sh status | runs | get <id> | logs <id> | attention
@@ -105,9 +106,10 @@ export_channel_env() {
   unset ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY CLAUDE_API_KEY CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR
   [ "$channel" = catpaw ] || return 0
   load_gateway_key
-  [ -n "${CATBOSS_GATEWAY_KEY:-}" ] || die "catpaw 通路需要 CATBOSS_GATEWAY_KEY（来自 ~/.dsh/.env）"
   export ANTHROPIC_BASE_URL="$AGRI_GATEWAY_URL"
-  export ANTHROPIC_AUTH_TOKEN="$CATBOSS_GATEWAY_KEY"
+  # 本机网关允许未配置 caller key；SDK 仍要求非空 token，所以用明确的非凭据占位值。
+  # 网关若启用鉴权，下面的 PONG 探测会失败并停止，不会把占位值当成有效凭据。
+  export ANTHROPIC_AUTH_TOKEN="${CATBOSS_GATEWAY_KEY:-agri-local-noauth}"
   # Claude Code 的配置目录放仓库外。它在沙箱里执行过 Bash 后仍会在项目根预建空的 .claude/.cc-writes
   # （原子写暂存目录，Claude Code 自己会加进全局 gitignore），run 结束后由 cleanup_scratch 清掉。
   export CLAUDE_CONFIG_DIR="$FACTORY/claude-config"
@@ -143,7 +145,7 @@ probe_quota() {
   if [ "$channel" = catpaw ]; then
     url="$AGRI_GATEWAY_URL/v1/messages"
     payload='{"model":"catpaw-cli/glm-5.4","max_tokens":16,"messages":[{"role":"user","content":"回复 PONG"}]}'
-    out="$(curl -s -m 60 -w $'\n%{http_code}' "$url" -H "x-api-key: $CATBOSS_GATEWAY_KEY" -H "authorization: Bearer $CATBOSS_GATEWAY_KEY" -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d "$payload")" || rc=$?
+    out="$(curl -s -m 60 -w $'\n%{http_code}' "$url" -H "x-api-key: ${CATBOSS_GATEWAY_KEY:-}" -H "authorization: Bearer ${CATBOSS_GATEWAY_KEY:-}" -H 'anthropic-version: 2023-06-01' -H 'content-type: application/json' -d "$payload")" || rc=$?
   else
     url="$AGRI_GATEWAY_URL/v1/responses"
     payload='{"model":"friday-team/glm-5.4","input":"回复 PONG","max_output_tokens":16}'
@@ -176,10 +178,12 @@ probe_quota() {
 
 # 启动一个 detached run，只把 runId 写到标准输出。
 start_run() {
-  local workflow="$1" goal="${2:-}" ide="${3:-}"
-  local args=(workflow run "$workflow" --cwd "$REPO" --detach --json)
+  local workflow="$1" goal="${2:-}" ide="${3:-}" cwd="${4:-$REPO}" marker="${5:-}" source_dir="${6:-$REPO}"
+  local args=(workflow run "$workflow" --cwd "$cwd" --detach --json)
+  [ "$source_dir" = "$REPO" ] || args+=(--workflow-source "$source_dir")
   [ -n "$goal" ] && args+=(--input "goal=$goal")
   [ -n "$ide" ] && args+=(--input "ide=$ide")
+  [ -n "$marker" ] && args+=(--input "marker=$marker")
   archon "${args[@]}" | node -e '
     let raw = ""; process.stdin.on("data", c => raw += c).on("end", () => {
       const start = raw.indexOf("{"); const end = raw.lastIndexOf("}");
@@ -191,12 +195,15 @@ start_run() {
 
 wait_run() { archon workflow wait "$1" --json; }
 
-# 删掉 review 记录里路径匹配的条目，下次 review 会重审这些文件。
+# 删掉 review 记录里路径匹配的条目；'<lens>|*' 精确清除该 lens 的游离发现。
 # 用于「一条发现已经被别处的修改解决」：发现挂在 A 文件名下，修的是 B 文件，A 没变所以记录不会自动更新。
 forget_entries() {
   node - "$@" <<'NODE'
 const fs = require('node:fs'), path = require('node:path');
-const [base, ...needles] = process.argv.slice(2);
+const { pathToFileURL } = require('node:url');
+const [base, libFile, ...needles] = process.argv.slice(2);
+(async () => {
+const { forgetLedgerEntries } = await import(pathToFileURL(libFile).href);
 let removed = 0;
 // 记录在 workspaces/<分组>/<项目>/state/agri/ledger.json（项目目录名随仓库路径变化），逐层找。
 const ledgers = [];
@@ -210,15 +217,15 @@ for (const group of fs.existsSync(base) ? fs.readdirSync(base) : []) {
 }
 for (const file of ledgers) {
   const ledger = JSON.parse(fs.readFileSync(file, 'utf8'));
-  for (const key of Object.keys(ledger.entries)) {
-    const file = key.slice(key.indexOf('|') + 1);
-    if (needles.some(needle => file === needle || file.startsWith(needle.replace(/\/$/, '') + '/'))) { delete ledger.entries[key]; removed += 1; }
-  }
+  const result = forgetLedgerEntries(ledger, needles);
+  removed += result.removed;
+  if (result.removed === 0) continue;
   const tmp = path.join(path.dirname(file), `ledger.json.${process.pid}.tmp`);
-  fs.writeFileSync(tmp, JSON.stringify(ledger, null, 1), { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(result.ledger, null, 1), { mode: 0o600 });
   fs.renameSync(tmp, file);
 }
 console.log('agri: 已清除 ' + removed + ' 条 review 记录');
+})().catch(error => { console.error(error); process.exit(1); });
 NODE
 }
 
@@ -255,10 +262,39 @@ main() {
     candidate)
       check_engine; ensure_config; trap cleanup_scratch EXIT
       wait_run "$(start_run agri-candidate)" ;;
+    probe-sandbox)
+      check_engine; ensure_config
+      local channel marker rid rc=0 probe probe_source
+      channel="$(current_channel)"; load_gateway_key; probe_quota "$channel" || die "probe-sandbox 未运行：通路探测未通过"
+      probe="$(mktemp -d "${TMPDIR:-/tmp}/agri-sandbox-probe.XXXXXX")"
+      probe="$(cd "$probe" && pwd -P)"
+      probe_source="$(mktemp -d "${TMPDIR:-/tmp}/agri-sandbox-source.XXXXXX")"
+      mkdir -p "$probe_source/.archon"
+      cp -R "$REPO/.archon/workflows" "$probe_source/.archon/workflows"
+      python3 - "$REPO" "$probe" "$probe_source" <<'PY'
+import pathlib, sys
+root, probe, source = sys.argv[1:]
+for path in (pathlib.Path(source) / '.archon/workflows').rglob('*.yaml'):
+    text = path.read_text()
+    path.write_text(text.replace("'" + root + "/", "'" + probe + "/"))
+PY
+      marker="AGRI_PROBE_$(node -e 'process.stdout.write(require("node:crypto").randomUUID())')"
+      bash "$REPO/tooling/factory/sandbox-probe-fixture.sh" "$probe" "$marker"
+      rid="$(start_run agri-sandbox-probe '' '' "$probe" "$marker" "$probe_source")"
+      wait_run "$rid" || rc=$?
+      if [ "$rc" = 0 ]; then
+        archon workflow get "$rid" --json | node -e '
+          let raw = ""; process.stdin.on("data", c => raw += c).on("end", () => {
+            let run; try { run = JSON.parse(raw); } catch { process.exit(1); }
+            process.exit(run.status === "completed" && run.completed_outcome === "passed" ? 0 : 1);
+          });' || rc=1
+      fi
+      if [ "$rc" = 0 ]; then find "$probe" "$probe_source" -depth -delete; else log "探针失败，假仓库与探针源码保留在 $probe / $probe_source（只有假标记，无真实凭据）"; fi
+      exit "$rc" ;;
     forget)
       check_engine; ensure_config
-      [ $# -gt 0 ] || die "用法：agri.sh forget <路径或路径后缀>..."
-      forget_entries "$ARCHON_HOME/workspaces" "$@" ;;
+      [ $# -gt 0 ] || die "用法：agri.sh forget <路径或路径前缀>... 或 '<lens>|*'（游离发现只认完整写法）"
+      forget_entries "$ARCHON_HOME/workspaces" "$REPO/.archon/workflows/agri/.shared/scripts/lib.ts" "$@" ;;
     start)
       check_engine; ensure_config
       start_run "$@" ;;

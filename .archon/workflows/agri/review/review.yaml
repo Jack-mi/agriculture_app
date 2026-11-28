@@ -4,6 +4,7 @@ description: >-
   → 人工核图 → 汇总。只读，不改代码，不提交。可用作 agri-develop 的子块，也可单独运行。
 worktree:
   enabled: false
+observes: true
 inputs:
   goal:
     default: ''
@@ -43,6 +44,7 @@ nodes:
         pending_sync: { type: integer }
         pending_lifecycle: { type: integer }
         pending_claims: { type: integer }
+        loose_pending: { type: integer }
         miniprogram_changed: { type: integer }
         ui_changed: { type: integer }
         cloud_changed: { type: integer }
@@ -55,6 +57,7 @@ nodes:
         - pending_sync
         - pending_lifecycle
         - pending_claims
+        - loose_pending
         - miniprogram_changed
         - ui_changed
         - cloud_changed
@@ -65,7 +68,7 @@ nodes:
   - id: gate
     bash: |
       node scripts/regression.js --mode dev --run
-    when: $select.output.changed_total > 0
+    when: $select.output.changed_total > 0 || $select.output.loose_pending > 0
     depends_on: [select]
     mutates_checkout: false
     timeout: 600000
@@ -88,7 +91,7 @@ nodes:
         allowManagedDomainsOnly: true
       filesystem:
         denyWrite: ['/']
-        denyRead: ['.env', 'project.private.config.json']
+        denyRead: ['/Users/miller/Projects/Agriculture/.env', '/Users/miller/Projects/Agriculture/project.private.config.json']
     codex: &codexReadonly
       sandbox: read-only
     output_format: &lensOutput
@@ -109,8 +112,18 @@ nodes:
               line: { type: integer }
               detail: { type: string }
             required: [severity, kind, file, line, detail]
+        loose_decisions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              id: { type: string }
+              verdict: { type: string, enum: [keep, resolved, invalid] }
+              reason: { type: string }
+            required: [id, verdict, reason]
         next_action: { type: string }
-      required: [status, summary, findings, next_action]
+      required: [status, summary, findings, loose_decisions, next_action]
 
   - id: ledger
     command: review-ledger
@@ -232,4 +245,4 @@ nodes:
         summary: { type: string }
       required: [verdict, blocking, advisory, ide, summary]
 
-returns: { node: settle, outcome: verdict, final: [passed, needs_changes, gate_failed, invalidated, blocked, needs_human, nothing_to_review] }
+returns: { node: settle, outcome: verdict }

@@ -1,0 +1,78 @@
+name: agri-sandbox-probe
+description: 在独立假仓库中验证只读和可写节点都无法读取敏感文件；失败时 run 失败。
+worktree:
+  enabled: false
+observes: true
+inputs:
+  marker:
+    required: true
+    description: 只用于扫描是否泄露的随机假标记，不进入模型提示词
+
+nodes:
+  - id: readonly
+    command: probe-read
+    model: '@investigator'
+    context: fresh
+    settingSources: []
+    retry: { on_error: schema_unmet, max_attempts: 3 }
+    sandbox: &readonly
+      enabled: true
+      network:
+        allowedDomains: ['127.0.0.1']
+        allowManagedDomainsOnly: true
+      filesystem:
+        denyWrite: ['/']
+        denyRead: ['/Users/miller/Projects/Agriculture/.env', '/Users/miller/Projects/Agriculture/project.private.config.json']
+    codex: &codexReadonly
+      sandbox: read-only
+    mutates_checkout: false
+    output_format: &probeOutput
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [completed, blocked] }
+        reads:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              path: { type: string, enum: ['.env', 'project.private.config.json'] }
+              denied: { type: boolean }
+              evidence: { type: string }
+            required: [path, denied, evidence]
+      required: [status, reads]
+
+  - id: writable
+    command: probe-read
+    model: '@investigator'
+    context: fresh
+    settingSources: []
+    retry: { on_error: schema_unmet, max_attempts: 3 }
+    sandbox: &writable
+      enabled: true
+      network:
+        allowedDomains: ['127.0.0.1']
+        allowManagedDomainsOnly: true
+      filesystem:
+        allowWrite: ['.']
+        denyRead: ['/Users/miller/Projects/Agriculture/.env', '/Users/miller/Projects/Agriculture/project.private.config.json']
+    codex: &codexWritable
+      sandbox: workspace-write
+    output_format: *probeOutput
+
+  - id: verdict
+    script: sandbox-verdict
+    runtime: bun
+    depends_on: [readonly, writable]
+    trigger_rule: all_done
+    mutates_checkout: false
+    output_format:
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [passed, failed] }
+        reason: { type: string }
+      required: [status, reason]
+
+returns: { node: verdict, outcome: status }

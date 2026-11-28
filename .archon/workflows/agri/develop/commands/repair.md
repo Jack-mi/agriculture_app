@@ -19,6 +19,7 @@ $ARTIFACTS_DIR/agri/report.json
 - 不 commit、不 push、不部署、不上传、不联网。
 - 不为了过复核而弱化断言或删除测试，这是 P1。
 - 你认为某条发现不成立时，不改代码，在 findings 里用 kind: evidence 写明理由和证据，由复核者裁决。
+- 申辩游离发现时，在 detail 里引用 `report.json` 的 `looseFindings[].id`，复核者会用这个 ID 做显式裁决。
 - changed_files 填这一轮实际改动的文件。
 - 按节点声明的结构化格式返回，不要输出任何多余文字。
 - 结构化结果只在你全部做完之后返回一次。中途不要输出它，更不要把「正在读文件」当成结论返回；确实做不了才用 status 说明原因。

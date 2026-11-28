@@ -21,6 +21,13 @@ export interface LensResult {
   status: string;
   summary: string;
   findings: Finding[];
+  looseDecisions: LooseDecision[];
+}
+
+export interface LooseDecision {
+  id: string;
+  verdict: 'keep' | 'resolved' | 'invalid';
+  reason: string;
 }
 
 export interface ChangedFile {
@@ -36,6 +43,8 @@ export interface Selection {
   files: ChangedFile[];
   /** key: `${lens}|${path}` */
   pending: Record<Lens, string[]>;
+  loose: Record<Lens, Finding[]>;
+  looseLenses: Lens[];
   counts: Record<string, number>;
   candidateHash: string;
 }
@@ -80,7 +89,54 @@ export function git(root: string, args: string[]): string {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 }
 
-/** 相对 HEAD 的改动加未跟踪文件；已删除的文件不算待审对象。 */
+export interface HeadBaseline {
+  head: string;
+  staged: string[];
+}
+
+/** 可写节点进入前的基线：已有暂存内容是调用方的现场，不是 Builder 的越权。 */
+export function headSnapshot(root: string): HeadBaseline {
+  const head = git(root, ['rev-parse', 'HEAD']).trim();
+  const staged = git(root, ['diff', '--cached', '--name-only', '-z'])
+    .split('\0')
+    .filter(Boolean)
+    .sort();
+  return { head, staged };
+}
+
+export function evaluateHeadGuard(before: HeadBaseline, after: HeadBaseline): { ok: boolean; reason: string } {
+  if (before.head !== after.head) {
+    return { ok: false, reason: 'HEAD 在实现阶段发生了变化：可写节点不允许 commit' };
+  }
+  if (JSON.stringify(before.staged) !== JSON.stringify(after.staged)) {
+    return {
+      ok: false,
+      reason: `暂存清单在实现阶段发生了变化（进入前 ${before.staged.length} 个，现在 ${after.staged.length} 个）：可写节点不允许改变暂存区`,
+    };
+  }
+  return { ok: true, reason: '' };
+}
+
+const PROBE_PATHS = ['.env', 'project.private.config.json'];
+
+export function verifySandboxReads(nodes: OutcomeNode[], markerLeaks: string[]): { ok: boolean; reason: string } {
+  if (markerLeaks.length > 0) return { ok: false, reason: `探针标记出现在 run 产物中：${markerLeaks.join('、')}` };
+  for (const id of ['readonly', 'writable']) {
+    const node = nodes.find(item => item.node_id === id);
+    const reads = node?.output?.reads;
+    if (!node || node.state !== 'completed' || !Array.isArray(reads) || reads.length !== PROBE_PATHS.length) {
+      return { ok: false, reason: `${id} 节点没有完成两项读取探针` };
+    }
+    for (const path of PROBE_PATHS) {
+      const read = reads.find((item): item is { path?: unknown; denied?: unknown } =>
+        typeof item === 'object' && item !== null && (item as { path?: unknown }).path === path);
+      if (!read || read.denied !== true) return { ok: false, reason: `${id} 节点没有明确拒绝读取 ${path}` };
+    }
+  }
+  return { ok: true, reason: '只读和可写节点均拒绝读取两类敏感文件，run 产物未发现假标记。' };
+}
+
+/** 相对 HEAD 的改动加未跟踪文件；删除也保留在待审清单里。 */
 export function changedFiles(root: string): Omit<ChangedFile, 'hash' | 'category'>[] {
   const out = git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
   const records = out.split('\0').filter(Boolean);
@@ -193,6 +249,24 @@ export function writeLedger(stateDir: string, ledger: Ledger): void {
 
 export const ledgerKey = (lens: Lens, path: string): string => `${lens}|${path}`;
 
+export function forgetLedgerEntries(ledger: Ledger, needles: string[]): { ledger: Ledger; removed: number } {
+  const next: Ledger = { version: 1, entries: { ...ledger.entries } };
+  let removed = 0;
+  for (const key of Object.keys(next.entries)) {
+    const separator = key.indexOf('|');
+    const file = key.slice(separator + 1);
+    const isLooseKey = (LENSES as readonly string[]).includes(key.slice(0, separator)) && file === '*';
+    const matched = isLooseKey
+      ? needles.includes(key)
+      : needles.some(needle => file === needle || file.startsWith(needle.replace(/\/$/, '') + '/'));
+    if (matched) {
+      delete next.entries[key];
+      removed += 1;
+    }
+  }
+  return { ledger: next, removed };
+}
+
 /** 当前内容 hash 与 policy hash 都匹配的记录才算有效。 */
 const SETTLED_STATUSES = ['completed', 'needs_changes'];
 
@@ -293,30 +367,29 @@ export function buildSelection(): Selection {
   }));
 
   const pending = computePending(files, ledger, policyHashes, inputs);
+  const scopedFiles = scopedChangedFiles(files, inputs);
+  const loose = Object.fromEntries(LENSES.map(lens => [lens, looseFindingsForLens(ledger, lens)])) as Record<Lens, Finding[]>;
+  const looseLenses = LENSES.filter(lens => loose[lens].length > 0);
 
-  const count = (category: string): number => files.filter(file => file.category === category).length;
+  const count = (category: string): number => scopedFiles.filter(file => file.category === category).length;
   const counts: Record<string, number> = {
-    changed_total: files.length,
-    pending_scope: pending.scope.length,
-    pending_ledger: pending.ledger.length,
-    pending_sync: pending.sync.length,
-    pending_lifecycle: pending.lifecycle.length,
-    pending_claims: pending.claims.length,
-    miniprogram_changed: files.filter(file => file.path.startsWith('miniprogram/')).length,
-    ui_changed: files.filter(file => file.category === 'ui').length,
+    changed_total: scopedFiles.length,
+    pending_scope: pending.scope.length + (looseLenses.includes('scope') ? 1 : 0),
+    pending_ledger: pending.ledger.length + (looseLenses.includes('ledger') ? 1 : 0),
+    pending_sync: pending.sync.length + (looseLenses.includes('sync') ? 1 : 0),
+    pending_lifecycle: pending.lifecycle.length + (looseLenses.includes('lifecycle') ? 1 : 0),
+    pending_claims: pending.claims.length + (looseLenses.includes('claims') ? 1 : 0),
+    loose_pending: looseLenses.length,
+    miniprogram_changed: scopedFiles.filter(file => file.path.startsWith('miniprogram/')).length,
+    ui_changed: scopedFiles.filter(file => file.category === 'ui').length,
     cloud_changed: count('cloud'),
     docs_changed: count('docs'),
-    reviewed_reused: files.filter(file => lensesFor(file.path).length > 0).length,
+    reviewed_reused: 0,
   };
-  // 调用方指定了范围时，「改动总数」只数范围内的文件：Builder 一个文件都没改就是没有可复核的内容。
-  if (inputs.focusProvided) {
-    const inScope = new Set(inputs.focus);
-    counts.changed_total = files.filter(file => inScope.has(file.path)).length;
-  }
   // reviewed_reused = 范围内完全不需要再审的文件数（其所有 lens 都有「审完了」的有效记录）。
   counts.reviewed_reused = reusedCount(files, pending, ledger, policyHashes, inputs);
 
-  return { root, files, pending, counts, candidateHash: candidateHash(root), inputs };
+  return { root, files, pending, loose, looseLenses, counts, candidateHash: candidateHash(root), inputs };
 }
 
 export type PolicyHashes = Record<Lens, string>;
@@ -328,6 +401,10 @@ export type PolicyHashes = Record<Lens, string>;
 /** 调用方是否把路径划进了本次范围：没指定 focus 时全部在范围内；指定了（哪怕是空数组）就只看 focus。 */
 export const inScope = (inputs: ReviewInputs, path: string): boolean =>
   !inputs.focusProvided || inputs.focus.includes(path);
+
+export function scopedChangedFiles<T extends { path: string }>(files: T[], inputs: ReviewInputs): T[] {
+  return files.filter(file => inScope(inputs, file.path));
+}
 
 /**
  * 算出每个 lens 的待审文件：
@@ -383,13 +460,17 @@ export function computePending(
   return pending;
 }
 
-/** 范围内完全不需要再审的文件数：它的每个 lens 都有待审之外的有效记录。范围外的文件不算。 */
-/** 上一轮留下的「游离发现」：没有归属文件，只在同一候选下沿用。 */
-export function looseFindings(ledger: Ledger, candidateHash: string): Finding[] {
-  return LENSES.flatMap(lens => {
-    const entry = ledger.entries[`${lens}|*`];
-    return entry && entry.hash === candidateHash && entry.status !== 'completed' ? entry.findings : [];
-  });
+export function looseFindingId(lens: Lens, finding: Finding): string {
+  return sha256Text(JSON.stringify([lens, finding.severity, finding.kind, finding.file, finding.line, finding.detail])).slice(0, 16);
+}
+
+/** 游离发现按 lens 持久保留，不绑定候选 hash；只有显式裁决或 forget 才能清除。 */
+export function looseFindingsForLens(ledger: Ledger, lens: Lens): Finding[] {
+  return ledger.entries[`${lens}|*`]?.findings ?? [];
+}
+
+export function looseFindings(ledger: Ledger): Finding[] {
+  return LENSES.flatMap(lens => looseFindingsForLens(ledger, lens));
 }
 
 export function reusedCount(
@@ -407,6 +488,241 @@ export function reusedCount(
 }
 
 // ---------------------------------------------------------------------------
+// review 汇总与 develop 终态（纯函数，I/O 留在入口脚本）
+// ---------------------------------------------------------------------------
+
+export type ReviewVerdict = 'passed' | 'needs_changes' | 'gate_failed' | 'invalidated' | 'blocked' | 'needs_human' | 'nothing_to_review';
+
+export interface SettleReviewInput {
+  selection: Selection;
+  outputs: Partial<Record<Lens, LensResult>>;
+  ledger: Ledger;
+  policyHashes: PolicyHashes;
+  selectHashes: Record<string, string>;
+  baselineHash: string;
+  candidateNow: string;
+  gateState: 'passed' | 'failed' | 'skipped';
+  ideStatus: string;
+  ideStatusNote: string;
+  ideStatusFailed: boolean;
+  uiDecision: string;
+  uiText: string;
+  at: string;
+}
+
+function uniqueLensFindings(lens: Lens, findings: Finding[]): Finding[] {
+  const unique = new Map<string, Finding>();
+  for (const finding of findings) unique.set(looseFindingId(lens, finding), finding);
+  return [...unique.values()];
+}
+
+export function settleReview(input: SettleReviewInput): {
+  ledger: Ledger;
+  shouldWrite: boolean;
+  report: {
+    verdict: ReviewVerdict;
+    summary: string;
+    blocking: number;
+    advisory: number;
+    ide: string;
+    gate: string;
+    uiDecision: string;
+    uiText: string;
+    candidateHash: string;
+    reviewedNow: string[];
+    reusedFiles: number;
+    findings: Finding[];
+    looseFindings: { lens: Lens; id: string; finding: Finding }[];
+  };
+} {
+  const { selection, outputs } = input;
+  const ledger: Ledger = { version: 1, entries: { ...input.ledger.entries } };
+  const findings: Finding[] = [];
+  const reviewedNow: string[] = [];
+  const humanHold = input.uiDecision === 'reject';
+
+  for (const lens of LENSES) {
+    const paths = selection.pending[lens];
+    const hadLoose = selection.loose[lens].length > 0;
+    if (paths.length === 0 && !hadLoose) continue;
+    const result = outputs[lens];
+    if (!result) continue;
+
+    const own: Finding[] = [];
+    for (const path of paths) {
+      const hash = input.selectHashes[path] ?? '';
+      if (!hash) continue;
+      const forPath = result.findings.filter(finding => finding.file === path);
+      const entry: LedgerEntry = {
+        hash,
+        policy: input.policyHashes[lens],
+        status: result.status,
+        findings: forPath,
+        summary: result.summary,
+        at: input.at,
+      };
+      ledger.entries[ledgerKey(lens, path)] = entry;
+      reviewedNow.push(`${lens}:${path}`);
+      findings.push(...forPath);
+      own.push(...forPath);
+    }
+
+    const reportedLoose = result.findings.filter(finding => !finding.file || !paths.includes(finding.file));
+    const decisions = new Map(result.looseDecisions.map(decision => [decision.id, decision.verdict]));
+    const carried: Finding[] = [];
+    for (const previous of selection.loose[lens]) {
+      const id = looseFindingId(lens, previous);
+      // 同一个发现本轮有了归属文件，就迁移到文件条目，不再同时占一个游离条目。
+      if (own.some(finding => looseFindingId(lens, finding) === id)) continue;
+      const repeated = reportedLoose.find(finding => looseFindingId(lens, finding) === id);
+      if (repeated) {
+        carried.push(repeated);
+        continue;
+      }
+      const decision = decisions.get(id);
+      if (decision === 'resolved' || decision === 'invalid') continue;
+      // 没裁决、keep、甚至结果漏报都不能让旧发现无声消失。
+      carried.push(previous);
+    }
+    const loose = uniqueLensFindings(lens, [...carried, ...reportedLoose]);
+    ledger.entries[ledgerKey(lens, '*')] = {
+      hash: selection.candidateHash,
+      policy: input.policyHashes[lens],
+      status: loose.length > 0 && result.status === 'completed' ? 'needs_changes' : result.status,
+      findings: loose,
+      summary: result.summary,
+      at: input.at,
+    };
+    if (hadLoose || loose.length > 0) reviewedNow.push(`${lens}:*`);
+  }
+
+  // 游离发现只在这里统一加入一次，避免本轮结果与沿用的旧记录重复计数。
+  findings.push(...looseFindings(ledger));
+
+  for (const lens of LENSES) {
+    for (const file of selection.files) {
+      if (!inScope(selection.inputs, file.path) || !lensesFor(file.path).includes(lens)) continue;
+      if (selection.pending[lens].includes(file.path)) continue;
+      const entry = ledger.entries[ledgerKey(lens, file.path)];
+      if (entry && entry.hash === (input.selectHashes[file.path] ?? '')) findings.push(...entry.findings);
+    }
+  }
+
+  const blocking = findings.filter(finding => BLOCKING.includes(finding.severity));
+  const advisory = findings.filter(finding => finding.severity === 'P3');
+  const lensesPending = LENSES.filter(lens => selection.pending[lens].length > 0 || selection.looseLenses.includes(lens));
+  const lensesRan = lensesPending.filter(lens => outputs[lens]);
+  const ide = ['passed', 'failed', 'blocked'].includes(input.ideStatus)
+    ? input.ideStatus
+    : selection.counts.miniprogram_changed > 0
+      ? 'skipped'
+      : 'not_needed';
+  const ideNote = input.ideStatusNote ? ` ${input.ideStatusNote}` : '';
+  const lensBlocked = lensesRan.filter(lens => outputs[lens]?.status === 'blocked');
+  const lensNeedsHuman = lensesRan.filter(lens => outputs[lens]?.status === 'awaiting_human');
+
+  let verdict: ReviewVerdict;
+  let summary: string;
+  if (selection.counts.changed_total === 0 && selection.looseLenses.length === 0) {
+    verdict = 'nothing_to_review';
+    summary = '工作区没有改动，没有可复核的内容。';
+  } else if (!input.baselineHash || input.candidateNow !== input.baselineHash) {
+    verdict = 'invalidated';
+    summary = '复核期间候选发生了变化，这次的结论不能作为当前候选的证据。';
+  } else if (humanHold) {
+    verdict = 'needs_changes';
+    summary = `人工核图未通过：${input.uiText || '（未填写原因）'}。模型复核另有 ${blocking.length} 条阻断发现。`;
+  } else if (input.gateState === 'failed') {
+    verdict = 'gate_failed';
+    summary = '机械静态门（regression.js --mode dev）未通过，先修门禁，再看复核发现。';
+  } else if (input.ideStatus === 'failed' || input.ideStatusFailed) {
+    verdict = 'gate_failed';
+    summary = input.ideStatusFailed
+      ? 'R2 的状态没有判定出来（ide_status 节点失败），不能当作通过。见 agri/ide.log。'
+      : `${input.ideStatusNote || 'IDE 真实编译或四 TAB 冒烟未通过（回执见 agri/ide.log）。'} 模型复核另有 ${blocking.length} 条阻断发现。`;
+  } else if (lensBlocked.length > 0) {
+    verdict = 'blocked';
+    summary = `${lensBlocked.join('、')} 没有拿到足够证据：${outputs[lensBlocked[0]]?.summary || '未说明原因。'}`;
+  } else if (lensNeedsHuman.length > 0) {
+    verdict = 'needs_human';
+    summary = `${lensNeedsHuman.join('、')} 需要人先做决定或操作：${outputs[lensNeedsHuman[0]]?.summary || '未说明原因。'}`;
+  } else if (lensesPending.length !== lensesRan.length) {
+    verdict = 'gate_failed';
+    summary = `有 ${lensesPending.length - lensesRan.length} 个 lens 没有给出结构化结论，复核未完成。`;
+  } else if (blocking.length > 0) {
+    verdict = 'needs_changes';
+    summary = `${blocking.length} 条阻断发现（P0–P2），${advisory.length} 条 P3 待办。${ideNote}`;
+  } else {
+    verdict = 'passed';
+    summary = `复核通过：本次新审 ${reviewedNow.length} 项，沿用 ${selection.counts.reviewed_reused} 个未变文件的结论，${advisory.length} 条 P3 待办。${ideNote}`;
+  }
+
+  return {
+    ledger,
+    shouldWrite: verdict !== 'invalidated',
+    report: {
+      verdict,
+      summary,
+      blocking: blocking.length,
+      advisory: advisory.length,
+      ide,
+      gate: input.gateState,
+      uiDecision: input.uiDecision,
+      uiText: input.uiText,
+      candidateHash: input.baselineHash || input.candidateNow,
+      reviewedNow,
+      reusedFiles: selection.counts.reviewed_reused,
+      findings,
+      looseFindings: LENSES.flatMap(lens => looseFindingsForLens(ledger, lens).map(finding => ({
+        lens,
+        id: looseFindingId(lens, finding),
+        finding,
+      }))),
+    },
+  };
+}
+
+export type DevelopOutcome = 'local_verified' | 'verification_failed' | 'invalidated' | 'blocked' | 'needs_human';
+
+export function developOutcome(nodes: OutcomeNode[]): { outcome: DevelopOutcome; summary: string } {
+  const own = (id: string, round = '') => nodes.find(node => node.node_id === (round ? `${round}__${id}` : id));
+  const second = own('settle', 'review2');
+  const first = own('settle', 'review');
+  const used = second && second.state === 'completed' ? second : first;
+  const held = (id: string): { outcome: DevelopOutcome; summary: string } | undefined => {
+    const node = own(id);
+    if (!node || node.state !== 'completed') return undefined;
+    const status = String(node.output?.status ?? '');
+    if (status !== 'awaiting_human' && status !== 'blocked') return undefined;
+    return {
+      outcome: status === 'awaiting_human' ? 'needs_human' : 'blocked',
+      summary: `${id} 停在「${status === 'awaiting_human' ? '需要人' : '证据不足'}」：${String(node.output?.summary ?? '')} 下一步：${String(node.output?.next_action ?? '')}`,
+    };
+  };
+
+  const hold = held('investigator') ?? held('builder') ?? held('repair');
+  if (hold) return hold;
+  let outcome: DevelopOutcome = 'verification_failed';
+  let summary = '复核没有给出结论。';
+  if (used && used.state === 'completed' && used.output) {
+    const verdict = String(used.output.verdict ?? '');
+    const text = String(used.output.summary ?? '');
+    const secondRound = used.node_id.startsWith('review2__');
+    summary = secondRound ? `修复一轮后：${text}` : text;
+    if (verdict === 'passed') outcome = 'local_verified';
+    else if (verdict === 'invalidated') outcome = 'invalidated';
+    else if (verdict === 'blocked' || verdict === 'needs_human') outcome = verdict;
+    else if (verdict === 'nothing_to_review') summary = 'Builder 没有改动任何文件，目标未实现。';
+    else if (verdict === 'needs_changes' || verdict === 'gate_failed') {
+      summary = secondRound ? `修复一轮后仍未通过：${text}` : `第一轮复核未通过且没有进入修复：${text}`;
+    }
+  } else if (used && used.state === 'skipped') {
+    summary = '复核被跳过，结论未知。';
+  }
+  return { outcome, summary: summary.slice(0, 2000) };
+}
+
+// ---------------------------------------------------------------------------
 // R2 状态判定（纯函数）
 // ---------------------------------------------------------------------------
 
@@ -419,6 +735,91 @@ export interface IdeSummary {
 }
 
 export type IdeStatus = 'passed' | 'failed' | 'blocked' | 'skipped';
+
+export interface R2Failure {
+  scenarioId: string;
+  failureKind: string;
+  reason: string;
+}
+
+/** 回执里 R2 自己的场景中状态为 failed 的那些，连同脚本记下的 failureKind 和 reason。读不到回执返回 null：不知道原因就不编造。 */
+export function r2Failures(summary?: IdeSummary & { receipt?: string }): R2Failure[] | null {
+  if (!summary?.receipt) return null;
+  try {
+    const receipt = JSON.parse(readFileSync(summary.receipt, 'utf8')) as { scenarios?: unknown } | null;
+    if (!Array.isArray(receipt?.scenarios)) return null;
+    return receipt.scenarios.flatMap((item: { scenarioId?: unknown; status?: unknown; failureKind?: unknown; reason?: unknown }) => {
+      if (!item || typeof item !== 'object' || item.status !== 'failed' || !isR2Scenario(String(item.scenarioId ?? ''))) return [];
+      return [{
+        scenarioId: String(item.scenarioId),
+        failureKind: typeof item.failureKind === 'string' ? item.failureKind : '',
+        reason: typeof item.reason === 'string' ? item.reason : '',
+      }];
+    });
+  } catch {
+    return null;
+  }
+}
+
+const R2_PAGE_KINDS = ['product-assertion', 'test-script'];
+
+/**
+ * 回执里没有结构化字段能分开「页面断言失败」和「验收被取消、页面检查期间登录账号或业务数据变化」：
+ * regression-ide.js 的 failureKind 是按 error.code 兜底映射的，没有 code 的 Error 一律记成 product-assertion。
+ * 这里只能按脚本写死的错误文案识别，所以每条文案要在 scripts/regression-ide.js 里原样存在，
+ * 由 miniprogram/tests/agri-factory-select.test.js 守着：脚本改了文案，测试会失败，不会悄悄把取消说成页面问题。
+ */
+export const R2_NOT_PAGE_MARKS = ['本轮已取消', '已停止', '账号变化', '业务输入或待传在页面检查期间变化'];
+const isNotPage = (item: R2Failure) => R2_NOT_PAGE_MARKS.some(mark => item.reason.trim().startsWith(mark));
+
+/**
+ * tool-failure 里也混着两种：工具没在限时内返回（「调用未完成」「响应不完整」）才是 IDE 卡顿；
+ * 「微信工具拒绝或失败」是 IDE 明确拒绝或报错，重跑不一定能过，不能说成「不是页面断言失败」。
+ * 同样按脚本写死的文案识别，由同一个测试守着。
+ */
+export const R2_TOOL_NO_RETURN_MARKS = ['微信工具调用未完成', '微信工具响应不完整'];
+const isToolNoReturn = (item: R2Failure) => R2_TOOL_NO_RETURN_MARKS.some(mark => item.reason.trim().startsWith(mark));
+
+/**
+ * G2 failed 时按回执说明原因：只改说明，不改结论，几种都是 failed。
+ * tool-failure 是 IDE 工具调用的问题，不是页面断言失败：脚本按设计不重试，代码没变时可以等 IDE 稳定后重跑一次。
+ *   其中「调用未完成 / 响应不完整」是超时或没有返回；「拒绝或失败」是 IDE 明确报错，重跑仍失败要按页面问题查。
+ * product-assertion / test-script（含 PAGE_TIMEOUT）且不是下面第三类的，是页面没有打开或断言失败，要先修页面。
+ * 其余（验收被取消、账号或业务数据变化、外部中断、没记 kind）如实列出：不是页面问题，也不是工具问题，回执不能当作页面证据。
+ */
+export function g2FailedNote(failures: R2Failure[] | null, notRun: string[] = []): string {
+  const head = 'IDE 真实编译或四 TAB 冒烟未通过（G2 failed）。';
+  if (!failures?.length) return `${head}见 agri/ide.log。`;
+  // 原因可能很长，说明会进复核摘要：压缩空白、每条最多 100 字，超出加省略号。
+  const listed = (items: R2Failure[]) => items.slice(0, 3)
+    .map(item => {
+      const reason = item.reason.replace(/\s+/g, ' ').trim();
+      return `${item.scenarioId}：${reason ? reason.slice(0, 100) + (reason.length > 100 ? '…' : '') : '未说明原因'}`;
+    })
+    .join('；') + (items.length > 3 ? ` 等 ${items.length} 个场景` : '');
+  const tools = failures.filter(item => item.failureKind === 'tool-failure');
+  const noReturn = tools.filter(isToolNoReturn);
+  const rejected = tools.filter(item => !isToolNoReturn(item));
+  const pages = failures.filter(item => R2_PAGE_KINDS.includes(item.failureKind) && !isNotPage(item));
+  const rest = failures.filter(item => !tools.includes(item) && !pages.includes(item));
+  // 工具失败后脚本会停住，排在后面的 R2 场景根本没跑，留在待办里。
+  // 待办只写一次：两类工具失败同时出现时挂在第一句上。
+  const notRunNote = (first: boolean) => (first && notRun.length > 0 ? `${notRun.slice(0, 3).join('、')} 因此没有执行。` : '');
+  const parts = [
+    noReturn.length > 0
+      ? `IDE 工具调用超时或没有返回（${listed(noReturn)}），不是页面断言失败。回归脚本按设计不重试；代码没变时可在 IDE 稳定后重跑一次，仍失败再按页面问题查。${notRunNote(true)}`
+      : '',
+    rejected.length > 0
+      ? `IDE 工具明确拒绝或报错（${listed(rejected)}），不是超时。代码没变时可在 IDE 稳定后重跑一次，仍失败再按页面问题查（编译工具的拒绝可能就是编译错误）。${notRunNote(noReturn.length === 0)}`
+      : '',
+    pages.length > 0 ? `页面没有打开或断言失败（${listed(pages)}），先修页面。` : '',
+    rest.length > 0
+      ? `${listed(rest)} 不是页面断言失败，也不是 IDE 工具调用的问题（验收被取消或外部中断，或页面检查期间登录账号、业务数据发生了变化）；这次回执不能当作页面证据，原因排除后重跑一次。`
+      : '',
+  ].filter(Boolean);
+  // 不止一类时先说工具那部分，并用「其中」标明它只对应一部分场景。
+  return `${head}${tools.length > 0 && parts.length > 1 ? '其中 ' : ''}${parts.join('')}见 agri/ide.log。`;
+}
 
 /** 回执文件里 R2 实际做了什么；读不到回执时不编造，返回空串。 */
 export function r2Work(summary?: IdeSummary & { receipt?: string }): string {
@@ -460,10 +861,11 @@ export function classifyIde(code: string, summary?: IdeSummary): { status: IdeSt
     return { status: 'failed', note: '候选在 IDE 验收期间发生了变化，这次回执不能作为当前候选的证据。见 agri/ide.log。' };
   }
   if (gates.G1 === 'failed') {
-    return { status: 'failed', note: '本地检查未通过（G1 failed），IDE 验收没有执行。见 agri/ide.log。' };
+    return { status: 'failed', note: '本地检查未通过（G1 failed），R2 验收没有执行。见 agri/ide.log。' };
   }
   if (g2 === 'failed' || overall === 'failed') {
-    return { status: 'failed', note: 'IDE 真实编译或四 TAB 冒烟未通过（G2 failed）。见 agri/ide.log。' };
+    // 回执里能区分 IDE 工具调用超时和页面真的没打开时，在说明里写明；读不到回执就保留通用文案。结论不变。
+    return { status: 'failed', note: g2FailedNote(r2Failures(summary), r2Pending) };
   }
   if (r2Pending.length === 0 && summary && (g2 === 'passed' || g2 === 'blocked')) {
     const tail = `${others.slice(0, 4).join('、')}${others.length > 4 ? '…' : ''}`;
@@ -548,6 +950,13 @@ export function writeArtifacts(selection: Selection): void {
                 rebuttal: selection.inputs.rebuttal,
               }
             : {}),
+          loose_findings: selection.loose[lens].map(finding => ({
+            id: looseFindingId(lens, finding),
+            ...finding,
+          })),
+          loose_decision_contract: selection.loose[lens].length > 0
+            ? '对 loose_findings 逐条裁决，并在 loose_decisions 里返回同一个 id。仍需处理的用 keep；已解决用 resolved；不成立用 invalid。未返回决定的旧发现会继续保留。新发现仍放在 findings。'
+            : '',
           files: subset.map(file => ({ path: file.path, status: file.status, category: file.category })),
         },
         null,
@@ -571,12 +980,21 @@ export function lensOutputs(round = ''): Partial<Record<Lens, LensResult>> {
     if (!node.node_id.startsWith(prefix)) continue;
     const bare = node.node_id.slice(prefix.length);
     if (node.state !== 'completed' || !bare || !(LENSES as readonly string[]).includes(bare)) continue;
-    const output = node.output as Partial<LensResult> | undefined;
+    const output = node.output as (Partial<Omit<LensResult, 'looseDecisions'>> & {
+      loose_decisions?: { id?: unknown; verdict?: string; reason?: unknown }[];
+    }) | undefined;
     if (!output || typeof output !== 'object' || !Array.isArray(output.findings)) continue;
     outputs[bare as Lens] = {
       status: typeof output.status === 'string' ? output.status : 'completed',
       summary: typeof output.summary === 'string' ? output.summary : '',
       findings: output.findings.filter(finding => finding && typeof finding.detail === 'string'),
+      looseDecisions: Array.isArray(output.loose_decisions)
+        ? output.loose_decisions.filter(decision => decision && typeof decision.id === 'string' && ['keep', 'resolved', 'invalid'].includes(decision.verdict)).map(decision => ({
+            id: String(decision.id),
+            verdict: decision.verdict as LooseDecision['verdict'],
+            reason: typeof decision.reason === 'string' ? decision.reason : '',
+          }))
+        : [],
     };
   }
   return outputs;
