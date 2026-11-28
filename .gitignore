@@ -18,3 +18,6 @@ cloudfunctions/*/node_modules/
 
 # 项目内的独立 Archon 引擎检出；引擎自身保持干净并单独 pin，不进入本仓库候选。
 /.agri/
+
+# 会话运行状态，不入库
+/.omo/
