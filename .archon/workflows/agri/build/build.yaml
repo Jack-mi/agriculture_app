@@ -1,0 +1,117 @@
+name: agri-build
+description: 单一 Builder 实现并运行定向测试；前后 HEAD/暂存区守卫；不自动复核或修复。
+worktree:
+  enabled: false
+observes: true
+inputs:
+  goal:
+    required: true
+    description: 一个可验收目标
+  notes:
+    default: ''
+    description: 可选的只读调查摘要
+
+nodes:
+  - id: head-in
+    script: head-guard
+    runtime: bun
+    with:
+      phase: record
+    mutates_checkout: false
+    output_format: &headGuard
+      type: object
+      additionalProperties: false
+      properties:
+        ok: { type: boolean }
+        reason: { type: string }
+        head: { type: string }
+      required: [ok, reason, head]
+
+  - id: snapshot
+    script: build-snapshot
+    runtime: bun
+    depends_on: [head-in]
+    mutates_checkout: false
+    output_format:
+      type: object
+      properties:
+        ok: { type: boolean }
+      required: [ok]
+
+  - id: builder
+    command: build
+    depends_on: [snapshot]
+    model: '@builder'
+    context: fresh
+    settingSources: []
+    retry: { on_error: schema_unmet, max_attempts: 3 }
+    sandbox: &writable
+      enabled: true
+      network:
+        allowedDomains: ['127.0.0.1']
+        allowManagedDomainsOnly: true
+      filesystem:
+        # 只放行检出目录；目录外（含临时目录）不可写。「不得 commit」由 head-guard 脚本保证。
+        allowWrite: ['.']
+        denyRead: ['/Users/miller/Projects/Agriculture/.env', '/Users/miller/Projects/Agriculture/project.private.config.json']
+    codex: &codexWritable
+      sandbox: workspace-write
+    idle_timeout: 1800000
+    output_format: &roleOutput
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [completed, needs_changes, awaiting_human, blocked] }
+        summary: { type: string }
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              severity: { type: string, enum: [P0, P1, P2, P3] }
+              kind: { type: string, enum: [code, test, evidence, environment] }
+              file: { type: string }
+              line: { type: integer }
+              detail: { type: string }
+            required: [severity, kind, file, line, detail]
+        changed_files: { type: array, items: { type: string } }
+        next_action: { type: string }
+      required: [status, summary, findings, changed_files, next_action]
+
+  - id: head-guard
+    script: head-guard
+    runtime: bun
+    with:
+      phase: verify
+    depends_on: [head-in, builder]
+    trigger_rule: all_done
+    mutates_checkout: false
+    output_format: *headGuard
+
+  # HEAD 变了就不再复核：这是越权，不是代码问题。
+
+  - id: stop-on-commit
+    depends_on: [head-guard]
+    when: $head-guard.output.ok == false
+    cancel: $head-guard.output.reason
+
+  # 只审 Builder 改动的文件：工作区里此前就有的未提交改动不属于本次目标。
+
+  - id: build-outcome
+    script: build-outcome
+    runtime: bun
+    depends_on: [builder, head-guard]
+    trigger_rule: all_done
+    mutates_checkout: false
+    output_format:
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [completed, needs_changes, awaiting_human, blocked] }
+        summary: { type: string }
+        changed_files: { type: array, items: { type: string } }
+        next_action: { type: string }
+      required: [status, summary, changed_files, next_action]
+
+returns: { node: build-outcome, outcome: status }

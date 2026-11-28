@@ -13,8 +13,8 @@ const PACK = path.join(ROOT, '.archon', 'workflows', 'agri');
 const read = file => fs.readFileSync(file, 'utf8');
 const exists = file => fs.existsSync(file);
 
-const WORKFLOWS = ['review/review.yaml', 'develop/develop.yaml', 'debug/debug.yaml', 'candidate/candidate.yaml', 'sandbox/sandbox-probe.yaml'];
-const SANDBOX_DEFINITIONS = { 'review/review.yaml': 1, 'develop/develop.yaml': 3, 'debug/debug.yaml': 4, 'sandbox/sandbox-probe.yaml': 2 };
+const WORKFLOWS = ['review/review.yaml', 'develop/develop.yaml', 'debug/debug.yaml', 'candidate/candidate.yaml', 'sandbox/sandbox-probe.yaml', 'plan/plan.yaml', 'build/build.yaml', 'headprobe/head-probe.yaml'];
+const SANDBOX_DEFINITIONS = { 'review/review.yaml': 1, 'plan/plan.yaml': 1, 'build/build.yaml': 1, 'debug/debug.yaml': 4, 'sandbox/sandbox-probe.yaml': 2 };
 const LENSES = ['scope', 'ledger', 'sync', 'lifecycle', 'claims'];
 const FORBIDDEN_IN_AUTOMATION = [
   [/\bgit\s+(?:-[^\s]+\s+(?:[^\s]+\s+)?)*commit\b/, 'git commit（含 git -C <dir> commit 等带全局选项的写法）'],
@@ -55,26 +55,23 @@ test('agri 包的五条 workflow 都在，且都声明原地运行', () => {
   }
 });
 
-test('复核输入默认空字符串，开发流程传递改动文件、定向重审和修复申辩', () => {
-  const reviewFile = 'review/review.yaml';
-  const reviewYaml = read(path.join(PACK, reviewFile));
-  const inputs = reviewYaml.match(/^inputs:\n((?:  .*\n|\n)*)/m);
-  assert.ok(inputs, `${reviewFile} 缺少 inputs 声明`);
-  for (const input of ['focus', 'focus_more', 'recheck', 'rebuttal']) {
-    const block = inputs[1].match(new RegExp(`^  ${input}:\\n((?:    .*\\n)*)`, 'm'));
-    assert.ok(block, `${reviewFile} 缺少 inputs.${input} 输入`);
-    assert.match(block[1], /^    default: ''$/m, `${reviewFile} 的 inputs.${input} 缺少 default: ''（默认值必须为空字符串）`);
-  }
-
-  const developFile = 'develop/develop.yaml';
-  const blocks = nodeBlocks(read(path.join(PACK, developFile)));
-  const review = blocks.find(block => /^  - id: review$/m.test(block));
-  assert.ok(review, `${developFile} 缺少 id 为 review 的节点`);
-  assert.match(review, /^      focus: \$builder\.output\.changed_files$/m, `${developFile} 的 review 节点缺少 focus: $builder.output.changed_files`);
-  const review2 = blocks.find(block => /^  - id: review2$/m.test(block));
-  assert.ok(review2, `${developFile} 缺少 id 为 review2 的节点`);
-  assert.match(review2, /^      recheck:/m, `${developFile} 的 review2 节点缺少 recheck:`);
-  assert.match(review2, /^      rebuttal: \$repair\.output\.findings$/m, `${developFile} 的 review2 节点缺少 rebuttal: $repair.output.findings`);
+test('轻入口与兼容 develop：单 reviewer、默认 IDE off、无 repair 和第二轮', () => {
+  const review = read(path.join(PACK, 'review/review.yaml'));
+  assert.match(review, /ide:\n    default: 'off'/);
+  assert.match(review, /fresh:\n    default: 'false'/);
+  assert.match(review, /focus:\n    default: ''/);
+  assert.doesNotMatch(review, /focus_more:|recheck:|rebuttal:/);
+  const agents = nodeBlocks(review).filter(b => nodeField(b, 'command'));
+  assert.equal(agents.length, 1);
+  assert.equal(nodeField(agents[0], 'command'), 'review');
+  assert.match(agents[0], /denied_tools: \[Bash, Agent, Task\]/);
+  // 实测：286KB diff 的单 reviewer 读完并写完裁决要 $3.76（run 2e2d1c8c 在最后一条消息上被 $3 截断），见 docs/agri-factory-simplification.md。
+  assert.match(agents[0], /maxBudgetUsd: 5/);
+  assert.match(agents[0], /depends_on: \[select\]/, '模型与 R0 独立，不因 gate 失败而丢失发现');
+  const develop = read(path.join(PACK, 'develop/develop.yaml'));
+  for (const stage of ['plan', 'build', 'review']) assert.match(develop, new RegExp('include: agri-' + stage));
+  assert.doesNotMatch(develop, /id: (?:repair|review2|head-guard-2)/);
+  assert.match(develop, /focus: \$build\.output\.changed_files/);
 });
 
 test('每个 agent 节点都同时声明 Claude 沙箱和 Codex 沙箱，两条通路都不留裸跑节点', () => {
@@ -116,6 +113,12 @@ test('脚本与 bash 节点都不改检出：必须声明 mutates_checkout: fals
       const isAgent = nodeField(block, 'command') !== undefined || nodeField(block, 'prompt') !== undefined;
       const isCode = nodeField(block, 'bash') !== undefined || nodeField(block, 'script') !== undefined;
       if (isAgent || !isCode) continue;
+      if (workflow === 'headprobe/head-probe.yaml' && id === 'advance-fixture') {
+        assert.match(block, /mutates_checkout: true/);
+        assert.match(block, /realpathSync\(os\.tmpdir\(\)\)/);
+        assert.match(block, /startsWith\("agri-head-probe\."\)/);
+        continue;
+      }
       assert.match(block, /\n    mutates_checkout: false\n/, `${workflow} 的 ${id} 是脚本节点，必须声明 mutates_checkout: false`);
     }
   }
@@ -175,7 +178,7 @@ test('只有 Builder、repair 和沙箱探针是可写沙箱，其余 agent 节�
       }
     }
   }
-  assert.deepEqual([...writable].sort(), ['develop/develop.yaml#builder', 'develop/develop.yaml#repair', 'sandbox/sandbox-probe.yaml#writable']);
+  assert.deepEqual([...writable].sort(), ['build/build.yaml#builder', 'sandbox/sandbox-probe.yaml#writable']);
 });
 
 test('只读复核 workflow（agri-review）里没有任何可写节点', () => {
@@ -220,18 +223,13 @@ test('内联 bash、包脚本和角色文件里没有 commit、push、上传、�
   }
 });
 
-test('每个 lens 都有 policy 和对应的命令文件，范围与测试 lens 覆盖全部改动', () => {
-  const lib = read(path.join(PACK, '.shared', 'scripts', 'lib.ts'));
-  assert.deepEqual(
-    (lib.match(/LENSES = \[([^\]]+)\]/)[1].match(/'(\w+)'/g) || []).map(item => item.replace(/'/g, '')),
-    LENSES,
-  );
-  for (const lens of LENSES) {
-    assert.ok(exists(path.join(PACK, '.shared', 'policy', `${lens}.md`)), `缺少 policy/${lens}.md`);
-    assert.ok(exists(path.join(PACK, 'review', 'commands', `review-${lens}.md`)), `缺少 review-${lens}.md`);
-  }
-  // 只审改动过的文件：选择脚本必须对照 review 记录的 hash，不能无条件全量重审。
-  assert.match(lib, /currentEntry\(ledger, lens, file\.path, file\.hash, policyHashes\[lens\]\)/);
+test('保留五份 policy 作为同一个 reviewer 的检查清单；缓存按文件', () => {
+  const common = read(path.join(PACK, '.shared/scripts/common.ts'));
+  assert.match(common, /LENSES = \['scope', 'ledger', 'sync', 'lifecycle', 'claims'\]/);
+  for (const lens of LENSES) assert.ok(exists(path.join(PACK, '.shared/policy', lens + '.md')));
+  const prompt = read(path.join(PACK, 'review/commands/review.md'));
+  assert.match(prompt, /files\[\]\.checks/);
+  assert.match(read(path.join(PACK, '.shared/scripts/state.ts')), /state\.entries\[file\.path\]/);
 });
 
 test('人工核图是硬门：改了界面且 IDE 通过时必须经过 attention', () => {
@@ -246,55 +244,32 @@ test('人工核图是硬门：改了界面且 IDE 通过时必须经过 attentio
   assert.doesNotMatch(read(path.join(PACK, 'review', 'review.yaml')), /\$ide\.output/, '不能再直接引用 ide 节点的输出');
   assert.match(block, /form: approval/);
   // 汇总必须把「拒绝」算作不通过。
-  assert.match(read(path.join(PACK, '.shared', 'scripts', 'lib.ts')), /uiDecision === 'reject'/);
+  assert.match(read(path.join(PACK, '.shared', 'scripts', 'review.ts')), /uiDecision === 'reject'/);
 });
 
-test('游离发现有独立调度、任务输入和显式裁决协议', () => {
+test('游离发现仅在原子报告中承接，漏答与矛盾裁决不清除', () => {
   const yaml = read(path.join(PACK, 'review/review.yaml'));
-  assert.match(yaml, /loose_pending: \{ type: integer \}/);
   assert.match(yaml, /\$select\.output\.loose_pending > 0/);
-  assert.match(yaml, /verdict: \{ type: string, enum: \[keep, resolved, invalid\] \}/);
-  const lib = read(path.join(PACK, '.shared', 'scripts', 'lib.ts'));
-  assert.match(lib, /loose_findings: selection\.loose\[lens\]/);
-  assert.match(lib, /decision === 'resolved' \|\| decision === 'invalid'/);
-  assert.doesNotMatch(lib, /entry\.hash === candidateHash && entry\.status !== 'completed'/);
-  const wrapper = read(path.join(ROOT, 'tooling', 'factory', 'agri.sh'));
-  assert.match(wrapper, /forgetLedgerEntries/);
-  // forget 的帮助文案（文件头、函数注释、用法提示）必须与 forgetLedgerEntries 的语义一致：
-  // 路径按文件或目录前缀匹配；'<lens>|*' 是精确写法，只清除该 lens 的游离条目，裸 '*' 或前缀都不算。
-  assert.match(lib, /isLooseKey\s*\?\s*needles\.includes\(key\)/);
-  assert.match(wrapper, /agri\.sh forget <路径>\.\.\. \| '<lens>\|\*'\s+清除文件或某 lens 游离发现的 review 记录/);
-  assert.match(wrapper, /'<lens>\|\*' 精确清除该 lens 的游离发现/);
-  assert.match(wrapper, /die "用法：agri\.sh forget <路径或路径前缀>\.\.\. 或 '<lens>\|\*'（游离发现只认完整写法）"/);
-  // 参数原样传给 forgetLedgerEntries，shell 层不补 '|'、'*' 或路径前缀。
-  assert.match(wrapper, /forget_entries "\$ARCHON_HOME\/workspaces" "\$REPO\/\.archon\/workflows\/agri\/\.shared\/scripts\/lib\.ts" "\$@"/);
+  const report = read(path.join(PACK, '.shared/scripts/review.ts'));
+  assert.match(report, /decisions\.length !== 1/);
+  assert.match(report, /result\.findings\.some/);
+  assert.match(read(path.join(PACK, '.shared/scripts/state.ts')), /renameSync/);
+  assert.match(read(path.join(PACK, '.shared/scripts/settle.ts')), /if \(result\.shouldWrite\) writeReviewState/);
 });
 
-test('可写节点之后有 HEAD 守卫：Builder / repair 改变 HEAD 或暂存基线就取消 run', () => {
-  const yaml = read(path.join(PACK, 'develop/develop.yaml'));
-  const ids = nodeBlocks(yaml).map(block => block.match(/^  - id: (\S+)/)[1]);
-  const order = id => ids.indexOf(id);
-  assert.ok(order('head-in') < order('builder'), 'head-in 必须在 builder 之前');
-  assert.ok(order('builder') < order('head-guard') && order('head-guard') < order('review'), 'head-guard 必须夹在 builder 与 review 之间');
-  assert.ok(order('repair') < order('head-guard-2') && order('head-guard-2') < order('review2'), 'head-guard-2 必须夹在 repair 与 review2 之间');
-  for (const stop of ['stop-on-commit', 'stop-on-commit-2']) {
-    const block = nodeBlocks(yaml).find(item => item.includes(`- id: ${stop}`));
-    assert.ok(block, `缺少 ${stop}`);
-    assert.match(block, /when: \$head-guard(-2)?\.output\.ok == false/);
-    assert.match(block, /cancel: /);
-  }
-  // 「不得 commit」不靠提示词：沙箱挡不住 .git（实测），所以守卫必须对比进入时的 HEAD 与暂存清单。
-  const guard = read(path.join(PACK, '.shared', 'scripts', 'head-guard.ts'));
-  assert.match(guard, /head\.json/);
-  assert.match(guard, /mkdirSync/);
-  assert.match(guard, /evaluateHeadGuard\(before \?\? now, now\)/);
-  assert.match(guard, /headSnapshot\(root\)/);
-  // 基线从 head.json 读回后要写回当前快照，否则守卫永远拿「现在」比「现在」。
-  assert.match(guard, /writeFileSync\(file, JSON\.stringify\(now\)/);
-  // 取 HEAD 哈希和暂存清单的两条 git 命令已随实现挪进 lib.ts 的 headSnapshot，必须钉在它的函数体里。
-  const snapshot = /export function headSnapshot\(root: string\): HeadBaseline \{\n([\s\S]*?)\n\}/.exec(read(path.join(PACK, '.shared', 'scripts', 'lib.ts')))?.[1] ?? '';
-  assert.match(snapshot, /git\(root, \['rev-parse', 'HEAD'\]\)/, 'headSnapshot 必须取当前 HEAD 哈希');
-  assert.match(snapshot, /git\(root, \['diff', '--cached', '--name-only'/, 'headSnapshot 必须取暂存清单');
+test('可写 build 前后有 HEAD/暂存内容守卫，失败也执行，缺基线拒绝', () => {
+  const yaml = read(path.join(PACK, 'build/build.yaml'));
+  const blocks = nodeBlocks(yaml);
+  const guard = blocks.find(b => b.startsWith('  - id: head-guard\n'));
+  assert.match(guard, /depends_on: \[head-in, builder\]/);
+  assert.match(guard, /trigger_rule: all_done/);
+  assert.match(guard, /phase: verify/);
+  assert.match(blocks.find(b => b.startsWith('  - id: head-in\n')), /phase: record/);
+  assert.match(blocks.find(b => b.startsWith('  - id: stop-on-commit\n')), /cancel:/);
+  const source = read(path.join(PACK, '.shared/scripts/safety.ts'));
+  assert.match(source, /indexHash/);
+  assert.match(source, /'--cached', '--binary', '--full-index'/);
+  assert.match(read(path.join(PACK, '.shared/scripts/head-guard.ts')), /缺少有效 HEAD\/暂存区基线/);
 });
 
 test('引擎版本固定到一个 commit，且指向带 Codex 沙箱补丁的检出', () => {
@@ -309,6 +284,9 @@ test('引擎版本固定到一个 commit，且指向带 Codex 沙箱补丁的检
   const fixture = read(path.join(ROOT, 'tooling', 'factory', 'sandbox-probe-fixture.sh'));
   assert.match(fixture, /git -C "\$PROBE" commit -qm 'sandbox probe fixture'/, '夹具 commit 必须限定在 $PROBE 临时目录');
   assert.match(fixture, /agri-probe@invalid/, '夹具必须使用无效占位邮箱');
+  // 豁免只给被钉死的那一行：去掉它之后，夹具仍受全部禁令约束（push、上传、部署等）。
+  const fixtureRest = fixture.replace("git -C \"$PROBE\" commit -qm 'sandbox probe fixture'", '');
+  for (const [pattern, label] of FORBIDDEN_IN_AUTOMATION) assert.doesNotMatch(fixtureRest, pattern, `夹具里出现了 ${label}；豁免只覆盖假仓库里的那一行 commit`);
   assert.match(wrapper, /ARCHON_TELEMETRY_DISABLED=1/, '必须关闭遥测');
   // Claude Code 的配置目录必须在仓库外；它在沙箱里跑过 Bash 后仍会在仓库里留空的 .claude/.cc-writes，run 结束要清掉
   assert.match(wrapper, /cleanup_scratch/, 'agri.sh 必须清理代理工具留下的空暂存目录');
@@ -322,5 +300,12 @@ test('包装脚本把两条通路都写成 Archon 别名，workflow 里不出现
   assert.match(wrapper, /'@verifier': \{ provider: codex, model: friday-team\/gpt-6\.1-sol \}/);
   for (const workflow of WORKFLOWS) {
     assert.doesNotMatch(read(path.join(PACK, workflow)), /catpaw-cli|friday-team/, `${workflow} 不应写死模型，模型由通路决定`);
+  }
+});
+
+test('拆分后的 factory 逻辑模块均不超过 300 行', () => {
+  const dir = path.join(PACK, '.shared/scripts');
+  for (const name of fs.readdirSync(dir).filter(n => n.endsWith('.ts'))) {
+    assert.ok(read(path.join(dir, name)).split('\n').length <= 300, name);
   }
 });

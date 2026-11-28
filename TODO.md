@@ -1,16 +1,14 @@
 # 项目 TODO
 
-## agri factory（2026-11-28）· 修复、真实 run 与 IDE 验收全部完成，剩提交
+## agri factory（2026-11-28）· 精简落地与验证
 
-问题、迭代方案和完整的高优 TODO 见 [docs/agri-factory-issues.md](docs/agri-factory-issues.md)。最靠前的三条：
-
-- [ ] P0-1 已修并在真实 `agri-develop` 中验证：带着已有暂存内容进入，两个 head-guard 都返回 `ok:true`。只剩“可写节点真的 commit 时在真实 run 被拦截”未触发过。
-- [x] P0-2 实测并修复：相对路径 `denyRead` 无效，改成绝对真实路径后只读与可写节点都读不到假 `.env` 与私有配置（`agri.sh probe-sandbox` 通过）。
-- [x] P0-3 所述 `docs/plot-season-binding-plan.md` 当前不在检出中，没有可继续提交的姓名内容。
-
-P1 全部与 P2-2、P2-4、P2-5 已落地：汇总结论使用 IDE 状态说明，focus 约束 R2/核图，`settle` / `outcome` 纯函数覆盖全部终态，游离发现跨候选保留并需显式裁决，R2 说明区分超时/拒绝/页面/取消，超时表与 `config.json` 一致。真实 `agri-develop` run `0e23ac50` 走完两轮复核，门禁 **1421/1421** 通过，终态 `needs_human`。
-
-引擎已重建在项目内 `.agri/archon`（pin `6be1054f`，已加入 `.gitignore`），`doctor` 通过。2026-11-28 恢复开发者工具后，`agri-candidate` run `35886721` 的 37 个 IDE 编译/冒烟场景全部 `passed`，终态 `passed`。factory 自身没有阻塞项；剩 13 个业务/真机/真实 AI 场景不在本次范围。所有改动都未提交。
+- [x] 独立 plan/build/review，develop 保留一次组合，无自动 repair 或第二轮。
+- [x] 单 reviewer 保留五份检查标准，文件级缓存、--fresh 和严格 focus。
+- [x] 报告承接游离发现、旧台账保守迁移、漏答保留、候选失效不写；损坏状态不洗绿。
+- [x] 默认 IDE off，但 UI 缺编译/人工核图返回 needs_human；candidate 同样保留人工门。
+- [x] HEAD 与暂存内容守卫、真实隔离 HEAD 违规验证；读保护探针已抓到并修复 macOS 路径别名问题。
+- [x] 固定 Archon pin 不变，补丁/bundle/摘要和 engine-check 已落地，不再只依赖本地未推送对象。
+- 真实运行、专项和全量检查最终结果统一见 [精简迭代记录](docs/agri-factory-simplification.md)。本轮精简与修复已提交推送；未操作云端部署、小程序上传或发布。
 
 ## 0.16.13 正式发布候选（2026-11-26）· 已上传，用户自行提审
 

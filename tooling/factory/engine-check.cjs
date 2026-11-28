@@ -1,0 +1,21 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const hash = data => crypto.createHash('sha256').update(data).digest('hex');
+const root = process.argv[2];
+const engine = process.argv[3];
+const base = path.join(root, 'tooling/factory');
+const metadata = JSON.parse(fs.readFileSync(path.join(base, 'archon-patch.json'), 'utf8'));
+const patch = fs.readFileSync(path.join(base, 'archon-sandbox.patch'));
+const git = args => execFileSync('git', ['--no-pager', '-C', engine, ...args], { encoding: 'utf8' }).trim();
+if (hash(patch) !== metadata.patchSha256) throw new Error('Archon 补丁摘要不符');
+if (hash(fs.readFileSync(path.join(base, 'archon-sandbox.bundle'))) !== metadata.bundleSha256) throw new Error('Archon bundle 摘要不符');
+if (git(['rev-parse', 'HEAD']) !== metadata.pin || git(['rev-parse', 'HEAD^']) !== metadata.base) throw new Error('Archon pin/父提交与补丁元信息不符');
+git(['apply', '--reverse', '--check', path.join(base, 'archon-sandbox.patch')]);
+git(['bundle', 'verify', path.join(base, 'archon-sandbox.bundle')]);
+// verify 只证明 bundle 完整、前提提交在引擎里；恢复材料要守的是 bundleRef 指向的提交就是 pin。
+const heads = git(['bundle', 'list-heads', path.join(base, 'archon-sandbox.bundle')]);
+if (!heads.split('\n').some(line => line.trim() === `${metadata.pin} ${metadata.bundleRef}`)) throw new Error('Archon bundle 头提交与 pin 不符');
+console.log(JSON.stringify({ status: 'passed', base: metadata.base, pin: metadata.pin, patchSha256: metadata.patchSha256 }));

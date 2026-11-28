@@ -48,10 +48,11 @@ const readJson = file => JSON.parse(read(file));
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 const where = usage => usage.file + ':' + usage.line;
 
-function walk(directory, out = []) {
+function walk(directory, out = [], excludedDirs = new Set()) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
-    if (entry.isDirectory()) walk(file, out);
+    if (entry.isDirectory() && excludedDirs.has(entry.name)) continue;
+    if (entry.isDirectory()) walk(file, out, excludedDirs);
     else out.push(file);
   }
   return out;
@@ -654,7 +655,24 @@ function expandAlternation(text) {
   }
   return alternatives.map(items => items.reduce((out, values) => out.flatMap(prefix => values.map(value => prefix + value)), ['']));
 }
-const configFiles = () => walk(REPO).map(file => slash(path.relative(REPO, file))).filter(file => !file.startsWith('.git/') && !file.split('/').includes('node_modules'));
+// Tool-owned scratch is not a configuration source and may disappear concurrently.
+// Exclude before recursion rather than swallowing missing real application paths.
+const configFiles = (root = REPO) => walk(root, [], new Set(['.git', 'node_modules', '.claude', '.agri', '.runtime', 'tmp', 'output']))
+  .map(file => slash(path.relative(root, file)));
+
+test('regression-config scan ignores tool scratch before recursion but keeps application inputs', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'platform-config-'));
+  try {
+    fs.mkdirSync(path.join(root, 'miniprogram/utils'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'miniprogram/utils/real.js'), 'source');
+    fs.mkdirSync(path.join(root, '.claude/.cc-writes'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.claude/.cc-writes/ephemeral.js'), 'scratch');
+    assert.deepEqual(configFiles(root), ['miniprogram/utils/real.js']);
+    fs.rmSync(path.join(root, '.claude'), { recursive: true });
+    assert.deepEqual(configFiles(root), ['miniprogram/utils/real.js']);
+    assert.throws(() => walk(path.join(root, 'missing-real-source')), /ENOENT/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 
 test('regression-config families only name pages and modules that exist', () => {
   const configPath = path.join(REPO, 'scripts/regression-config.js');

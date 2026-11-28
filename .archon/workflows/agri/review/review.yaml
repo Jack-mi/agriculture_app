@@ -1,70 +1,42 @@
 name: agri-review
-description: >-
-  改动完成后、提交前的增量复核：机械静态门 → 五个只读 lens 并行（只审内容变过的文件）→ IDE 编译与四 Tab 冒烟
-  → 人工核图 → 汇总。只读，不改代码，不提交。可用作 agri-develop 的子块，也可单独运行。
+description: 独立机械门与单 reviewer；默认仅本地复核，显式 IDE 验证和人工核图不可冒充通过。
 worktree:
   enabled: false
 observes: true
 inputs:
   goal:
     default: ''
-    description: 本次改动要达成的目标，写给复核者看
+    description: 本次目标
   ide:
-    default: auto
-    description: auto=小程序有改动就跑 IDE 编译与四 TAB 冒烟；off=跳过
+    default: 'off'
+    description: off=本地复核；auto=小程序改动时运行 IDE
   focus:
     default: ''
-    description: 只审这些文件（JSON 数组）。agri-develop 传入 Builder 的 changed_files
-  focus_more:
-    default: ''
-    description: 追加的待审文件（JSON 数组），例如修复一轮改动的文件
-  recheck:
-    default: ''
-    description: 要定向重审的 lens（JSON 数组），用于裁决修复者的申辩
-  rebuttal:
-    default: ''
-    description: 修复者对上一轮发现的申辩（JSON 数组）
+    description: 严格 JSON 文件数组；空数组不扩大范围
+  fresh:
+    default: 'false'
+    description: true 强制重审范围内全部文件
   round:
     default: ''
-    description: 本块在父 workflow 里的 include 节点 id；汇总只消费同一轮的节点结果
+    description: include 前缀；独立运行为空
 
 nodes:
-  # 1. 选择：算改动集，对照 review 记录，决定哪些文件进哪个 lens。
   - id: select
     script: select
     runtime: bun
     mutates_checkout: false
-    output_format: &counts
+    output_format:
       type: object
       additionalProperties: false
       properties:
         changed_total: { type: integer }
-        pending_scope: { type: integer }
-        pending_ledger: { type: integer }
-        pending_sync: { type: integer }
-        pending_lifecycle: { type: integer }
-        pending_claims: { type: integer }
+        pending: { type: integer }
         loose_pending: { type: integer }
+        reviewed_reused: { type: integer }
         miniprogram_changed: { type: integer }
         ui_changed: { type: integer }
-        cloud_changed: { type: integer }
-        docs_changed: { type: integer }
-        reviewed_reused: { type: integer }
-      required:
-        - changed_total
-        - pending_scope
-        - pending_ledger
-        - pending_sync
-        - pending_lifecycle
-        - pending_claims
-        - loose_pending
-        - miniprogram_changed
-        - ui_changed
-        - cloud_changed
-        - docs_changed
-        - reviewed_reused
+      required: [changed_total, pending, loose_pending, reviewed_reused, miniprogram_changed, ui_changed]
 
-  # 2. 机械静态门：现有 regression.js 的 dev 模式（按影响选测 + 静态检查）。不通过则 lens 不启动。
   - id: gate
     bash: |
       node scripts/regression.js --mode dev --run
@@ -73,15 +45,18 @@ nodes:
     mutates_checkout: false
     timeout: 600000
 
-  # 3. 五个只读 lens 并行。每个 lens 只收到自己那部分文件的清单和 diff；没有待审文件就不启动。
-  - id: scope
-    command: review-scope
-    depends_on: [select, gate]
-    when: $select.output.pending_scope > 0
+  # 3. 一个只读 reviewer，按文件检查清单复核；与机械门独立调度。
+
+  - id: reviewer
+    command: review
+    depends_on: [select]
+    when: $select.output.pending > 0 || $select.output.loose_pending > 0
     mutates_checkout: false
     model: '@verifier'
     context: fresh
     settingSources: []
+    denied_tools: [Bash, Agent, Task]
+    maxBudgetUsd: 5
     idle_timeout: 900000
     retry: { on_error: schema_unmet, max_attempts: 3 }
     sandbox: &readonly
@@ -125,63 +100,6 @@ nodes:
         next_action: { type: string }
       required: [status, summary, findings, loose_decisions, next_action]
 
-  - id: ledger
-    command: review-ledger
-    depends_on: [select, gate]
-    when: $select.output.pending_ledger > 0
-    mutates_checkout: false
-    model: '@verifier'
-    context: fresh
-    settingSources: []
-    idle_timeout: 900000
-    retry: { on_error: schema_unmet, max_attempts: 3 }
-    sandbox: *readonly
-    codex: *codexReadonly
-    output_format: *lensOutput
-
-  - id: sync
-    command: review-sync
-    depends_on: [select, gate]
-    when: $select.output.pending_sync > 0
-    mutates_checkout: false
-    model: '@verifier'
-    context: fresh
-    settingSources: []
-    idle_timeout: 900000
-    retry: { on_error: schema_unmet, max_attempts: 3 }
-    sandbox: *readonly
-    codex: *codexReadonly
-    output_format: *lensOutput
-
-  - id: lifecycle
-    command: review-lifecycle
-    depends_on: [select, gate]
-    when: $select.output.pending_lifecycle > 0
-    mutates_checkout: false
-    model: '@verifier'
-    context: fresh
-    settingSources: []
-    idle_timeout: 900000
-    retry: { on_error: schema_unmet, max_attempts: 3 }
-    sandbox: *readonly
-    codex: *codexReadonly
-    output_format: *lensOutput
-
-  - id: claims
-    command: review-claims
-    depends_on: [select, gate]
-    when: $select.output.pending_claims > 0
-    mutates_checkout: false
-    model: '@verifier'
-    context: fresh
-    settingSources: []
-    idle_timeout: 900000
-    retry: { on_error: schema_unmet, max_attempts: 3 }
-    sandbox: *readonly
-    codex: *codexReadonly
-    output_format: *lensOutput
-
-  # 4. IDE 真实编译与四 TAB 冒烟，和 lens 并行。IDE 没开或没登录时是 blocked，不算代码失败。
   - id: ide
     bash: |
       mkdir -p "$ARTIFACTS_DIR/agri"
@@ -196,6 +114,7 @@ nodes:
     timeout: 1800000
 
   # R2 的状态看回执里的 G2：整次验收因 G3 被阻塞时，编译与四 TAB 其实已经通过。
+
   - id: ide_status
     script: ide-status
     runtime: bun
@@ -210,8 +129,9 @@ nodes:
       required: [status, note]
 
   # 5. 改了界面就必须有人看过模拟器再继续。
+
   - id: ui_check
-    depends_on: [ide]
+    depends_on: [ide_status]
     when: $select.output.ui_changed > 0 && $ide_status.output.status == 'passed'
     wait:
       attention: >-
@@ -225,11 +145,12 @@ nodes:
         why: 四 TAB 冒烟已通过，剩下的是人眼判断。
         confidence: low
 
-  # 6. 汇总：把 lens 结论写进 review 记录，按严重度定结论；候选在复核期间变了就作废。
+  # 6. 汇总：报告与文件缓存原子写入；候选在复核期间变了就作废。
+
   - id: settle
     script: settle
     runtime: bun
-    depends_on: [select, gate, scope, ledger, sync, lifecycle, claims, ide_status, ui_check]
+    depends_on: [select, gate, reviewer, ide_status, ui_check]
     trigger_rule: all_done
     mutates_checkout: false
     output_format:

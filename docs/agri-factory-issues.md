@@ -1,5 +1,8 @@
 # Agri Factory 问题清单与迭代方案
 
+> 2026-11-28 精简落地更新：下文为原问题与历史证据，不再作为新流程使用说明。当前采用独立 plan/build、单 reviewer、文件级报告与手动修复复核，详见 [当前说明](agri-factory.md) 与 [精简迭代记录](agri-factory-simplification.md)。原自动 repair/review2 已退役；不为补旧流程 local_verified 指标重跑昂贵旧链。HEAD 违规已在真实隔离 workflow 触发（run bf12f834），非真实项目提交。引擎补丁和精确对象 bundle 已纳入恢复材料，不需要先等待上游合并；没有 push 或提 PR。真实云端回读属于另行授权的发布验收，本次不执行。
+
+
 整理时间：2026-11-27。来源是 agri factory 对自身改动的第九轮复核（run `032b1758`），加上我对每条发现的核实。下方问题说明保留作原始证据，当前完成状态以本节和第六节的勾选为准。
 
 ## 当前实施状态（2026-11-27 18:00 前后）
@@ -7,7 +10,7 @@
 - P0-1 已改为比较进入时的 `{HEAD, staged[]}` 基线。临时仓库验证已有暂存不误判、未暂存修改不拦截、新增暂存和 HEAD 移动都拦截。17:13 和 17:20 在重建后的引擎上跑过两次真实 `agri-develop`：第一次在 `head-in` 失败（写 `agri/head.json` 时目录不存在，17:17 已修）；第二次 run `0e23ac50` 带着已有的暂存内容（`TODO.md`）进入，`head-guard` 返回 `ok:true`，没有被误取消。可写节点真的 `git add` / `git commit` 时在真实 run 里拦截，还没有发生过，P0-1 因此保留未完成标记。
 - P0-2 已实测并修复：17:06 的第一次探针 run `970504c6` 证明相对路径 `denyRead` 无效，只读和可写节点都读到了假 `.env` 与假 `project.private.config.json`。17:09 起所有 agent 节点改成绝对真实路径，17:10 的 run `ef3a04aa` 与 17:12 的 run `f98302b2` 均为 `passed`：两种节点都明确拒绝读取，run 产物里没有出现假标记。`agri.sh probe-sandbox` 可随时重跑；契约测试断言路径写法。
 - P0-3 所述文件当前不存在，已核对，无需替作者修改。
-- P1-1、P1-2、P1-4、P1-3 已实现；P2-2 的测试也已去掉全局 gitignore 依赖。游离发现现在有稳定 ID，跨候选保留，复核者必须返回 `keep / resolved / invalid`，`forget 'scope|*'` 这类精确写法可清理对应 lens 的伪条目。
+- P1-1、P1-2、P1-4、P1-3 已实现；P2-2 的测试也已去掉全局 gitignore 依赖。游离发现现在有稳定 ID，跨候选保留，复核者必须返回 `keep / resolved / invalid`，`forget 'scope|*'` 当时可清理对应 lens 的伪条目（已随精简退役，现用 --fresh 重新裁决）。
 - factory 定向测试现在共 47 个（`agri-factory-select.test.js` 31 + `agri-factory.test.js` 16）。16:22 的候选门禁 run `2026-11-27T08-22-24-794Z-9e02ea91` 是 **1410/1410**、G1 全过，那时还没有 R2 区分说明这批改动；第一轮复核的门禁 run `2026-11-27T09-30-33-100Z-aa64d591` 是 **1420/1420**、G1 全过，37 个 IDE 场景全部 `blocked`（本机缺 `wechatide-skill/SKILL.md`）。两个 run 都没有 IDE / 业务验收，不能写成完整候选通过。
 - 引擎已换 pin：17:03 起 `archon.env` 指向重建的补丁提交 `6be1054f`（`.agri/archon`，分支 `agri/codex-node-sandbox-rebuilt`），`doctor` 能过。独立 review 在 run `0e23ac50` 里跑过第一轮（`needs_changes`，R2 `blocked`）；catpaw 通路走到 `local_verified` 的全链路、head-guard 在真实 run 里拦截越权，都还没有发生。
 
@@ -67,7 +70,7 @@
 
 - **现象**：复核者报的发现如果 `file` 不在待审清单里（路径笔误、指向范围外），会挂在 `<lens>|*` 这个伪条目上。但有三个缺口：复核者的任务清单里看不到上一轮的游离发现；任何文件一改（包括修复本身），候选 hash 变了，它们就消失；文档写的“直到候选变了或被明确裁决”与实现不符。
 - **为什么要紧**：一条真发现可能因为修了别的文件而无声消失，结论从 `needs_changes` 变成 `passed`。
-- **怎么改**：定一个明确规则并写进文档。建议：游离发现按 lens 沿用，不绑定候选 hash；复核者每轮都能在任务清单里看到它们；修复者可以对某条游离发现提交申辩，由复核者裁决；被裁决为“不成立”或“已解决”的才清除。`agri.sh forget` 支持清 `<lens>|*` 条目。
+- **怎么改**：定一个明确规则并写进文档。建议：游离发现按 lens 沿用，不绑定候选 hash；复核者每轮都能在任务清单里看到它们；修复者可以对某条游离发现提交申辩，由复核者裁决；被裁决为“不成立”或“已解决”的才清除。`agri.sh forget` 当时支持清 `<lens>|*` 条目（已随精简退役）。
 - **怎么算改完**：测试覆盖“游离发现跨轮保留”“申辩后被清除”“候选变了仍在”三种情况；文档第 3 节有一条对应的增量规则。
 
 ### P1-4 `settle.ts` 和 `outcome.ts` 没有测试，文档却说有
@@ -147,10 +150,10 @@
 - [x] **P1-1 结论里区分本地检查失败与 IDE 失败**：`settleReview` 采用 `ide_status.note`，专项覆盖 G1 failed。
 - [x] **P1-2 `develop` 的 R2 与人工核图受 focus 约束**。
 - [x] **P1-4 把汇总判定抽成纯函数并补测试**：`settleReview` / `developOutcome` 均直接加载测试，覆盖全部结论枚举、人工拒图和失效不写记录。
-- [x] **P1-3 定游离发现的规则并实现**：跨轮与跨候选保留、复核者可见、ID 申辩、显式裁决、`forget` 精确清除均有专项。
+- [x] **P1-3 定游离发现的规则并实现**：跨轮与跨候选保留、复核者可见、ID 申辩、显式裁决、`forget` 精确清除当时均有专项（该入口已随精简退役）。
 - [x] **P2-2 去掉测试对本机全局 gitignore 的依赖**。
 - [x] **P2-4 改正与实现相反的注释**：HEAD 基线、run 取消、删除文件和游离发现旁的四处说明已按实现改写。
-- [ ] **P2-3 在 IDE 稳定时重跑一次 R2**，确认上一轮的四 TAB 失败是偶发。（“在 `ide-status` 的说明里区分工具超时与页面打不开”已完成，见 P2-3 的进度；这里只剩重跑。）
+- [x] **P2-3 当前 R2 已真实重跑**：2026-11-28 candidate `29971bb6` 里 `startup-tabs`（四 Tab 实际导航与截图）本轮真实通过；36 个 `compile:*` 因页面输入未变，命中既有真实编译结果（回执记 `reused`，不是本轮重编）。旧“技能不存在/全部 blocked”不再是当前阻塞。不倒推历史失败根因；PAGE_TIMEOUT 仍保留工具恢复与页面就绪不确定性。
 - [x] **P2-5 超时表与两个 `config.json` 对齐**：`advisorAgent/config.json` 改为 120 秒并补一致性测试与静态守卫；`advisorChat` 本来就是 30 秒。
 - [ ] **放 `.env` 后跑 R3**：只读的逐文件回读和超时比对，对真实云端验一次。
 - [ ] **catpaw 通路的 `agri-develop` 走到 `local_verified`**：run `0e23ac50` 走完两轮复核，终态 `needs_human`（只剩 IDE 环境阻塞）。2026-11-28 IDE 环境已恢复，`agri-candidate` run `35886721` 的 37 个场景全部通过；还差重跑一次 `agri-develop` 得到 `local_verified`，以及 `head-guard` 在真实 run 里拦截一次越权。

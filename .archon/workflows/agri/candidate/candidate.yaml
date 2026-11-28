@@ -16,7 +16,8 @@ nodes:
       additionalProperties: false
       properties:
         hash: { type: string }
-      required: [hash]
+        ui_changed: { type: integer }
+      required: [hash, ui_changed]
 
   - id: ide
     bash: |
@@ -42,17 +43,25 @@ nodes:
         note: { type: string }
       required: [status, note]
 
+  - id: ui_check
+    depends_on: [hash-in, ide_status]
+    when: $hash-in.output.ui_changed > 0 && $ide_status.output.status == 'passed'
+    wait:
+      attention: 请逐页核对本次 UI 改动及四 Tab 截图，包括空态、窄屏和安全区；实际看过且无误才 approve，否则 reject 并写明现象。
+      form: approval
+
   - id: hash-out
     script: hash
     runtime: bun
-    depends_on: [ide]
+    depends_on: [ide_status, ui_check]
+    trigger_rule: all_done
     mutates_checkout: false
     output_format: *hashOutput
 
   - id: settle
     script: candidate-settle
     runtime: bun
-    depends_on: [hash-in, ide_status, hash-out]
+    depends_on: [hash-in, ide_status, hash-out, ui_check]
     trigger_rule: all_done
     mutates_checkout: false
     output_format:

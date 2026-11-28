@@ -5,7 +5,7 @@ import { candidateHash, roots } from './lib.ts';
 const { root } = roots();
 // 上游节点可能失败或被跳过：从节点结果里读，绑定到失败节点的 with: 会让本节点也失败。
 const file = process.env.NODE_OUTCOMES_FILE;
-interface OutcomeNode { node_id: string; state: string; output?: { hash?: string; status?: string } }
+interface OutcomeNode { node_id: string; state: string; output?: { hash?: string; status?: string; note?: string; ui_changed?: number; decision?: string } }
 const nodes: OutcomeNode[] =
   file && existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { nodes: OutcomeNode[] }).nodes : [];
 const bare = (id: string): string => (id.includes('__') ? (id.split('__').pop() as string) : id);
@@ -33,6 +33,9 @@ if (status !== 'passed') {
 } else if (candidateHash(root) !== after) {
   outcome = 'invalidated';
   summary = '候选在汇总前又发生了变化，这次回执已过期。';
+} else if ((outputOf('hash-in')?.ui_changed ?? 0) > 0 && outputOf('ui_check')?.decision !== 'approve') {
+  outcome = outputOf('ui_check')?.decision === 'reject' ? 'failed' : 'blocked';
+  summary = 'UI 改动未获人工核图通过，不把编译成功当作完整候选通过。';
 } else {
   outcome = 'passed';
   summary = `本地检查、IDE 真实编译与四 TAB 冒烟通过，候选在过程中未变。${note}`;

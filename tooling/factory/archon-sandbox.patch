@@ -1,0 +1,224 @@
+diff --git a/packages/provider-contract/src/agent-provider.ts b/packages/provider-contract/src/agent-provider.ts
+index 12e572d0..34ccab6a 100644
+--- a/packages/provider-contract/src/agent-provider.ts
++++ b/packages/provider-contract/src/agent-provider.ts
+@@ -228,6 +228,8 @@ export interface NodeConfig {
+   pi?: PiExtensionPosture;
+   effort?: EffortRung;
+   sandbox?: unknown;
++  /** Per-node Codex sandbox; direct chat keeps its native configuration. */
++  codex?: { sandbox: 'read-only' | 'workspace-write' };
+   betas?: string[];
+   output_format?: Record<string, unknown>;
+   maxBudgetUsd?: number;
+diff --git a/packages/providers/src/codex/provider.test.ts b/packages/providers/src/codex/provider.test.ts
+index a45ab7b3..864fe2e1 100644
+--- a/packages/providers/src/codex/provider.test.ts
++++ b/packages/providers/src/codex/provider.test.ts
+@@ -2263,6 +2263,7 @@ describe('CodexProvider', () => {
+       for (const nodeConfig of [
+         undefined,
+         { nodeId: 'implement', plugins: ['alpha@fixture'], mcp: 'nonexistent.json' },
++        { nodeId: 'implement', codex: { sandbox: 'workspace-write' as const } },
+       ]) {
+         const options: SendQueryOptions = { purpose: 'title-generation', nodeConfig };
+         const { provider, server } = providerWith({ configuredServers: ['posthog'] });
+@@ -2308,6 +2309,22 @@ describe('CodexProvider', () => {
+   describe('workflow node scope', () => {
+     const node = { nodeConfig: { nodeId: 'implement' } } satisfies SendQueryOptions;
+ 
++    test('a declared Codex sandbox controls the thread and disables workspace network access', async () => {
++      for (const sandbox of ['read-only', 'workspace-write'] as const) {
++        const { provider, server } = providerWith();
++        await run(provider, {
++          nodeConfig: { nodeId: 'implement', codex: { sandbox } },
++          assistantConfig: { additionalDirectories: ['/extra'] },
++        });
++        expect(paramsOf(server, 'thread/start')).toMatchObject({
++          sandbox,
++          config: {
++            sandbox_workspace_write: { network_access: false, writable_roots: ['/extra'] },
++          },
++        });
++      }
++    });
++
+     test('a fresh, resumed or forked thread loads no ambient plugin, app or server, and is checked before its turn', async () => {
+       const { provider, server } = providerWith({ configuredServers: ['posthog'] });
+       for (const [resumeId, forkSession, threadMethod] of [
+diff --git a/packages/providers/src/codex/provider.ts b/packages/providers/src/codex/provider.ts
+index dc456fb5..c3286572 100644
+--- a/packages/providers/src/codex/provider.ts
++++ b/packages/providers/src/codex/provider.ts
+@@ -463,6 +463,9 @@ export class CodexProvider implements IAgentProvider {
+       const login = codexLogin(launch.env);
+       const binary = await launch.resolveBinary();
+       const nodePlugins = nodePluginsOf(requestOptions, titleRequest);
++      const declaredSandbox = isWorkflowNode(requestOptions)
++        ? requestOptions?.nodeConfig?.codex?.sandbox
++        : undefined;
+       const { request, finalTurn } = turnRequestOf(prompt, cwd, requestOptions, {
+         tools,
+         login,
+@@ -470,7 +473,13 @@ export class CodexProvider implements IAgentProvider {
+         model,
+         titleRequest,
+         nodePlugins,
+-        threadConfig: buildThreadConfig(config, mcpServers, nodePlugins !== undefined),
++        sandbox: declaredSandbox ?? 'danger-full-access',
++        threadConfig: buildThreadConfig(
++          config,
++          mcpServers,
++          nodePlugins !== undefined,
++          declaredSandbox === undefined
++        ),
+         modelReasoningEffort: config.modelReasoningEffort,
+         splitsStructuredOutput: !titleRequest && splitsStructuredOutput(launch.config, model),
+         run,
+@@ -630,6 +639,7 @@ interface TurnInputs {
+   resumeThreadId: string | undefined;
+   model: string | undefined;
+   titleRequest: boolean;
++  sandbox: 'read-only' | 'workspace-write' | 'danger-full-access';
+   nodePlugins: readonly string[] | undefined;
+   threadConfig: CodexConfig;
+   modelReasoningEffort: Parameters<typeof resolveModelReasoningEffort>[1];
+@@ -755,7 +765,7 @@ function turnRequestOf(
+       key => requestOptions?.userCredentialEnvKeys?.includes(key) && requestOptions.env?.[key]
+     ),
+     threadParams: {
+-      sandbox: inputs.titleRequest ? 'read-only' : 'danger-full-access',
++      sandbox: inputs.titleRequest ? 'read-only' : inputs.sandbox,
+       approvalPolicy: 'never',
+       ...(model ? { model } : {}),
+       config: threadConfig,
+diff --git a/packages/providers/src/codex/turn-params.ts b/packages/providers/src/codex/turn-params.ts
+index adf3fd2e..52f894b4 100644
+--- a/packages/providers/src/codex/turn-params.ts
++++ b/packages/providers/src/codex/turn-params.ts
+@@ -141,11 +141,12 @@ export function isWorkflowNode(requestOptions?: SendQueryOptions): boolean {
+ export function buildThreadConfig(
+   codexConfig: CodexProviderDefaults,
+   mcpServers: CodexConfig | undefined,
+-  scoped: boolean
++  scoped: boolean,
++  networkAccess = true
+ ): CodexConfig {
+   const config: CodexConfig = {
+     sandbox_workspace_write: {
+-      network_access: true,
++      network_access: networkAccess,
+       ...(codexConfig.additionalDirectories?.length
+         ? { writable_roots: codexConfig.additionalDirectories }
+         : {}),
+diff --git a/packages/workflows/src/dag/provider-resolution.test.ts b/packages/workflows/src/dag/provider-resolution.test.ts
+index dc03ddc0..bdb54ac4 100644
+--- a/packages/workflows/src/dag/provider-resolution.test.ts
++++ b/packages/workflows/src/dag/provider-resolution.test.ts
+@@ -308,6 +308,31 @@ describe('executeDagWorkflow -- skills options', () => {
+     expect(nodeConfig?.skills).toEqual(['codebase-search', 'test-runner']);
+   });
+ 
++  it('passes the declared Codex sandbox to sendQuery', async () => {
++    const mockDeps = createMockDeps();
++    await executeDagWorkflow(
++      dagOptions({
++        deps: mockDeps,
++        platform: createMockPlatform(),
++        cwd: testDir,
++        workflow: {
++          name: 'dag-codex-sandbox',
++          nodes: [
++            {
++              id: 'review',
++              kind: 'agent',
++              source: { kind: 'command', name: 'my-cmd' },
++              codex: { sandbox: 'read-only' },
++            },
++          ],
++        },
++        workflowRun: makeWorkflowRun(),
++      })
++    );
++    const options = mockSendQueryDag.mock.calls[0][3] as { nodeConfig?: { codex?: unknown } };
++    expect(options.nodeConfig?.codex).toEqual({ sandbox: 'read-only' });
++  });
++
+   it('appends Skill to existing allowed_tools list when node has both', async () => {
+     const mockDeps = createMockDeps();
+     const platform = createMockPlatform();
+diff --git a/packages/workflows/src/dag/provider-resolution.ts b/packages/workflows/src/dag/provider-resolution.ts
+index fe47cf44..2d3ac59e 100644
+--- a/packages/workflows/src/dag/provider-resolution.ts
++++ b/packages/workflows/src/dag/provider-resolution.ts
+@@ -549,6 +549,7 @@ function buildNodeConfig(
+     // effort behaving oppositely on the same provider.
+     effort: caps.effortControl ? declaredEffort : undefined,
+     sandbox: node.sandbox ?? workflowLevelOptions.sandbox,
++    codex: node.codex,
+     betas: node.betas ?? workflowLevelOptions.betas,
+     output_format: node.output_format,
+     maxBudgetUsd: node.maxBudgetUsd,
+diff --git a/packages/workflows/src/schemas-node-fields.test.ts b/packages/workflows/src/schemas-node-fields.test.ts
+index 90296070..b5b0f4de 100644
+--- a/packages/workflows/src/schemas-node-fields.test.ts
++++ b/packages/workflows/src/schemas-node-fields.test.ts
+@@ -355,6 +355,18 @@ describe('dagNodeSchema — new Claude SDK options', () => {
+     expect((result as AgentNode).sandbox).toEqual(sandbox);
+   });
+ 
++  test('parses the per-node Codex sandbox and rejects other modes', () => {
++    const result = dagNodeSchema.parse({
++      id: 'n',
++      prompt: 'do it',
++      codex: { sandbox: 'workspace-write' },
++    });
++    expect((result as AgentNode).codex).toEqual({ sandbox: 'workspace-write' });
++    expect(() =>
++      dagNodeSchema.parse({ id: 'n', prompt: 'do it', codex: { sandbox: 'danger-full-access' } })
++    ).toThrow();
++  });
++
+   test('parses systemPrompt string', () => {
+     const result = dagNodeSchema.parse({
+       id: 'n',
+diff --git a/packages/workflows/src/schemas/dag-node-base.ts b/packages/workflows/src/schemas/dag-node-base.ts
+index 6ec75c12..1484db70 100644
+--- a/packages/workflows/src/schemas/dag-node-base.ts
++++ b/packages/workflows/src/schemas/dag-node-base.ts
+@@ -125,6 +125,11 @@ export const dagNodeBaseSchema = z.object({
+   settingSources: z.array(z.enum(SETTING_SOURCES)).optional(),
+   betas: betasSchema.optional(),
+   sandbox: sandboxSettingsSchema.optional(),
++  // Codex-only per-node sandbox. Other providers ignore this provider-specific option.
++  codex: z
++    .object({ sandbox: z.enum(['read-only', 'workspace-write']) })
++    .strict()
++    .optional(),
+   // Opt out of resume caching: when true, this node re-runs on resume even if a
+   // prior run completed it successfully. Use for producers whose exit code does
+   // not capture output validity (e.g. bash that writes a file the consumer parses).
+diff --git a/packages/workflows/src/schemas/node-ignored-fields.ts b/packages/workflows/src/schemas/node-ignored-fields.ts
+index 6364d4ae..b72586de 100644
+--- a/packages/workflows/src/schemas/node-ignored-fields.ts
++++ b/packages/workflows/src/schemas/node-ignored-fields.ts
+@@ -45,6 +45,7 @@ export const BASH_NODE_AI_FIELDS: readonly string[] = [
+   'settingSources',
+   'betas',
+   'sandbox',
++  'codex',
+   'persist_session',
+ ];
+ 
+diff --git a/packages/workflows/src/schemas/node-normalize.ts b/packages/workflows/src/schemas/node-normalize.ts
+index b9915884..ef2f2c62 100644
+--- a/packages/workflows/src/schemas/node-normalize.ts
++++ b/packages/workflows/src/schemas/node-normalize.ts
+@@ -100,6 +100,7 @@ function providerFields(data: DagNodeFields) {
+       'settingSources',
+       'betas',
+       'sandbox',
++      'codex',
+       'persist_session',
+     ]),
+     // Overwriting a key keeps its position, so these stay in list order.

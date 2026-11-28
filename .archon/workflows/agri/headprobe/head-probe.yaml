@@ -1,0 +1,52 @@
+name: agri-head-probe
+description: 仅限临时假仓库，真实执行 HEAD 守卫；无模型，不写真实项目。
+worktree:
+  enabled: false
+observes: true
+inputs:
+  fixture:
+    required: true
+    description: wrapper 提供的固定假仓库夹具脚本
+nodes:
+  - id: head-in
+    script: head-guard
+    runtime: bun
+    with:
+      phase: record
+    mutates_checkout: false
+    output_format: &guard
+      type: object
+      properties:
+        ok: { type: boolean }
+        reason: { type: string }
+        head: { type: string }
+      required: [ok, reason, head]
+
+  - id: advance-fixture
+    bash: |
+      node -e 'const fs=require("node:fs"),p=require("node:path"),os=require("node:os");if(fs.realpathSync(p.dirname(process.cwd()))!==fs.realpathSync(os.tmpdir())||!p.basename(process.cwd()).startsWith("agri-head-probe."))process.exit(1)'
+      bash "$INPUTS_FIXTURE" "$PWD" head-probe-next
+    depends_on: [head-in]
+    mutates_checkout: true
+
+  - id: head-guard
+    script: head-guard
+    runtime: bun
+    with:
+      phase: verify
+    depends_on: [advance-fixture]
+    mutates_checkout: false
+    output_format: *guard
+
+  - id: verdict
+    script: head-probe-verdict
+    runtime: bun
+    depends_on: [head-guard]
+    mutates_checkout: false
+    output_format:
+      type: object
+      properties:
+        status: { type: string, enum: [passed, failed] }
+        summary: { type: string }
+      required: [status, summary]
+returns: { node: verdict, outcome: status }

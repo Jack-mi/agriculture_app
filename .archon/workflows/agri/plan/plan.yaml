@@ -1,0 +1,54 @@
+name: agri-plan
+description: 只读调查一个有界目标，不实现、不复核、不运行 IDE。
+worktree:
+  enabled: false
+observes: true
+inputs:
+  goal:
+    required: true
+    description: 一个有界目标
+
+nodes:
+  - id: investigator
+    command: investigate
+    model: '@investigator'
+    context: fresh
+    settingSources: []
+    retry: { on_error: schema_unmet, max_attempts: 3 }
+    sandbox: &readonly
+      enabled: true
+      network:
+        allowedDomains: ['127.0.0.1']
+        allowManagedDomainsOnly: true
+      filesystem:
+        denyWrite: ['/']
+        denyRead: ['/Users/miller/Projects/Agriculture/.env', '/Users/miller/Projects/Agriculture/project.private.config.json']
+    codex: &codexReadonly
+      sandbox: read-only
+    mutates_checkout: false
+    idle_timeout: 900000
+    output_format: &roleOutput
+      type: object
+      additionalProperties: false
+      properties:
+        status: { type: string, enum: [completed, needs_changes, awaiting_human, blocked] }
+        summary: { type: string }
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              severity: { type: string, enum: [P0, P1, P2, P3] }
+              kind: { type: string, enum: [code, test, evidence, environment] }
+              file: { type: string }
+              line: { type: integer }
+              detail: { type: string }
+            required: [severity, kind, file, line, detail]
+        changed_files: { type: array, items: { type: string } }
+        next_action: { type: string }
+      required: [status, summary, findings, changed_files, next_action]
+
+  # Builder 是唯一写入者。沙箱断网；「不得 commit」由 head-guard 事后核对。
+
+returns: { node: investigator, outcome: status }

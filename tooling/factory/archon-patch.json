@@ -1,0 +1,8 @@
+{
+  "base": "052f83d9820c78948c75427ce0f57dc9022fae40",
+  "pin": "6be1054f2712c6f685df70d9cf5de6a60575b53e",
+  "patchSha256": "6af6cda0a9f7a6f1badacb6d58656474b09f0c902bada1e7b991c3b497673053",
+  "upstream": "https://github.com/Jack-mi/Archon.git",
+  "bundleSha256": "05bc72adcddbc2591cfa68f709688390bf4e07979a163cb6c0cf24d9a9181dcd",
+  "bundleRef": "refs/heads/agri/codex-node-sandbox-rebuilt"
+}

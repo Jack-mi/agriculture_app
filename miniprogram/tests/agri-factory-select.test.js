@@ -19,90 +19,6 @@ test('加载 lib.ts', async () => {
   assert.deepEqual([...lib.LENSES], ['scope', 'ledger', 'sync', 'lifecycle', 'claims']);
 });
 
-const file = (p, hash = 'h-' + p) => ({ path: p, status: 'M', hash, category: lib.categoryOf(p) });
-const emptyLedger = () => ({ version: 1, entries: {} });
-const policies = () => Object.fromEntries(lib.LENSES.map(lens => [lens, 'policy-1']));
-const inputs = extra => ({ focus: [], focusProvided: false, recheck: [], rebuttal: [], round: '', ...extra });
-const entry = (hash, status, findings = []) => ({ hash, policy: 'policy-1', status, findings, summary: '', at: '' });
-const p1 = detail => ({ severity: 'P1', kind: 'code', file: '', line: 0, detail });
-
-test('未指定范围：改动的文档文件进「范围与测试」和「声明一致性」两个 lens', () => {
-  const pending = lib.computePending([file('docs/new.md')], emptyLedger(), policies(), inputs());
-  assert.deepEqual(pending.scope, ['docs/new.md']);
-  assert.deepEqual(pending.claims, ['docs/new.md']);
-  assert.deepEqual(pending.ledger, []);
-  // factory 自身的改动也要进「范围与测试」，不能因为不在产品目录里就免审
-  assert.deepEqual(lib.computePending([file('tooling/factory/agri.sh')], emptyLedger(), policies(), inputs()).scope, ['tooling/factory/agri.sh']);
-});
-
-test('显式空范围（Builder 没改任何文件）：没有任何待审文件，不能回落成「审全部」', () => {
-  const files = [file('docs/old.md'), file('miniprogram/app.js')];
-  const pending = lib.computePending(files, emptyLedger(), policies(), inputs({ focus: [], focusProvided: true }));
-  for (const lens of lib.LENSES) assert.deepEqual(pending[lens], [], lens);
-  assert.equal(lib.reusedCount(files, pending, emptyLedger(), policies(), inputs({ focus: [], focusProvided: true })), 0);
-  // reviewInputs 把 INPUTS_FOCUS='[]' 识别为「指定了范围但为空」
-  const saved = { focus: process.env.INPUTS_FOCUS, more: process.env.INPUTS_FOCUS_MORE };
-  process.env.INPUTS_FOCUS = '[]'; delete process.env.INPUTS_FOCUS_MORE;
-  try {
-    const parsed = lib.reviewInputs();
-    assert.equal(parsed.focusProvided, true);
-    assert.deepEqual(parsed.focus, []);
-  } finally {
-    delete process.env.INPUTS_FOCUS;
-    if (saved.focus !== undefined) process.env.INPUTS_FOCUS = saved.focus;
-    if (saved.more !== undefined) process.env.INPUTS_FOCUS_MORE = saved.more;
-  }
-});
-
-test('范围外的文件不进待审，也不算作「沿用结论」', () => {
-  const files = [file('docs/new.md'), file('docs/old.md')];
-  const scoped = inputs({ focus: ['docs/new.md'], focusProvided: true });
-  const pending = lib.computePending(files, emptyLedger(), policies(), scoped);
-  assert.deepEqual(pending.scope, ['docs/new.md']);
-  assert.equal(lib.reusedCount(files, pending, emptyLedger(), policies(), scoped), 0);
-});
-
-test('内容与 policy 都没变且结论是「审完了」才复用；blocked / awaiting_human 每次都再审', () => {
-  const ledger = emptyLedger();
-  ledger.entries['scope|docs/a.md'] = entry('h-docs/a.md', 'completed');
-  ledger.entries['scope|docs/b.md'] = entry('h-docs/b.md', 'blocked');
-  ledger.entries['scope|docs/c.md'] = entry('h-docs/c.md', 'awaiting_human');
-  ledger.entries['scope|docs/d.md'] = entry('h-docs/d.md', 'needs_changes', [p1('旧发现')]);
-  // 文档文件同时属于 scope 与 claims 两个 lens：两个 lens 都有「审完了」的记录才算完全复用
-  ledger.entries['claims|docs/a.md'] = entry('h-docs/a.md', 'completed');
-  ledger.entries['claims|docs/d.md'] = entry('h-docs/d.md', 'completed');
-  const files = ['a', 'b', 'c', 'd'].map(name => file(`docs/${name}.md`));
-  const pending = lib.computePending(files, ledger, policies(), inputs());
-  assert.deepEqual(pending.scope, ['docs/b.md', 'docs/c.md']);
-  assert.equal(lib.reusedCount(files, pending, ledger, policies(), inputs()), 2);
-  // policy 变了：该 lens 全部重审
-  const bumped = { ...policies(), scope: 'policy-2' };
-  assert.deepEqual(lib.computePending(files, ledger, bumped, inputs()).scope, files.map(item => item.path));
-  assert.deepEqual(lib.computePending(files, ledger, bumped, inputs()).claims, ['docs/b.md', 'docs/c.md']);
-});
-
-test('定向重审：文件没变，但记录里仍有阻断发现，点名 recheck 的 lens 要再审', () => {
-  const ledger = emptyLedger();
-  ledger.entries['scope|docs/a.md'] = entry('h-docs/a.md', 'needs_changes', [p1('旧发现')]);
-  ledger.entries['scope|docs/d.md'] = entry('h-docs/d.md', 'completed');
-  const files = [file('docs/a.md'), file('docs/d.md')];
-  assert.deepEqual(lib.computePending(files, ledger, policies(), inputs()).scope, []);
-  const pending = lib.computePending(files, ledger, policies(), inputs({ recheck: ['scope'] }));
-  assert.deepEqual(pending.scope, ['docs/a.md']);
-});
-
-test('发现传播：点名了本轮待审文件的旧发现，其所在文件也重审；但不越过范围边界', () => {
-  const ledger = emptyLedger();
-  ledger.entries['scope|docs/timeouts.md'] = entry('h-docs/timeouts.md', 'needs_changes', [p1('宣称是唯一来源，但 scripts/deploy.js 里还写死数值')]);
-  const files = [file('scripts/deploy.js'), file('docs/timeouts.md')];
-  assert.deepEqual(lib.computePending(files, ledger, policies(), inputs()).scope, ['docs/timeouts.md', 'scripts/deploy.js']);
-  // 只修 scripts/deploy.js（Builder 报告的范围）：范围外的 docs/timeouts.md 不被带进来
-  const scoped = inputs({ focus: ['scripts/deploy.js'], focusProvided: true });
-  assert.deepEqual(lib.computePending(files, ledger, policies(), scoped).scope, ['scripts/deploy.js']);
-  // 点名的文件这轮不待审时不传播
-  assert.deepEqual(lib.computePending([file('docs/other.md'), file('docs/timeouts.md')], ledger, policies(), inputs()).scope, ['docs/other.md']);
-});
-
 test('暂存删除的文件保留在改动集里（status 以 D 开头），不会因为索引里查不到而消失', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agri-deleted-'));
   const git = args => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], { cwd: root, stdio: 'ignore' });
@@ -242,12 +158,18 @@ test('R2 状态：只有 IDE 工具调用超时时仍是 failed，说明写明�
   } finally { run.cleanup(); }
 });
 
-test('R2 状态：页面打不开（PAGE_TIMEOUT）或断言失败时仍是 failed，说明点名页面、让人先修页面', () => {
+test('R2 状态：PAGE_TIMEOUT 不直接归责页面，明确断言失败才提示修页面，二者仍 failed', () => {
   const timeout = withReceipt([{ scenarioId: 'compile:pages/index/index', status: 'passed' }, PAGE_TIMEOUT]);
   const assertion = withReceipt([failedScenario('startup-tabs', 'product-assertion', 'Tab 截图未生成')]);
   const compile = withReceipt([failedScenario('compile:pages/mine/mine', 'product-assertion', '模板 / 样式编译摘要为空'), { scenarioId: 'startup-tabs', status: 'passed' }]);
   try {
-    for (const [run, pattern] of [[timeout, /pages\/index\/index/], [assertion, /Tab 截图未生成/], [compile, /compile:pages\/mine\/mine/]]) {
+    const uncertain = lib.classifyIde('1', timeout);
+    assert.equal(uncertain.status, 'failed');
+    assert.match(uncertain.note, /pages\/index\/index/);
+    assert.match(uncertain.note, /waitPage 可能吸收过一次工具失败/);
+    assert.match(uncertain.note, /不能据此断定页面代码有错/);
+    assert.doesNotMatch(uncertain.note, /先修页面/);
+    for (const [run, pattern] of [[assertion, /Tab 截图未生成/], [compile, /compile:pages\/mine\/mine/]]) {
       const result = lib.classifyIde('1', run);
       assert.equal(result.status, 'failed');
       assert.match(result.note, /IDE 真实编译或四 TAB 冒烟未通过（G2 failed）/);
@@ -275,7 +197,10 @@ test('R2 状态：不止一类失败时分别列出；IDE 明确拒绝和工具�
   try {
     const result = lib.classifyIde('1', mixed);
     assert.equal(result.status, 'failed');
-    assert.match(result.note, /其中 IDE 工具调用超时或没有返回（compile:pages\/index\/index：微信工具响应不完整: compile_wxml），不是页面断言失败。回归脚本按设计不重试；代码没变时可在 IDE 稳定后重跑一次，仍失败再按页面问题查。IDE 工具明确拒绝或报错（compile:pages\/plots\/plots：.*?），不是超时。代码没变时可在 IDE 稳定后重跑一次，仍失败再按页面问题查（编译工具的拒绝可能就是编译错误）。页面没有打开或断言失败（startup-tabs：.*?pages\/index\/index），先修页面。/);
+    assert.match(result.note, /其中 IDE 工具调用超时或没有返回/);
+    assert.match(result.note, /IDE 工具明确拒绝或报错（compile:pages\/plots\/plots/);
+    assert.match(result.note, /页面就绪或测试脚本未完成（startup-tabs：.*pages\/index\/index/);
+    assert.match(result.note, /waitPage 可能吸收过一次工具失败/);
 
     const rejected = lib.classifyIde('1', rejectedOnly);
     assert.equal(rejected.status, 'failed');
@@ -388,21 +313,6 @@ test('R2 状态：说明里的原因压缩空白并限长，场景再多也要�
   finally { silent.cleanup(); }
 });
 
-test('工具超时的 R2 说明流到结论里：复核仍是 gate_failed，develop 仍是 verification_failed', () => {
-  const run = withReceipt([TOOL_TIMEOUT]);
-  try {
-    const ide = lib.classifyIde('1', run);
-    const settled = lib.settleReview(settleInput({ ideStatus: ide.status, ideStatusNote: ide.note }));
-    assert.equal(settled.report.verdict, 'gate_failed');
-    assert.equal(settled.report.ide, 'failed');
-    assert.match(settled.report.summary, /G2 failed）。*IDE 工具调用超时或没有返回.*重跑一次/);
-    assert.doesNotMatch(settled.report.summary, /页面没有打开/);
-    const outcome = lib.developOutcome([outcomeNode('review__settle', 'completed', settled.report)]);
-    assert.equal(outcome.outcome, 'verification_failed');
-    assert.match(outcome.summary, /第一轮复核未通过且没有进入修复：.*重跑一次/);
-  } finally { run.cleanup(); }
-});
-
 test('工具暂存目录里的文件算真实改动，测试不依赖本机全局 gitignore', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agri-scratch-'));
   const git = args => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.invalid', ...args], { cwd: root, stdio: 'ignore' });
@@ -438,191 +348,12 @@ test('工具暂存目录里的文件算真实改动，测试不依赖本机全�
   }
 });
 
-test('没有归属文件的发现跨候选保留，只有显式裁决才清除', () => {
-  const ledger = emptyLedger();
-  assert.deepEqual(lib.looseFindings(ledger), []);
-  const finding = p1('scripts/deploy-records.jsx：路径笔误的发现');
-  ledger.entries['scope|*'] = { ...entry('cand-1', 'needs_changes', [finding]) };
-  assert.equal(lib.looseFindings(ledger).length, 1);
-  // 候选 hash 只记录最后复核来源，不再是保留条件。
-  ledger.entries['scope|*'].hash = 'cand-2';
-  assert.equal(lib.looseFindings(ledger).length, 1);
-  // 兼容旧记录：completed 但仍有 findings 也不能静默丢弃；由 settle/forget 显式清理。
-  ledger.entries['scope|*'].status = 'completed';
-  assert.equal(lib.looseFindings(ledger).length, 1);
-  const cleared = lib.forgetLedgerEntries(ledger, ['scope|*']);
-  assert.equal(cleared.removed, 1);
-  assert.deepEqual(lib.looseFindings(cleared.ledger), []);
-  assert.deepEqual(lib.looseFindings(ledger), [finding], '纯函数不能修改输入台账');
-});
-
-test('forget 区分普通路径与 lens 游离条目，支持目录前缀清理', () => {
-  const ledger = emptyLedger();
-  ledger.entries['scope|docs/a.md'] = entry('h', 'needs_changes', [p1('a')]);
-  ledger.entries['claims|docs/a.md'] = entry('h', 'needs_changes', [p1('b')]);
-  ledger.entries['scope|*'] = entry('c', 'needs_changes', [p1('loose')]);
-  assert.equal(lib.forgetLedgerEntries(ledger, ['docs']).removed, 2);
-  assert.equal(lib.forgetLedgerEntries(ledger, ['*']).removed, 0);
-  assert.equal(lib.forgetLedgerEntries(ledger, ['scope|*']).removed, 1);
-});
-
-const emptyPending = () => Object.fromEntries(lib.LENSES.map(lens => [lens, []]));
-const emptyLoose = () => Object.fromEntries(lib.LENSES.map(lens => [lens, []]));
-const lensResult = (overrides = {}) => ({ status: 'completed', summary: '审完', findings: [], looseDecisions: [], ...overrides });
-const reviewSelection = (overrides = {}) => {
-  const changed = file('docs/a.md');
-  return {
-    root: '/repo',
-    inputs: inputs(),
-    files: [changed],
-    pending: { ...emptyPending(), scope: [changed.path] },
-    loose: emptyLoose(),
-    looseLenses: [],
-    counts: { changed_total: 1, miniprogram_changed: 0, reviewed_reused: 0 },
-    candidateHash: 'cand-1',
-    ...overrides,
-  };
-};
-const settleInput = (overrides = {}) => ({
-  selection: reviewSelection(),
-  outputs: { scope: lensResult() },
-  ledger: emptyLedger(),
-  policyHashes: policies(),
-  selectHashes: { 'docs/a.md': 'h-docs/a.md' },
-  baselineHash: 'cand-1',
-  candidateNow: 'cand-1',
-  gateState: 'passed',
-  ideStatus: '',
-  ideStatusNote: '',
-  ideStatusFailed: false,
-  uiDecision: '',
-  uiText: '',
-  at: '2026-11-27T00:00:00.000Z',
-  ...overrides,
-});
-
-test('settle 纯函数覆盖 passed、needs_changes、gate_failed 与人工拒图', () => {
-  const passed = lib.settleReview(settleInput());
-  assert.equal(passed.report.verdict, 'passed');
-  assert.equal(passed.shouldWrite, true);
-  assert.equal(passed.ledger.entries['scope|docs/a.md'].hash, 'h-docs/a.md');
-
-  const finding = { ...p1('阻断'), file: 'docs/a.md' };
-  assert.equal(lib.settleReview(settleInput({ outputs: { scope: lensResult({ findings: [finding] }) } })).report.verdict, 'needs_changes');
-  assert.equal(lib.settleReview(settleInput({ gateState: 'failed' })).report.verdict, 'gate_failed');
-  assert.equal(lib.settleReview(settleInput({ outputs: {} })).report.verdict, 'gate_failed', 'lens 没有结构化结论');
-  const rejected = lib.settleReview(settleInput({ uiDecision: 'reject', uiText: '窄屏遮挡' }));
-  assert.equal(rejected.report.verdict, 'needs_changes');
-  assert.match(rejected.report.summary, /窄屏遮挡/);
-});
-
-test('settle 区分本地检查失败、IDE 失败和状态节点失败', () => {
-  const localFailed = lib.classifyIde('1', r2Run({ status: 'failed', gates: { G1: 'failed', G2: 'blocked' } }));
-  const local = lib.settleReview(settleInput({ ideStatus: 'failed', ideStatusNote: localFailed.note }));
-  assert.equal(local.report.verdict, 'gate_failed');
-  assert.match(local.report.summary, /本地检查未通过/);
-  assert.doesNotMatch(local.report.summary, /IDE/);
-
-  const ide = lib.settleReview(settleInput({ ideStatus: 'failed', ideStatusNote: '' }));
-  assert.match(ide.report.summary, /IDE 真实编译/);
-  const unavailable = lib.settleReview(settleInput({ ideStatusFailed: true }));
-  assert.match(unavailable.report.summary, /ide_status 节点失败/);
-});
-
-test('settle 覆盖 blocked、needs_human、nothing_to_review 与 invalidated，失效时不写记录', () => {
-  assert.equal(lib.settleReview(settleInput({ outputs: { scope: lensResult({ status: 'blocked', summary: '缺证据' }) } })).report.verdict, 'blocked');
-  assert.equal(lib.settleReview(settleInput({ outputs: { scope: lensResult({ status: 'awaiting_human' }) } })).report.verdict, 'needs_human');
-  const nothing = lib.settleReview(settleInput({
-    selection: reviewSelection({ files: [], pending: emptyPending(), counts: { changed_total: 0, miniprogram_changed: 0, reviewed_reused: 0 } }),
-    outputs: {}, selectHashes: {}, gateState: 'skipped',
-  }));
-  assert.equal(nothing.report.verdict, 'nothing_to_review');
-
-  const original = emptyLedger();
-  original.entries['scope|docs/old.md'] = entry('old', 'completed');
-  const invalidated = lib.settleReview(settleInput({ ledger: original, candidateNow: 'cand-2' }));
-  assert.equal(invalidated.report.verdict, 'invalidated');
-  assert.equal(invalidated.shouldWrite, false);
-  assert.deepEqual(original.entries, { 'scope|docs/old.md': entry('old', 'completed') });
-});
-
-test('游离发现跨轮与候选变化保留，未裁决不漏报，resolved / invalid 才清除', () => {
-  const looseFinding = { ...p1('路径笔误'), file: 'scripts/not-in-review.js' };
-  const first = lib.settleReview(settleInput({ outputs: { scope: lensResult({ findings: [looseFinding] }) } }));
-  const id = lib.looseFindingId('scope', looseFinding);
-  assert.equal(first.report.looseFindings[0].id, id);
-  assert.equal(first.report.blocking, 1, '本轮游离发现不能重复计数');
-
-  const nextSelection = reviewSelection({
-    files: [], pending: emptyPending(), loose: { ...emptyLoose(), scope: [looseFinding] }, looseLenses: ['scope'],
-    counts: { changed_total: 0, miniprogram_changed: 0, reviewed_reused: 0 }, candidateHash: 'cand-2',
-  });
-  const nextInput = settleInput({
-    selection: nextSelection, ledger: first.ledger, selectHashes: {}, baselineHash: 'cand-2', candidateNow: 'cand-2',
-  });
-  const retained = lib.settleReview({ ...nextInput, outputs: { scope: lensResult() } });
-  assert.equal(retained.report.verdict, 'needs_changes');
-  assert.deepEqual(retained.report.looseFindings.map(item => item.id), [id]);
-
-  const resolved = lib.settleReview({
-    ...nextInput,
-    outputs: { scope: lensResult({ looseDecisions: [{ id, verdict: 'resolved', reason: '已修' }] }) },
-  });
-  assert.equal(resolved.report.verdict, 'passed');
-  assert.deepEqual(resolved.report.looseFindings, []);
-
-  const invalid = lib.settleReview({
-    ...nextInput,
-    outputs: { scope: lensResult({ looseDecisions: [{ id, verdict: 'invalid', reason: '申辩成立' }] }) },
-  });
-  assert.deepEqual(invalid.report.looseFindings, []);
-
-  const stillReported = lib.settleReview({
-    ...nextInput,
-    outputs: { scope: lensResult({ findings: [looseFinding], looseDecisions: [{ id, verdict: 'resolved', reason: '矛盾' }] }) },
-  });
-  assert.equal(stillReported.report.looseFindings.length, 1, '仍被报告的发现不能被矛盾裁决清掉');
-});
-
-const outcomeNode = (id, state = 'completed', output = {}) => ({ node_id: id, state, output });
-const reviewVerdict = (verdict, round = 'review') => outcomeNode(`${round}__settle`, 'completed', { verdict, summary: verdict });
-
-test('develop outcome 纯函数覆盖全部终态与第二轮优先级', () => {
-  assert.equal(lib.developOutcome([reviewVerdict('passed')]).outcome, 'local_verified');
-  assert.equal(lib.developOutcome([reviewVerdict('invalidated')]).outcome, 'invalidated');
-  assert.equal(lib.developOutcome([reviewVerdict('needs_changes', 'review2')]).outcome, 'verification_failed');
-  assert.match(lib.developOutcome([reviewVerdict('needs_changes', 'review2')]).summary, /修复一轮后仍未通过/);
-  assert.equal(lib.developOutcome([]).outcome, 'verification_failed');
-
-  const blocked = lib.developOutcome([outcomeNode('investigator', 'completed', { status: 'blocked', summary: '缺文件', next_action: '补文件' })]);
-  assert.equal(blocked.outcome, 'blocked');
-  assert.match(blocked.summary, /补文件/);
-  const human = lib.developOutcome([outcomeNode('builder', 'completed', { status: 'awaiting_human', summary: '要扫码', next_action: '扫码' })]);
-  assert.equal(human.outcome, 'needs_human');
-
-  const second = lib.developOutcome([reviewVerdict('needs_changes'), reviewVerdict('passed', 'review2')]);
-  assert.equal(second.outcome, 'local_verified');
-  assert.match(second.summary, /修复一轮后/);
-});
-
-test('develop 的 R2 与人工核图计数只使用 focus 内文件', () => {
-  const files = [
-    file('docs/only.md'),
-    { ...file('miniprogram/pages/index/index.wxml'), category: 'ui' },
-    file('miniprogram/pages/index/index.js'),
-  ];
-  const scoped = lib.scopedChangedFiles(files, inputs({ focus: ['docs/only.md'], focusProvided: true }));
-  assert.deepEqual(scoped.map(item => item.path), ['docs/only.md']);
-  assert.equal(scoped.filter(item => item.path.startsWith('miniprogram/')).length, 0);
-  assert.equal(scoped.filter(item => item.category === 'ui').length, 0);
-});
-
 test('staticGuards：改了 factory、超时表或平台清单，即使没有 require 依赖也会重跑对应的守卫测试', () => {
   const config = require('../../scripts/regression-config');
   assert.ok(Array.isArray(config.staticGuards) && config.staticGuards.length >= 3, 'regression-config.js 必须声明 staticGuards');
   const guards = config.staticGuards;
   const picks = file => guards.filter(guard => guard.match.test(file)).map(guard => guard.test);
-  assert.deepEqual(picks('.archon/workflows/agri/review/review.yaml'), ['miniprogram/tests/agri-factory.test.js']);
+  assert.deepEqual(picks('.archon/workflows/agri/review/review.yaml'), ['miniprogram/tests/agri-factory.test.js', 'miniprogram/tests/agri-factory-state.test.js']);
   assert.ok(picks('.archon/workflows/agri/.shared/scripts/lib.ts').includes('miniprogram/tests/agri-factory-select.test.js'));
   assert.deepEqual(picks('docs/cloud/timeouts.json'), ['miniprogram/tests/cloud-deploy-readback.test.js']);
   assert.ok(picks('docs/platform/privacy-apis.json').includes('miniprogram/tests/mp-platform.test.js'));

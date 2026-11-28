@@ -13,7 +13,7 @@ docs/releases.md  唯一版本入口、跨会话上传顺序、审核与线上�
 docs/data-safety.md 用户数据、AI历史、加密备份与隔离恢复说明
 docs/data-safety-status.md 已验证和未完成的交付状态
 docs/logging.md    最小日志字段、数据库索引、查询清理与交付边界
-docs/agri-factory.md agri factory：提交前的增量复核与开发流程，入口 tooling/factory/agri.sh
+docs/agri-factory.md agri factory：独立 plan/build、单 reviewer 增量复核，入口 tooling/factory/agri.sh
 docs/agri-factory-issues.md agri factory 的已知问题、迭代方案与高优 TODO
 design_handoff/   设计交付留档（高保真原型 + 说明）
 PRD.md / MVP-PRD.md

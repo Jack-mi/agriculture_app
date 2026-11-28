@@ -4,15 +4,15 @@
 $INPUTS.goal
 
 调查者给出的有界结论：
-$investigator.output.summary
+$INPUTS.notes
 
 调查者标出的约束：
-$investigator.output.next_action
+独立 build 不假定前置调查已完成；必要时只读核对直接相关上下文。
 
 要做的事：
 1. 只按目标 和调查结论实现最小改动。保留与本目标无关的未提交改动。
 2. 为改动的行为补或改对应的回归测试。不为了变绿弱化断言。
-3. 实现后运行与改动直接相关的测试文件（node --test <文件>）确认通过；完整的机械门禁由后面的复核节点统一跑。
+3. 实现后运行与改动直接相关的测试文件（node --test <文件>）确认通过；完整机械门禁与独立复核由人另外运行 review。
 4. 需要原生 IDE、扫码、账号、权限或平台操作时停下来，status 填 awaiting_human。
 
 规则：

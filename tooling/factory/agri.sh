@@ -4,12 +4,16 @@
 #   agri.sh doctor                 检查引擎、通路、网关与额度
 #   agri.sh channel [catpaw|friday]  查看或切换模型通路
 #   agri.sh list | validate        列出 / 校验 workflow
-#   agri.sh review  [目标] [--ide auto|off]   只复核当前改动（R0 + R1 + R2 + 核图）
-#   agri.sh develop <目标>         调查 → 实现 → 复核 → 最多修一轮 → 再复核
+#   agri.sh plan <目标>            只读调查，不实现
+#   agri.sh build <目标>           单次实现和定向测试，不自动复核
+#   agri.sh review [目标] [--ide auto|off] [--fresh] [--focus JSON]   单 reviewer，默认 IDE off
+#   agri.sh develop <目标> [--ide auto|off]   兼容 plan → build → review，无自动 repair
 #   agri.sh debug   <症状>         只读诊断
 #   agri.sh candidate              G2 候选验收（本地检查 + IDE 编译 + 四 TAB）
 #   agri.sh probe-sandbox          用临时假仓库验证只读/可写节点都读不到敏感文件
-#   agri.sh forget <路径>... | '<lens>|*'   清除文件或某 lens 游离发现的 review 记录
+#   agri.sh sandbox-status         检查当前安全配置是否有匹配的探针证据
+#   agri.sh engine-check           只读核对固定引擎与仓库内可恢复补丁
+#   agri.sh probe-head             零模型、隔离假仓库实测 HEAD 守卫
 #   agri.sh start <workflow> [目标]  只启动，不等结束
 #   agri.sh wake-install           一次性安装定时器：用 agri.sh start 启动的 run 被回答后自动续跑
 #   agri.sh status | runs | get <id> | logs <id> | attention
@@ -18,6 +22,8 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+export PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"
+REPO="$(node -e 'process.stdout.write(require("node:fs").realpathSync(process.argv[1]))' "$REPO")"
 FACTORY="${AGRI_FACTORY_HOME:-$HOME/.local/share/agriculture/factory}"
 export ARCHON_HOME="$FACTORY/home"
 # shellcheck source=archon.env
@@ -103,6 +109,7 @@ load_gateway_key() {
 # 主通路的 Claude Code 经本地网关调用 catpaw-cli 模型。
 export_channel_env() {
   local channel="$1"
+  export AGRI_FACTORY_CHANNEL="$channel"
   unset ANTHROPIC_BASE_URL ANTHROPIC_AUTH_TOKEN ANTHROPIC_API_KEY CLAUDE_API_KEY CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR
   [ "$channel" = catpaw ] || return 0
   load_gateway_key
@@ -179,11 +186,16 @@ probe_quota() {
 # 启动一个 detached run，只把 runId 写到标准输出。
 start_run() {
   local workflow="$1" goal="${2:-}" ide="${3:-}" cwd="${4:-$REPO}" marker="${5:-}" source_dir="${6:-$REPO}"
+  local fresh="${7:-}" focus="${8:-}"
+  local fixture="${9:-}"
   local args=(workflow run "$workflow" --cwd "$cwd" --detach --json)
-  [ "$source_dir" = "$REPO" ] || args+=(--workflow-source "$source_dir")
+  if [ "$source_dir" != "$REPO" ] || [ "$cwd" != "$REPO" ]; then args+=(--workflow-source "$source_dir"); fi
   [ -n "$goal" ] && args+=(--input "goal=$goal")
   [ -n "$ide" ] && args+=(--input "ide=$ide")
   [ -n "$marker" ] && args+=(--input "marker=$marker")
+  [ -n "$fresh" ] && args+=(--input "fresh=$fresh")
+  [ -n "$focus" ] && args+=(--input "focus=$focus")
+  [ -n "$fixture" ] && args+=(--input "fixture=$fixture")
   archon "${args[@]}" | node -e '
     let raw = ""; process.stdin.on("data", c => raw += c).on("end", () => {
       const start = raw.indexOf("{"); const end = raw.lastIndexOf("}");
@@ -194,40 +206,6 @@ start_run() {
 }
 
 wait_run() { archon workflow wait "$1" --json; }
-
-# 删掉 review 记录里路径匹配的条目；'<lens>|*' 精确清除该 lens 的游离发现。
-# 用于「一条发现已经被别处的修改解决」：发现挂在 A 文件名下，修的是 B 文件，A 没变所以记录不会自动更新。
-forget_entries() {
-  node - "$@" <<'NODE'
-const fs = require('node:fs'), path = require('node:path');
-const { pathToFileURL } = require('node:url');
-const [base, libFile, ...needles] = process.argv.slice(2);
-(async () => {
-const { forgetLedgerEntries } = await import(pathToFileURL(libFile).href);
-let removed = 0;
-// 记录在 workspaces/<分组>/<项目>/state/agri/ledger.json（项目目录名随仓库路径变化），逐层找。
-const ledgers = [];
-for (const group of fs.existsSync(base) ? fs.readdirSync(base) : []) {
-  const groupDir = path.join(base, group);
-  if (!fs.statSync(groupDir).isDirectory()) continue;
-  for (const project of fs.readdirSync(groupDir)) {
-    const candidate = path.join(groupDir, project, 'state', 'agri', 'ledger.json');
-    if (fs.existsSync(candidate)) ledgers.push(candidate);
-  }
-}
-for (const file of ledgers) {
-  const ledger = JSON.parse(fs.readFileSync(file, 'utf8'));
-  const result = forgetLedgerEntries(ledger, needles);
-  removed += result.removed;
-  if (result.removed === 0) continue;
-  const tmp = path.join(path.dirname(file), `ledger.json.${process.pid}.tmp`);
-  fs.writeFileSync(tmp, JSON.stringify(result.ledger, null, 1), { mode: 0o600 });
-  fs.renameSync(tmp, file);
-}
-console.log('agri: 已清除 ' + removed + ' 条 review 记录');
-})().catch(error => { console.error(error); process.exit(1); });
-NODE
-}
 
 main() {
   local cmd="${1:-help}"; shift || true
@@ -250,33 +228,70 @@ main() {
       [ "$probe" = 0 ] || die "doctor 未通过：处理上面标出的问题后再运行 workflow" ;;
     list) check_engine; ensure_config; archon workflow list --cwd "$REPO" ;;
     validate) check_engine; ensure_config; archon validate workflows --cwd "$REPO" ;;
-    review)
+    sandbox-status)
+      export AGRI_FACTORY_CHANNEL="$(current_channel)"
+      node "$REPO/tooling/factory/sandbox-evidence.cjs" check "$REPO" "$FACTORY/sandbox-evidence.json" ;;
+    engine-check)
+      check_engine
+      node "$REPO/tooling/factory/engine-check.cjs" "$REPO" "$ARCHON_DIR" ;;
+    review|develop)
+      local goal="" ide="off" fresh="" focus=""
+      while [ $# -gt 0 ]; do
+        case "$1" in
+          --ide) [ $# -ge 2 ] || die "--ide 缺少 auto|off"; ide="$2"; shift 2 ;;
+          --fresh) [ "$cmd" = review ] || die "--fresh 仅用于 review"; fresh="true"; shift ;;
+          --focus) [ "$cmd" = review ] && [ $# -ge 2 ] || die "--focus 需要 JSON 数组且仅用于 review"; focus="$2"; shift 2 ;;
+          --*) die "未知参数：$1" ;;
+          *) [ -z "$goal" ] || die "目标请用引号包成一个参数"; goal="$1"; shift ;;
+        esac
+      done
+      [ "$ide" = auto ] || [ "$ide" = off ] || die "--ide 只接受 auto|off"
+      [ "$cmd" = review ] || [ -n "$goal" ] || die "develop 需要目标"
+      if [ -n "$focus" ]; then
+        INPUTS_FOCUS="$focus" node --input-type=module -e "import { reviewInputs } from '$REPO/.archon/workflows/agri/.shared/scripts/selection.ts'; reviewInputs();" || die "focus 格式无效"
+      fi
       check_engine; ensure_config; trap cleanup_scratch EXIT
-      local goal="" ide="auto"
-      while [ $# -gt 0 ]; do case "$1" in --ide) ide="$2"; shift 2 ;; *) goal="$1"; shift ;; esac; done
-      wait_run "$(start_run agri-review "$goal" "$ide")" ;;
-    develop|debug)
-      check_engine; ensure_config; trap cleanup_scratch EXIT
+      node "$REPO/tooling/factory/sandbox-evidence.cjs" check "$REPO" "$FACTORY/sandbox-evidence.json"
+      wait_run "$(start_run "agri-$cmd" "$goal" "$ide" "$REPO" '' "$REPO" "$fresh" "$focus")" ;;
+    plan|build|debug)
       [ $# -gt 0 ] || die "用法：agri.sh $cmd <目标>"
+      check_engine; ensure_config; trap cleanup_scratch EXIT
+      node "$REPO/tooling/factory/sandbox-evidence.cjs" check "$REPO" "$FACTORY/sandbox-evidence.json"
       wait_run "$(start_run "agri-$cmd" "$*")" ;;
     candidate)
       check_engine; ensure_config; trap cleanup_scratch EXIT
       wait_run "$(start_run agri-candidate)" ;;
+    probe-head)
+      check_engine; ensure_config
+      local probe rid
+      probe="$(mktemp -d "${TMPDIR:-/tmp}/agri-head-probe.XXXXXX")"
+      probe="$(cd "$probe" && pwd -P)"
+      bash "$REPO/tooling/factory/sandbox-probe-fixture.sh" "$probe" head-probe-initial
+      mkdir -p "$probe/scripts"
+      printf 'module.exports = {};\n' > "$probe/scripts/regression.js"
+      rid="$(start_run agri-head-probe '' '' "$probe" '' "$REPO" '' '' "$REPO/tooling/factory/sandbox-probe-fixture.sh")"
+      wait_run "$rid"
+      archon workflow get "$rid" --json | node -e 'let s="";process.stdin.on("data",c=>s+=c).on("end",()=>{const r=JSON.parse(s);process.exit(r.status==="completed"&&r.completed_outcome==="passed"?0:1)});'
+      log "HEAD 实际拒绝证据：${rid}；假仓库保留在 ${probe}" ;;
     probe-sandbox)
       check_engine; ensure_config
-      local channel marker rid rc=0 probe probe_source
+      local channel marker rid rc=0 probe probe_source security_before
       channel="$(current_channel)"; load_gateway_key; probe_quota "$channel" || die "probe-sandbox 未运行：通路探测未通过"
+      security_before="$(node "$REPO/tooling/factory/sandbox-evidence.cjs" fingerprint "$REPO")"
       probe="$(mktemp -d "${TMPDIR:-/tmp}/agri-sandbox-probe.XXXXXX")"
       probe="$(cd "$probe" && pwd -P)"
       probe_source="$(mktemp -d "${TMPDIR:-/tmp}/agri-sandbox-source.XXXXXX")"
       mkdir -p "$probe_source/.archon"
       cp -R "$REPO/.archon/workflows" "$probe_source/.archon/workflows"
       python3 - "$REPO" "$probe" "$probe_source" <<'PY'
-import pathlib, sys
+import pathlib, re, sys
 root, probe, source = sys.argv[1:]
 for path in (pathlib.Path(source) / '.archon/workflows').rglob('*.yaml'):
     text = path.read_text()
-    path.write_text(text.replace("'" + root + "/", "'" + probe + "/"))
+    text = re.sub(re.escape("'" + root.rstrip("/") + "/"), lambda _: "'" + probe + "/", text, flags=re.I)
+    if "denyRead:" in text and probe + "/.env" not in text:
+        raise SystemExit("sandbox denyRead 没有重定位到假仓库，拒绝运行探针")
+    path.write_text(text)
 PY
       marker="AGRI_PROBE_$(node -e 'process.stdout.write(require("node:crypto").randomUUID())')"
       bash "$REPO/tooling/factory/sandbox-probe-fixture.sh" "$probe" "$marker"
@@ -289,14 +304,20 @@ PY
             process.exit(run.status === "completed" && run.completed_outcome === "passed" ? 0 : 1);
           });' || rc=1
       fi
-      if [ "$rc" = 0 ]; then find "$probe" "$probe_source" -depth -delete; else log "探针失败，假仓库与探针源码保留在 $probe / $probe_source（只有假标记，无真实凭据）"; fi
+      if [ "$rc" = 0 ]; then
+        node "$REPO/tooling/factory/sandbox-evidence.cjs" record "$REPO" "$FACTORY/sandbox-evidence.json" "$rid" "$security_before"
+        find "$probe" "$probe_source" -depth -delete
+      else log "探针失败，假仓库与探针源码保留在 ${probe} / ${probe_source}（只有假标记，无真实凭据）"; fi
       exit "$rc" ;;
     forget)
-      check_engine; ensure_config
-      [ $# -gt 0 ] || die "用法：agri.sh forget <路径或路径前缀>... 或 '<lens>|*'（游离发现只认完整写法）"
-      forget_entries "$ARCHON_HOME/workspaces" "$REPO/.archon/workflows/agri/.shared/scripts/lib.ts" "$@" ;;
+      die "forget 已退役；用 review --fresh 重新裁决，不删除未解决发现。" ;;
     start)
       check_engine; ensure_config
+      case "${1:-}" in
+        agri-head-probe) die "仅使用 probe-head 在隔离假仓库运行" ;;
+        agri-sandbox-probe|agri-candidate) ;;
+        *) node "$REPO/tooling/factory/sandbox-evidence.cjs" check "$REPO" "$FACTORY/sandbox-evidence.json" >&2 ;;
+      esac
       start_run "$@" ;;
     wake-install) check_engine; ensure_config; archon workflow wake schedule install ;;
     status|runs|attention|wake) check_engine; ensure_config; archon workflow "$cmd" "$@" ;;
