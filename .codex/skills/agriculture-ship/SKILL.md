@@ -4,8 +4,9 @@ description: >-
   One-shot Agriculture release: commit all local changes, bump the mini program
   version, run the release gates, upload a WeChat development/trial package,
   append the upload receipt to docs/releases.md, commit it and push main. Use
-  only when the user explicitly asks to ship a trial build and push code. This
-  skill never submits public review and never publishes production.
+  when the user says 发版, 一键发版, 上传体验版, 上传开发包, ship, or otherwise
+  explicitly asks to upload a trial build and push code. This skill never
+  submits public review and never publishes production.
 ---
 
 # Agriculture ship
