@@ -1,0 +1,12 @@
+<view class="locate-page">
+  <map id="locate-map" class="locate-map" latitude="{{latitude}}" longitude="{{longitude}}" scale="{{scale}}" show-location>
+    <cover-view class="locate-pin">＋</cover-view>
+  </map>
+  <view class="locate-bar">
+    <view class="locate-hint">{{address}}</view>
+    <view class="locate-actions">
+      <button class="locate-secondary" bindtap="locate" loading="{{locating}}" disabled="{{locating}}">◎ 定位</button>
+      <button class="locate-primary" bindtap="confirm" loading="{{saving}}" disabled="{{saving}}">用这个位置</button>
+    </view>
+  </view>
+</view>

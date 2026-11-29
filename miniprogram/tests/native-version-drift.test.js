@@ -11,7 +11,7 @@ function harness(name, create = false, options = {}) {
     plots: options.plots || { plot: { id: 'plot', name: 'Field', area: 10, address: '', lat: '', lng: '' } },
     seasons: { season: { id: 'season', plotId: 'plot', sowDate: '2026-06-01', harvestDate: '2026-09-01' } }
   };
-  const writes = [], locations = [], fills = [], messages = [];
+  const writes = [], locations = [], fills = [], messages = [], navigations = [];
   let nextId = 0, failLocate = false, definition;
   const store = {
     plots: { get: id => records.plots[id] }, seasons: { get: id => records.seasons[id] },
@@ -30,13 +30,14 @@ function harness(name, create = false, options = {}) {
   };
   const auth = {
     requireSession: () => ({ ...session }),
-    check: original => { assert.deepEqual(original, session, 'account_changed'); }
+    check: original => { assert.deepEqual(original, session, 'account_changed'); },
+    publicPlace: options.publicPlace
   };
   const filename = path.join(__dirname, '../pages', name, name + '.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     Page: value => { definition = value; },
     require: request => request.endsWith('/map-position.js') ? require('../utils/map-position.js') : request.endsWith('/plot-boundary-editor.js') ? { onLoad() {}, active: () => true } : request.endsWith('/store.js') ? store : request.endsWith('/auth.js') ? auth : request.endsWith('/business-domain.js') ? domain : request.endsWith('/plot-boundary.js') ? options.boundaries || { draft: () => null } : request.endsWith('/plot-geometry.js') ? require('../utils/plot-geometry') : request.endsWith('/sync.js') ? options.sync : request.endsWith('/util.js') ? { recordQuery: value => value, uid: prefix => prefix + (++nextId), today: () => '2026-11-10', toast: text => messages.push(text) } : request.endsWith('/weather.js') ? { fillSeason: season => new Promise((resolve, reject) => fills.push({ season: structuredClone(season), resolve, reject })) } : {},
-    wx: { setNavigationBarTitle() {}, chooseLocation: options => locations.push(options), getLocation: options => locations.push(options) },
+    wx: { setNavigationBarTitle() {}, navigateTo: options => navigations.push(options), getLocation: options => locations.push(options) },
     setTimeout: () => 0
   }, { filename });
   const page = Object.assign({}, definition, {
@@ -46,19 +47,19 @@ function harness(name, create = false, options = {}) {
   });
   if (name === 'plot-edit') page.onLoad(create ? {} : { id: options.plotId || 'plot' });
   else { page.data.id = 'season'; page._visible = true; page.render(); }
-  return { page, records, session, writes, locations, fills, messages, failLocate() { failLocate = true; } };
+  return { page, records, session, writes, locations, fills, messages, navigations, picked(pos) { navigations.at(-1).events.picked(pos); }, failLocate() { failLocate = true; } };
 }
 
-test('plot picker converts only its viewing position and never rewrites the saved source coordinates', () => {
+test('plot picker opens at the converted viewing position and a cancelled pick writes nothing', () => {
   for (const coordinateSystem of ['gcj02', 'wgs84', 'unknown']) {
     const plot = { id: 'plot', name: 'Field', area: 10, address: '原地址', lat: 39.9, lng: 116.4, coordinateSystem };
     const f = harness('plot-edit', false, { plots: { plot } });
     const before = structuredClone(f.records.plots.plot);
     f.page.pickLoc();
     const expected = require('../utils/map-position.js').mapPositionForPlot(plot);
-    if (expected) { assert.equal(f.locations[0].latitude, expected.latitude); assert.equal(f.locations[0].longitude, expected.longitude); }
-    else { assert.equal(f.locations[0].latitude, undefined); assert.equal(f.locations[0].longitude, undefined); }
-    f.locations[0].fail();
+    const url = f.navigations[0].url;
+    if (expected) assert.ok(url.includes('lat=' + expected.latitude + '&lng=' + expected.longitude), url);
+    else assert.equal(url, '/pages/plot-locate/plot-locate');
     assert.deepEqual(f.records.plots.plot, before);
     assert.equal(f.page.data.lat, 39.9);
     assert.equal(f.writes.length, 0);
@@ -72,22 +73,24 @@ test('missing device accuracy cannot become zero metres in the location editor',
     assert.doesNotMatch(f.page.data.address, /±0米/);
   }
 });
-test('both location entrances share one generation and ignore out-of-order success and failure', () => {
-  for (const methods of [['pickLoc', 'useCurrent'], ['useCurrent', 'pickLoc']]) {
-    const f = harness('plot-edit');
-    f.page[methods[0]](); f.page[methods[1]]();
-    f.locations[1].success({ latitude: 31, longitude: 121, name: 'latest' });
-    const data = structuredClone(f.page.data), receipt = f.page._selectionReceiptId;
-    f.locations[0].success({ latitude: 1, longitude: 2, name: 'old' }); f.locations[0].fail();
-    assert.deepEqual(f.page.data, data); assert.equal(f.page._selectionReceiptId, receipt);
-    assert.equal(f.messages.length, 0); assert.equal(f.writes.length, 0);
-  }
+test('a map pick older than the latest location entrance is ignored', () => {
+  const f = harness('plot-edit');
+  f.page.pickLoc();
+  const stale = f.navigations[0].events.picked;
+  f.page.useCurrent();
+  f.locations[0].success({ latitude: 31, longitude: 121 });
+  const data = structuredClone(f.page.data), receipt = f.page._selectionReceiptId;
+  stale({ lat: 1, lng: 2, address: 'old' });
+  assert.deepEqual(f.page.data, data); assert.equal(f.page._selectionReceiptId, receipt);
+  assert.equal(f.messages.length, 0); assert.equal(f.writes.length, 0);
 });
 
 test('location callbacks ignore redirected targets, changed plots and switched accounts', () => {
   for (const method of ['pickLoc', 'useCurrent']) for (const change of [f => { f.page.data.id = 'other'; }, f => { f.records.plots.plot.name = 'changed'; }, f => { f.session.generation++; }]) {
     const f = harness('plot-edit'); f.page[method](); change(f);
-    const data = structuredClone(f.page.data); f.locations[0].success({ latitude: 1, longitude: 2 });
+    const data = structuredClone(f.page.data);
+    if (method === 'pickLoc') f.picked({ lat: 1, lng: 2, address: '迟到位置' });
+    else f.locations[0].success({ latitude: 1, longitude: 2 });
     assert.deepEqual(f.page.data, data); assert.equal(f.page._selectionReceiptId, undefined);
   }
 });
@@ -102,7 +105,7 @@ test('plot save rejects displayed baseline drift, deleted targets and account ch
 test('own plot update or creation advances baseline before locate and never repeats selection', () => {
   for (const create of [false, true]) {
     const f = harness('plot-edit', create); f.page.data.name = 'edited'; f.page.data.area = '12';
-    f.page.pickLoc(); f.locations[0].success({ latitude: 31, longitude: 121 }); f.page.save();
+    f.page.pickLoc(); f.picked({ lat: 31, lng: 121, address: '地图选点' }); f.page.save();
     assert.deepEqual(f.writes.map(row => row.type), [create ? 'plot.create' : 'plot.update', 'plot.locate']);
     assert.equal(f.page._plotVersion, domain.version(f.records.plots[f.page.data.id]));
     f.page.save(); assert.equal(f.writes.filter(row => row.type === 'plot.locate').length, 1);
@@ -118,12 +121,27 @@ test('device location preserves its source and accuracy instead of pretending to
   assert.equal(position.source, 'device_location');
   assert.equal(position.accuracy, 12.5);
   assert.equal(Number.isSafeInteger(position.capturedAt), true);
-  assert.match(position.address, /手机定位，需校正.*12\.5/);
+  assert.match(position.address, /已定位.*12\.5/);
   assert.equal(position.coordinateSystem, undefined);
 });
 
+test('device location shows the resolved district label and drops stale lookups', async () => {
+  const pending = [];
+  const f = harness('plot-edit', false, { publicPlace: () => new Promise(resolve => pending.push(resolve)) });
+  f.page.useCurrent();
+  f.locations[0].success({ latitude: 35.2, longitude: 116.1, accuracy: 8 });
+  f.page.useCurrent();
+  f.locations[1].success({ latitude: 36.6, longitude: 117.1, accuracy: 5 });
+  pending[1]({ result: { place: { label: '济南市 · 历城区' } } });
+  pending[0]({ result: { place: { label: '菏泽市 · 巨野县' } } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.page.data.address, '济南市 · 历城区');
+  f.page.save();
+  assert.equal(f.writes.find(row => row.type === 'plot.locate').payload.selectedPosition.address, '济南市 · 历城区');
+});
+
 test('plot update remains retryable after locate fails without adopting later external changes', () => {
-  const f = harness('plot-edit'); f.page.pickLoc(); f.locations[0].success({ latitude: 31, longitude: 121 });
+  const f = harness('plot-edit'); f.page.pickLoc(); f.picked({ lat: 31, lng: 121, address: '地图选点' });
   f.failLocate(); f.page.save(); assert.equal(f.page._plotVersion, domain.version(f.records.plots.plot));
   f.records.plots.plot.name = 'external'; const count = f.writes.length; f.page.save(); assert.equal(f.writes.length, count);
 });

@@ -249,14 +249,14 @@ test('guest can open the shared inventory from plots without logging in', () => 
   assert.equal(harness.state.cloudCalls.length, 0);
 });
 
-test('attaching the home advisor and opening the plot tab do not prompt guests to log in', () => {
+test('attaching the home advisor does not prompt guests, while adding a plot asks for login', () => {
   const harness = setup();
   const home = harness.page('index');
   assert.equal(home.onHomeKeyboard, undefined);
   assert.equal(home.data.homeKeyboard, undefined);
   assert.deepEqual(harness.state.routes, []);
-  home.homeCapability({ currentTarget: { dataset: { intent: 'plots' } } });
-  assert.deepEqual(harness.state.routes, [{ method: 'switchTab', url: '/pages/plots/plots' }]);
+  home.homeCapability({ currentTarget: { dataset: { intent: 'plotAdd' } } });
+  assert.deepEqual(harness.state.routes, [{ method: 'switchTab', url: '/pages/mine/mine' }]);
   assert.equal(harness.state.cloudCalls.length, 0);
   assert.equal(harness.state.modals.length, 0);
 });
@@ -313,8 +313,8 @@ test('guest can expand real setup guidance and start plot creation through the i
   assert.equal(harness.state.routes.at(-1).url, '/pages/plot-edit/plot-edit');
 });
 
-test('home cards only request login for explicit advisor, log or bookkeeping actions', () => {
-  for (const intent of ['advisor', 'log']) {
+test('home cards only request login for plot creation, logging and AI decisions', () => {
+  for (const intent of ['plotAdd', 'log', 'advisor']) {
     const harness = setup();
     const home = harness.page('index');
     home.selectComponent = () => assert.fail('guest must not touch the authenticated composer');

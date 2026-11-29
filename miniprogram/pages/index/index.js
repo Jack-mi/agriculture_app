@@ -148,7 +148,10 @@ Page(tutorial.decorate({
   addLog() { this.pickSeason(id => wx.navigateTo({ url: '/pages/log-edit/log-edit?seasonId=' + id })); },
   homeCapability(e) {
     const intent = e.currentTarget.dataset.intent;
-    if (intent === 'plots') return wx.switchTab({ url: '/pages/plots/plots' });
+    if (intent === 'plotAdd') {
+      if (!auth.isAuthenticated()) return auth.requestLogin('pages/plot-edit/plot-edit');
+      return this.addPlot();
+    }
     if (intent === 'cost') return wx.switchTab({ url: '/pages/ledger/ledger' });
     if (!['advisor', 'log'].includes(intent)) return;
     if (!auth.isAuthenticated()) return auth.requestLogin('pages/index/index');

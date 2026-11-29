@@ -145,18 +145,18 @@
         </block>
 
         <view class="editor-options">
-          <button wx:if="{{dirty && !pending}}" class="editor-link" bindtap="discardDraft" disabled="{{busy || importing || walking || samples}}">放弃边界草稿</button>
-          <button wx:if="{{hasBoundary && !pending}}" class="editor-link danger-text" bindtap="removeBoundary" disabled="{{!canEdit || busy || walking || samples}}">仅删边界</button>
-          <button wx:if="{{isEdit}}" class="editor-link danger-text" bindtap="del">删除整块地</button>
+          <button wx:if="{{dirty && !pending}}" class="editor-action" bindtap="discardDraft" disabled="{{busy || importing || walking || samples}}">放弃边界草稿</button>
+          <button wx:if="{{hasBoundary && !pending}}" class="editor-action danger" bindtap="removeBoundary" disabled="{{!canEdit || busy || walking || samples}}">仅删边界</button>
+          <button wx:if="{{isEdit}}" class="editor-action danger" bindtap="del">删除整块地</button>
         </view>
       </view>
     </view>
   </view>
 
   <view class="boundary-bottom-bar">
-    <view class="bottom-hint" aria-live="polite">{{busy || boundarySaving ? '正在保存…' : pending ? '边界草稿已保留，可重试' : walking || samples ? '请先生成边界或放弃采点' : dirty && boundaryArea && hasBoundary ? '保存将替换已有边界' : !isEdit ? '地块会先保存，下一步可跳过开季' : ''}}</view>
+    <view class="bottom-hint" aria-live="polite">{{busy || boundarySaving ? '正在保存…' : pending ? '边界草稿已保留，可重试' : walking || samples ? '请先生成边界或放弃采点' : dirty && boundaryArea && hasBoundary ? '保存将替换已有边界' : ''}}</view>
     <view class="bottom-actions">
-      <button id="plot-save" class="confirm-button" bindtap="save" loading="{{busy || boundarySaving}}" disabled="{{busy || boundarySaving || loading || importing || walking || samples}}">{{pending ? '重试保存' : (isEdit ? '保存修改' : '保存并去开季')}}</button>
+      <button id="plot-save" class="confirm-button" bindtap="save" loading="{{busy || boundarySaving}}" disabled="{{busy || boundarySaving || loading || importing || walking || samples}}">{{pending ? '重试保存' : (isEdit ? '保存修改' : '开启种植季')}}</button>
     </view>
   </view>
 

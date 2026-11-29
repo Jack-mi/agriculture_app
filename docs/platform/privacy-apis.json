@@ -12,20 +12,20 @@
     },
     {
       "api": "wx.chooseLocation",
-      "purpose": "在地图上选点，为地块设置经纬度与地址；参谋核对地块卡片时重新选位置；首页天气手动选择天气位置",
+      "purpose": "参谋核对地块卡片时重新选位置；首页天气手动选择天气位置",
       "guide": "用户隐私保护指引 → 位置信息",
       "files": [
-        "pages/plot-edit/plot-edit.js",
         "utils/advisor-runtime.js",
         "utils/home-weather.js"
       ]
     },
     {
       "api": "wx.getLocation",
-      "purpose": "添加地块时读取手机当前位置作为地块位置的起点并提示精度；首页天气重新获取当前位置，用于区县解析与天气查询",
+      "purpose": "添加地块时读取手机当前位置作为地块位置起点，自带选点页可再次定位；首页天气重新获取当前位置，用于区县解析与天气查询",
       "guide": "用户隐私保护指引 → 位置信息",
       "files": [
         "pages/plot-edit/plot-edit.js",
+        "pages/plot-locate/plot-locate.js",
         "utils/home-weather.js"
       ]
     },

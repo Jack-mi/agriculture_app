@@ -13,6 +13,7 @@
     "pages/plots/plots",
     "pages/mine/mine",
     "pages/plot-edit/plot-edit",
+    "pages/plot-locate/plot-locate",
     "pages/plot-detail/plot-detail",
     "pages/plot-boundary/plot-boundary",
     "pages/season-new/season-new",

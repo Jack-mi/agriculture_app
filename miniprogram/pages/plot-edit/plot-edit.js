@@ -81,22 +81,22 @@ Page({
 
   onName(e) { this.setData({ name: e.detail.value }); },
   onArea(e) { this.setData({ area: e.detail.value }); },
-  // 地图选点（需真机/开发者工具授权位置）
+  // 自带地图选点页有明确的「定位」按钮，原生 chooseLocation 的小图标容易找不到。
   pickLoc() {
     if (this._boundarySaving || this.data.busy || this.data.walking || this.data.importing || this._finished) return;
     const current = selectionGuard(this);
-    const opts = {
-      success: r => {
-        if (!current()) return;
-        this._selectionReceiptId = U.uid('selection');
-        this._selectedPosition = { lat: r.latitude, lng: r.longitude, address: r.name || r.address || '已定位', source: 'user_selected', capturedAt: Date.now() };
-        this.setData({ lat: r.latitude, lng: r.longitude, latitude: r.latitude, longitude: r.longitude, scale: 18, address: r.name || r.address || '已定位' });
-      },
-      fail: () => { if (current()) U.toast('未选定位置，可重选地图或主动使用当前位置'); }
-    };
     const initial = this._selectedPosition ? { latitude: this._selectedPosition.lat, longitude: this._selectedPosition.lng } : mapPositionForPlot(store.plots.get(this.data.id));
-    if (initial) { opts.latitude = initial.latitude; opts.longitude = initial.longitude; }
-    wx.chooseLocation(opts);
+    wx.navigateTo({
+      url: '/pages/plot-locate/plot-locate' + (initial ? '?lat=' + initial.latitude + '&lng=' + initial.longitude : ''),
+      events: {
+        picked: pos => {
+          if (!current()) return;
+          this._selectionReceiptId = U.uid('selection');
+          this._selectedPosition = { lat: pos.lat, lng: pos.lng, address: pos.address, source: 'user_selected', capturedAt: Date.now() };
+          this.setData({ lat: pos.lat, lng: pos.lng, latitude: pos.lat, longitude: pos.lng, scale: 18, address: pos.address });
+        }
+      }
+    });
   },
 
   // 站在地头，只使用精确位置；失败时引导用户授权或改在地图选点。
@@ -106,10 +106,20 @@ Page({
     const done = r => {
       if (!current()) return;
       const accuracy = typeof r.accuracy === 'number' && Number.isFinite(r.accuracy) && r.accuracy >= 0 ? r.accuracy : null;
-      const address = '手机定位，需校正' + (accuracy === null ? '' : '（约±' + accuracy + '米）');
-      this._selectionReceiptId = U.uid('selection');
+      const receipt = this._selectionReceiptId = U.uid('selection');
+      const address = '已定位' + (accuracy === null ? '' : ' · ±' + accuracy + '米');
       this._selectedPosition = { lat: r.latitude, lng: r.longitude, address, source: 'device_location', accuracy, capturedAt: Date.now() };
       this.setData({ lat: r.latitude, lng: r.longitude, latitude: r.latitude, longitude: r.longitude, scale: 18, address });
+      // getLocation 只有坐标；借用天气云函数的区县解析补一个看得懂的位置名，失败就保留“已定位”。
+      if (typeof auth.publicPlace !== 'function') return;
+      auth.publicPlace({ lat: r.latitude, lng: r.longitude, coordinateSystem: 'gcj02' }).then(res => {
+        if (!current() || this._selectionReceiptId !== receipt) return;
+        const place = res && res.result && res.result.place;
+        const label = place && typeof place.label === 'string' ? place.label.trim() : '';
+        if (!label) return;
+        this._selectedPosition.address = label;
+        this.setData({ address: label });
+      }).catch(() => {});
     };
     if (!wx.getLocation) return U.toast('当前微信版本不支持定位，请在地图上选位置');
     wx.getLocation({ type: 'gcj02', success: done, fail: () => { if (current()) U.toast('没拿到精确位置，请在设置里允许定位'); } });

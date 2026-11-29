@@ -35,7 +35,7 @@
         <view wx:for="{{varList}}" wx:key="*this" class="chip vchip {{variety === item ? 'on' : ''}}" bindtap="pickVariety" bindlongpress="delVariety" data-v="{{item}}">{{item}}</view>
         <view class="chip add" bindtap="addVariety">＋ 自定义</view>
       </view>
-      <input class="input" placeholder="{{crop === 'corn' ? '如：登海605，不知道可不填' : '如：济麦22，不知道可不填'}}" placeholder-class="ph" value="{{variety}}" bindinput="onVariety" maxlength="20" />
+      <input class="input" placeholder="{{crop === 'corn' ? '如：登海605，可不填' : '如：济麦22，可不填'}}" placeholder-class="ph" value="{{variety}}" bindinput="onVariety" maxlength="20" />
     </view>
     <view class="field">
       <view class="label">播种日期<text class="req">*</text> <text class="muted" style="font-weight:400">· 这一季从这天算起</text></view>

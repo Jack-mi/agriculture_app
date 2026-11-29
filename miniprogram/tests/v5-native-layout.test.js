@@ -39,7 +39,7 @@ test('home weather does not expose provider or reverse-geocoding diagnostics', (
 });
 
 test('home has four ordered cards, a single shared advisor and no plot selector', () => {
-  assert.deepEqual([...markup.matchAll(/bindtap="homeCapability" data-intent="([^"]+)"/g)].map(match => match[1]), ['advisor', 'plots', 'log', 'cost']);
+  assert.deepEqual([...markup.matchAll(/bindtap="homeCapability" data-intent="([^"]+)"/g)].map(match => match[1]), ['plotAdd', 'log', 'cost', 'advisor']);
   assert.doesNotMatch(markup, /home-panel-toggle|home-return|class="(?:sug|alertbar)"|<picker/);
   assert.equal(JSON.parse(read('pages/index/index.json')).usingComponents['advisor-panel'], '/components/advisor-panel/advisor-panel');
 });
@@ -113,6 +113,8 @@ test('advisor has one scope selector and ends at the unified composer', () => {
   assert.match(styles, /\.hold[^}]*min-width:\s*0[^}]*height:\s*88rpx/);
   assert.doesNotMatch(styles, /\.embedded\s+\.bar|\.ib\s*\{[^}]*72rpx/);
   assert.match(shared, /adjust-position="{{false}}"/);
+  assert.match(shared, /padding-bottom:calc\(16rpx \+ ' \+ keyboardHeight \+ 'px\)/);
+  assert.doesNotMatch(shared, /'bottom:' \+ keyboardHeight/);
 });
 
 test('mine opens an independent advisor settings page without inline expansion', () => {

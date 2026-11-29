@@ -19,8 +19,8 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .map-shell { position: relative; height: 40vh; min-height: 300px; max-height: 360px; margin: 24rpx; overflow: hidden; border: 1rpx solid #E4DFD1; border-radius: 32rpx; background: #46523A; }
 .boundary-map { display: block; width: 100%; height: 100%; }
 .map-chip { position: absolute; top: 24rpx; left: 24rpx; padding: 8rpx 20rpx; border-radius: 16rpx; background: rgba(35, 39, 31, .72); color: #fff; font-size: 22rpx; line-height: 1.4; }
-.map-crosshair { position: absolute; top: 50%; left: 50%; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -22px 0 0 -22px; border: 2rpx solid rgba(255, 255, 255, .8); border-radius: 50%; color: #C89A3D; font-size: 32px; line-height: 1; text-align: center; text-shadow: 0 1rpx 3rpx #000; }
-.map-locate { position: absolute; top: 24rpx; right: 24rpx; display: flex; align-items: center; justify-content: center; width: 72rpx; height: 72rpx; border-radius: 20rpx; background: rgba(252, 251, 245, .95); box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, .25); color: #23271F; font-size: 32rpx; }
+.map-crosshair { position: absolute; top: 50%; left: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border: 2rpx solid rgba(255, 255, 255, .8); border-radius: 50%; color: #C89A3D; font-size: 32px; line-height: 44px; text-align: center; text-shadow: 0 1rpx 3rpx #000; }
+.map-locate { position: absolute; top: 24rpx; right: 24rpx; width: 72rpx; height: 72rpx; border-radius: 20rpx; background: rgba(252, 251, 245, .95); box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, .25); color: #23271F; font-size: 32rpx; line-height: 72rpx; text-align: center; }
 .map-zoom { position: absolute; top: 112rpx; right: 24rpx; display: flex; flex-direction: column; overflow: hidden; width: 72rpx; border-radius: 20rpx; background: rgba(252, 251, 245, .95); box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, .25); }
 .map-zoom > cover-view { height: 68rpx; line-height: 68rpx; text-align: center; color: #23271F; font-size: 32rpx; }
 .boundary-page .map-zoom .map-zoom-button { width: 72rpx; height: 68rpx; line-height: 68rpx; text-align: center; padding: 0; box-sizing: border-box; color: #23271F; font-size: 32rpx; }
@@ -123,8 +123,9 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .boundary-page .editor-fields .input { width: 100%; height: 76rpx; min-height: 76rpx; box-sizing: border-box; padding: 0 18rpx; }
 .boundary-page .editor-link { min-width: 0; min-height: 64rpx; padding: 0 8rpx; background: transparent; color: var(--green); font-size: 24rpx; font-weight: 500; line-height: 64rpx; white-space: nowrap; }
 .boundary-page .editor-location > button:first-child { flex: 1; overflow: hidden; padding-left: 0; text-align: left; text-overflow: ellipsis; }
-.boundary-page .editor-options { flex-wrap: wrap; }
-.boundary-page .editor-options .danger-text { color: var(--heat); }
+.boundary-page .editor-options { flex-wrap: nowrap; gap: 12rpx; margin-top: 4rpx; padding-top: 20rpx; border-top: 1rpx solid var(--line); }
+.boundary-page .editor-action { flex: 1 1 0; min-width: 0; min-height: 64rpx; padding: 0 12rpx; border: 1rpx solid var(--line); border-radius: 999rpx; background: #F7F4EA; color: var(--sub); font-size: 24rpx; font-weight: 500; line-height: 64rpx; text-align: center; white-space: nowrap; }
+.boundary-page .editor-action.danger { border-color: rgba(165, 81, 47, .3); background: #F9EDE7; color: var(--heat); }
 .boundary-page .editor-estimate { padding: 16rpx 20rpx; border: 1rpx solid var(--line); border-radius: 20rpx; background: var(--card); font-size: 26rpx; }
 .boundary-page .editor-estimate .muted { margin-top: 4rpx; font-size: 23rpx; line-height: 1.45; }
 .boundary-page .action-grid { display: flex; }

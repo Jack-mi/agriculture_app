@@ -84,7 +84,8 @@ test('homepage markup preserves the field hero and orders briefing, four entries
   assert.match(markup, /src="\/assets\/weather\/field.jpg"/);
   assert.doesNotMatch(markup, /farm-weather-(?:motion|depth|ripple|bolt)/);
   assert.doesNotMatch(styles, /@keyframes farm-/);
-  assert.match(markup, />AI参谋</);
+  assert.match(markup, />新增地块</);
+  assert.match(markup, />AI种地决策</);
   assert.doesNotMatch(markup, /农事参谋 <text class="cap-ai"/);
   assert.match(markup, /scroll-y class="home-context-scroll"/);
   assert.match(markup, /<view class="home-shell">/);

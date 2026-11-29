@@ -14,6 +14,9 @@ test('native map zoom text centers without flex and undo keeps its original even
   const explicitZoom = wxss.match(/\.boundary-page \.map-zoom \.map-zoom-button \{([^}]+)\}/)[1];
   for (const declaration of ['width: 72rpx;', 'height: 68rpx;', 'line-height: 68rpx;', 'text-align: center;', 'padding: 0;', 'box-sizing: border-box;']) assert.ok(explicitZoom.includes(declaration), declaration);
   assert.doesNotMatch(explicitZoom, /display: flex/);
+  const locate = wxss.match(/\.map-locate \{([^}]+)\}/)[1];
+  for (const declaration of ['width: 72rpx;', 'height: 72rpx;', 'line-height: 72rpx;', 'text-align: center;']) assert.ok(locate.includes(declaration), declaration);
+  assert.doesNotMatch(locate, /display: flex/);
   assert.match(wxml, /<cover-view class="map-zoom-button" bindtap="zoomIn" aria-label="放大">＋<\/cover-view>/);
   assert.match(wxml, /<cover-view class="map-zoom-button" bindtap="zoomOut" aria-label="缩小">−<\/cover-view>/);
   assert.match(wxml, /id="boundary-undo" class="action-button" bindtap="undo" disabled="{{!canEdit \|\| !count \|\| busy \|\| walking \|\| samples}}"><image class="action-icon-image" src="\/assets\/icons\/undo_sub.svg" mode="aspectFit" \/>撤销/);
@@ -38,6 +41,8 @@ test('native action buttons outrank intrinsic width and disabled surfaces remain
 
 test('boundary editor keeps three tools and one fixed save action', () => {
   assert.match(wxml, /位置与边界/);
+  assert.match(wxml, /class="editor-action danger" bindtap="del"/);
+  assert.match(wxss, /\.boundary-page \.editor-action\.danger/);
   assert.doesNotMatch(wxml, /待同步|草稿已存本机/);
   assert.deepEqual([...wxml.matchAll(/class="mode-tab[^"]*" data-mode="(draw|walk|import)"/g)].map(match => match[1]), ['draw', 'walk', 'import']);
   assert.match(wxml, /<map id="boundary-map"/);
@@ -79,7 +84,7 @@ test('new plot flow keeps basic fields first and binds the skipped season to the
   assert.match(wxml, /class="boundary-section \{\{boundaryOpen \? 'is-open' : ''\}\}"/);
   assert.match(wxml, /bindtap="toggleBoundary"/);
   assert.doesNotMatch(wxml, /toggleStartSeason|保存后开一季/);
-  assert.match(wxml, /保存并去开季/);
+  assert.match(wxml, /开启种植季/);
   assert.match(season('wxml'), /fromCreate \? '完成开季' : '开始这一季'/);
   assert.match(season('wxml'), /bindtap="skipSeason">暂不开季，先看地块/);
   assert.match(season('wxml'), /地块已锁定/);
