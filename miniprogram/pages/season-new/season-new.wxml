@@ -1,6 +1,17 @@
-<view class="wrap">
+<view wx:if="{{fromCreate}}" class="create-step">
+  <view class="create-step-head">
+    <view class="create-step-title">第 2 步 · 开一季</view>
+    <view class="create-step-dots" aria-hidden="true"><text class="on"></text><text class="on"></text></view>
+  </view>
+  <view class="create-step-note">地块已保存，接下来给它开一季；也可以稍后再开。</view>
+</view>
+<view class="wrap {{fromCreate ? 'create-wrap' : ''}}">
   <view class="card">
-    <view class="field">
+    <view wx:if="{{fromCreate && lockedPlot}}" class="locked-plot">
+      <view><view class="locked-name">{{lockedPlot.name}}</view><view class="locked-meta">{{lockedPlot.area}} 亩 · 已创建</view></view>
+      <text class="locked-tag">地块已锁定</text>
+    </view>
+    <view wx:else class="field">
       <view class="label">种在哪块地<text class="req">*</text></view>
       <view class="chips">
         <view wx:for="{{plots}}" wx:key="id" class="chip {{plotId === item.id ? 'on' : ''}}" bindtap="pickPlot" data-id="{{item.id}}">
@@ -49,6 +60,7 @@
     </view>
   </view>
 </view>
-<view class="fixed-bar">
-  <view class="btn" hover-class="btn-hover" bindtap="save">开始这一季</view>
+<view class="fixed-bar {{fromCreate ? 'create-fixed' : ''}}">
+  <view class="btn" hover-class="btn-hover" bindtap="save">{{fromCreate ? '完成开季' : '开始这一季'}}</view>
+  <view wx:if="{{fromCreate}}" class="skip-season" bindtap="skipSeason">暂不开季，先看地块</view>
 </view>

@@ -159,12 +159,16 @@ test('draft action labels are centered in both axes', () => {
   assert.match(styles, /\.act-b \.btn\.small-b \{ line-height: 1.3; \}/);
 });
 
-test('plot editor gives the map priority over compact inline fields', () => {
+test('plot editor starts with basic fields and keeps the boundary optional', () => {
   const markup = read('pages/plot-edit/plot-edit.wxml');
   const styles = read('pages/plot-edit/plot-edit.wxss');
   assert.match(styles, /@import "\.\.\/\.\.\/utils\/home-alignment\.wxss"/);
-  assert.ok(markup.indexOf('<map id="boundary-map"') < markup.indexOf('class="editor-fields"'));
-  assert.match(markup, /wx:if="{{detailsOpen}}" class="editor-details"/);
+  assert.ok(markup.indexOf('class="editor-fields"') < markup.indexOf('class="boundary-section'));
+  assert.match(markup, /第 1 步 · 基础资料/);
+  assert.match(markup, /wx:if="{{boundaryOpen}}" class="boundary-body"/);
+  assert.match(markup, /class="editor-link boundary-toggle" bindtap="toggleBoundary"/);
+  assert.match(markup, /可选 · 可稍后补/);
+  assert.doesNotMatch(markup, /detailsOpen|toggleDetails/);
   assert.doesNotMatch(markup, /bindtap="openBoundary"/);
 });
 

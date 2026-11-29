@@ -91,6 +91,7 @@ module.exports = {
   },
 
   mountMap() {
+    if (!this.data.boundaryOpen) { this._map = null; return; }
     this._map = this.data.mode !== 'import' && !this.data.filePreview && this.data.available && typeof wx.createMapContext === 'function' ?
       wx.createMapContext('boundary-map', this) : null;
   },
@@ -115,6 +116,9 @@ module.exports = {
       const local = boundary.draft(this._session, this._id);
       this._local = local;
       this._samples = local && local.samples || [];
+      if (local && (local.command || this._samples.length || local.vertices && local.vertices.length)) {
+        this.setData({ boundaryOpen: true }, () => { if (this._mapReady) this.mountMap(); });
+      }
       this.renderTrack();
       if (this._id === boundary.NEW || local && local.command) {
         this._version = local ? local.version : 0;

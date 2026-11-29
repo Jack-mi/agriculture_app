@@ -131,3 +131,27 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .boundary-page .action-grid > button { flex: 1; width: 0; }
 .boundary-page .action-button.primary { background: var(--green-l); color: var(--green); }
 .bottom-hint:empty { display: none; }
+
+/* 第 1 步：资料优先，边界收进可选区，不再让地图抢占首屏。 */
+.plot-step { display: flex; align-items: center; justify-content: space-between; margin: 20rpx 24rpx 0; color: var(--sub); font-size: 24rpx; }
+.plot-step-title { font-weight: 600; color: var(--ink); }
+.plot-step-dots { display: flex; gap: 10rpx; }
+.plot-step-dots text { width: 64rpx; height: 8rpx; border-radius: 8rpx; background: #DED8C7; }
+.plot-step-dots text.on { background: var(--green); }
+
+.plot-form { margin: 16rpx 24rpx 0; padding: 24rpx 28rpx; border: 1rpx solid var(--line); border-radius: 28rpx; background: var(--card); }
+.plot-form .editor-location { align-items: center; margin-top: 14rpx; padding: 8rpx 12rpx; border: 1rpx solid var(--line); border-radius: 18rpx; background: #F7F4EA; }
+.plot-form .editor-location > button:first-child { min-height: 72rpx; padding-left: 8rpx; line-height: 72rpx; }
+.plot-form .editor-location > button:last-child { min-height: 64rpx; padding: 0 18rpx; border-radius: 14rpx; background: var(--green-l); line-height: 64rpx; }
+.plot-form-hint { margin-top: 10rpx; color: var(--sub); font-size: 23rpx; line-height: 1.55; }
+
+.boundary-section { margin: 18rpx 24rpx 0; padding: 20rpx 24rpx; border: 1rpx dashed #CFC7B2; border-radius: 28rpx; background: rgba(252, 251, 245, .72); }
+.boundary-section.is-open { border-style: solid; background: var(--card); }
+.boundary-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.boundary-title { font-size: 30rpx; font-weight: 600; }
+.boundary-sub { margin-top: 4rpx; color: var(--sub); font-size: 23rpx; line-height: 1.5; }
+.boundary-toggle { flex-shrink: 0; }
+.boundary-body { display: flex; flex-direction: column; gap: 18rpx; margin-top: 18rpx; }
+.boundary-body .map-shell { height: 38vh; min-height: 240px; max-height: 340px; margin: 0; border-radius: 24rpx; }
+.boundary-body .boundary-content { margin: 0; padding: 0; border-radius: 0; background: transparent; }
+.boundary-body .mode-tabs { margin: 0; }

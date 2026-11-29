@@ -17,12 +17,13 @@ function selectionGuard(page) {
 
 Page({
   ...editor,
-  data: { ...editor.data, id: '', name: '', area: '', lat: '', lng: '', address: '', isEdit: false, startSeason: false, reviewChanges: [], reviewOnly: false, detailsOpen: true, boundarySaving: false },
+  data: { ...editor.data, id: '', name: '', area: '', lat: '', lng: '', address: '', isEdit: false, reviewChanges: [], reviewOnly: false, boundaryOpen: false, boundarySaving: false },
 
   onLoad(q) {
     this._plotSession = auth.requireSession();
     q = U.recordQuery(q);
     q.id = q.id || q.plotId || '';
+    this._creating = !q.id && !q.reviewToken;
     if (!q.reviewToken) {
       try {
         const pending = boundaries.draft(this._plotSession, boundaries.NEW);
@@ -47,7 +48,10 @@ Page({
         this.setData({ missingPlot: true });
         return;
       }
+    } else {
+      wx.setNavigationBarTitle({ title: '新建地块' });
     }
+    this.setData({ boundaryOpen: !!q.id });
     this._plotId = this.data.id;
     this._plotVersion = domain.version(store.plots.get(this._plotId));
     if (!this._reviewToken) {
@@ -62,16 +66,21 @@ Page({
   },
 
   onReady() { if (!this._reviewToken && !this.data.missingPlot) editor.onReady.call(this); },
-  toggleDetails() { this.setData({ detailsOpen: !this.data.detailsOpen }); },
+  toggleBoundary() {
+    if (this.data.boundaryOpen) {
+      if (this.data.walking || this.data.samples) return U.toast('请先生成边界或放弃采点');
+      this.setData({ boundaryOpen: false });
+      return;
+    }
+    this.setData({ boundaryOpen: true }, () => this.mountMap());
+  },
 
   useEstimatedArea() {
-    if (Number(this.data.boundaryArea) > 0) this.setData({ area: this.data.boundaryArea, detailsOpen: true });
+    if (Number(this.data.boundaryArea) > 0) this.setData({ area: this.data.boundaryArea });
   },
 
   onName(e) { this.setData({ name: e.detail.value }); },
   onArea(e) { this.setData({ area: e.detail.value }); },
-  toggleStartSeason() { this.setData({ startSeason: !this.data.startSeason }); },
-
   // 地图选点（需真机/开发者工具授权位置）
   pickLoc() {
     if (this._boundarySaving || this.data.busy || this.data.walking || this.data.importing || this._finished) return;
@@ -111,9 +120,9 @@ Page({
   save() {
     const d = this.data;
     if (this._boundarySaving || this._finished || d.busy || d.reviewOnly || d.missingPlot || d.loading || d.importing || d.walking) return;
-    if (!d.name.trim()) { this.setData({ detailsOpen: true }); return U.toast('请填写地块名称'); }
+    if (!d.name.trim()) { if (wx.pageScrollTo) wx.pageScrollTo({ scrollTop: 0, duration: 200 }); return U.toast('请填写地块名称'); }
     const area = Number(d.area);
-    if (!Number.isFinite(area) || !(area > 0)) { this.setData({ detailsOpen: true }); return U.toast('请填写有效亩数'); }
+    if (!Number.isFinite(area) || !(area > 0)) { if (wx.pageScrollTo) wx.pageScrollTo({ scrollTop: 0, duration: 200 }); return U.toast('请填写有效亩数'); }
     if (d.samples) return U.toast('请先生成边界或放弃采点');
     if (d.dirty && !d.pending && !this._newPlotId) {
       if (this._conflict || !d.canEdit) return U.toast('请先处理边界草稿');
@@ -229,12 +238,15 @@ Page({
   finishSave() {
     this._finished = true;
     U.toast('已保存', 'success');
-    const { id, startSeason } = this.data;
+    const { id } = this.data;
     const session = this._plotSession;
     setTimeout(() => {
       try { auth.check(session); if (this._disposed) return; } catch (ignored) { return; }
-      if (startSeason) wx.redirectTo({ url: '/pages/season-new/season-new?plotId=' + encodeURIComponent(id) });
-      else wx.navigateBack();
+      if (!this._creating) return wx.navigateBack();
+      const url = store.seasons.current(id)
+        ? '/pages/plot-detail/plot-detail?plotId=' + encodeURIComponent(id)
+        : '/pages/season-new/season-new?plotId=' + encodeURIComponent(id) + '&from=create';
+      wx.redirectTo({ url });
     }, 500);
   },
 

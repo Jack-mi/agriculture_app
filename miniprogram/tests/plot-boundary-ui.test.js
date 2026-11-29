@@ -36,7 +36,7 @@ test('native action buttons outrank intrinsic width and disabled surfaces remain
   assert.doesNotMatch(wxss, /button\[disabled\][^}]+opacity: \.|\.confirm-button\[disabled\]/);
 });
 
-test('map-first editor keeps three tools and one fixed save action', () => {
+test('boundary editor keeps three tools and one fixed save action', () => {
   assert.match(wxml, /位置与边界/);
   assert.doesNotMatch(wxml, /待同步|草稿已存本机/);
   assert.deepEqual([...wxml.matchAll(/class="mode-tab[^"]*" data-mode="(draw|walk|import)"/g)].map(match => match[1]), ['draw', 'walk', 'import']);
@@ -69,4 +69,19 @@ test('unavailable walk and unverified imports stay honest and never use demo wor
   assert.doesNotMatch(wxml, /演示中|演示数据|模拟定位/);
   assert.match(js, /walkAvailable: !!\(walk && walk\.available\(\)\)/);
   assert.match(js, /polygons: result\.error \|\| filePreview \? \[\]/);
+});
+
+test('new plot flow keeps basic fields first and binds the skipped season to the plot', () => {
+  const season = name => fs.readFileSync(require.resolve(`../pages/season-new/season-new.${name}`), 'utf8');
+  assert.match(wxml, /第 1 步 · 基础资料/);
+  assert.match(wxml, /class="boundary-section \{\{boundaryOpen \? 'is-open' : ''\}\}"/);
+  assert.match(wxml, /bindtap="toggleBoundary"/);
+  assert.doesNotMatch(wxml, /toggleStartSeason|保存后开一季/);
+  assert.match(wxml, /保存并去开季/);
+  assert.match(season('wxml'), /fromCreate \? '完成开季' : '开始这一季'/);
+  assert.match(season('wxml'), /bindtap="skipSeason">暂不开季，先看地块/);
+  assert.match(season('wxml'), /地块已锁定/);
+  assert.match(page('js'), /from=create/);
+  assert.match(season('js'), /skipSeason\(\)/);
+  assert.match(season('js'), /plot-detail\/plot-detail\?plotId=/);
 });

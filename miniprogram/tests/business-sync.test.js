@@ -493,12 +493,12 @@ test('cloudApplied acknowledgement requires actual record readback and restores 
     assert.equal(store.business.entry('create').status, 'cloudApplied');
   } finally { service.dispatch = original; }
 });
-function businessPage(name, query, effects) {
+function businessPage(name, query, effects, options = {}) {
   const fs = require('node:fs'), vm = require('node:vm'), Module = require('node:module'), path = require('node:path');
   const filename = path.join(__dirname, '../pages', name, name + '.js');
   const nativeRequire = Module.createRequire(filename);
   let definition;
-  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { Page: value => { definition = value; }, require: requested => requested.endsWith('/weather.js') ? { fillSeason: async () => {} } : nativeRequire(requested), wx: global.wx, getApp: global.getApp, setTimeout: () => 0, clearTimeout, Date, Promise }, { filename });
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { Page: value => { definition = value; }, require: requested => requested.endsWith('/weather.js') ? { fillSeason: async () => {} } : nativeRequire(requested), wx: global.wx, getApp: global.getApp, setTimeout: options.immediate ? fn => (fn(), 0) : () => 0, clearTimeout, Date, Promise }, { filename });
   const page = Object.assign({}, definition, { data: structuredClone(definition.data || {}), setData(patch) {
     Object.entries(patch).forEach(([key, value]) => {
       const segments = key.replace(/\[(\d+)\]/g, '.$1').split('.');
@@ -1045,4 +1045,41 @@ test('选择云端版本归档整个本机待传链，不留后继僵死或覆�
   assert.equal(store.business.entry('second').status, 'rejected');
   assert.equal(store.business.pending().length, 0);
   assert.equal(sync.status().conflicts, 0);
+});
+test('新建地块保存后必进开季，开季页锁定地块并可跳过或回地块详情', async () => {
+  await setup();
+  const effects = { routes: [], messages: [], modals: [], events: [] };
+  const originals = Object.fromEntries(['showToast', 'showModal', 'setNavigationBarTitle', 'navigateBack', 'navigateTo', 'redirectTo', 'switchTab'].map(key => [key, wx[key]]));
+  Object.assign(wx, {
+    showToast: options => effects.messages.push(options.title), showModal: options => effects.modals.push(options),
+    setNavigationBarTitle() {}, navigateBack() { effects.routes.push('BACK'); },
+    navigateTo: options => effects.routes.push(options.url), redirectTo: options => effects.routes.push(options.url), switchTab: options => effects.routes.push(options.url)
+  });
+  try {
+    const editor = businessPage('plot-edit', {}, effects, { immediate: true });
+    editor.setData({ name: '新建流程地', area: '12' });
+    editor.save();
+    const plot = store.plots.all().find(record => record.name === '新建流程地');
+    assert.ok(plot, effects.messages.join(';'));
+    assert.match(effects.routes.at(-1), /^\/pages\/season-new\/season-new\?plotId=[^&]+&from=create$/);
+
+    const season = businessPage('season-new', { plotId: plot.id, from: 'create' }, effects);
+    assert.equal(season.data.fromCreate, true);
+    assert.equal(season.data.lockedPlot.id, plot.id);
+    season.pickPlot({ currentTarget: { dataset: { id: 'other' } } });
+    assert.equal(season.data.plotId, plot.id);
+    season.skipSeason();
+    assert.equal(effects.routes.at(-1), '/pages/plot-detail/plot-detail?plotId=' + encodeURIComponent(plot.id));
+
+    const opener = businessPage('season-new', { plotId: plot.id, from: 'create' }, effects, { immediate: true });
+    opener.setData({ crop: 'wheat', sowDate: '2026-11-10' });
+    opener.save();
+    assert.ok(store.seasons.current(plot.id), effects.messages.join(';'));
+    assert.equal(effects.routes.at(-1), '/pages/plot-detail/plot-detail?plotId=' + encodeURIComponent(plot.id));
+
+    const edit = businessPage('plot-edit', { id: plot.id }, effects, { immediate: true });
+    edit.setData({ name: '新建流程地改名', loading: false });
+    edit.save();
+    assert.equal(effects.routes.at(-1), 'BACK');
+  } finally { Object.assign(wx, originals); }
 });

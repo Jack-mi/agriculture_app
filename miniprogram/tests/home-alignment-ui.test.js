@@ -20,7 +20,7 @@ test('three secondary pages share the exact current-home visual tokens', () => {
 test('visual alignment keeps every existing business binding and field marker', () => {
   const expectations = {
     harvest: ['onDate', 'onYield', 'onNote', 'onRowDate', 'onRowJin', 'delRow', 'addRow', 'useManual', 'toggleIncome', 'newSale', 'sellAll', 'onPrice', 'onParty', 'pickSettle', 'pickParty', 'pickAccount', 'reviewSale', 'openSale', 'save'],
-    'plot-edit': ['onName', 'onArea', 'pickLoc', 'useCurrent', 'useEstimatedArea', 'discardDraft', 'toggleStartSeason', 'del', 'save'],
+    'plot-edit': ['onName', 'onArea', 'pickLoc', 'useCurrent', 'useEstimatedArea', 'discardDraft', 'toggleBoundary', 'del', 'save'],
     // 欠款台账并入报表页成为分段：原有的事件绑定一个不少，只是 setTab 改名以免与报表冲突
     report: ['pickScope', 'toggleDetails', 'goDebt', 'goBudget', 'toggleFinance', 'goFunds', 'goBalance', 'setBreakdown', 'goSeason', 'openCategory', 'closeCategory', 'openRecord',
       'setView', 'setDebtTab', 'openDetail', 'addDebt', 'closeSheet', 'goCost', 'onSettleAmt', 'onSettleDate', 'onSettleTime', 'pickMethod', 'pickAccount', 'chooseOpening', 'urge', 'doSettle']

@@ -11,136 +11,152 @@
 </view>
 <view wx:else class="boundary-page home-aligned">
 
-  <view wx:if="{{mode === 'import'}}" class="map-shell import-preview">
-    <block wx:if="{{filePreview}}">
-      <view class="outline-grid" aria-label="导入文件的地块轮廓预览">
-        <block wx:for="{{outline}}" wx:key="index">
-          <view class="outline-edge" style="left:{{item.x}}%;top:{{item.y}}%;width:{{item.width}}%;transform:rotate({{item.angle}}deg)" />
-          <view class="outline-dot" style="left:{{item.x}}%;top:{{item.y}}%" />
+  <view class="plot-step">
+    <view class="plot-step-title">{{isEdit ? '编辑地块' : '第 1 步 · 基础资料'}}</view>
+    <view wx:if="{{!isEdit}}" class="plot-step-dots" aria-hidden="true"><text class="on"></text><text></text></view>
+  </view>
+
+  <view class="plot-form">
+    <view class="editor-fields">
+      <view><label for="plot-name">地块名称</label><input id="plot-name" class="input" placeholder="如：村东大块" value="{{name}}" bindinput="onName" maxlength="60" /></view>
+      <view><label for="plot-area">经营面积（亩）</label><input id="plot-area" class="input" type="digit" placeholder="填写亩数" value="{{area}}" bindinput="onArea" /></view>
+    </view>
+    <view class="editor-location">
+      <button class="editor-link" bindtap="pickLoc">{{address || '选择地块位置'}}</button>
+      <button class="editor-link" bindtap="useCurrent">用当前位置</button>
+    </view>
+    <view class="plot-form-hint">位置用于天气和地图展示，不会自动改写经营亩数。</view>
+  </view>
+
+  <view class="boundary-section {{boundaryOpen ? 'is-open' : ''}}">
+    <view class="boundary-head">
+      <view>
+        <view class="boundary-title">位置与边界</view>
+        <view class="boundary-sub">{{hasBoundary ? (boundaryArea ? boundaryArea + ' 亩 · 已保存边界' : '已保存边界') : (boundaryOpen ? '边界可选，不画也能继续' : '可选 · 可稍后补')}}</view>
+      </view>
+      <button class="editor-link boundary-toggle" bindtap="toggleBoundary">{{boundaryOpen ? '收起' : (hasBoundary || boundaryArea ? '修改边界' : '添加边界')}}</button>
+    </view>
+
+    <view wx:if="{{boundaryOpen}}" class="boundary-body">
+      <view wx:if="{{mode === 'import'}}" class="map-shell import-preview">
+        <block wx:if="{{filePreview}}">
+          <view class="outline-grid" aria-label="导入文件的地块轮廓预览">
+            <block wx:for="{{outline}}" wx:key="index">
+              <view class="outline-edge" style="left:{{item.x}}%;top:{{item.y}}%;width:{{item.width}}%;transform:rotate({{item.angle}}deg)" />
+              <view class="outline-dot" style="left:{{item.x}}%;top:{{item.y}}%" />
+            </block>
+          </view>
+          <view class="map-chip preview-chip">轮廓预览 · 未叠加卫星图</view>
+          <view class="preview-north">↑<text>北</text></view>
+          <view class="preview-caption">文件坐标 WGS 84 · 精度未核验</view>
         </block>
-      </view>
-      <view class="map-chip preview-chip">轮廓预览 · 未叠加卫星图</view>
-      <view class="preview-north">↑<text>北</text></view>
-      <view class="preview-caption">文件坐标 WGS 84 · 精度未核验</view>
-    </block>
-    <view wx:else class="import-empty">
-      <view class="file-icon">{{importing ? '…' : importError ? '!' : 'G'}}</view>
-      <view class="import-empty-title">{{importing ? '正在读取文件' : importError ? '无法使用所选文件' : '还没有选择文件'}}</view>
-      <view class="import-empty-copy">{{importing ? '解析轮廓并估算面积…' : importError || '从微信聊天记录选择 .geojson 或 .json 文件，读取其中的地块面。'}}</view>
-      <button id="boundary-import" wx:if="{{!importing}}" class="primary-button import-pick" bindtap="importFile" disabled="{{!canImportFile || !canEdit || busy || walking || samples}}">{{importError ? '换一个文件' : '选择 GeoJSON 文件'}}</button>
-      <view wx:if="{{!canImportFile}}" class="import-unsupported">当前微信不支持读取聊天文件，请使用地图手绘。</view>
-    </view>
-  </view>
-
-  <view wx:elif="{{available && !filePreview}}" class="map-shell">
-    <map id="boundary-map" class="boundary-map" latitude="{{latitude}}" longitude="{{longitude}}" scale="{{scale}}"
-      enable-satellite="{{satellite}}" markers="{{markers}}" polygons="{{polygons}}" polyline="{{samples ? trackLine : polyline}}"
-      bind:tap="mapTap" bind:markertap="selectVertex" bind:abilityfail="tileError">
-      <cover-view class="map-chip">{{name || '新地块'}}{{area ? ' · ' + area + ' 亩' : ''}}</cover-view>
-      <cover-view wx:if="{{mode === 'draw' && canEdit && !walking && !samples}}" class="map-crosshair">＋</cover-view>
-      <cover-view class="map-locate" bindtap="locateMap" aria-label="在地图上找田">◎</cover-view>
-      <cover-view class="map-zoom"><cover-view class="map-zoom-button" bindtap="zoomIn" aria-label="放大">＋</cover-view><cover-view class="map-zoom-button" bindtap="zoomOut" aria-label="缩小">−</cover-view></cover-view>
-      <cover-view class="map-crs">卫星图 · GCJ-02</cover-view>
-    </map>
-  </view>
-
-  <view wx:else class="map-shell map-unavailable">
-    <view class="file-icon">!</view>
-    <view class="import-empty-title">{{filePreview ? '导入轮廓不会叠加到卫星图' : '当前地图无法编辑'}}</view>
-    <view class="import-empty-copy">{{filePreview ? '可保留文件轮廓，或改为手绘后使用卫星图。' : notice || '仍可手填经营亩数，已保存的数据不受影响。'}}</view>
-    <button wx:if="{{filePreview && available}}" class="secondary-button" bindtap="switchToManual">改为地图手绘</button>
-  </view>
-
-  <view class="boundary-content">
-    <view class="editor-heading">
-      <text>位置与边界</text>
-      <button class="editor-link" bindtap="toggleDetails" aria-expanded="{{detailsOpen}}">{{detailsOpen ? '收起资料' : '展开资料'}} {{detailsOpen ? '⌃' : '⌄'}}</button>
-    </view>
-    <view wx:if="{{detailsOpen}}" class="editor-details">
-      <view class="editor-fields">
-        <view><label for="plot-name">地块名称</label><input id="plot-name" class="input" placeholder="如：村东大块" value="{{name}}" bindinput="onName" maxlength="60" /></view>
-        <view><label for="plot-area">经营面积（亩）</label><input id="plot-area" class="input" type="digit" placeholder="填写亩数" value="{{area}}" bindinput="onArea" /></view>
-      </view>
-      <view class="editor-location">
-        <button class="editor-link" bindtap="pickLoc">{{address || '选择地块位置'}}</button>
-        <button class="editor-link" bindtap="useCurrent">用当前位置</button>
-      </view>
-    </view>
-    <view class="mode-tabs" role="tablist" aria-label="圈地方式">
-      <view class="mode-tab {{mode === 'draw' ? 'on' : ''}}" data-mode="draw" bindtap="switchMode" role="tab" aria-selected="{{mode === 'draw'}}">地图手绘</view>
-      <view class="mode-tab {{mode === 'walk' ? 'on' : ''}}" data-mode="walk" bindtap="switchMode" role="tab" aria-selected="{{mode === 'walk'}}">手机绕地</view>
-      <view class="mode-tab {{mode === 'import' ? 'on' : ''}}" data-mode="import" bindtap="switchMode" role="tab" aria-selected="{{mode === 'import'}}">导入文件</view>
-    </view>
-    <view wx:if="{{loading || notice}}" class="notice-card {{canReload || pending ? 'warning' : ''}}" aria-live="polite">
-      <view>{{loading ? '正在读取地块边界…' : notice}}</view>
-      <button wx:if="{{canReload && !loading}}" class="notice-action" bindtap="reloadBoundary">重新读取边界</button>
-    </view>
-    <block wx:if="{{mode === 'draw' && available}}">
-      <view wx:if="{{selected >= 0}}" class="action-grid">
-        <button class="action-button primary" bindtap="useCenter" disabled="{{!canEdit || centering || busy}}"><text class="action-icon">＋</text>移到准星</button>
-        <button class="action-button danger" bindtap="deleteVertex" disabled="{{!canEdit || busy}}"><text class="action-icon">×</text>删除此点</button>
-        <button class="action-button" bindtap="cancelSelection"><text class="action-icon">○</text>取消选择</button>
-      </view>
-      <view wx:else class="action-grid">
-        <button class="action-button primary" bindtap="useCenter" disabled="{{!canEdit || centering || busy || walking || samples}}"><text class="action-icon">＋</text>准星加点</button>
-        <button id="boundary-undo" class="action-button" bindtap="undo" disabled="{{!canEdit || !count || busy || walking || samples}}"><image class="action-icon-image" src="/assets/icons/undo_sub.svg" mode="aspectFit" />撤销</button>
-      </view>
-    </block>
-
-    <block wx:if="{{mode === 'walk'}}">
-      <view class="walk-warning">手机绕地仅作估算，精度受信号和树木遮挡影响。采点时请保持本页亮屏；切到后台或锁屏会停止采点，不支持后台录制。</view>
-      <view class="walk-status-card">
-        <view class="walk-status-title"><text class="walk-dot {{walking ? 'recording' : samples ? 'paused' : ''}}"></text>{{walking ? '采点中' : samples ? '已暂停' : sourceKey === 'phone_walk' && boundaryArea ? '已生成边界' : '未开始'}}</view>
-        <view class="walk-metrics">
-          <view><text>估计定位精度</text><text class="metric-value">{{walkAccuracy ? '±' + walkAccuracy : '—'}}<text class="metric-unit"> 米</text></text></view>
-          <view><text>采样点</text><text class="metric-value">{{samples}}<text class="metric-unit"> 个</text></text></view>
-          <view><text>已走</text><text class="metric-value">{{walked}}<text class="metric-unit"> 米</text></text></view>
+        <view wx:else class="import-empty">
+          <view class="file-icon">{{importing ? '…' : importError ? '!' : 'G'}}</view>
+          <view class="import-empty-title">{{importing ? '正在读取文件' : importError ? '无法使用所选文件' : '还没有选择文件'}}</view>
+          <view class="import-empty-copy">{{importing ? '解析轮廓并估算面积…' : importError || '从微信聊天记录选择 .geojson 或 .json 文件，读取其中的地块面。'}}</view>
+          <button id="boundary-import" wx:if="{{!importing}}" class="primary-button import-pick" bindtap="importFile" disabled="{{!canImportFile || !canEdit || busy || walking || samples}}">{{importError ? '换一个文件' : '选择 GeoJSON 文件'}}</button>
+          <view wx:if="{{!canImportFile}}" class="import-unsupported">当前微信不支持读取聊天文件，请使用地图手绘。</view>
         </view>
-        <view wx:if="{{walkNotice}}" class="walk-notice" aria-live="polite">{{walkNotice}}</view>
       </view>
-      <button wx:if="{{!walking}}" class="primary-button walk-toggle" bindtap="startWalk" disabled="{{!walkAvailable || !canEdit || filePreview || busy || importing}}">{{samples ? '继续采点' : sourceKey === 'phone_walk' && boundaryArea ? '重新采点' : '开始采点'}}</button>
-      <button wx:else class="primary-button walk-toggle pause" bindtap="stopWalk">暂停采点</button>
-      <view wx:if="{{!walkAvailable}}" class="capability-note">当前版本未开放绕地采点，不会请求定位权限。请使用地图手绘。</view>
-      <view wx:elif="{{filePreview}}" class="capability-note">请先改为地图手绘，再开始手机绕地。</view>
-      <view class="walk-actions">
-        <button class="secondary-button" bindtap="finishWalk" disabled="{{walking || !samples || !canEdit}}">检查并生成边界</button>
-        <button class="secondary-button danger-text" bindtap="discardWalk" disabled="{{walking || !samples}}">放弃采点</button>
+
+      <view wx:elif="{{available && !filePreview}}" class="map-shell">
+        <map id="boundary-map" class="boundary-map" latitude="{{latitude}}" longitude="{{longitude}}" scale="{{scale}}"
+          enable-satellite="{{satellite}}" markers="{{markers}}" polygons="{{polygons}}" polyline="{{samples ? trackLine : polyline}}"
+          bind:tap="mapTap" bind:markertap="selectVertex" bind:abilityfail="tileError">
+          <cover-view class="map-chip">{{name || '新地块'}}{{area ? ' · ' + area + ' 亩' : ''}}</cover-view>
+          <cover-view wx:if="{{mode === 'draw' && canEdit && !walking && !samples}}" class="map-crosshair">＋</cover-view>
+          <cover-view class="map-locate" bindtap="locateMap" aria-label="在地图上找田">◎</cover-view>
+          <cover-view class="map-zoom"><cover-view class="map-zoom-button" bindtap="zoomIn" aria-label="放大">＋</cover-view><cover-view class="map-zoom-button" bindtap="zoomOut" aria-label="缩小">−</cover-view></cover-view>
+          <cover-view class="map-crs">卫星图 · GCJ-02</cover-view>
+        </map>
       </view>
-      <button wx:if="{{sourceKey === 'phone_walk' && boundaryArea && !samples}}" class="soft-button" data-mode="draw" bindtap="switchMode">带到地图手绘里修边</button>
-    </block>
 
-    <block wx:if="{{mode === 'import'}}">
-      <view wx:if="{{filePreview}}" class="file-card">
-        <text class="file-card-icon">G</text>
-        <view><view>{{importName || '已导入的 GeoJSON 文件'}}</view><text>来自微信聊天文件</text></view>
-        <button bindtap="importFile" disabled="{{importing || busy || !canEdit}}">重新选择</button>
+      <view wx:else class="map-shell map-unavailable">
+        <view class="file-icon">!</view>
+        <view class="import-empty-title">{{filePreview ? '导入轮廓不会叠加到卫星图' : '当前地图无法编辑'}}</view>
+        <view class="import-empty-copy">{{filePreview ? '可保留文件轮廓，或改为手绘后使用卫星图。' : notice || '仍可手填经营亩数，已保存的数据不受影响。'}}</view>
+        <button wx:if="{{filePreview && available}}" class="secondary-button" bindtap="switchToManual">改为地图手绘</button>
       </view>
-    </block>
 
-    <view class="editor-estimate">
-      <view class="row between"><text>{{boundaryArea ? estimateLabel + ' · ' + boundaryArea + ' 亩' : '边界可选'}}{{count ? ' · ' + count + ' 点' : ''}}</text><button wx:if="{{boundaryArea}}" class="editor-link" bindtap="useEstimatedArea">填入经营面积</button></view>
-      <view wx:if="{{boundaryArea || available && mode === 'draw'}}" class="muted">{{boundaryArea ? '周长 ' + perimeter + ' 米 · 估算不自动改写经营面积' : '点地图或用准星加点，至少标 3 个田角。'}}</view>
-      <view wx:if="{{problem}}" class="boundary-problem" aria-live="polite">{{problem}}</view>
-    </view>
+      <view class="boundary-content">
+        <view wx:if="{{loading || notice}}" class="notice-card {{canReload || pending ? 'warning' : ''}}" aria-live="polite">
+          <view>{{loading ? '正在读取地块边界…' : notice}}</view>
+          <button wx:if="{{canReload && !loading}}" class="notice-action" bindtap="reloadBoundary">重新读取边界</button>
+        </view>
 
-    <block wx:if="{{mode === 'import' && filePreview}}">
-      <view class="precision-warning"><text class="warning-strong">精度未核验：</text>文件的来源和测量方式未知，面积周长按文件坐标计算，仅供参考。</view>
-      <view class="crs-note">文件坐标是 WGS 84，卫星图使用 GCJ-02，直接叠加会整体偏移，所以这里只预览形状。想在卫星图上核对位置，请改为手绘描边。</view>
-      <button class="soft-button" bindtap="switchToManual" disabled="{{importing || busy || !canEdit}}">改为在卫星图上手绘</button>
-    </block>
+        <view class="mode-tabs" role="tablist" aria-label="圈地方式">
+          <view class="mode-tab {{mode === 'draw' ? 'on' : ''}}" data-mode="draw" bindtap="switchMode" role="tab" aria-selected="{{mode === 'draw'}}">地图手绘</view>
+          <view class="mode-tab {{mode === 'walk' ? 'on' : ''}}" data-mode="walk" bindtap="switchMode" role="tab" aria-selected="{{mode === 'walk'}}">手机绕地</view>
+          <view class="mode-tab {{mode === 'import' ? 'on' : ''}}" data-mode="import" bindtap="switchMode" role="tab" aria-selected="{{mode === 'import'}}">导入文件</view>
+        </view>
 
-    <view wx:if="{{detailsOpen}}" class="editor-options">
-      <button wx:if="{{!isEdit || pending}}" class="editor-link" bindtap="toggleStartSeason">保存后开一季：{{startSeason ? '开' : '关'}}</button>
-      <button wx:if="{{dirty && !pending}}" class="editor-link" bindtap="discardDraft" disabled="{{busy || importing || walking || samples}}">放弃边界草稿</button>
-      <button wx:if="{{hasBoundary && !pending}}" class="editor-link danger-text" bindtap="removeBoundary" disabled="{{!canEdit || busy || walking || samples}}">仅删边界</button>
-      <button wx:if="{{isEdit}}" class="editor-link danger-text" bindtap="del">删除整块地</button>
+        <block wx:if="{{mode === 'draw' && available}}">
+          <view wx:if="{{selected >= 0}}" class="action-grid">
+            <button class="action-button primary" bindtap="useCenter" disabled="{{!canEdit || centering || busy}}"><text class="action-icon">＋</text>移到准星</button>
+            <button class="action-button danger" bindtap="deleteVertex" disabled="{{!canEdit || busy}}"><text class="action-icon">×</text>删除此点</button>
+            <button class="action-button" bindtap="cancelSelection"><text class="action-icon">○</text>取消选择</button>
+          </view>
+          <view wx:else class="action-grid">
+            <button class="action-button primary" bindtap="useCenter" disabled="{{!canEdit || centering || busy || walking || samples}}"><text class="action-icon">＋</text>准星加点</button>
+            <button id="boundary-undo" class="action-button" bindtap="undo" disabled="{{!canEdit || !count || busy || walking || samples}}"><image class="action-icon-image" src="/assets/icons/undo_sub.svg" mode="aspectFit" />撤销</button>
+          </view>
+        </block>
+
+        <block wx:if="{{mode === 'walk'}}">
+          <view class="walk-warning">手机绕地仅作估算，精度受信号和树木遮挡影响。采点时请保持本页亮屏；切到后台或锁屏会停止采点，不支持后台录制。</view>
+          <view class="walk-status-card">
+            <view class="walk-status-title"><text class="walk-dot {{walking ? 'recording' : samples ? 'paused' : ''}}"></text>{{walking ? '采点中' : samples ? '已暂停' : sourceKey === 'phone_walk' && boundaryArea ? '已生成边界' : '未开始'}}</view>
+            <view class="walk-metrics">
+              <view><text>估计定位精度</text><text class="metric-value">{{walkAccuracy ? '±' + walkAccuracy : '—'}}<text class="metric-unit"> 米</text></text></view>
+              <view><text>采样点</text><text class="metric-value">{{samples}}<text class="metric-unit"> 个</text></text></view>
+              <view><text>已走</text><text class="metric-value">{{walked}}<text class="metric-unit"> 米</text></text></view>
+            </view>
+            <view wx:if="{{walkNotice}}" class="walk-notice" aria-live="polite">{{walkNotice}}</view>
+          </view>
+          <button wx:if="{{!walking}}" class="primary-button walk-toggle" bindtap="startWalk" disabled="{{!walkAvailable || !canEdit || filePreview || busy || importing}}">{{samples ? '继续采点' : sourceKey === 'phone_walk' && boundaryArea ? '重新采点' : '开始采点'}}</button>
+          <button wx:else class="primary-button walk-toggle pause" bindtap="stopWalk">暂停采点</button>
+          <view wx:if="{{!walkAvailable}}" class="capability-note">当前版本未开放绕地采点，不会请求定位权限。请使用地图手绘。</view>
+          <view wx:elif="{{filePreview}}" class="capability-note">请先改为地图手绘，再开始手机绕地。</view>
+          <view class="walk-actions">
+            <button class="secondary-button" bindtap="finishWalk" disabled="{{walking || !samples || !canEdit}}">检查并生成边界</button>
+            <button class="secondary-button danger-text" bindtap="discardWalk" disabled="{{walking || !samples}}">放弃采点</button>
+          </view>
+          <button wx:if="{{sourceKey === 'phone_walk' && boundaryArea && !samples}}" class="soft-button" data-mode="draw" bindtap="switchMode">带到地图手绘里修边</button>
+        </block>
+
+        <block wx:if="{{mode === 'import'}}">
+          <view wx:if="{{filePreview}}" class="file-card">
+            <text class="file-card-icon">G</text>
+            <view><view>{{importName || '已导入的 GeoJSON 文件'}}</view><text>来自微信聊天文件</text></view>
+            <button bindtap="importFile" disabled="{{importing || busy || !canEdit}}">重新选择</button>
+          </view>
+        </block>
+
+        <view class="editor-estimate">
+          <view class="row between"><text>{{boundaryArea ? estimateLabel + ' · ' + boundaryArea + ' 亩' : '边界可选'}}{{count ? ' · ' + count + ' 点' : ''}}</text><button wx:if="{{boundaryArea}}" class="editor-link" bindtap="useEstimatedArea">填入经营面积</button></view>
+          <view wx:if="{{boundaryArea || available && mode === 'draw'}}" class="muted">{{boundaryArea ? '周长 ' + perimeter + ' 米 · 估算不自动改写经营面积' : '点地图或用准星加点，至少标 3 个田角。'}}</view>
+          <view wx:if="{{problem}}" class="boundary-problem" aria-live="polite">{{problem}}</view>
+        </view>
+
+        <block wx:if="{{mode === 'import' && filePreview}}">
+          <view class="precision-warning"><text class="warning-strong">精度未核验：</text>文件的来源和测量方式未知，面积周长按文件坐标计算，仅供参考。</view>
+          <view class="crs-note">文件坐标是 WGS 84，卫星图使用 GCJ-02，直接叠加会整体偏移，所以这里只预览形状。想在卫星图上核对位置，请改为手绘描边。</view>
+          <button class="soft-button" bindtap="switchToManual" disabled="{{importing || busy || !canEdit}}">改为在卫星图上手绘</button>
+        </block>
+
+        <view class="editor-options">
+          <button wx:if="{{dirty && !pending}}" class="editor-link" bindtap="discardDraft" disabled="{{busy || importing || walking || samples}}">放弃边界草稿</button>
+          <button wx:if="{{hasBoundary && !pending}}" class="editor-link danger-text" bindtap="removeBoundary" disabled="{{!canEdit || busy || walking || samples}}">仅删边界</button>
+          <button wx:if="{{isEdit}}" class="editor-link danger-text" bindtap="del">删除整块地</button>
+        </view>
+      </view>
     </view>
   </view>
 
   <view class="boundary-bottom-bar">
-    <view class="bottom-hint" aria-live="polite">{{busy || boundarySaving ? '正在保存…' : pending ? '边界草稿已保留，可重试' : walking || samples ? '请先生成边界或放弃采点' : dirty && boundaryArea && hasBoundary ? '保存将替换已有边界' : !isEdit ? '不画边界也能保存' : ''}}</view>
+    <view class="bottom-hint" aria-live="polite">{{busy || boundarySaving ? '正在保存…' : pending ? '边界草稿已保留，可重试' : walking || samples ? '请先生成边界或放弃采点' : dirty && boundaryArea && hasBoundary ? '保存将替换已有边界' : !isEdit ? '地块会先保存，下一步可跳过开季' : ''}}</view>
     <view class="bottom-actions">
-      <button id="plot-save" class="confirm-button" bindtap="save" loading="{{busy || boundarySaving}}" disabled="{{busy || boundarySaving || loading || importing || walking || samples}}">{{pending ? '重试保存' : '保存地块'}}</button>
+      <button id="plot-save" class="confirm-button" bindtap="save" loading="{{busy || boundarySaving}}" disabled="{{busy || boundarySaving || loading || importing || walking || samples}}">{{pending ? '重试保存' : (isEdit ? '保存修改' : '保存并去开季')}}</button>
     </view>
   </view>
 

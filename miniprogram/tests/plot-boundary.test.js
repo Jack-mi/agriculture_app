@@ -204,6 +204,7 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   const fresh = await makePage({});
   fresh.onName({ detail: { value: '河边地' } });
   fresh.onArea({ detail: { value: '13' } });
+  fresh.toggleBoundary();
   for (const [longitude, latitude] of field.slice(0, 2)) fresh.mapTap({ detail: { longitude, latitude } });
   await fresh.save();
   assert.equal(records.size, 1, 'incomplete boundary cannot be dropped silently');

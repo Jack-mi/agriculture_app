@@ -16,7 +16,7 @@ Page({
     plots: [], plotId: '', crops: C.CROPS, crop: 'wheat', variety: '', varUsed: [], varList: [],
     sowDate: '', today: '', seedRate: '', tillage: '',
     tillageList: [],
-    busyPlots: {}
+    busyPlots: {}, fromCreate: false, lockedPlot: null
   },
 
   onLoad(q) {
@@ -25,22 +25,31 @@ Page({
     const busy = {};
     plots.forEach(p => { if (store.seasons.current(p.id)) busy[p.id] = true; });
     const free = plots.find(p => !busy[p.id]);
+    const fromCreate = q.from === 'create';
+    const target = fromCreate && q.plotId ? store.plots.get(q.plotId) : null;
     // 按月份猜作物：8-12 月默认小麦（秋播），5-7 月默认玉米（夏播）
     const m = new Date().getMonth() + 1;
     this.setData({
       plots, busyPlots: busy,
       plotId: q.plotId || (free ? free.id : (plots[0] ? plots[0].id : '')),
       crop: (m >= 5 && m <= 7) ? 'corn' : 'wheat',
-      sowDate: U.today(), today: U.today()
+      sowDate: U.today(), today: U.today(),
+      fromCreate,
+      lockedPlot: target ? { id: target.id, name: target.name, area: target.area } : null
     });
+    if (fromCreate) wx.setNavigationBarTitle({ title: '开一季' });
     this.loadVarieties();
     this.loadTillage();
+    if (fromCreate && !target) {
+      wx.showModal({ title: '地块不可用', content: '这块地可能已被删除，请回到地块列表重新进入。', showCancel: false, success: () => wx.redirectTo({ url: '/pages/plots/plots' }) });
+      return;
+    }
     if (!plots.length) {
       wx.showModal({ title: '还没有地块', content: '先添加一块地再开季', showCancel: false, success: () => wx.redirectTo({ url: '/pages/plot-edit/plot-edit' }) });
     }
   },
 
-  pickPlot(e) { this.setData({ plotId: e.currentTarget.dataset.id }); },
+  pickPlot(e) { if (!this.data.fromCreate) this.setData({ plotId: e.currentTarget.dataset.id }); },
   pickCrop(e) {
     const c = C.cropOf(e.currentTarget.dataset.key);
     if (!c.enabled) return U.toast(c.name + '后续开放');
@@ -132,6 +141,14 @@ Page({
     } catch (error) { return U.toast('开季未完成，请核对同地在种季'); }
     weather.fillSeason(s).catch(() => null);
     U.toast('开季成功', 'success');
-    setTimeout(() => wx.redirectTo({ url: '/pages/season/season?id=' + s.id }), 500);
+    const target = this.data.fromCreate
+      ? '/pages/plot-detail/plot-detail?plotId=' + encodeURIComponent(this.data.plotId)
+      : '/pages/season/season?id=' + s.id;
+    setTimeout(() => wx.redirectTo({ url: target }), 500);
+  },
+
+  skipSeason() {
+    if (!this.data.fromCreate || !this.data.plotId) return;
+    wx.redirectTo({ url: '/pages/plot-detail/plot-detail?plotId=' + encodeURIComponent(this.data.plotId) });
   }
 });
