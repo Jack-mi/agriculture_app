@@ -1,0 +1,4 @@
+# 项目内发版快捷入口：打开 /presets 按 1 运行。
+[tui.presets.1]
+label = "Agriculture 发版"
+input = "使用项目 skill agriculture-ship（.codex/skills/agriculture-ship/SKILL.md）执行发版：提交当前全部本地改动、按需升版本、跑门禁、上传微信开发包/体验版、把回执写入 docs/releases.md、提交并 push main。不要提审，不要发布。"
