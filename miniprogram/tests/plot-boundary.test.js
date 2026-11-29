@@ -113,6 +113,7 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   const page = await makePage();
   assert.equal(page.data.name, '东大块');
   assert.equal(page.data.area, '20');
+  assert.equal(page.data.scale, 18);
   assert.equal(page.data.walkAvailable, false);
   page.switchMode({ currentTarget: { dataset: { mode: 'walk' } } });
   page.mapTap({ detail: { longitude: 117, latitude: 34 } });

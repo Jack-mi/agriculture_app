@@ -41,6 +41,8 @@ test('boundary editor keeps three tools and one fixed save action', () => {
   assert.doesNotMatch(wxml, /待同步|草稿已存本机/);
   assert.deepEqual([...wxml.matchAll(/class="mode-tab[^"]*" data-mode="(draw|walk|import)"/g)].map(match => match[1]), ['draw', 'walk', 'import']);
   assert.match(wxml, /<map id="boundary-map"/);
+  assert.match(wxml, /<map id="boundary-map"[^>]*max-scale="\{\{20\}\}"/);
+  assert.match(js, /scale: 18/);
   assert.match(wxml, /class="action-grid"/);
   assert.match(wxml, /class="walk-status-card"/);
   assert.match(wxml, /class="import-preview|class="map-shell import-preview/);

@@ -189,7 +189,17 @@ Page({
     const center = this.data.hasBoundary ? this._boundaryCenter : mapPositionForPlot(store.plots.get(this.plotId));
     if (center) this.setData({ ...center, scale: 18, fitBoundary: this.data.hasBoundary });
   },
-  zoom(e) { this.setData({ scale: Math.min(20, Math.max(3, this.data.scale + Number(e.currentTarget.dataset.delta))), fitBoundary: false }); },
+  zoom(e) {
+    const delta = Number(e.currentTarget.dataset.delta);
+    const apply = scale => this.setData({ scale: Math.min(20, Math.max(3, Number(scale) + delta)), fitBoundary: false });
+    if (typeof wx.createMapContext !== 'function') return apply(this.data.scale);
+    try {
+      const context = wx.createMapContext('plot-map', this);
+      if (!context || !context.getScale) return apply(this.data.scale);
+      // include-points may have fitted a different level than data.scale; zoom from what is on screen.
+      context.getScale({ success: result => apply(result.scale), fail: () => apply(this.data.scale) });
+    } catch (error) { apply(this.data.scale); }
+  },
 
   boundaryPurposeHint(position) {
     return '地图按边界居中，仅用于边界展示；' + (position ? '天气使用独立保存的地块代表点' : '地块代表点尚未定位或坐标基准待核验，不能以边界中心获取天气') + '，不会自动改写地块定位。';
@@ -221,13 +231,10 @@ Page({
       if (!points) return this.restorePointMap('边界坐标无效，未绘制；请重新核验边界，原记录未改动。');
       const center = points.reduce((sum, point) => ({ latitude: sum.latitude + point.latitude / points.length, longitude: sum.longitude + point.longitude / points.length }), { latitude: 0, longitude: 0 });
       this._boundaryCenter = center;
-      this.setData({ hasBoundary: true, mapAvailable: true, boundaryError: false, boundaryNotice: '', boundaryPoints: points, fitBoundary: true, markers: [],
+      // Start close enough to read field edges; the ◎ control offers the whole-boundary fit.
+      this.setData({ hasBoundary: true, mapAvailable: true, boundaryError: false, boundaryNotice: '', boundaryPoints: points, fitBoundary: false, scale: 18, markers: [],
         ...center, mapPurposeHint: this.boundaryPurposeHint(mapPositionForPlot(store.plots.get(this.plotId))),
-        polygons: [{ points, strokeColor: '#FFF4BB', strokeWidth: 3, fillColor: '#48825255' }] }, () => {
-        if (typeof wx.createMapContext !== 'function') return;
-        try { wx.createMapContext('plot-map', this).includePoints({ points, padding: [56, 32, 112, 32] }); }
-        catch (error) {}
-      });
+        polygons: [{ points, strokeColor: '#FFF4BB', strokeWidth: 3, fillColor: '#48825255' }] });
     } catch (error) {
       if (request === this._boundaryRequest) this.setData({ boundaryError: true });
     }
@@ -244,7 +251,7 @@ Page({
     }
     const plot = store.plots.get(this.plotId);
     const session = auth.requireSession();
-    const key = [session.openid, session.generation, 'Open-Meteo', 'Asia/Shanghai', 'hourly', this.plotId, this.data.weatherLatitude, this.data.weatherLongitude, coordinateSystemForPlot(plot)].join(':');
+    const key = [session.openid, session.generation, 'QWeather', 'Asia/Shanghai', 'hourly', this.plotId, this.data.weatherLatitude, this.data.weatherLongitude, coordinateSystemForPlot(plot)].join(':');
     const pendingPosition = store.outbox().some(item => item.col === 'plots' && item.id === this.plotId) || store.business.pending().some(item => item.changes.some(change => change.collection === 'plots' && change.id === this.plotId && (!change.previous || Number(change.previous.lat) !== Number(change.next?.lat) || Number(change.previous.lng) !== Number(change.next?.lng))));
     if (pendingPosition) {
       this._request = (this._request || 0) + 1;

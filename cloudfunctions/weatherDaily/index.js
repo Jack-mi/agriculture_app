@@ -208,7 +208,9 @@ async function pushAll(seasonsData, plotMap, today, tomorrow, diagnostics = []) 
     return summary;
   }
   const users = await readAll('users', { status: 'active' });
-  const targets = users.filter(u => u._openid && u.subs && (u.subs.weather > 0 || u.subs.alert > 0 || u.subs.task > 0));
+  // 灰度用：config.wx_msgs.allowOpenids 存在且非空时，只给名单内的人发；留空或删掉该字段即全量。
+  const allow = Array.isArray(cfg.allowOpenids) && cfg.allowOpenids.length ? cfg.allowOpenids : null;
+  const targets = users.filter(u => u._openid && u.subs && (u.subs.weather > 0 || u.subs.alert > 0 || u.subs.task > 0) && (!allow || allow.includes(u._openid)));
   if (!targets.length) return summary;
 
   // 每个用户取第一块在种地（与首页天气口径一致）

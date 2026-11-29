@@ -116,7 +116,7 @@ test('homepage reproduces the approved design hotspots instead of substituting g
     assert.ok(fs.existsSync(path.join(__dirname, '../assets/icons', asset)), asset);
   }
   assert.match(markup, /class="farm-range">\{\{weatherRange \|\| '气温缺测'\}\}/);
-  assert.match(markup, /class="farm-update">\{\{weatherTime \|\| weatherNotice \|\| '天气待更新'\}\}/);
+  assert.match(markup, /class="farm-update">\{\{\(weatherTime \|\| weatherNotice \|\| '天气待更新'\) \+ ' · 和风天气'\}\}/);
   assert.match(styles, /\.farm-weather \{[^}]*height: 336rpx/);
   assert.match(styles, /\.farm-temperature \{[^}]*font-size: 92rpx/);
   assert.match(styles, /\.home-capabilities \{[^}]*gap: 24rpx/);

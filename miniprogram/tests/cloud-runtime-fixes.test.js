@@ -231,24 +231,25 @@ test('AI HTTP requests share a wall-clock deadline even with streaming response 
   assert.equal(requests, 1);
 });
 
-test('Open-Meteo timeout cancels request and HTTP failures are surfaced', async () => {
-  let timer;
-  let req;
-  let respond;
-  const meteo = load('weatherBackfill/meteo.js', () => ({ get(url, callback) {
-    respond = callback;
-    req = new EventEmitter();
-    req.destroy = error => req.emit('error', error);
-    return req;
-  } }), {
-    setTimeout(callback, delay) { timer = { callback, delay }; return timer; },
-    clearTimeout() {}
-  }, '\nmodule.exports.getJSON = getJSON;');
-  const pending = meteo.getJSON('https://fixture.invalid');
+test('QWeather adapter cancels hung requests and surfaces HTTP failures', async () => {
+  const crypto = require('node:crypto');
+  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  let timer, respond;
+  const https = { get(options, callback) { respond = callback; const req = new EventEmitter(); req.destroy = error => req.emit('error', error); return req; } };
+  const filename = path.join(__dirname, '../../cloudfunctions/weatherForecast/qweather.js');
+  const nativeRequire = createRequire(filename);
+  const module_ = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(filename, 'utf8') + '\nmodule.exports.request = request;', {
+    module: module_, exports: module_.exports,
+    require: name => name === 'https' ? https : nativeRequire(name),
+    process: { env: {} }, Buffer, setTimeout: (callback, delay) => { timer = { callback, delay }; return timer; }, clearTimeout() {}
+  });
+  const cfg = { host: 'fixture.invalid', projectId: 'p', keyId: 'k', developerId: 'd', privateKey: privateKey.export({ type: 'pkcs8', format: 'pem' }) };
+  const pending = module_.exports.request(cfg, '/x');
   assert.equal(timer.delay, 8000);
   timer.callback();
   await assert.rejects(pending, /timeout/);
-  const failed = meteo.getJSON('https://fixture.invalid');
+  const failed = module_.exports.request(cfg, '/x');
   const response = new EventEmitter();
   response.statusCode = 503;
   respond(response);
@@ -257,19 +258,9 @@ test('Open-Meteo timeout cancels request and HTTP failures are surfaced', async 
 });
 
 test('partial upstream failure cannot mark a whole weather range successful', async () => {
-  const meteo = load('weatherBackfill/meteo.js', () => ({ get(url, callback) {
-    const req = new EventEmitter();
-    process.nextTick(() => {
-      if (url.includes('archive-api')) return req.emit('error', new Error('archive unavailable'));
-      const res = new EventEmitter();
-      res.statusCode = 200;
-      callback(res);
-      res.emit('data', Buffer.from(JSON.stringify({ daily: { time: ['2026-11-01'], temperature_2m_mean: [20], precipitation_sum: [1] } })));
-      res.emit('end');
-    });
-    return req;
-  } }), { Date: class extends Date { static now() { return Date.parse('2026-11-01T12:00:00Z'); } } });
-  await assert.rejects(meteo.fetchRange(30, 120, '2026-09-01', '2026-11-01', 'wgs84'), /archive unavailable/);
+  const qweather = { history: async () => { throw new Error('time machine unavailable'); } };
+  const meteo = load('weatherBackfill/meteo.js', name => name === './qweather' ? qweather : {}, {});
+  await assert.rejects(meteo.fetchRange(30, 120, '2026-11-20', '2026-11-28', 'wgs84'), /time machine unavailable/);
 });
 
 test('boot weather failures retry, incomplete maps stay retryable and success is account-scoped', async () => {

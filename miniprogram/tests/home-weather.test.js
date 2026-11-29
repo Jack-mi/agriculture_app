@@ -197,12 +197,19 @@ test('stored plot weather is an honest daily fallback, never a current-location 
 function cloudFixture(platformContext = {OPENID:'platform-owner'}, options = {}) {
   let requestedUrl, verifications=0;
   const calls = [];
+  const weatherCalls = [];
+  const qweather = {
+    daily: async (lat, lng, days) => { weatherCalls.push({ kind: 'daily', lat, lng, days }); return options.qweatherDays || [{ date: '2026-11-07', t: 2, tmin: -5, tmax: 2, p: null, wind: 10, weatherCode: 100, precipProbabilityPct: 0 }]; },
+    current: async (lat, lng) => { weatherCalls.push({ kind: 'current', lat, lng }); return options.qweatherCurrent || { time: '2026-11-07T10:00+08:00', temperatureC: 2, apparentTemperatureC: 0, weatherCode: 100, isDay: true, windKmh: 36 }; },
+    hourly: async (lat, lng, hours) => { weatherCalls.push({ kind: 'hourly', lat, lng, hours }); return options.qweatherHourly || []; }
+  };
   const cloud={init(){},database:()=>({}),getWXContext:()=>platformContext};
   const auth={verify:async()=>{verifications++;if(!options.authenticated)throw Object.assign(new Error('noauth'),{code:'noauth'});},read:async(_,collection,id)=>collection==='plots'&&options.plots?.[id]};
   const https={get(url,...args){requestedUrl=url;calls.push(url);const callback=args.at(-1),req=new EventEmitter();req.destroy=error=>req.emit('error',error);process.nextTick(()=>{const res=new EventEmitter(),geocoder=url.startsWith('https://apis.map.qq.com/'),bigDataCloud=url.startsWith('https://api.bigdatacloud.net/'),nominatim=url.startsWith('https://nominatim.openstreetmap.org/');res.statusCode=geocoder&&options.placeStatus||200;callback(res);res.emit('data',Buffer.from(JSON.stringify(geocoder?options.place:bigDataCloud?(options.bigDataCloud||{}):nominatim?(options.nominatim||{}):{...options.meteo,daily:{time:['2026-11-07'],temperature_2m_min:[-5],temperature_2m_max:[2],wind_speed_10m_max:[10],...((options.meteo||{}).daily||{})}})));res.emit('end');});return req;}};
   const nativeRequire = createRequire(path.join(__dirname, '../../cloudfunctions/weatherForecast/index.js'));
-  const exports={};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../cloudfunctions/weatherForecast/index.js'),'utf8'),{exports,require:name=>name==='wx-server-sdk'?cloud:name==='./auth'?auth:name==='./weather-position'?nativeRequire(name):https,Buffer,URLSearchParams,process:{env:options.env||{}},setTimeout,clearTimeout,console});
-  return {main:exports.main,url:()=>requestedUrl,verifications:()=>verifications,calls};
+  const exports={};vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../../cloudfunctions/weatherForecast/index.js'),'utf8'),{exports,require:name=>name==='wx-server-sdk'?cloud:name==='./auth'?auth:name==='./weather-position'?nativeRequire(name):name==='./qweather'?qweather:https,Buffer,URLSearchParams,process:{env:options.env||{}},setTimeout,clearTimeout,console});
+  const dailyCall = () => weatherCalls.find(call => call.kind === 'daily');
+  return {main:exports.main,url:()=>requestedUrl,verifications:()=>verifications,calls,weatherCalls,dailyCall};
 }
 test('server reverse geocoding sends rounded GCJ-02, returns only an administrative label and degrades independently', async () => {
   const event = { mode: 'current_location', lat: 37.445321, lng: 116.366123, coordinateSystem: 'gcj02', includeCurrent: true, resolvePlace: true };
@@ -234,17 +241,20 @@ test('server reverse geocoding sends rounded GCJ-02, returns only an administrat
   assert.doesNotMatch(logged.join('\n'), /fixture-key/);
   const unset = cloudFixture();
   await unset.main(event);
-  assert.equal(unset.calls.length, 1);
+  assert.equal(unset.calls.length, 0);
+  assert.equal(unset.weatherCalls.length, 2);
   const noOptIn = cloudFixture(undefined, { env, place });
   await noOptIn.main({ ...event, resolvePlace: false });
-  assert.equal(noOptIn.calls.length, 1);
+  assert.equal(noOptIn.calls.length, 0);
+  assert.equal(noOptIn.weatherCalls.length, 2);
 });
 test('missing Tencent key never sends location to a foreign geocoding service', async () => {
   const f = cloudFixture();
   const result = await f.main({ mode: 'current_location', lat: 40.0216, lng: 116.4677, coordinateSystem: 'gcj02', includeCurrent: true, resolvePlace: true });
   assert.equal(result.place, null);
   assert.equal(result.placeIssue, 'tencent_not_configured');
-  assert.equal(f.calls.length, 1); // 只有天气请求；地名缺配置不能出境兜底。
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.weatherCalls.length, 2); // 日预报 + 实时；地名缺配置不能出境兜底。
   assert.ok(f.calls.every(url => !/bigdatacloud|nominatim/.test(url)));
   assert.doesNotMatch(JSON.stringify(result.place), /40\.0216|116\.4677/);
 });
@@ -273,16 +283,18 @@ test('place-only missing configuration or invalid opt-in performs no upstream re
 test('current and hourly data preserve missing values and use the owned plot coordinates only', async () => {
   const f = cloudFixture({ OPENID: 'platform-owner' }, { authenticated: true,
     plots: { owned: { _openid: 'platform-owner', lat: 60, lng: 110, coordinateSystem: 'wgs84' }, foreign: { _openid: 'other', lat: 31, lng: 121 }, unset: { _openid: 'platform-owner' } },
-    meteo: { current: { time: '2026-11-07T07:00', temperature_2m: -1, apparent_temperature: -3, weather_code: 0, is_day: 0, wind_speed_10m: 10 }, daily: { weather_code: [61], precipitation_probability: [70] }, hourly: { time: ['2026-11-07T07:00'], precipitation_probability: [null], relative_humidity_2m: [74], wind_speed_10m: [10] } }
+    qweatherDays: [{ date: '2026-11-07', t: 1, tmin: -5, tmax: 2, p: 0, wind: 10, weatherCode: 61, precipProbabilityPct: 70 }],
+    qweatherCurrent: { time: '2026-11-07T07:00+08:00', temperatureC: -1, apparentTemperatureC: -3, weatherCode: 100, isDay: false, windKmh: 36 },
+    qweatherHourly: [{ time: '2026-11-07T07:00+08:00', temperatureC: -1, humidityPct: 74, windKmh: 36, windDirectionDeg: 10, precipProbabilityPct: null, precipMm: null, weatherCode: 100 }]
   });
   assert.equal((await f.main({ plotId: 'foreign', includeHourly: true })).reason, 'plot_unavailable');
   assert.equal((await f.main({ plotId: 'unset', includeHourly: true })).reason, 'nolocation');
   assert.equal((await f.main({ mode: 'current_location', lat: 60, lng: 110, includeHourly: true })).reason, 'badargs');
   assert.equal(f.url(), undefined);
   const result = await f.main({ plotId: 'owned', lat: 31, lng: 121, includeHourly: true, includeCurrent: true });
-  const params = new URL(f.url()).searchParams;
-  assert.equal(params.get('latitude'), '60');
-  assert.equal(params.get('forecast_hours'), '24');
+  assert.equal(f.dailyCall().lat, 60);
+  assert.equal(f.dailyCall().lng, 110);
+  assert.equal(f.weatherCalls.find(call => call.kind === 'hourly').hours, 24);
   assert.equal(result.current.isDay, false);
   assert.equal(result.current.apparentTemperatureC, -3);
   assert.equal(result.current.windKmh, 36);
@@ -313,7 +325,7 @@ test('nine weather scenes use explicit WMO codes and never treat a missing code 
 test('guest weather accepts only the public position action and never authenticates or writes personal records',async()=>{
   const f=cloudFixture(),result=await f.main({mode:'current_location',lat:31,lng:121,coordinateSystem:'wgs84'});
   assert.equal(result.ok,true);assert.equal(result.days[0].p,null);assert.equal(result.days[0].tmin,-5);assert.equal(f.verifications(),0);
-  assert.match(f.url(),/latitude=31&longitude=121/);
+  assert.equal(f.dailyCall().lat,31);assert.equal(f.dailyCall().lng,121);
   const invalid = await f.main({mode:'current_location',lat:31,lng:121,plotId:'private'});
   assert.equal(invalid.ok,false);assert.equal(invalid.parameterIssue,'unsupported_fields');assert.deepEqual([...invalid.unsupportedFields],['plotId']);assert.doesNotMatch(JSON.stringify(invalid),/private/);
   assert.equal((await f.main({lat:31,lng:121})).reason,'noauth');assert.equal(f.verifications(),1);
@@ -322,7 +334,7 @@ test('public weather ignores platform userInfo and never uses a claimed identity
   const f=cloudFixture();
   const result=await f.main({mode:'current_location',lat:31,lng:121,coordinateSystem:'wgs84',userInfo:{openId:'untrusted-other',appId:'untrusted',unionId:'ignored'},tcbContext:{OPENID:'untrusted-other',ENV:'untrusted-env'}});
   assert.equal(result.ok,true);assert.equal(f.verifications(),0);
-  assert.match(f.url(),/latitude=31&longitude=121/);
+  assert.equal(f.dailyCall().lat,31);assert.equal(f.dailyCall().lng,121);
   assert.equal((await f.main({mode:'current_location',lat:31,lng:121,userInfo:{openId:'untrusted-other'},tcbContext:{plotId:'ignored-private'},plotId:'private'})).ok,false);
 });
 test('userInfo and tcbContext cannot supply a missing trusted platform identity',async()=>{
@@ -335,6 +347,5 @@ test('weather rejects blank or invalid coordinates and converts manually selecte
   for(const lat of ['',null,91,NaN]) { const result=await f.main({mode:'current_location',lat,lng:121});assert.equal(result.ok,false);assert.equal(result.parameterIssue,'invalid_position'); }
   const result=await f.main({mode:'current_location',lat:39.908823,lng:116.39747,coordinateSystem:'gcj02'});
   assert.equal(result.ok,true);
-  const url=new URL(f.url()),latitude=Number(url.searchParams.get('latitude')),longitude=Number(url.searchParams.get('longitude'));
-  assert.ok(Math.abs(latitude-39.90742)<0.0002);assert.ok(Math.abs(longitude-116.39123)<0.0002);
+  assert.ok(Math.abs(f.dailyCall().lat-39.90742)<0.0002);assert.ok(Math.abs(f.dailyCall().lng-116.39123)<0.0002);
 });

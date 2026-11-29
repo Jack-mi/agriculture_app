@@ -60,7 +60,7 @@
       </view>
 
       <view wx:elif="{{available && !filePreview}}" class="map-shell">
-        <map id="boundary-map" class="boundary-map" latitude="{{latitude}}" longitude="{{longitude}}" scale="{{scale}}"
+        <map id="boundary-map" class="boundary-map" latitude="{{latitude}}" longitude="{{longitude}}" scale="{{scale}}" max-scale="{{20}}"
           enable-satellite="{{satellite}}" markers="{{markers}}" polygons="{{polygons}}" polyline="{{samples ? trackLine : polyline}}"
           bind:tap="mapTap" bind:markertap="selectVertex" bind:abilityfail="tileError">
           <cover-view class="map-chip">{{name || '新地块'}}{{area ? ' · ' + area + ' 亩' : ''}}</cover-view>

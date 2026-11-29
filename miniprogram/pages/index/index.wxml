@@ -29,7 +29,7 @@
     <view class="farm-weather-topline"><view class="farm-weather-place" bindtap="weatherPosition" role="button"><image src="/assets/icons/location_w.svg" mode="aspectFit" /><text>{{weatherPlace}}</text></view><view class="farm-guide" bindtap="openGuide" role="button" aria-label="应用使用教程"><image class="farm-guide-icon" src="/assets/icons/book_w.svg" mode="aspectFit" /><text>使用教程</text></view></view>
     <view class="farm-weather-bottom">
       <view class="farm-current"><text class="farm-temperature num">{{weatherTemp}}</text><view class="farm-condition"><view class="farm-condition-label"><image src="/assets/icons/sun_wheat.svg" mode="aspectFit" /><text>{{weatherCondition}}</text></view><view class="farm-range">{{weatherRange || '气温缺测'}}</view></view></view>
-      <view class="farm-season"><view>{{todayText}} {{week}}</view><text>{{lm.hou}}</text><view class="farm-update">{{weatherTime || weatherNotice || '天气待更新'}}</view></view>
+      <view class="farm-season"><view>{{todayText}} {{week}}</view><text>{{lm.hou}}</text><view class="farm-update">{{(weatherTime || weatherNotice || '天气待更新') + ' · 和风天气'}}</view></view>
     </view>
   </view>
 </view>

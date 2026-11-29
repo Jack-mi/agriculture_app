@@ -31,7 +31,7 @@
         <text class="flex1">{{t.title}}</text><text class="okb">已生成任务 ›</text>
       </view>
     </view>
-    <view class="muted" style="font-size:22rpx;text-align:center;margin-top:12rpx">未来 16 天天气 · 每天打开时更新</view>
+    <view class="muted" style="font-size:22rpx;text-align:center;margin-top:12rpx">未来 10 天天气 · 每天打开时更新</view>
   </view>
 </view>
 <view wx:else class="wrap">

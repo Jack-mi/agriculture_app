@@ -37,6 +37,7 @@ test('plot detail exposes all five entries and all in-page panels', () => {
 
 test('plot map reads and fits the saved polygon instead of substituting the current-location marker', () => {
   assert.match(wxml, /polygons="{{polygons}}"/);
+  assert.match(wxml, /max-scale="\{\{20\}\}"/);
   assert.match(wxml, /include-points="{{fitBoundary \? boundaryPoints : \[\]}}"/);
   assert.match(js, /boundaryStore\.read\(session, this\.plotId\)/);
   assert.match(js, /hasBoundary: true[\s\S]*markers: \[\]/);

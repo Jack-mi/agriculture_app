@@ -13,6 +13,7 @@ const scope = require('./scope');
 const domain = require('./business-domain');
 const prompts = require('./prompts');
 const taskFlow = require('./task-flow');
+const qweather = require('./qweather');
 const masHarness = require('./harness/mvp');
 const { queryFinance } = require('./finance-query');
 const { AsyncLocalStorage } = require('async_hooks');
@@ -101,15 +102,6 @@ function postJSON(url, headers, body, timeoutMs) {
     req.on('error', done);
     req.write(body);
     req.end();
-  });
-}
-function getJSON(url) {
-  return new Promise((resolve, reject) => {
-    https.get(url, res => {
-      const chunks = [];
-      res.on('data', c => chunks.push(c));
-      res.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (e) { reject(e); } });
-    }).on('error', reject);
   });
 }
 const okDate = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d;
@@ -500,11 +492,8 @@ async function implRaw(openid, name, args, drafts) {
     let position;
     try { position = upstreamPosition(plot.lat, plot.lng, plot.coordinateSystem || (plot.locationSource === 'user_selected' ? 'gcj02' : 'unknown')); }
     catch (error) { return { error: error.code || 'invalid_position', message: error.code === 'coordinate_unverified' ? '地块位置的坐标基准未核验，请重新选择地块位置后再查天气。' : '地块位置无效，请重新选择地块位置。' }; }
-    const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + position.lat + '&longitude=' + position.lng +
-      '&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max&timezone=Asia%2FShanghai&wind_speed_unit=ms&forecast_days=10';
-    const j = await getJSON(url);
-    const d = j.daily || {};
-    return (d.time || []).map((t, i) => ({ date: t, tMin: d.temperature_2m_min[i], tMax: d.temperature_2m_max[i], rain: d.precipitation_sum[i], wind: d.wind_speed_10m_max[i] }));
+    const list = await qweather.daily(position.lat, position.lng, 10);
+    return list.map(day => ({ date: day.date, tMin: day.tmin, tMax: day.tmax, rain: day.p, wind: day.wind }));
   }
   if (name === 'kb_search') {
     const q = String(a.query || '');

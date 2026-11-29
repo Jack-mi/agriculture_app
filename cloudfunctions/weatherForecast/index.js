@@ -1,10 +1,11 @@
-// 未来 16 天天气预报（农事参谋：生育期预测 + 天气预警用）
+// 未来 10 天天气预报（农事参谋：生育期预测 + 天气预警用）
 // 入参 { lat, lng }；返回 { ok, days: [{ date, t, tmax, tmin, p, wind }] }
-// 只读 Open-Meteo，不写数据库；客户端每天缓存一次
+// 只读和风天气 v1，不写数据库；客户端每天缓存一次
 const https = require('https');
 const cloud = require('wx-server-sdk');
 const auth = require('./auth');
 const { coordinateSystemForPlot, upstreamPosition } = require('./weather-position');
+const qweather = require('./qweather');
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV });
 const db = cloud.database();
 
@@ -25,8 +26,6 @@ function getJSON(url, timeout = 8000, headers) {
 const r1 = n => (n === null || n === undefined || n === '' || !Number.isFinite(Number(n)) ? null : Math.round(Number(n) * 10) / 10);
 const publicRequests = new Map();
 const placeCache = new Map();
-const currentFields = 'temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m';
-const hourlyFields = 'temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,precipitation_probability,precipitation,weather_code';
 async function currentPlace(position, resolution) {
   const key = process.env.TENCENT_LBS_WEB_SERVICE_KEY;
   if (!key) { resolution.issue = 'tencent_not_configured'; return null; }
@@ -94,10 +93,6 @@ exports.main = async (event = {}) => {
     return { ok: !!place, place, days: [], ...(resolution.issue ? { placeIssue: resolution.issue } : {}) };
   }
   const resolution = {};
-  const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lng +
-    '&daily=temperature_2m_mean,temperature_2m_max,temperature_2m_min,precipitation_sum,wind_speed_10m_max,weather_code,precipitation_probability' +
-    '&timezone=Asia%2FShanghai&wind_speed_unit=ms&forecast_days=16' +
-    (includeCurrent ? '&current=' + currentFields : '') + (includeHourly ? '&hourly=' + hourlyFields + '&forecast_hours=24' : '');
   const placeTask = publicLocation && includeCurrent && event.resolvePlace === true ? currentPlace(position, resolution) : null;
   const startedAt = Date.now();
   // 每次请求输出一行结构化日志：天气与地名各自的结果、来源、原因和耗时。不含 key、openid 和完整坐标。
@@ -112,29 +107,14 @@ exports.main = async (event = {}) => {
     return outcome;
   };
   try {
-    const r = await getJSON(url);
+    // 每日预报是主数据，必须成功；实时和逐小时失败只降级不阻断
+    const days = await qweather.daily(lat, lng, 10);
     if (!publicLocation) await auth.verify(db, openid, event);
-    const d = r.daily || {};
-    const days = (d.time || []).map((date, i) => ({
-      date, t: r1((d.temperature_2m_mean || [])[i]), tmax: r1((d.temperature_2m_max || [])[i]), tmin: r1((d.temperature_2m_min || [])[i]),
-      p: r1((d.precipitation_sum || [])[i]), wind: r1((d.wind_speed_10m_max || [])[i]),
-      weatherCode: r1((d.weather_code || [])[i]), precipProbabilityPct: r1((d.precipitation_probability || [])[i])
-    }));
     const result = { ok: days.length > 0, days };
-    const toKmh = value => r1(value) === null ? null : r1(Number(value) * 3.6);
-    if (includeCurrent || includeHourly) Object.assign(result, { timezone: r.timezone || 'Asia/Shanghai', source: 'Open-Meteo', fetchedAt: Date.now() });
-    if (includeCurrent) {
-      const current = r.current;
-      result.current = current && typeof current.time === 'string' ? { time: current.time, temperatureC: r1(current.temperature_2m), apparentTemperatureC: r1(current.apparent_temperature), weatherCode: r1(current.weather_code), isDay: current.is_day === 0 ? false : current.is_day === 1 ? true : null, windKmh: toKmh(current.wind_speed_10m) } : null;
-    }
+    if (includeCurrent || includeHourly) Object.assign(result, { timezone: 'Asia/Shanghai', source: 'QWeather', fetchedAt: Date.now() });
+    if (includeCurrent) result.current = await qweather.current(lat, lng).catch(() => null);
     if (placeTask) { result.place = await placeTask; if (!result.place && resolution.issue) result.placeIssue = resolution.issue; }
-    if (includeHourly) {
-      const hourly = r.hourly || {};
-      result.hourly = (hourly.time || []).slice(0, 24).map((time, index) => {
-        const field = name => (hourly[name] || [])[index];
-        return { time, temperatureC: r1(field('temperature_2m')), humidityPct: r1(field('relative_humidity_2m')), windKmh: toKmh(field('wind_speed_10m')), windDirectionDeg: r1(field('wind_direction_10m')), precipProbabilityPct: r1(field('precipitation_probability')), precipMm: r1(field('precipitation')), weatherCode: r1(field('weather_code')) };
-      });
-    }
+    if (includeHourly) result.hourly = await qweather.hourly(lat, lng, 24).catch(() => []);
     return await trace(result, null);
   } catch (e) {
     // 天气失败不影响已查到的地名：地名结果照常带回，原因分开记

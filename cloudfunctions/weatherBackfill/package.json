@@ -1,7 +1,7 @@
 {
   "name": "weatherBackfill",
   "version": "1.0.0",
-  "description": "开季/手动回补天气（Open-Meteo）",
+  "description": "开季/手动回补天气（Open-Meteo archive）",
   "main": "index.js",
   "dependencies": {
     "wx-server-sdk": "~2.6.3"

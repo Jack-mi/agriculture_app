@@ -297,7 +297,7 @@
         <view class="wx-field-sources">{{item.sources}}</view>
       </view>
     </view>
-    <view class="muted" style="font-size:24rpx;text-align:center;margin-top:12rpx">天气每日自动更新</view>
+    <view class="muted" style="font-size:24rpx;text-align:center;margin-top:12rpx">天气每日自动更新 · 数据来源：和风天气</view>
   </block>
 
   <!-- ===== 信息 ===== -->

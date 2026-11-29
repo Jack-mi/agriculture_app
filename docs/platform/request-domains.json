@@ -3,9 +3,7 @@
   "miniprogram": [],
   "cloudfunctions": [
     "api.deepseek.com",
-    "api.open-meteo.com",
     "api.weixin.qq.com",
-    "apis.map.qq.com",
-    "archive-api.open-meteo.com"
+    "apis.map.qq.com"
   ]
 }

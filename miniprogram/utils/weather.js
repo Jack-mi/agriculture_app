@@ -35,7 +35,8 @@ async function fillSeason(season, opts) {
   const force = opts && opts.force;
   const today = U.today();
   const end = store.seasons.endDate(season) > today ? today : store.seasons.endDate(season);
-  const days = U.range(season.sowDate, end);
+  // 和风时光机只有最近 10 天，更早的日期不再回补
+  const days = U.range(season.sowDate, end).filter(d => d >= U.addDays(today, -10));
   const w = store.weather.ofPlot(plot.id);
   const missing = force ? days : days.filter(d => !w[d] || (w[d].src === 'api' && (w[d].t === null || w[d].t === undefined || w[d].p === null || w[d].p === undefined || d >= U.addDays(today, -1))));
   if (!missing.length) return { ok: true, added: 0 };

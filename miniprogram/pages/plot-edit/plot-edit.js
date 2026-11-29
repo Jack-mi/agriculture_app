@@ -90,7 +90,7 @@ Page({
         if (!current()) return;
         this._selectionReceiptId = U.uid('selection');
         this._selectedPosition = { lat: r.latitude, lng: r.longitude, address: r.name || r.address || '已定位', source: 'user_selected', capturedAt: Date.now() };
-        this.setData({ lat: r.latitude, lng: r.longitude, latitude: r.latitude, longitude: r.longitude, scale: 17, address: r.name || r.address || '已定位' });
+        this.setData({ lat: r.latitude, lng: r.longitude, latitude: r.latitude, longitude: r.longitude, scale: 18, address: r.name || r.address || '已定位' });
       },
       fail: () => { if (current()) U.toast('未选定位置，可重选地图或主动使用当前位置'); }
     };
@@ -109,7 +109,7 @@ Page({
       const address = '手机定位，需校正' + (accuracy === null ? '' : '（约±' + accuracy + '米）');
       this._selectionReceiptId = U.uid('selection');
       this._selectedPosition = { lat: r.latitude, lng: r.longitude, address, source: 'device_location', accuracy, capturedAt: Date.now() };
-      this.setData({ lat: r.latitude, lng: r.longitude, latitude: r.latitude, longitude: r.longitude, scale: 17, address });
+      this.setData({ lat: r.latitude, lng: r.longitude, latitude: r.latitude, longitude: r.longitude, scale: 18, address });
     };
     if (!wx.getLocation) return U.toast('当前微信版本不支持定位，请在地图上选位置');
     wx.getLocation({ type: 'gcj02', success: done, fail: () => { if (current()) U.toast('没拿到精确位置，请在设置里允许定位'); } });

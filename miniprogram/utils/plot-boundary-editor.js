@@ -61,7 +61,7 @@ module.exports = {
     this._initialPosition = initial;
     this._positionNotice = positionNeedsVerification(initialPlot) ? '地块坐标基准未核验，请重新选择位置；当前仅显示浏览视野，不会改动已保存定位。' : '';
     // latitude/longitude are a display viewport; lat/lng and the saved plot stay untouched.
-    this.setData(initial ? { ...initial, scale: 17 } : { ...DEFAULT_VIEWPORT });
+    this.setData(initial ? { ...initial, scale: 18 } : { ...DEFAULT_VIEWPORT });
     this.setData({ walkAvailable: !!(walk && walk.available()),
       canImportFile: typeof wx.chooseMessageFile === 'function' && typeof wx.getFileSystemManager === 'function' });
     this._unsubscribe = auth.subscribe(() => {
@@ -192,8 +192,8 @@ module.exports = {
     const areaMu = result.error ? null : result.areaM2 * 0.0015;
     const position = !path.length && fit ? (this._id === boundary.NEW ? this._initialPosition : mapPositionForPlot(store.plots.get(this._id))) : null;
     const viewport = !filePreview && fit && !this._selectionReceiptId ?
-      path.length ? { longitude: path[0].longitude, latitude: path[0].latitude, scale: 17 } :
-        position ? { ...position, scale: 17 } : { ...DEFAULT_VIEWPORT } : {};
+      path.length ? { longitude: path[0].longitude, latitude: path[0].latitude, scale: 18 } :
+        position ? { ...position, scale: 18 } : { ...DEFAULT_VIEWPORT } : {};
     this.setData({
       ...viewport, selected, count: vertices.length, markers: filePreview ? [] : markers(vertices, selected),
       filePreview, outline: filePreview && !result.error ? imported.outline(vertices) : [],
@@ -337,7 +337,7 @@ module.exports = {
       catch (error) { return this.stopWalk('草稿空间不足，已暂停并保留已有点'); }
       this._samples = samples;
       this._local = local;
-      if (samples.length === 1) this.setData({ longitude: result.point[0], latitude: result.point[1], scale: 17 });
+      if (samples.length === 1) this.setData({ longitude: result.point[0], latitude: result.point[1], scale: 18 });
       this.setData({ walkNotice: '正在采点 · 估计定位精度 ' + Math.ceil(result.accuracy) + ' 米' });
       this.renderTrack();
       clearTimeout(this._sampleTimer);

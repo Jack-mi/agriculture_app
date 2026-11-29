@@ -32,6 +32,7 @@ test('all weather entry points share one coordinate conversion and explicitly de
 
 function meteoFixture(relative, body = {}) {
   const urls = [];
+  const calls = [];
   const filename = path.join(__dirname, '../../cloudfunctions', relative);
   const nativeRequire = createRequire(filename);
   const https = { get(url, callback) {
@@ -46,34 +47,45 @@ function meteoFixture(relative, body = {}) {
     });
     return req;
   } };
+  const qweather = {
+    daily: async (lat, lng, days) => { calls.push({ lat, lng, days }); return body.qweather || []; },
+    history: async (lat, lng, dates) => { calls.push({ lat, lng, dates }); if (body.historyError) throw body.historyError; return body.history || {}; }
+  };
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     module, exports: module.exports,
-    require: name => name === './weather-position' ? nativeRequire(name) : https,
+    require: name => name === './weather-position' ? nativeRequire(name) : name === './qweather' ? qweather : https,
     Buffer, setTimeout, clearTimeout, Date, Promise,
   });
-  return { meteo: module.exports, urls };
+  return { meteo: module.exports, urls, calls };
 }
 
 test('backfill and scheduled weather convert GCJ-02 once, preserve WGS84 and block unknown coordinates before HTTP', async () => {
-  const daily = { time: ['2026-11-22'], temperature_2m_mean: [12], temperature_2m_max: [15], temperature_2m_min: [8], precipitation_sum: [0], wind_speed_10m_max: [2], weathercode: [0] };
+  const history = { '2026-11-22': { t: 12, p: 0, tmax: 15, tmin: 8, wind: 2 } };
   for (const relative of ['weatherBackfill/meteo.js', 'weatherDaily/meteo.js']) {
-    const wgs = meteoFixture(relative, { daily });
-    await wgs.meteo.fetchRange(31, 121, '2026-11-22', '2026-11-22', 'wgs84');
-    assert.match(wgs.urls[0], /latitude=31&longitude=121/);
-    const gcj = meteoFixture(relative, { daily });
+    const wgs = meteoFixture(relative, { history });
+    assert.equal(JSON.stringify(await wgs.meteo.fetchRange(31, 121, '2026-11-22', '2026-11-22', 'wgs84')), JSON.stringify(history));
+    assert.equal(JSON.stringify(wgs.calls[0]), JSON.stringify({ lat: 31, lng: 121, dates: ['2026-11-22'] }));
+    const gcj = meteoFixture(relative, { history });
     await gcj.meteo.fetchRange(39.908823, 116.39747, '2026-11-22', '2026-11-22', 'gcj02');
-    const url = new URL(gcj.urls[0]);
-    assert.ok(Math.abs(Number(url.searchParams.get('latitude')) - 39.90742) < 0.0002);
-    assert.ok(Math.abs(Number(url.searchParams.get('longitude')) - 116.39123) < 0.0002);
+    assert.ok(Math.abs(gcj.calls[0].lat - 39.90742) < 0.0002);
+    assert.ok(Math.abs(gcj.calls[0].lng - 116.39123) < 0.0002);
     await assert.rejects(gcj.meteo.fetchRange(31, 121, '2026-11-22', '2026-11-22', 'unknown'), error => error.code === 'coordinate_unverified');
-    assert.equal(gcj.urls.length, 1);
+    assert.equal(gcj.calls.length, 1);
+    // 超过 10 天的日期不再回补，请求里只会带窗口内的日期
+    const clamped = meteoFixture(relative, { history });
+    await clamped.meteo.fetchRange(31, 121, '2026-10-01', '2026-11-28', 'wgs84');
+    assert.ok(clamped.calls[0].dates.length <= 10);
+    assert.ok(clamped.calls[0].dates.every(date => date >= '2026-11-19'));
   }
-  const forecast = meteoFixture('weatherDaily/meteo.js', { daily });
+  const forecast = meteoFixture('weatherDaily/meteo.js', { qweather: [{ date: '2026-11-29', t: 3, tmax: 9.5, tmin: -0.6, p: 0, wind: 1, weatherCode: 61 }] });
   await forecast.meteo.fetchForecast(31, 121, 10, 'wgs84');
-  assert.match(forecast.urls[0], /latitude=31&longitude=121/);
+  assert.deepEqual(forecast.calls, [{ lat: 31, lng: 121, days: 10 }]);
+  assert.equal(forecast.urls.length, 0);
+  assert.equal(forecast.meteo.wxText(1), '多云');
+  assert.equal(forecast.meteo.wxText(9999), '多云');
   await assert.rejects(forecast.meteo.fetchForecast(31, 121, 10, 'unknown'), error => error.code === 'coordinate_unverified');
-  assert.equal(forecast.urls.length, 1);
+  assert.equal(forecast.calls.length, 1);
 });
 
 function dailyRules() {

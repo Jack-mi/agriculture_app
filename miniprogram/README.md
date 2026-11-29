@@ -20,7 +20,7 @@
 app.js / app.json / app.wxss     入口、路由、全局样式（大字号高对比）
 utils/const.js                   作物、5 类成本、农事操作（加作物只改这里）
 utils/store.js                   本地离线数据仓库（先写本地 = 弱网兜底）
-utils/weather.js                 Open-Meteo：近30天用 forecast，更早用 archive；手工修正永不覆盖
+utils/weather.js                 天气回补：历史走 Open-Meteo archive；手工修正永不覆盖
 utils/stats.js                   成本分摊汇总、积温（逐日均温累计）、降雨累计、全周期日历
 utils/sync.js                    分集合云端同步、完整分页、失败队列与冲突恢复
 utils/chatlog.js                 按账号保存对话、补传、分页及旧历史迁移
@@ -71,7 +71,7 @@ pages/tags                       类型管理：支出类型 / **收入类型** 
 node --test miniprogram/tests/*.test.js   # 数据与统计口径（51 个用例）
 node scripts/check-miniprogram.js         # 页面文件齐不齐、wxml 事件有没有对应函数、模块方法有没有写错
 ```
-- 风力 = Open-Meteo 当日最大风速（m/s），逐日展示 + 全周期最大值，不累计；旧天气记录无风力显示「—」。
+- 风力 = 当日最大风速（m/s），逐日展示 + 全周期最大值，不累计；旧天气记录无风力显示「—」。
 
 - 记账计算来源：`costs.calc = {mode:'perMu'|'perDay', unitPrice, mu|people}`、`costs.expr`（连加算式）、`costs.split`（多季分摊方式）仅用于展示/回填，**落账永远以 allocations 为准**；按亩均摊按分计算，最后一季吸收尾差。
 - 作物二级类目 = 品种（`seasons.variety`，选填，≤20 字）：开季时可点选「用过的 / 常见品种」或自由输入，季详情「信息」页可随时补填/修改/清空；展示为「玉米 · 登海605」。常见品种建议见 `const.VARIETIES`。

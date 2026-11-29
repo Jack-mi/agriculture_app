@@ -1,7 +1,7 @@
 {
   "name": "weatherForecast",
   "version": "1.0.0",
-  "description": "农事参谋：16 天天气预报（Open-Meteo，只读）",
+  "description": "农事参谋：10 天天气预报（和风天气 v1，只读）",
   "main": "index.js",
   "dependencies": { "wx-server-sdk": "~2.6.3" }
 }

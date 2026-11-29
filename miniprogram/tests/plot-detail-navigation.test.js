@@ -44,7 +44,7 @@ function fixture(boundary = null) {
   vm.runInNewContext(fs.readFileSync(require.resolve('../pages/plot-detail/plot-detail.js'), 'utf8'), {
     require: name => modules[name.split('/').at(-1)], Page: value => { page = value; },
     wx: { setNavigationBarTitle() {}, navigateTo: ({ url }) => routes.push(url), pageScrollTo() {}, navigateBack() {}, switchTab() {},
-      createMapContext: () => ({ includePoints: ({ points }) => fittedPoints.push(points) }) }
+      createMapContext: () => ({ getScale: args => args.success({ scale: 15 }), includePoints: ({ points }) => fittedPoints.push(points) }) }
   });
   page.setData = function (patch, callback) { Object.assign(this.data, patch); if (callback) callback(); };
   const event = dataset => ({ currentTarget: { dataset } });
@@ -73,7 +73,7 @@ test('five entries stay in plot scope, plot editing keeps its id and recording o
   assert.match(routes.at(-1), /log-edit\?seasonId=current&date=2026-11-17$/);
 });
 
-test('saved boundary replaces the location marker and fits the plot outline without changing weather coordinates', async () => {
+test('saved boundary replaces the location marker and keeps the sharp viewport until the user asks for the outline', async () => {
   const { page, plot } = fixture({ crs: 'gcj02', ring: [[116, 37], [116.002, 37], [116.002, 37.002], [116, 37.002], [116, 37]] });
   page.onLoad({ plotId: 'east' });
   page.render();
@@ -81,13 +81,15 @@ test('saved boundary replaces the location marker and fits the plot outline with
   assert.equal(page.data.hasBoundary, true);
   assert.equal(page.data.mapAvailable, true);
   assert.equal(page.data.polygons[0].points.length, 4);
-  assert.equal(page.data.fitBoundary, true);
+  assert.equal(page.data.fitBoundary, false);
+  assert.equal(page.data.scale, 18);
   assert.equal(page.data.markers.length, 0);
   assert.ok(Math.abs(page.data.latitude - 37.001) < 1e-9);
   assert.equal(page.data.weatherLatitude, plot.lat);
   assert.equal(page.data.weatherLongitude, plot.lng);
   page.zoom({ currentTarget: { dataset: { delta: 1 } } });
   assert.equal(page.data.fitBoundary, false);
+  assert.equal(page.data.scale, 16);
   page.centerMap();
   assert.equal(page.data.fitBoundary, true);
 });
@@ -132,7 +134,7 @@ test('a plot without a saved boundary or its own location still shows no map aft
 test('WGS84 point and boundary align on GCJ02 map while weather keeps the frozen raw representative point', async () => {
   const ring = [[116.39747, 39.908823], [116.39947, 39.908823], [116.39947, 39.910823], [116.39747, 39.910823], [116.39747, 39.908823]].map(Object.freeze);
   const boundary = Object.freeze({ crs: 'wgs84', source: 'geojson_import', ring: Object.freeze(ring) });
-  const { page, plot, fittedPoints } = fixture(boundary);
+  const { page, plot } = fixture(boundary);
   Object.assign(plot, { lat: 39.908823, lng: 116.39747, coordinateSystem: 'wgs84' });
   Object.freeze(plot);
   const before = JSON.stringify({ plot, boundary });
@@ -145,7 +147,7 @@ test('WGS84 point and boundary align on GCJ02 map while weather keeps the frozen
   assert.equal(page.data.boundaryPoints.length, 4);
   assert.ok(Math.abs(page.data.boundaryPoints[0].latitude - 39.91022649807321) < 1e-9);
   assert.ok(Math.abs(page.data.boundaryPoints[0].longitude - 116.4037135824225) < 1e-9);
-  assert.equal(fittedPoints[0], page.data.boundaryPoints);
+  assert.equal(page.data.fitBoundary, false);
   assert.equal(page.data.weatherLatitude, plot.lat);
   assert.equal(page.data.weatherLongitude, plot.lng);
   assert.match(page.data.mapPurposeHint, /仅用于边界展示.*独立保存.*不会自动改写地块定位/);
@@ -192,7 +194,7 @@ test('unknown point or boundary CRS is not guessed, not drawn, and explicitly ne
     assert.equal(page.data.markers[0].latitude, plot.lat);
     assert.match(page.data.boundaryNotice, /坐标基准未核验.*重新核验.*原记录未改动/);
   }
-  assert.equal(fittedPoints.length, 1);
+  assert.equal(fittedPoints.length, 0);
   plot.coordinateSystem = 'unknown';
   page.render();
   setBoundary(null);
