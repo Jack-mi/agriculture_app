@@ -66,6 +66,15 @@ page {
 .tutorial-link { flex-shrink: 0; display: flex; align-items: center; gap: 4rpx; color: var(--green); font-size: 24rpx; font-weight: 500; }
 .tutorial-link text { font-size: 30rpx; }
 
+.feedback-card { position: relative; min-height: 136rpx; margin-bottom: 28rpx; padding: 28rpx; display: flex; align-items: center; gap: 24rpx; border-radius: 32rpx; background: var(--green-l); box-sizing: border-box; }
+.feedback-icon { width: 80rpx; height: 80rpx; border-radius: 24rpx; background: var(--card); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.feedback-icon image { width: 42rpx; height: 42rpx; }
+.feedback-copy { flex: 1; min-width: 0; }
+.feedback-title { font-size: 30rpx; font-weight: 600; }
+.feedback-hint { margin-top: 4rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--sub); font-size: 24rpx; }
+.feedback-link { flex-shrink: 0; display: flex; align-items: center; gap: 4rpx; color: var(--green); font-size: 24rpx; font-weight: 500; }
+.feedback-link text { font-size: 30rpx; }
+
 .menu-section { margin-bottom: 28rpx; }
 .menu-section-title { margin: 0 8rpx 16rpx; color: var(--sub); font-size: 26rpx; line-height: 1.5; font-weight: 500; }
 .menu-card { overflow: hidden; }
