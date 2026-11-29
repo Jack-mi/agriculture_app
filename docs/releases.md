@@ -6,6 +6,18 @@
 
 当前包内版本的唯一入口是 `miniprogram/utils/build-version.js`，每次从实际文件读取，不使用本文的历史编号。日志使用该值；后续上传统一走本项目 `scripts/wxrun.sh`，上传前检查工程路径和版本一致，拒绝再次用0.9.5旧编号上传当前源码。
 
+## 2026-11-29 天气全量切和风与地图缩放修正 0.16.15（开发包上传成功，用户自行提审）
+
+- 用户要求「本地所有改动，包括另一个会话改地块定位服务的，一起打包提交到线上」，随后明确「你提交就行，然后我这边提审」。本次只执行到提交 + 开发包上传，未提交审核、未发布。
+- 候选提交 `bd7c7ee`（天气全量切和风，历史截断为最近 10 天）与 `4ab4ba7`（版本号提到 0.16.15），上传前工作区干净。
+- 天气改动：新增 `cloudfunctions/*/qweather.js` 零依赖适配层（JWT Ed25519 鉴权，daily/hourly/current 与时光机 history，对外字段与原 Open-Meteo 同名）；`weatherForecast`、`weatherDaily`、`weatherBackfill`、`advisorAgent` 全部改走和风，移除 Open-Meteo 调用与 archive 域名白名单；历史硬截断为最近 10 天（服务端 `fetchRange` 与客户端 `fillSeason` 同步）；天气码在服务端归一化成 WMO，线上老包无需发版即可正确显示；天气页补「和风天气」署名，预警页改为「未来 10 天」；`pushAll` 支持 `config.wx_msgs.allowOpenids` 灰度名单。
+- 地图改动（另一会话）：`plot-detail` 缩放改为按 `wx.createMapContext().getScale()` 的实际比例计算，默认 18 级、`max-scale=20`，进入边界视图不再自动 `includePoints` fit；`plot-edit` / `plot-boundary-editor` 同步 18 级。
+- 数据处置（ irreversible，已完成）：`weather` 集合删除 `provider != qweather` 的 218 条 Open-Meteo 历史数据，保留 145 条和风数据（窗口 2026-11-19~2026-11-28，关帝庙地块按播种日 11-24 起 5 天），字段带 `provider:"qweather"`；本机备份文件已按用户要求删除，无副本。
+- 云端部署：四个函数均已增量部署并逐个回读 `success`；`weatherBackfill` 线上实测 `ok:true, days:10, provider:"qweather"`；和风凭据写入四个函数的环境变量并读回完整（腾讯 LBS Key 保留）。
+- 本地门禁：全量 **1438/1438** Node 测试通过（含新增 `qweather-adapter.test.js`）。未重跑 59 项真实 AI/写入矩阵，按用户本次发版授权使用 scoped `AGRICULTURE_UPLOAD_GATE=0`，原因：`本次为天气源替换与地图缩放修正；1438/1438 测试通过；四个云函数已逐个部署并线上验证；全业务验收矩阵未重跑`。
+- 唯一上传任务：`confirmation_upload_847c3165-6a76-425f-96e2-6689ebb2668a`，目标 0.16.15；2026-11-29 17:49:26（北京时间）创建，17:49:59 终态 **success / execution_success**、内部 success=true，包体 **2,045,958 字节**。IDE「允许」确认（覆盖体验版）由本次发版授权范围内点击。
+- 未提交审核、未发布。提审由用户自行操作；本记录不把上传称为提审或上线。
+
 ## 2026-11-29 新建地块两步与创建页风格对齐 0.16.14（开发包上传成功，用户自行提审）
 
 - 用户要求「完整落地并推上线」，随后明确改为「代码给我传完就行了，我自己来提审」。本次只执行到开发包上传，未提交审核、未发布，审核与发布状态以用户操作后的平台页面为准。
