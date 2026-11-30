@@ -28,7 +28,7 @@ function monthKey() {
 }
 
 Page({
-  data: { categories: CATEGORIES, category: 'idea', content: '', contact: '', count: 0, images: [], submitting: false, error: '', from: '' },
+  data: { categories: CATEGORIES, category: 'idea', content: '', count: 0, images: [], submitting: false, error: '', from: '', agreed: false },
 
   onLoad(query) {
     const from = query && typeof query.from === 'string' ? query.from : '';
@@ -49,7 +49,7 @@ Page({
     this.setData({ content, count: content.length, error: '' });
   },
 
-  onContact(e) { this.setData({ contact: e.detail.value || '' }); },
+  toggleAgree() { this.setData({ agreed: !this.data.agreed, error: '' }); },
 
   chooseImages() {
     const remain = 3 - this.data.images.length;
@@ -116,6 +116,7 @@ Page({
     const content = (this.data.content || '').trim();
     if (content.length < 5) return this.setData({ error: '再多写几个字，方便我们定位问题' });
     if (content.length > 500) return this.setData({ error: '最多 500 字，删减一下再提交' });
+    if (!this.data.agreed) return this.setData({ error: '请先勾选同意《用户服务协议》和《隐私政策》' });
     if (!wx.cloud || !wx.cloud.callFunction) return this.setData({ error: '当前网络不可用，反馈没发出去' });
     this.setData({ submitting: true, error: '' });
     try {
@@ -128,7 +129,6 @@ Page({
           submissionId: this._submissionId,
           category: this.data.category,
           content,
-          contact: (this.data.contact || '').trim(),
           images,
           page: this.data.from,
           appVersion: buildVersion,

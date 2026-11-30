@@ -247,9 +247,9 @@ Page({
     wx.showModal({
       title: '关于田祖记',
       content: '田祖是古人敬的农神。记下地里每一场雨、每一天活、每一笔钱。\n天气数据来自公开气象服务。\n账本与对话按微信账号保存；网络异常时内容仍会保留。',
-      confirmText: '隐私说明',
+      confirmText: '隐私政策',
       cancelText: '关闭',
-      success: response => { if (response.confirm) wx.navigateTo({ url: '/pages/privacy/privacy' }); }
+      success: response => { if (response.confirm) wx.navigateTo({ url: '/subpackages/legal/privacy' }); }
     });
   },
   onShareAppMessage() { return { title: '田祖记 · 种地记账本，比纸本好用', path: '/pages/index/index' }; }

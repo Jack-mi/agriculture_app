@@ -9,5 +9,8 @@ page { --green:#2E5B34;--green-l:#E4EBDC;--paper:#F4F1E8;--card:#FCFBF5;--ink:#2
 .privacy-card { margin-bottom:24rpx;padding:28rpx;border:2rpx solid var(--line);border-radius:28rpx;background:var(--card); }
 .privacy-card-title { font-size:30rpx;font-weight:600; }
 .privacy-card-copy { margin-top:12rpx;color:var(--sub);font-size:26rpx;line-height:1.7; }
+.privacy-p + .privacy-p { margin-top:12rpx; }
 .privacy-action { display:flex;align-items:center;justify-content:center;height:88rpx;border:2rpx solid #E5C2BD;border-radius:24rpx;color:#A9503B;font-size:28rpx;font-weight:500; }
 .privacy-note { color:var(--faint);font-size:24rpx;text-align:center; }
+.privacy-footer { margin-top:28rpx;color:var(--faint);font-size:24rpx;text-align:center; }
+.privacy-link { display:inline;color:var(--green); }

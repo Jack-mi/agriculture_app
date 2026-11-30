@@ -141,9 +141,9 @@ test('about opens the independent privacy page only after explicit confirmation'
   const { page, modals, navigations } = stateFixture();
   page.about();
   assert.equal(modals.length, 1);
-  assert.equal(modals[0].confirmText, '隐私说明');
+  assert.equal(modals[0].confirmText, '隐私政策');
   modals[0].success({ cancel: true });
   assert.deepEqual(navigations, []);
   modals[0].success({ confirm: true });
-  assert.deepEqual(navigations, ['/pages/privacy/privacy']);
+  assert.deepEqual(navigations, ['/subpackages/legal/privacy']);
 });

@@ -2,7 +2,6 @@ const CATEGORIES = ['bug', 'idea', 'data', 'other'];
 const ENV_VERSIONS = ['develop', 'trial', 'release'];
 const MIN_CONTENT = 5;
 const MAX_CONTENT = 500;
-const MAX_CONTACT = 40;
 const MAX_IMAGES = 3;
 const MIN_GAP_MS = 30 * 1000;
 const DAILY_LIMIT = 20;
@@ -35,7 +34,6 @@ function validation(event) {
   return {
     category: CATEGORIES.includes(event.category) ? event.category : 'other',
     content,
-    contact: text(event.contact, MAX_CONTACT),
     images: images.map(imageId),
     page,
     appVersion: text(event.appVersion, 20),

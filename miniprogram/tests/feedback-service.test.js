@@ -8,7 +8,6 @@ function base(extra) {
     submissionId: 'abcdef0123456789',
     category: 'idea',
     content: '保存账目后金额变了',
-    contact: '',
     images: [],
     page: 'pages/index/index',
     appVersion: '0.16.16',

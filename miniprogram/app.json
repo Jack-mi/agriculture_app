@@ -28,13 +28,16 @@
     "pages/advisor-settings/advisor-settings",
     "pages/chat/chat",
     "pages/profile-setup/profile-setup",
-    "pages/guide/guide",
-    "pages/privacy/privacy"
+    "pages/guide/guide"
   ],
   "subpackages": [
     {
       "root": "subpackages/feedback",
       "pages": ["feedback"]
+    },
+    {
+      "root": "subpackages/legal",
+      "pages": ["terms", "privacy"]
     }
   ],
   "window": {

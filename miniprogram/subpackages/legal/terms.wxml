@@ -1,0 +1,61 @@
+<view class="privacy-page">
+  <view class="privacy-hero">
+    <view class="privacy-icon"><image src="/assets/icons/shield_green.svg" mode="aspectFit" /></view>
+    <view class="privacy-kicker">田祖记 · 用户服务协议</view>
+    <view class="privacy-title">使用田祖记前，请读这份协议</view>
+    <view class="privacy-subtitle">生效日期：2026年11月30日</view>
+    <view class="privacy-subtitle">运营者：上海河畔小伴科技有限公司</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">一、服务内容</view>
+    <view class="privacy-card-copy">田祖记提供地块、季节、记账、农事、库存、预算、天气、提醒和 AI 参谋等功能。AI 回答和天气预报可能不准确，只供参考，不构成农技、法律、财务或其他专业建议；生产与经营决策请结合实际情况判断。</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">二、账号</view>
+    <view class="privacy-card-copy">你使用微信账号登录，账号仅限本人使用，请妥善保管设备。你可以随时在“我的 → 账号管理”申请注销；注销后数据按《隐私政策》处理。</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">三、使用规范</view>
+    <view class="privacy-card-copy">请依法、真实地使用本服务。不得提交违法、侵权、骚扰或危害他人的内容，不得上传他人隐私、商业秘密、密码或密钥，不得干扰服务运行或批量抓取数据。违反时，我们可限制功能、删除内容或终止服务。</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">四、你记录的内容</view>
+    <view class="privacy-card-copy">地块、账目、农事、对话等业务数据归你所有。为提供保存、同步、恢复和参谋服务，你授权我们在必要范围内存储、处理和备份这些内容。你通过意见反馈提交的内容，可用于定位和改进入产品。</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">五、服务变更与中断</view>
+    <view class="privacy-card-copy">我们可能因维护、升级、第三方服务调整或不可抗力暂停部分功能，并尽量提前提示。长期不使用的账号或违规账号，可能被限制或终止服务。</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">六、责任边界</view>
+    <view class="privacy-card-copy">我们会尽力保障服务稳定和数据安全，但网络、设备、第三方服务及 AI 生成结果存在不确定性。因你依赖天气或 AI 建议作出的决策，请自行核实并承担相应后果；我们存在故意或重大过失的除外。</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">七、知识产权</view>
+    <view class="privacy-card-copy">小程序的界面、代码、图标和“田祖记”名称归运营方或权利人所有。未经许可，不得复制、反向工程、出租或用于竞争性产品；法律允许的除外。</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">八、协议更新</view>
+    <view class="privacy-card-copy">协议更新后会在本页公示并更新生效日期。你继续使用即表示接受更新后的协议；不同意的，可以停止使用并注销账号。</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">九、法律适用与争议</view>
+    <view class="privacy-card-copy">本协议适用中华人民共和国法律。发生争议先友好协商；协商不成的，可向运营方所在地有管辖权的人民法院提起诉讼。</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">十、联系我们</view>
+    <view class="privacy-card-copy">对协议有疑问，可通过小程序内“意见反馈”联系我们，我们会在 15 个工作日内答复。</view>
+  </view>
+
+  <view class="privacy-footer">另见<navigator class="privacy-link" url="/subpackages/legal/privacy">《隐私政策》</navigator></view>
+</view>

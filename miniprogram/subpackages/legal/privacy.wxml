@@ -1,0 +1,70 @@
+<view class="privacy-page">
+  <view class="privacy-hero">
+    <view class="privacy-icon"><image src="/assets/icons/shield_green.svg" mode="aspectFit" /></view>
+    <view class="privacy-kicker">田祖记 · 隐私政策</view>
+    <view class="privacy-title">我们怎么收集和使用你的信息</view>
+    <view class="privacy-subtitle">生效日期：2026年11月30日</view>
+    <view class="privacy-subtitle">运营者：上海河畔小伴科技有限公司</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">一、我们收集哪些信息</view>
+    <view class="privacy-card-copy">
+      <view class="privacy-p">1. 账号信息：微信为每个小程序账号生成的 OpenID，用于区分账号、隔离和恢复数据；头像、昵称只在你主动点选后保存，不设置也能使用。</view>
+      <view class="privacy-p">2. 你记录的内容：地块与边界、季节、账目、农事、任务、库存、预算、参谋对话和参谋记忆。</view>
+      <view class="privacy-p">3. 位置信息：添加地块、手动选择天气位置或重新定位时，读取你确认的当前位置。只在前台由你触发，不后台持续定位。</view>
+      <view class="privacy-p">4. 相册与相机：记账附件、参谋现场照片、反馈截图，只在你选择后上传到云存储。</view>
+      <view class="privacy-p">5. 麦克风：按住说话时录音，经微信同声传译插件转成文字；我们不保存原始语音。</view>
+      <view class="privacy-p">6. 剪切板：只在你点击“复制催款文案”时写入，不读取剪切板内容。</view>
+      <view class="privacy-p">7. 反馈信息：问题分类、正文、截图、来源页面、小程序版本、机型和系统。反馈内容和截图只用于定位问题，不用于广告营销。</view>
+      <view class="privacy-p">8. 设备与诊断：机型、系统、版本、错误码、操作类型和时间；不保存原始语音、图片 base64、模型密钥或推理全文。</view>
+    </view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">二、用来做什么</view>
+    <view class="privacy-card-copy">
+      <view class="privacy-p">提供记账、地块、天气、提醒和参谋问答；按微信账号保存并在换机后恢复；排查故障、处理反馈；限流和账号安全。</view>
+      <view class="privacy-p">不会把你的业务记录或反馈内容用于广告营销，也不会出售或换量。</view>
+    </view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">三、怎么保存、保存多久</view>
+    <view class="privacy-card-copy">
+      <view class="privacy-p">数据保存在微信云开发（中国上海）。业务集合按 OpenID 隔离，服务端集合只允许云函数读写，客户端不能跨账号访问。</view>
+      <view class="privacy-p">业务记录保存到你删除或注销账号；回收站保留 30 天。反馈保存到问题处理完成或账号注销，截图随记录一并删除。故障诊断按查询窗口（约 14 天）清理，独立加密备份保留 30 天后到期删除。</view>
+      <view class="privacy-p">注销账号有 15 天冷静期，期内可撤销；到期后清理业务数据、参谋对话与记忆、反馈、截图和头像。微信平台日志、云平台备份按平台自身规则保留，不随在线删除立即消失。</view>
+    </view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">四、会不会提供给第三方</view>
+    <view class="privacy-card-copy">
+      <view class="privacy-p">我们不出售你的个人信息。为完成服务，仅在必要范围内由以下服务处理：腾讯云开发与云存储（存储和备份）、腾讯位置服务（坐标转地址）、和风天气（按经纬度查天气）、微信同声传译插件（语音转文字）、你或平台配置的大模型服务（问答内容和所选业务上下文）、微信订阅消息（发送你主动开启的提醒）。</view>
+      <view class="privacy-p">除取得你的单独同意或法律法规要求外，不向其他第三方提供。第三方独立向你提供服务时，适用其自己的隐私规则。</view>
+    </view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">五、你可以怎么管理</view>
+    <view class="privacy-card-copy">
+      <view class="privacy-p">在小程序内查看、修改、删除地块、账目、农事和对话；在本页清除使用记录；在微信设置里撤回位置、相册、麦克风授权；在“我的 → 账号管理”注销账号。</view>
+      <view class="privacy-p">不同意本政策或撤回授权后，可停止使用相关功能；不影响此前基于同意完成的处理。需要查询、复制或投诉，可通过小程序内“意见反馈”联系我们，我们会在 15 个工作日内答复。</view>
+    </view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">六、未成年人</view>
+    <view class="privacy-card-copy">本服务主要面向农业生产者。未满 14 周岁的用户，请在监护人阅读并同意本政策后使用。</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">七、政策更新</view>
+    <view class="privacy-card-copy">政策更新后会在本页公示并更新生效日期；涉及收集范围或使用目的的重大变更，会再次征得你的同意。</view>
+  </view>
+
+  <view wx:if="{{canUse}}" class="privacy-action" bindtap="clearRecords" role="button">清除使用记录</view>
+  <view wx:else class="privacy-note">登录后可清除使用记录。</view>
+  <view class="privacy-footer">另见<navigator class="privacy-link" url="/subpackages/legal/terms">《用户服务协议》</navigator></view>
+</view>

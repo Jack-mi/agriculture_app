@@ -298,11 +298,11 @@ const BROWSE_METHODS = {
   tags: ['pickCat', 'closeEdit', 'closeTpl'],
   'ledger-settings': ['goTrash'],
   keypanel: [],
-  privacy: [],
   trash: ['setTab'],
   guide: ['back', 'go']
 };
 function canBrowse(route, method) {
+  if (route === 'subpackages/legal/privacy' || route === 'subpackages/legal/terms') return ['onLoad', 'onShow', 'onReady'].includes(method);
   if (['pages/index/index', 'pages/plots/plots', 'pages/chat/chat', 'pages/ledger/ledger'].includes(route) && ['maybeStartTutorial', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial', 'onResize'].includes(method)) return true;
   if (route === 'pages/index/index' && ['onHomeScroll', 'onHomeKeyboard', 'homeCapability', 'toggleHomeInsight', 'homeInsightPrimary', 'homeInsightFollow'].includes(method)) return true;
   if (route === 'pages/chat/chat' && ['chooseScope', 'saveDraft', 'onKeyboardHeight', 'toggleExpanded', 'onAdvisorTouchStart', 'onAdvisorTouchMove', 'onAdvisorTouchEnd', 'onAdvisorTouchCancel', 'closePanel', 'holdEnd', 'stopThinkTimer', 'stopProgressPoll', 'onMessageScroll', 'returnToday'].includes(method)) return true;

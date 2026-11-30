@@ -16,7 +16,7 @@ function fixture(authenticated = true) {
     check(snapshot) { if (!authenticated || snapshot.openid !== session.openid || snapshot.generation !== session.generation) throw Object.assign(new Error('account_changed'), { code: 'account_changed' }); }
   };
   const activity = { deleteAll: () => { deletions += 1; return new Promise(resolve => { resolveDeletion = resolve; }); } };
-  const filename = path.join(__dirname, '../pages/privacy/privacy.js');
+  const filename = path.join(__dirname, '../subpackages/legal/privacy.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     Page: value => { definition = value; },
     require: name => name.endsWith('/auth.js') ? auth : activity,
@@ -28,10 +28,13 @@ function fixture(authenticated = true) {
 
 test('privacy page is registered and readable without pulling guests into login', () => {
   const app = JSON.parse(fs.readFileSync(path.join(__dirname, '../app.json'), 'utf8'));
-  assert.ok(app.pages.includes('pages/privacy/privacy'));
+  const legal = (app.subpackages || []).find(pkg => pkg.root === 'subpackages/legal');
+  assert.ok(legal && legal.pages.includes('privacy') && legal.pages.includes('terms'));
+  assert.equal(app.pages.includes('pages/privacy/privacy'), false);
   const auth = require('../utils/auth');
-  assert.equal(auth.canBrowse('pages/privacy/privacy', 'onShow'), true);
-  assert.equal(auth.canBrowse('pages/privacy/privacy', 'clearRecords'), false);
+  assert.equal(auth.canBrowse('subpackages/legal/privacy', 'onShow'), true);
+  assert.equal(auth.canBrowse('subpackages/legal/privacy', 'clearRecords'), false);
+  assert.equal(auth.canBrowse('subpackages/legal/terms', 'onShow'), true);
   const guest = fixture(false);
   guest.page.onShow();
   assert.equal(guest.page.data.canUse, false);
@@ -63,4 +66,16 @@ test('a late clear completion cannot report success into another account session
   f.resolve();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(f.toasts, []);
+});
+
+test('privacy policy covers feedback data without a contact field and links to the service terms', () => {
+  const privacy = fs.readFileSync(path.join(__dirname, '../subpackages/legal/privacy.wxml'), 'utf8');
+  const terms = fs.readFileSync(path.join(__dirname, '../subpackages/legal/terms.wxml'), 'utf8');
+  assert.doesNotMatch(privacy, /手机号/);
+  assert.match(privacy, /反馈信息：问题分类、正文、截图/);
+  assert.match(privacy, /意见反馈/);
+  assert.match(privacy, /subpackages\/legal\/terms/);
+  assert.match(terms, /用户服务协议/);
+  assert.match(terms, /AI 回答和天气预报可能不准确/);
+  assert.match(terms, /subpackages\/legal\/privacy/);
 });
