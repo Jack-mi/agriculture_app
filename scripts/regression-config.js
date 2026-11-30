@@ -48,7 +48,7 @@ module.exports = {
   families: [
     { id: 'home', match: /miniprogram\/pages\/index\//, scenarios: ['home-workspace'] },
     { id: 'ledger', match: /miniprogram\/pages\/ledger\//, scenarios: ['ledger-range'] },
-    { id: 'bookkeeping', match: /miniprogram\/(?:pages\/(?:cost-edit|cost-detail|keypanel|tags)|components\/keypad|utils\/(?:keypad|pref))/, scenarios: ['bookkeeping'] },
+    { id: 'bookkeeping', match: /miniprogram\/(?:pages\/(?:cost-edit|keypanel|tags)|components\/keypad|utils\/(?:keypad|pref))/, scenarios: ['bookkeeping'] },
     { id: 'reports', match: /miniprogram\/pages\/report/, scenarios: ['finance', 'ledger-range'] },
     { id: 'finance', match: /miniprogram\/pages\/(?:report|budget|funds|balance|recurring)/, scenarios: ['finance'] },
     { id: 'inventory', match: /miniprogram\/(?:pages\/stock|utils\/stock)/, scenarios: ['inventory', 'finance'] },

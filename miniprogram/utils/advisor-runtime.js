@@ -991,14 +991,14 @@ const definition = {
     const targetKind = target && target.entityType || card.type.split('.')[0];
     const kind = { stage: 'season', harvest: 'season', debt: 'cost', grainSale: 'cost' }[targetKind] || targetKind;
     const id = target && target.entityId || payload.costId || payload.logId || payload.taskId || payload.seasonId || payload.plotId;
-    const routes = { cost: 'cost-detail', log: 'log-edit', task: 'task', season: 'season', plot: 'plot-edit' };
+    const routes = { cost: 'cost-edit', log: 'log-edit', task: 'task', season: 'season', plot: 'plot-edit' };
     if (!id || !routes[kind]) return wx.showToast({ title: '尚无原记录，请先核对', icon: 'none' });
     wx.navigateTo({ url: '/pages/' + routes[kind] + '/' + routes[kind] + '?id=' + encodeURIComponent(id) });
   },
   openReference(e) {
     const reference = (this.data.msgs || []).flatMap(message => message.references || []).find(item => item.id === e.currentTarget.dataset.id);
     if (!reference || !store.costs.get(reference.id)) return wx.showToast({ title: '原记录暂不可见，请先查看原设备', icon: 'none' });
-    wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + encodeURIComponent(reference.id) });
+    wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + encodeURIComponent(reference.id) });
   },
   edit(e) {
     const card = this.cards[e.currentTarget.dataset.id];

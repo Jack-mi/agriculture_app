@@ -76,7 +76,7 @@ test('AI原记录ID含冒号时URL深链解码一次并保持原对象，不误�
   store.seasons.save({ id, plotId: id, crop: 'wheat', sowDate: '2026-11-01' });
   assert.equal(page('season', { id: encodeURIComponent(id) }).data.id, id);
   store.costs.save({ id, seasonId: 's1', date: '2026-11-01', amount: 3, cat: 'agri' });
-  assert.equal(page('cost-detail', { id: encodeURIComponent(id) }).data.id, id);
+  assert.equal(page('cost-edit', { id: encodeURIComponent(id) }).data.id, id);
   assert.equal(U.recordQuery({ id: '%bad', seasonId: id }).id, '%bad');
 });
 test('AI清空回收站只执行原草稿目标，不扩大到同账号其他删除记录', async () => {
@@ -770,7 +770,7 @@ test('every former debt entry reaches the report debt segment with its original 
   const balance = page('balance');
   balance.go({ currentTarget: { dataset: { go: 'receivable' } } });
   assert.match(state.routes.at(-1).url, /^\/pages\/report\/report\?view=debt&dir=in$/);
-  const detail = page('cost-detail', { id: 'split' });
+  const detail = page('cost-edit', { id: 'split' });
   detail.range = { filter: { seasonId: 's1' } };
   detail.goDebt();
   assert.match(state.routes.at(-1).url, /^\/pages\/report\/report\?view=debt&dir=out&range=/);

@@ -159,11 +159,11 @@ test('bookkeeping reserves keypad space and scrolls the complete form on small s
   const template = read('pages/cost-edit/cost-edit.wxml');
   const css = read('pages/cost-edit/cost-edit.wxss');
   const formStart = template.indexOf('<scroll-view scroll-y class="form-scroll">');
-  const paymentStart = template.indexOf('<view class="paybar">');
-  const formEnd = template.lastIndexOf('</scroll-view>', paymentStart);
-  assert.ok(formStart >= 0 && formStart < template.indexOf('<view class="topbar">'));
+  const keypadStart = template.indexOf('<keypad class="entry-keypad"');
+  const formEnd = template.lastIndexOf('</scroll-view>', keypadStart);
+  assert.ok(formStart >= 0 && formStart < template.indexOf('<view class="sec-block">'));
   assert.ok(formEnd > template.indexOf('<view class="inline">'));
-  assert.ok(formEnd < paymentStart && paymentStart < template.indexOf('<keypad class="entry-keypad"'));
+  assert.ok(formEnd < keypadStart);
   assert.doesNotMatch(template, /<scroll-view scroll-y class="mid"/);
   assert.match(css, /\.form-scroll\s*\{[^}]*flex:\s*1;[^}]*height:\s*0;[^}]*min-height:\s*0/);
   assert.match(css, /\.entry-keypad\s*\{[^}]*flex-shrink:\s*0/);

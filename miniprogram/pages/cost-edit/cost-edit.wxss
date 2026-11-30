@@ -2,114 +2,148 @@
 
 page { height: 100%; overflow: hidden; }
 /* 固定占满可视区：用 100vh 在 iOS 上会被底部安全区撑高，页面能微滚 → 点键盘时整页晃 */
-.page { position: fixed; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; overflow: hidden; }
+.page { position: fixed; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--paper); }
 .form-scroll { flex: 1; height: 0; min-height: 0; }
 .entry-keypad { display: block; flex-shrink: 0; }
 
-/* ① 什么时候的：进度 / 方向 / 日期 + 周期 */
-.topbar { flex-shrink: 0; background: var(--card); border-bottom: 2rpx solid var(--line); padding: 10rpx 28rpx; }
-
-/* 支出 / 收入 方向 */
-.dirs { display: flex; background: var(--paper); border-radius: 18rpx; padding: 6rpx; }
-.dir { flex: 1; text-align: center; height: 64rpx; line-height: 64rpx; border-radius: 14rpx; font-size: 30rpx; color: var(--sub); font-weight: 600; }
-.dir.on { background: var(--card); color: var(--heat); box-shadow: 0 2rpx 6rpx rgba(0,0,0,.08); }
-.dir.on-in { background: var(--card); color: var(--green); box-shadow: 0 2rpx 6rpx rgba(0,0,0,.08); }
-
-/* 日期 / 周期 */
-.timerow { display: flex; align-items: center; margin-top: 12rpx; }
-.tchip { box-sizing: border-box; min-width: 0; display: inline-flex; align-items: center; height: 62rpx; padding: 0 24rpx; border-radius: 31rpx; background: var(--card); border: 2rpx solid var(--line); font-size: 27rpx; color: var(--ink); white-space: nowrap; }
-.tchip.grow { flex: 1; margin-left: 12rpx; justify-content: center; }
-.tchip.on { background: var(--wheat-l); border-color: #E8CC8E; color: #7A5210; font-weight: 700; }
-
-/* 连续补账模式的日期条 */
-.bhead { margin-bottom: 12rpx; }
+/* 连续补账进度 */
+.bhead { padding: 16rpx 28rpx 0; }
 .track { height: 8rpx; border-radius: 4rpx; background: var(--line); overflow: hidden; margin-top: 10rpx; }
 .track .fill { height: 100%; background: var(--green); border-radius: 4rpx; }
 .none-hint { margin-top: 8rpx; font-size: 24rpx; line-height: 1.45; }
 .cal-nav { font-size: 44rpx; color: var(--green); padding: 0 20rpx; }
 .cal-nav.dis { color: #C9C3B2; }
-.tdate { white-space: nowrap; font-size: 34rpx; font-weight: 800; text-align: center; }
-.tdweek { font-size: 24rpx; font-weight: 400; color: var(--sub); margin-left: 6rpx; }
 
-/* ② 记的是什么 */
-.head { background: var(--card); border-bottom: 2rpx solid var(--line); padding: 10rpx 32rpx 12rpx; flex-shrink: 0; }
+/* 01–05 分段卡：同一套圆角、内边距和标题层级 */
+.sec-block { margin: 20rpx 28rpx 0; padding: 28rpx; background: var(--card); border: 2rpx solid var(--line); border-radius: 32rpx; box-shadow: 0 4rpx 16rpx rgba(46,91,52,.035); }
+.sec-head { display: flex; align-items: center; gap: 12rpx; min-height: 36rpx; margin-bottom: 20rpx; }
+.sec-no { display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; height: 32rpx; padding: 0 10rpx; border-radius: 10rpx; background: var(--green-l); color: var(--green); font-family: "DIN Alternate","Helvetica Neue",Arial,sans-serif; font-size: 22rpx; font-weight: 700; }
+.sec-name { margin-right: auto; color: var(--ink); font-size: 30rpx; font-weight: 600; line-height: 1.2; }
+.sec-side { min-width: 0; max-width: 340rpx; overflow: hidden; color: var(--sub); font-size: 23rpx; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.sec-side.link { color: var(--green); font-weight: 600; }
+.sec-side.err { color: var(--danger); }
 
-page .chip.small { min-height: 60rpx; height: 60rpx; line-height: 56rpx; font-size: 26rpx; padding: 0 22rpx; border-radius: 30rpx; margin: 0 12rpx 0 0; border: 2rpx solid var(--line); background: var(--card); color: var(--ink); display: inline-block; }
-
-.head > .row { flex-wrap: wrap; gap: 8rpx; }
-.hcat { display: flex; align-items: center; font-size: 32rpx; font-weight: 700; min-width: 0; margin-top: 8rpx; }
-.hic { width: 60rpx; height: 60rpx; border-radius: 16rpx; display: flex; align-items: center; justify-content: center; margin-right: 14rpx; flex-shrink: 0; }
-.hic-img { width: 36rpx; height: 36rpx; }
-.hsub { max-width: 240rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 归到哪个种植季（点开 = 分摊） */
-.allocation-kind { margin-bottom: 16rpx; }
-.hseason { box-sizing: border-box; flex-shrink: 0; margin-left: 0; height: 58rpx; line-height: 54rpx; padding: 0 20rpx; border-radius: 29rpx; border: 2rpx solid var(--line); background: var(--card); color: var(--sub); font-size: 24rpx; max-width: 320rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hseason.hl { background: var(--wheat-l); border-color: #E8CC8E; color: #7A5210; font-weight: 600; }
-.hseason.err { background: #F8E1D6; border-color: #E5B3A4; color: var(--danger); }
-
-.modes { display: flex; margin-top: 10rpx; }
-.mode { box-sizing: border-box; height: 54rpx; line-height: 50rpx; padding: 0 20rpx; border-radius: 27rpx; border: 2rpx solid var(--line); font-size: 25rpx; color: var(--sub); margin-right: 12rpx; background: var(--card); }
-.mode.on { border-color: var(--wheat); color: #7A5210; background: var(--wheat-l); font-weight: 700; }
-/* 金额区（公式行 / 算式行 + 大金额）：**高度写死**。
-   原来算式行只在有 + − 时才出现，一按键就多出一行把下面全推下去 —— 看起来就是整页在晃。 */
-.amtbox { height: 138rpx; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; }
-.formula { display: flex; align-items: center; justify-content: flex-end; height: 58rpx; margin-top: 10rpx; }
-.fx { box-sizing: border-box; height: 62rpx; line-height: 58rpx; padding: 0 20rpx; border-radius: 31rpx; background: var(--card); border: 2rpx solid var(--line); font-size: 27rpx; color: var(--sub); }
-.fx .b { font-weight: 800; color: var(--ink); font-size: 30rpx; margin: 0 4rpx; }
+/* 01 金额 */
+.dirs { display: flex; padding: 4rpx; border-radius: 20rpx; background: #EFEADD; }
+.dir { flex: 1; height: 68rpx; border-radius: 16rpx; color: var(--sub); font-size: 28rpx; font-weight: 600; line-height: 68rpx; text-align: center; }
+.dir.on { background: var(--card); color: var(--heat); box-shadow: 0 2rpx 6rpx rgba(0,0,0,.08); }
+.dir.on-in { background: var(--card); color: var(--green); box-shadow: 0 2rpx 6rpx rgba(0,0,0,.08); }
+.timerow { display: flex; align-items: center; gap: 12rpx; margin-top: 16rpx; }
+.tchip { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: 64rpx; min-width: 0; padding: 0 22rpx; border: 2rpx solid var(--line); border-radius: 32rpx; background: #F7F3E9; color: var(--ink); font-size: 25rpx; white-space: nowrap; }
+.tchip.grow { flex: 1; }
+.tchip.on { border-color: #E8CC8E; background: var(--wheat-l); color: #7A5210; font-weight: 700; }
+.tdate { color: var(--ink); font-size: 32rpx; font-weight: 700; text-align: center; white-space: nowrap; }
+.tdweek { margin-left: 6rpx; color: var(--sub); font-size: 23rpx; font-weight: 400; }
+.modes { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 16rpx; }
+.mode { box-sizing: border-box; height: 60rpx; padding: 0 20rpx; border: 2rpx solid var(--line); border-radius: 30rpx; background: var(--card); color: var(--sub); font-size: 24rpx; line-height: 56rpx; }
+.mode.on { border-color: var(--wheat); background: var(--wheat-l); color: #7A5210; font-weight: 700; }
+/* 金额区高度写死：算式行出现/消失时下面不晃 */
+.amtbox { display: flex; flex-direction: column; justify-content: flex-end; height: 168rpx; overflow: hidden; }
+.amtbox.compact { height: 120rpx; }
+.formula { display: flex; align-items: center; justify-content: flex-end; height: 64rpx; margin-top: 8rpx; }
+.fx { box-sizing: border-box; height: 64rpx; padding: 0 20rpx; border: 2rpx solid var(--line); border-radius: 32rpx; background: var(--card); color: var(--sub); font-size: 26rpx; line-height: 60rpx; }
+.fx .b { margin: 0 4rpx; color: var(--ink); font-size: 30rpx; font-weight: 800; }
 .fx.on { border-color: var(--wheat); background: var(--wheat-l); box-shadow: 0 0 0 4rpx rgba(201,139,30,.18); }
 .x { margin: 0 12rpx; font-size: 30rpx; }
-.expr { text-align: right; color: var(--sub); font-size: 27rpx; height: 58rpx; line-height: 58rpx; margin-top: 10rpx; overflow: hidden; }
-.big { text-align: right; font-size: 66rpx; font-weight: 800; line-height: 1.25; height: 80rpx; white-space: nowrap; overflow: hidden; }
-.big .yen { font-size: 42rpx; color: var(--wheat); margin-right: 8rpx; }
+.expr { height: 64rpx; margin-top: 8rpx; overflow: hidden; color: var(--sub); font-size: 26rpx; line-height: 64rpx; text-align: right; }
+.big { height: 96rpx; overflow: hidden; color: var(--ink); font-size: 88rpx; font-weight: 800; line-height: 1.15; text-align: right; white-space: nowrap; }
+.big .yen { margin-right: 6rpx; color: var(--wheat); font-size: 40rpx; }
 .big.zero { color: #B9B3A2; }
 .big.in { color: var(--green); }
 .big.out { color: var(--heat); }
 .big.in .yen, .big.out .yen { color: inherit; opacity: .8; }
+.state-block { border-bottom: 2rpx solid var(--line); }
+.state-block .rowline { border-bottom: 0; }
+.state-block .caption { margin-top: 0; padding-bottom: 10rpx; }
+.caption { margin-top: 10rpx; color: var(--sub); font-size: 24rpx; line-height: 1.6; }
+.state-dot { display: inline-block; width: 10rpx; height: 10rpx; margin-right: 10rpx; border-radius: 50%; background: var(--faint); vertical-align: 4rpx; }
+.state-dot.paid { background: var(--green); }
+.state-dot.partial { background: var(--wheat); }
+.state-dot.unpaid { background: var(--heat); }
+.state-dot.unknown { background: var(--faint); }
+.caption.err { color: var(--danger); }
 
-/* ③ 分类 + 备注 + 附件 */
-.mid { min-height: 0; }
-/* 大类：单行横滑，不再换行占两层高度（中间区域本来就矮，换行会把宫格挤出屏幕） */
-.seg { display: flex; flex-wrap: nowrap; white-space: nowrap; margin: 12rpx 28rpx 0; background: var(--paper); border-radius: 18rpx; padding: 6rpx; box-sizing: border-box; width: auto; }
-.sg { display: inline-flex; align-items: center; padding: 0 20rpx; height: 60rpx; line-height: 60rpx; border-radius: 14rpx; font-size: 26rpx; color: var(--sub); white-space: nowrap; margin: 4rpx; flex-shrink: 0; }
+/* 02 类目 */
+.catline { display: flex; align-items: center; gap: 12rpx; min-width: 0; margin-bottom: 16rpx; }
+.hic { display: flex; align-items: center; justify-content: center; flex: none; width: 64rpx; height: 64rpx; border-radius: 20rpx; }
+.hic-img { width: 36rpx; height: 36rpx; }
+.hsub { max-width: 260rpx; overflow: hidden; color: var(--ink); font-size: 30rpx; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.catname { overflow: hidden; color: var(--sub); font-size: 24rpx; text-overflow: ellipsis; white-space: nowrap; }
+.seg { display: flex; flex-wrap: nowrap; box-sizing: border-box; width: auto; padding: 4rpx; border-radius: 20rpx; background: #EFEADD; white-space: nowrap; }
+.sg { display: inline-flex; align-items: center; flex: none; height: 60rpx; margin: 4rpx; padding: 0 18rpx; border-radius: 14rpx; color: var(--sub); font-size: 25rpx; line-height: 60rpx; }
 .sg.on { background: var(--card); color: var(--ink); font-weight: 700; box-shadow: 0 2rpx 6rpx rgba(0,0,0,.08); }
-.sdot { display: inline-block; width: 12rpx; height: 12rpx; border-radius: 50%; margin-right: 6rpx; vertical-align: 4rpx; }
-.grid { display: flex; flex-wrap: wrap; padding: 8rpx 18rpx 0; }
-.gi { width: 20%; height: 112rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; border-radius: 20rpx; }
+.sdot { display: inline-block; width: 12rpx; height: 12rpx; margin-right: 8rpx; border-radius: 50%; vertical-align: 4rpx; }
+.grid { display: flex; flex-wrap: wrap; padding: 12rpx 0 0; }
+.gi { display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; width: 20%; height: 116rpx; border-radius: 20rpx; }
 .gi.on { background: var(--green-l); }
-.gic { width: 64rpx; height: 64rpx; border-radius: 50%; background: var(--card); border: 2rpx solid var(--line); display: flex; align-items: center; justify-content: center; }
+.gic { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 64rpx; height: 64rpx; border: 2rpx solid var(--line); border-radius: 50%; background: var(--card); }
 .gic-img { width: 36rpx; height: 36rpx; }
-.gname { font-size: 24rpx; margin-top: 4rpx; max-width: 140rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gi.on .gname { font-weight: 700; color: var(--green-d); }
+.gname { max-width: 140rpx; margin-top: 6rpx; overflow: hidden; color: var(--sub); font-size: 24rpx; text-overflow: ellipsis; white-space: nowrap; }
+.gi.on .gname { color: var(--green-d); font-weight: 700; }
 
-/* 备注 / 附件：就地一行，不再弹层 */
-.inline { margin: 6rpx 28rpx 0; background: var(--card); border: 2rpx solid var(--line); border-radius: 18rpx; padding: 10rpx 20rpx; }
-.ilb { font-size: 25rpx; color: var(--sub); font-weight: 600; }
-.inline-in { margin-left: 16rpx; height: 60rpx; font-size: 29rpx; min-width: 0; }
-.attbtn { flex-shrink: 0; margin-left: 12rpx; height: 60rpx; line-height: 56rpx; padding: 0 20rpx; border-radius: 30rpx; border: 2rpx solid var(--line); background: var(--card); color: var(--sub); font-size: 26rpx; }
-.attbtn.on { background: var(--wheat-l); border-color: #E8CC8E; color: #7A5210; font-weight: 700; }
-.thumbs { display: flex; flex-wrap: wrap; margin: 10rpx -6rpx 0; }
-.thumb { width: 116rpx; height: 116rpx; margin: 6rpx; border-radius: 14rpx; background: var(--paper); position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+/* 03 归属 */
+.rowline { display: flex; align-items: center; gap: 12rpx; height: 68rpx; border-bottom: 2rpx solid var(--line); }
+.sec-block .rowline:last-child { border-bottom: 0; }
+.rowline .k { flex: none; color: var(--sub); font-size: 26rpx; line-height: 1; }
+.rowline .v { min-width: 0; margin-left: auto; overflow: hidden; color: var(--ink); font-size: 30rpx; font-weight: 500; line-height: 1; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.rowline .v.link { color: var(--green); font-weight: 600; }
+.rowline .v.faint { color: var(--faint); }
+.chev { flex: none; color: var(--faint); font-size: 30rpx; line-height: 1; }
+.alloc-rows { margin-top: 4rpx; }
+.alloc-row, .pay-row { display: flex; align-items: center; gap: 12rpx; height: 68rpx; }
+.alloc-row + .alloc-row, .pay-row + .pay-row { border-top: 2rpx solid var(--line); }
+.alloc-row .k, .pay-row .k { flex: 1; min-width: 0; overflow: hidden; color: var(--ink); font-size: 26rpx; line-height: 1; text-overflow: ellipsis; white-space: nowrap; }
+.alloc-row .v, .pay-row .v { flex: none; color: var(--ink); font-size: 28rpx; font-weight: 600; line-height: 1; }
+.pay-side { display: flex; align-items: center; flex: none; }
+.revoke { margin-left: 12rpx; padding: 2rpx 10rpx; border: 2rpx solid #E5C2BD; border-radius: 10rpx; color: var(--danger); font-size: 22rpx; line-height: 1; }
+
+/* 04 结款 */
+.pay-sum { padding: 0 0 12rpx; }
+.pay-sum-line { display: flex; align-items: baseline; justify-content: space-between; color: var(--sub); font-size: 24rpx; }
+.pay-sum-line .num { margin-left: 6rpx; color: var(--ink); font-size: 36rpx; font-weight: 700; }
+.pay-bar { height: 8rpx; margin-top: 10rpx; border-radius: 4rpx; background: #EFEADD; overflow: hidden; }
+.pay-bar view { height: 100%; border-radius: 4rpx; background: var(--green); }
+.pay-quick { margin-top: 10rpx; color: var(--green); font-size: 26rpx; font-weight: 600; }
+.pay-big { padding: 8rpx 0 4rpx; font-size: 64rpx; font-weight: 800; }
+.pay-big .yen { margin-right: 6rpx; color: var(--wheat); font-size: 32rpx; }
+
+/* 05 备注与凭证 */
+.inline { display: flex; align-items: center; gap: 12rpx; min-height: 76rpx; padding: 0 20rpx; border: 2rpx solid var(--line); border-radius: 20rpx; background: #F7F3E9; }
+.ilb { flex: none; color: var(--sub); font-size: 26rpx; }
+.inline-in { height: 72rpx; min-width: 0; color: var(--ink); font-size: 29rpx; }
+.attbtn { display: flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; height: 60rpx; padding: 0 18rpx; border: 2rpx solid var(--line); border-radius: 30rpx; background: var(--card); color: var(--sub); font-size: 24rpx; line-height: 1; }
+.attbtn.on { border-color: #E8CC8E; background: var(--wheat-l); color: #7A5210; font-weight: 700; }
+.thumbs { display: flex; flex-wrap: wrap; margin: 12rpx -6rpx 0; }
+.thumb { position: relative; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 108rpx; height: 108rpx; margin: 6rpx; border: 2rpx solid var(--line); border-radius: 16rpx; background: var(--paper); overflow: hidden; }
 .thumb-img { width: 100%; height: 100%; }
-.thumb.add { border: 3rpx dashed var(--green); color: var(--green); font-size: 44rpx; background: transparent; }
-.thumb-del { position: absolute; right: 4rpx; top: 4rpx; width: 36rpx; height: 36rpx; border-radius: 18rpx; background: rgba(20,24,18,.6); color: #fff; font-size: 22rpx; display: flex; align-items: center; justify-content: center; }
+.thumb-ph { color: var(--sub); font-size: 24rpx; }
+.thumb.add { border: 3rpx dashed var(--green); background: transparent; color: var(--green); font-size: 44rpx; }
+.thumb-del { position: absolute; top: 4rpx; right: 4rpx; display: flex; align-items: center; justify-content: center; width: 36rpx; height: 36rpx; border-radius: 18rpx; background: rgba(20,24,18,.6); color: #fff; font-size: 22rpx; }
+.thumb-badge { position: absolute; left: 0; right: 0; bottom: 0; padding: 2rpx 0; background: rgba(20,24,18,.6); color: #fff; font-size: 20rpx; text-align: center; }
+.sold { margin-top: 16rpx; padding-top: 16rpx; border-top: 2rpx solid var(--line); }
+.sold-lb { margin-bottom: 10rpx; color: var(--sub); font-size: 24rpx; }
+.sold-season { margin-top: 12rpx; }
+.del-link { margin-top: 12rpx; color: var(--danger); font-size: 26rpx; line-height: 1.6; text-align: center; }
 
-.mng { text-align: right; padding: 12rpx 32rpx 16rpx; font-size: 26rpx; color: var(--sub); }
-.delbox { padding: 0 28rpx 24rpx; }
-
-/* ④ 钱怎么走的 */
-.paybar { flex-shrink: 0; display: flex; align-items: center; background: var(--card); border-top: 2rpx solid var(--line); padding: 10rpx 20rpx; overflow: hidden; }
-.pchip { box-sizing: border-box; min-width: 0; height: 60rpx; line-height: 56rpx; padding: 0 22rpx; margin-right: 12rpx; border-radius: 30rpx; background: var(--card); border: 2rpx solid var(--line); font-size: 26rpx; color: var(--sub); white-space: nowrap; max-width: 340rpx; overflow: hidden; text-overflow: ellipsis; }
-.pchip.hl { background: var(--wheat-l); border-color: #E8CC8E; color: #7A5210; font-weight: 600; }
-.pchip.debt { background: #EDE9F4; border-color: #C7BCDC; color: var(--debt); font-weight: 600; }
-
-/* 分摊弹层 */
-.seg2 { display: flex; background: var(--paper); border-radius: 18rpx; padding: 6rpx; margin-bottom: 16rpx; }
-.seg2 view { flex: 1; text-align: center; height: 72rpx; line-height: 72rpx; border-radius: 14rpx; font-size: 30rpx; color: var(--sub); }
+/* 分摊 / 结款 / 常用账等弹层 */
+.mask { position: fixed; z-index: 50; inset: 0; display: flex; align-items: flex-end; background: rgba(20,24,18,.5); }
+.sheet { position: relative; width: 100%; max-height: 85vh; overflow-y: auto; padding: 40rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); box-sizing: border-box; border-radius: 36rpx 36rpx 0 0; background: var(--card); }
+.sheet-title { margin-bottom: 32rpx; padding-right: 88rpx; color: var(--ink); font-size: 38rpx; font-weight: 600; }
+.sh-close { position: absolute; top: 24rpx; right: 24rpx; display: flex; align-items: center; justify-content: center; width: 72rpx; height: 72rpx; border-radius: 50%; background: var(--paper); color: var(--sub); font-size: 38rpx; }
+.seg2 { display: flex; margin-bottom: 16rpx; padding: 6rpx; border-radius: 18rpx; background: var(--paper); }
+.seg2 view { flex: 1; height: 72rpx; border-radius: 14rpx; color: var(--sub); font-size: 30rpx; line-height: 72rpx; text-align: center; }
 .seg2 .on { background: var(--card); color: var(--ink); font-weight: 700; }
 .arow { display: flex; align-items: center; padding: 22rpx 0; border-bottom: 2rpx solid var(--line); }
 .arow.off { opacity: .55; }
-.ck { width: 44rpx; height: 44rpx; border-radius: 12rpx; border: 4rpx solid var(--line); margin-right: 18rpx; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 28rpx; flex-shrink: 0; box-sizing: border-box; }
-.ck.on { background: var(--green); border-color: var(--green); }
-.aname { font-weight: 700; font-size: 32rpx; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.aamt { font-size: 36rpx; font-weight: 800; }
-.aerr { margin-top: 16rpx; background: #F8E1D6; color: var(--danger); border-radius: 12rpx; padding: 14rpx 20rpx; font-size: 28rpx; }
+.ck { display: flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; width: 44rpx; height: 44rpx; margin-right: 18rpx; border: 4rpx solid var(--line); border-radius: 12rpx; color: #fff; font-size: 28rpx; }
+.ck.on { border-color: var(--green); background: var(--green); }
+.aname { overflow: hidden; color: var(--ink); font-size: 32rpx; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.aamt { color: var(--ink); font-size: 36rpx; font-weight: 800; }
+.aerr { margin-top: 16rpx; padding: 14rpx 20rpx; border-radius: 12rpx; background: #F8E1D6; color: var(--danger); font-size: 28rpx; }
+
+@media (max-width: 350px) {
+  .sec-block { margin-left: 20rpx; margin-right: 20rpx; padding: 24rpx; }
+  .big { font-size: 76rpx; }
+  .grid { padding-top: 8rpx; }
+  .gi { height: 104rpx; }
+}

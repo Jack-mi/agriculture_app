@@ -46,7 +46,7 @@ test('more expands only the view and survives projection without changing the ca
   let destination;
   wx.navigateTo = options => { destination = options.url; };
   instance.originalRecord(event(card.id));
-  assert.equal(destination, '/pages/cost-detail/cost-detail?id=original');
+  assert.equal(destination, '/pages/cost-edit/cost-edit?id=original');
   instance.toggleCardMore(event(card.id));
   assert.equal(instance.data.msgs[0].cards[0].moreOpen, false);
   assert.equal(JSON.stringify(card), before);
@@ -68,7 +68,7 @@ test('new drafts hide unrelated parent records and proposed targets, completed r
 });
 
 test('receipt aliases keep saved original records reachable without exposing proposed create targets', () => {
-  const routes = { grainSale: 'cost-detail', debt: 'cost-detail', stage: 'season', harvest: 'season' };
+  const routes = { grainSale: 'cost-edit', debt: 'cost-edit', stage: 'season', harvest: 'season' };
   for (const [entityType, route] of Object.entries(routes)) {
     const card = { id: entityType, type: entityType + '.create', payload: {} };
     const instance = panel(card);

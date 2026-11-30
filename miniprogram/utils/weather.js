@@ -34,12 +34,21 @@ async function fillSeason(season, opts) {
   if (!cloudReady()) return { ok: false, reason: 'nocloud' };
   const force = opts && opts.force;
   const today = U.today();
-  const end = store.seasons.endDate(season) > today ? today : store.seasons.endDate(season);
+  const seasonEnd = store.seasons.endDate(season);
+  // 和风时光机不含当天，回补和完整性只要求到昨天；今日实况等次日再回补。
+  const lastObserved = U.addDays(today, -1);
+  const end = seasonEnd > lastObserved ? lastObserved : seasonEnd;
   // 和风时光机只有最近 10 天，更早的日期不再回补
   const days = U.range(season.sowDate, end).filter(d => d >= U.addDays(today, -10));
   const w = store.weather.ofPlot(plot.id);
   const missing = force ? days : days.filter(d => !w[d] || (w[d].src === 'api' && (w[d].t === null || w[d].t === undefined || w[d].p === null || w[d].p === undefined || d >= U.addDays(today, -1))));
-  if (!missing.length) return { ok: true, added: 0 };
+  const available = value => value !== null && value !== undefined && value !== '' && Number.isFinite(+value);
+  const todayPending = () => {
+    if (!(season.sowDate <= today && seasonEnd >= today)) return false;
+    const day = store.weather.ofPlot(plot.id)[today];
+    return !(day && available(day.t) && available(day.p));
+  };
+  if (!missing.length) return { ok: true, added: 0, pendingToday: todayPending() };
 
   const owner = wx.getStorageSync('guyuji_openid') || '';
   if (!owner || sync.manuallyLoggedOut() || store.db()._owner !== owner) return { ok: false, reason: 'noauth' };
@@ -51,24 +60,23 @@ async function fillSeason(season, opts) {
     const r = await requestBackfill(plot, owner, missing[0], missing[missing.length - 1]);
     auth.check(session);
     const map = (r.result && r.result.map) || {};
-    const keys = Object.keys(map).filter(k => k >= season.sowDate && k <= end);
+    const keys = Object.keys(map).filter(k => k >= season.sowDate && k <= today);
     if (!keys.length) {
       require('./diagnostics.js').report('weather.fill', r.result || new Error('Empty weather response'), { owner, entityType: 'plot', entityId: plot.id });
-      return { ok: false, reason: 'network' };
+      return { ok: false, reason: 'network', pendingToday: todayPending() };
     }
     const put = {};
     keys.forEach(k => { put[k] = map[k]; });
     store.weather.putApi(plot.id, put, { fromCloud: true });
     if (!r.result.ok) {
       require('./diagnostics.js').report('weather.fill', r.result, { owner, entityType: 'plot', entityId: plot.id });
-      return { ok: false, reason: r.result.reason || 'network', added: keys.length };
+      return { ok: false, reason: r.result.reason || 'network', added: keys.length, pendingToday: todayPending() };
     }
-    const available = value => value !== null && value !== undefined && value !== '' && Number.isFinite(+value);
     if (missing.some(date => {
       const day = store.weather.ofPlot(plot.id)[date];
       return !day || !available(day.t) || !available(day.p);
-    })) return { ok: false, reason: 'upstream', added: keys.length };
-    return { ok: true, added: keys.length };
+    })) return { ok: false, reason: 'upstream', added: keys.length, pendingToday: todayPending() };
+    return { ok: true, added: keys.length, pendingToday: todayPending() };
   } catch (e) {
     if (e && e.code === 'account_changed') return { ok: false, reason: 'account_changed' };
     require('./diagnostics.js').report('weather.fill', e, { owner, entityType: 'plot', entityId: plot.id });

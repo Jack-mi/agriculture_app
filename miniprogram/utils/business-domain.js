@@ -27,7 +27,7 @@ const STAGE_REFERENCES = {
     { key: 'mature', name: '完熟期', gdd: 1480, tip: '乳线消失、籽粒基部出现黑层' }
   ]
 };
-const COMMANDS = ['plot.create', 'plot.update', 'plot.locate', 'plot.remove', 'season.start', 'season.update', 'stage.calibrate', 'season.remove', 'season.restore', 'season.purge', 'cost.create', 'cost.update', 'cost.remove', 'grainSale.create', 'grainSale.update', 'debt.settle', 'log.create', 'log.update', 'log.remove', 'log.correctAppliedUsage', 'task.create', 'task.update', 'task.complete', 'task.dismiss', 'task.reopen', 'harvest.upsert', 'stock.initialize', 'stock.item.create', 'stock.item.update', 'stock.item.remove', 'stock.move', 'stock.movement.update', 'budget.set', 'recurring.create', 'recurring.update', 'recurring.toggle', 'recurring.remove', 'recurring.recordOccurrence', 'recurring.releaseOccurrence', 'accounts.update', 'configuration.apply', 'weather.correct', 'weather.reset', 'recycle.restore', 'recycle.purge', 'recycle.empty', 'memory.create', 'memory.update', 'memory.forget', 'profile.update'];
+const COMMANDS = ['plot.create', 'plot.update', 'plot.locate', 'plot.remove', 'season.start', 'season.update', 'stage.calibrate', 'season.remove', 'season.restore', 'season.purge', 'cost.create', 'cost.update', 'cost.remove', 'grainSale.create', 'grainSale.update', 'debt.settle', 'debt.unsettle', 'log.create', 'log.update', 'log.remove', 'log.correctAppliedUsage', 'task.create', 'task.update', 'task.complete', 'task.dismiss', 'task.reopen', 'harvest.upsert', 'stock.initialize', 'stock.item.create', 'stock.item.update', 'stock.item.remove', 'stock.move', 'stock.movement.update', 'budget.set', 'recurring.create', 'recurring.update', 'recurring.toggle', 'recurring.remove', 'recurring.recordOccurrence', 'recurring.releaseOccurrence', 'accounts.update', 'configuration.apply', 'weather.correct', 'weather.reset', 'recycle.restore', 'recycle.purge', 'recycle.empty', 'memory.create', 'memory.update', 'memory.forget', 'profile.update'];
 const DEFAULT_VARIETIES = { wheat: ['济麦22', '济麦44', '烟农1212', '山农29', '鲁原502', '青农2号'], corn: ['登海605', '郑单958', '先玉335', '京科968', '裕丰303', '迪卡517'], peanut: ['花育25', '山花9号'] };
 const DEFAULT_TILLAGE = ['旋耕', '深翻', '深松', '免耕', '秸秆还田'];
 const LOG_COLORS = ['#2E5B34', '#6B8E23', '#2F6F9F', '#C98B1E', '#C4532B', '#6B5B95', '#8A6D3B', '#B0476E', '#5E6656'];
@@ -750,6 +750,18 @@ function executeSingle(input, command, options) {
       cost.debt = Object.assign({}, cost.debt, { party: cost.settlement.party || cost.debt && cost.debt.party || '', paidAmount: (prior + payment.amountCents) / 100, settled: prior + payment.amountCents === totalCents(cost), settledAt: payment.occurredOn });
       put('costs', cost);
     }
+  } else if (type === 'debt.unsettle') {
+    keysAllowed(payload, ['costId', 'paymentId']);
+    const cost = read('costs', payload.costId);
+    const payments = Array.isArray(cost.settlements) ? cost.settlements : [];
+    if (!payments.some(item => item.id === payload.paymentId)) fail('RECORD_NOT_FOUND', 'paymentId');
+    cost.settlements = payments.filter(item => item.id !== payload.paymentId);
+    const paid = paidCents(cost), total = totalCents(cost);
+    const party = cost.settlement && cost.settlement.party || cost.debt && cost.debt.party || '';
+    const state = paid === 0 ? (party ? 'unpaid' : 'unknown') : paid === total ? 'paid' : 'partial';
+    cost.settlement = Object.assign({}, cost.settlement, { state });
+    cost.debt = state === 'unknown' ? null : Object.assign({}, cost.debt, { party, paidAmount: paid / 100, settled: paid === total });
+    put('costs', cost);
   } else if (type === 'log.create' || type === 'log.update' || type === 'log.correctAppliedUsage') {
     const update = type !== 'log.create';
     if (update) keysAllowed(payload, type === 'log.update' ? ['logId', 'patch'] : ['logId', 'oldAppliedRef', 'desiredApplied', 'reason']);
@@ -1558,7 +1570,7 @@ const AI_COMMAND_SCHEMAS = {
 };
 const AI_COMMAND_REQUIRED = {
   'plot.create': ['id', 'name', 'areaDecimal'], 'plot.update': ['id', 'patch'], 'season.start': ['id', 'plotId', 'crop', 'sowDate'], 'season.update': ['seasonId', 'patch'], 'season.remove': ['seasonId'], 'stage.calibrate': ['seasonId', 'observedStage', 'date'],
-  'cost.remove': ['costId'], 'debt.settle': ['costId', 'payment'], 'log.create': ['id', 'seasonId', 'date', 'ops', 'stockChoice'], 'log.update': ['logId', 'patch'], 'log.remove': ['logId'],
+  'cost.remove': ['costId'], 'debt.settle': ['costId', 'payment'], 'debt.unsettle': ['costId', 'paymentId'], 'log.create': ['id', 'seasonId', 'date', 'ops', 'stockChoice'], 'log.update': ['logId', 'patch'], 'log.remove': ['logId'],
   'task.create': ['id', 'seasonId', 'title', 'dueStart', 'source'], 'task.update': ['taskId', 'patch'], 'task.complete': ['taskId', 'date'], 'task.dismiss': ['taskId', 'reason'], 'memory.forget': ['memoryId'],
   'cost.create': ['id', 'dir', 'date', 'category', 'totalCents', 'allocationLedger', 'calc', 'settlement'], 'cost.update': ['costId', 'patch'],
   'grainSale.create': ['id', 'dir', 'date', 'category', 'totalCents', 'allocationLedger', 'calc', 'settlement'], 'grainSale.update': ['costId', 'patch'],

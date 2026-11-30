@@ -109,7 +109,7 @@ Page({
     if (!this.data.id) return;
     this.setData({ sales: store.costs.bySeason(this.data.id).filter(cost => store.isIncome(cost) && cost.cat === 'grain').map(cost => ({ id: cost.id, date: cost.date, amountText: U.money(domain.totalCents(cost) / 100) })) });
   },
-  openSale(e) { wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + encodeURIComponent(e.currentTarget.dataset.id) }); },
+  openSale(e) { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + encodeURIComponent(e.currentTarget.dataset.id) }); },
   onRowJin(e) {
     const i = e.currentTarget.dataset.i;
     const jin = e.detail.value;

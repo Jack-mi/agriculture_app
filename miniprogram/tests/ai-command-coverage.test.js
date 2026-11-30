@@ -39,7 +39,7 @@ test('person-day pricing validates people times days and never silently accepts 
 });
 
 test('除专用资料服务外所有领域命令都有AI或既有草稿适配', () => {
-  const legacy = ['plot.create', 'plot.update', 'plot.locate', 'plot.remove', 'season.start', 'season.update', 'stage.calibrate', 'season.remove', 'cost.remove', 'debt.settle', 'log.create', 'log.update', 'log.remove', 'task.create', 'task.update', 'task.complete', 'task.dismiss', 'memory.forget'];
+  const legacy = ['plot.create', 'plot.update', 'plot.locate', 'plot.remove', 'season.start', 'season.update', 'stage.calibrate', 'season.remove', 'cost.remove', 'debt.settle', 'debt.unsettle', 'log.create', 'log.update', 'log.remove', 'task.create', 'task.update', 'task.complete', 'task.dismiss', 'memory.forget'];
   const covered = new Set([...Object.keys(domain.AI_COMMAND_SCHEMAS), ...legacy]);
   assert.deepEqual(domain.COMMANDS.filter(command => !covered.has(command)), ['profile.update']);
   assert.equal(domain.AI_COMMAND_SCHEMAS['profile.update'], undefined);

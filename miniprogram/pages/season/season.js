@@ -133,6 +133,9 @@ Page({
       recv: U.money(debtSummary.receivable), pay: U.money(debtSummary.payable),
       has: debtSummary.receivable > 0 || debtSummary.payable > 0
     };
+    const todayWx = store.weather.get(plot.id, U.today());
+    const hasWx = value => value !== null && value !== undefined && value !== '' && Number.isFinite(+value);
+    const todayPending = s.sowDate <= U.today() && store.seasons.endDate(s) >= U.today() && !(todayWx && hasWx(todayWx.t) && hasWx(todayWx.p));
     // 周历
     const wkStart = this.data.wkStart || stats.weekStartOf(calYm === U.today().slice(0, 7) ? U.today() : store.seasons.endDate(s));
     const wk = stats.costWeek(s, wkStart, calendarOptions);
@@ -144,7 +147,7 @@ Page({
       budget: (b => (b ? Object.assign(b, { barW: Math.min(100, b.pct), totalText2: U.money(b.total) }) : null))(stats.budgetProgress(s.id)),
       nv, sd, wkStart, wk,
       costFilterIncome: U.money(filteredSummary.income), costFilterExpense: U.money(filteredSummary.expense),
-      met: { gdd: ws.gdd, gdd0: ws.gdd0, rain: ws.rain, days: ws.days, known: ws.known, missing: ws.missing, temperatureMissing: ws.temperatureMissing, rainMissing: ws.rainMissing, manual: ws.manual, maxWind: ws.maxWind, hasLoc: plot.lat !== undefined && plot.lat !== '' },
+      met: { gdd: ws.gdd, gdd0: ws.gdd0, rain: ws.rain, days: ws.days, known: ws.known, missing: ws.missing, temperatureMissing: ws.temperatureMissing, rainMissing: ws.rainMissing, manual: ws.manual, maxWind: ws.maxWind, hasLoc: plot.lat !== undefined && plot.lat !== '', todayPending },
       wxRows,
       stageOptions: growth.stagesOf(s).list.map(stage => ({ key: stage.key, name: stage.name })),
       stageObserved: s.stageCalib ? (growth.stagesOf(s).list.find(stage => stage.key === s.stageCalib.stage) || {}).name || s.stageCalib.stage : '',
@@ -173,7 +176,8 @@ Page({
       if (!r.ok && r.reason === 'nolocation') msg = '地块未定位，无法自动获取天气';
       else if (!r.ok) msg = ({ upstream: '实况资料尚未完整返回，已知数据保留，可稍后重试', timeout: '获取超时，已知数据保留，可稍后重试', offline: '当前离线，显示已保存天气', noauth: '会话待验证，已保存天气保留', account_changed: '账号已变化，请返回核对', sync_required: '地块修改尚未生效，完成后再获取天气' }[r.reason] || '天气暂未获取，已知数据保留，可稍后重试');
       this.setData({ wxLoading: false, wxMsg: msg });
-      if (force) wx.showToast({ title: r.ok ? '数据已刷新' : restored ? '已恢复自动来源，实况待获取' : '未完整获取，原数据保留', icon: r.ok ? 'success' : 'none' });
+      const pending = r.ok && r.pendingToday;
+      if (force) wx.showToast({ title: r.ok ? (pending ? '今日实况待明日回补' : '数据已刷新') : restored ? '已恢复自动来源，实况待获取' : '未完整获取，原数据保留', icon: r.ok && !pending ? 'success' : 'none' });
       this.render();
       return r;
     }).catch(() => {
@@ -240,7 +244,7 @@ Page({
   toggleCat(e) { const k = e.currentTarget.dataset.k; this.setData({ openCat: this.data.openCat === k ? '' : k }); },
 
   addCost() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?seasonId=' + this.data.id + (this.data.singleMode && this.data.tab === 'cost' ? '&allocationMode=season' : '') }); },
-  openCost(e) { wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + e.currentTarget.dataset.id + '&range=' + encodeURIComponent(JSON.stringify(this._costRange || { filter: { seasonId: this.data.id } })) }); },
+  openCost(e) { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + e.currentTarget.dataset.id + '&range=' + encodeURIComponent(JSON.stringify(this._costRange || { filter: { seasonId: this.data.id } })) }); },
   editCost(e) { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + e.currentTarget.dataset.id }); },
   addLog() { wx.navigateTo({ url: '/pages/log-edit/log-edit?seasonId=' + this.data.id }); },
   addLogAt(e) { wx.navigateTo({ url: '/pages/log-edit/log-edit?seasonId=' + this.data.id + '&date=' + e.currentTarget.dataset.date }); },

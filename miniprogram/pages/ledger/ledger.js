@@ -241,8 +241,7 @@ Page(tutorial.decorate({
   onQ(e) { this.setData({ searchText: e.detail.value }); },
   onSearch() { this.setData({ q: this.data.searchText.trim() }); this.render(); },
   setView(e) { const position = this._scrollTop || 0; this.setData({ view: e.currentTarget.dataset.v, day: null, dayRows: [] }, () => this.rememberPosition(position)); },
-  openCost(e) { this.rememberPosition(); wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + e.currentTarget.dataset.id + '&range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
-  editCost(e) { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + e.currentTarget.dataset.id }); },
+  openCost(e) { this.rememberPosition(); wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + e.currentTarget.dataset.id + '&range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
   addCost() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit' }); },
   // 收支报表与欠款现在是同一页的两个分段；把账本当前范围完整带过去，金额才对得上
   goReport() { wx.navigateTo({ url: '/pages/report/report?range=' + encodeURIComponent(JSON.stringify(this.range())) }); },

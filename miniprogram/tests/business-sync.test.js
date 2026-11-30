@@ -547,7 +547,7 @@ test('最终页面链经新命令与同步闭环：建地开季、库存农事�
     const route = new URL(effects.routes.at(-1), 'https://fixture.invalid');
     assert.equal(route.pathname, '/pages/cost-edit/cost-edit');
     const costEditor = businessPage('cost-edit', Object.fromEntries(route.searchParams), effects);
-    costEditor.setData({ amountExpr: '100', settlementState: 'paid', paymentDate: '2026-06-02' });
+    costEditor.setData({ amountExpr: '100', pendingPayments: [{ id: 'pay1', amountCents: 10000, occurredOn: '2026-06-02', method: '现金' }] });
     costEditor.recalc();
     await costEditor.save(false);
     assert.equal(store.costs.all().length, 1, effects.messages.join(';'));

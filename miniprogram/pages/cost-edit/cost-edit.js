@@ -11,11 +11,13 @@ const attach = require('../../utils/attach.js');
 const R = require('../../utils/rec.js');
 const advisorEntry = require('../../utils/advisor-entry.js');
 const auth = require('../../utils/auth.js');
+const domain = require('../../utils/business-domain.js');
+const sync = require('../../utils/sync.js');
 
 const LAST_KEY = 'guyuji_last_cat';
 const PARTY_KEY = 'guyuji_debt_parties';
 const BATCH_DRAFT_KEY = 'tianzuji_batch_draft_v1';
-const BATCH_FIELDS = ['dir', 'amountExpr', 'exprMemo', 'priceExpr', 'muExpr', 'peopleExpr', 'qtyExpr', 'note', 'attachments', 'debt', 'picked', 'split', 'manual', 'allocationMode', 'selectionDrafts', 'cat', 'sub', 'mode', 'field', 'account', 'acctName', 'party', 'dueTag', 'dueDate', 'unit', 'muTouched', 'saleQty', 'soldQty', 'settlementState', 'paidAmountText', 'paymentDate', 'logId', 'rec'];
+const BATCH_FIELDS = ['dir', 'amountExpr', 'exprMemo', 'priceExpr', 'muExpr', 'peopleExpr', 'qtyExpr', 'note', 'attachments', 'debt', 'picked', 'split', 'manual', 'allocationMode', 'selectionDrafts', 'cat', 'sub', 'mode', 'field', 'account', 'acctName', 'party', 'dueTag', 'dueDate', 'unit', 'muTouched', 'saleQty', 'soldQty', 'logId', 'rec'];
 // 三种计算方式对应的键盘字段
 function fieldOf(mode) {
   if (mode === 'perMu') return 'price';
@@ -75,12 +77,16 @@ Page({
     rec: null, recFreqs: R.FREQS, weekDays: R.WEEK_DAYS, monthOpts: R.MONTH_OPTS, dayOpts: R.DAY_OPTS,
     recNeedMonth: false, recRule: '', recNext: '', recSaved: '', recLabel: '周期',
     dueTags: C.DUE_TAGS,
-    kpPref: {}, settlementState: 'unknown', paidAmountText: '', paymentDate: '', soldQty: '', saleQty: {},
-    settlementOpts: [{ k: 'unknown', n: '还没核对' }, { k: 'unpaid', n: '还没结' }, { k: 'partial', n: '结了一部分' }, { k: 'paid', n: '全部结清' }]
+    kpPref: {}, settlementState: 'unknown', paidText: '0', remainingText: '0', progress: 0, payments: [], pendingPayments: [], unknownFlag: false,
+    payment: { amount: '', date: '', account: '', method: '微信' }, payMethods: ['微信', '支付宝', '银行卡', '现金'], soldQty: '', saleQty: {},
+    // 合并详情页后的只读展示：结款流水、范围份额、算式、附件预览
+    payments: [], settlementSummary: '', settlementFigures: '', allocRows: [], scopeAmount: '', scopeTotal: '', originalTotal: '', calcText: '', log: null,
+    atts: [], fileReadError: false
   },
 
   onLoad(q) {
     q = U.recordQuery(q);
+    if (q.range) { try { this.range = JSON.parse(decodeURIComponent(q.range)); } catch (error) {} }
     const today = U.today();
     const seasonOpts = store.seasons.all().map(s => {
       const p = store.plots.get(s.plotId) || {};
@@ -92,7 +98,6 @@ Page({
     });
     const kpPref = pref.all();
     this.setData({ seasonOpts, plotOpts, today, kpPref, acctList: store.accounts.items() });
-    this.setData({ paymentDate: today });
 
     // 连续补账模式：算出这段里有哪几天没记，日期跟着进度条走
     if (q.batch) this.initBatch(q, today);
@@ -107,7 +112,7 @@ Page({
       this.setData({ inactiveAllocations: inactiveAllocations.map(allocation => ({ key: allocation.originSeasonId, name: allocation.attributionState === 'deletedSeason' ? '已删除种植季 ' + allocation.originSeasonId : '未归属（原季 ' + allocation.originSeasonId + '）', amountText: U.money(allocation.amountCents / 100) })) });
       const settlement = domain.settlementOf(c);
       const grain = c.soldQtyJinDecimal === undefined ? c.calc && c.calc.mode === 'perJin' ? c.calc.qty : null : c.soldQtyJinDecimal;
-      this.setData({ settlementState: settlement.state, paidAmountText: String(domain.paidCents(c) / 100), soldQty: grain === null || grain === undefined ? '' : String(grain) });
+      this.setData({ settlementState: settlement.state, soldQty: grain === null || grain === undefined ? '' : String(grain) });
       const allocs = store.costs.allocOf(c);
       const saleQty = {}; (c.grainAllocations || c.saleQtyAllocations || []).forEach(allocation => { saleQty[allocation.seasonId] = String(allocation.quantityJinDecimal === undefined ? allocation.qty : allocation.quantityJinDecimal); });
       const calc = c.calc || (c.cat === 'labor' && c.people && c.unitPrice ? { mode: 'perDay', unitPrice: c.unitPrice, people: c.people } : null);
@@ -134,7 +139,7 @@ Page({
         account: c.account || '', acctName: store.accounts.name(c.account),
         manual: selection.manual, saleQty
       });
-      wx.setNavigationBarTitle({ title: '修改账目' });
+      wx.setNavigationBarTitle({ title: '这笔账' });
     } else {
       const dir = q.dir === 'in' ? 'in' : 'out';
       const last = wx.getStorageSync(pref.accountKey(LAST_KEY)) || {};
@@ -155,7 +160,7 @@ Page({
       });
       if (q.tpl) this.applyTemplate(q.tpl);
       if (q.recurring) { this.setData({ recurringId: q.recurring, recurringDate: q.recurringDate || today }); this.applyRecurring(q.recurring); }
-      if (q.debt) this.setData({ sheet: 'debt' });
+      if (q.debt) this.setData({ sheet: 'party' });
       if (q.debt) this.setData({ settlementState: 'unpaid' });
     }
     if (q.draftToken) {
@@ -187,8 +192,7 @@ Page({
       if (payload.accountKey !== undefined) patch.account = payload.accountKey || '';
       if (payload.splitMode) patch.split = payload.splitMode;
       if (payload.settlement) { patch.settlementState = payload.settlement.state; patch.party = payload.settlement.party || ''; patch.dueDate = payload.settlement.dueDate || ''; }
-      else if (payload.debt) { patch.settlementState = payload.debt.settled ? 'paid' : payload.debt.paidAmount ? 'partial' : 'unpaid'; patch.paidAmountText = String(payload.debt.paidAmount || 0); }
-      if (payload.id && store.costs.get(payload.id)) patch.paidAmountText = String(require('../../utils/business-domain.js').paidCents(store.costs.get(payload.id)) / 100);
+      else if (payload.debt) patch.settlementState = payload.debt.settled ? 'paid' : payload.debt.paidAmount ? 'partial' : 'unpaid';
       if (payload.soldQtyJinDecimal !== undefined) patch.soldQty = payload.soldQtyJinDecimal || '';
       if (payload.grainAllocations) { patch.saleQty = {}; payload.grainAllocations.forEach(allocation => { patch.saleQty[allocation.seasonId] = allocation.quantityJinDecimal; }); }
       if (calc.unitPriceDecimal !== undefined) patch.priceExpr = calc.unitPriceDecimal;
@@ -199,8 +203,40 @@ Page({
     this.syncCat();
     this.recalc();
     if (this.data.isEdit && !this._originalCost) this._originalCost = JSON.parse(JSON.stringify(store.costs.get(this.data.id)));
+    if (this.data.isEdit) this.renderReadouts();
     this.setData({ partyList: parties() });
     if (this.data.batch && !this.data.isEdit && !this._advisorDraft) this.restoreBatchDraft();
+  },
+
+  // 详情页并进来后，只读信息在这里算：结款流水、范围份额、算式、分摊明细、附件预览
+  renderReadouts() {
+    const c = this.data.id && store.costs.get(this.data.id);
+    if (!c) return;
+    const inc = c.dir === 'in', plotMode = c.allocationKind === 'plot';
+    const grouped = {};
+    store.costs.allocOf(c).forEach(a => {
+      if (inc || !plotMode) return;
+      const id = store.costs.allocationPlotId(a);
+      if (!id) return;
+      if (!grouped[id]) grouped[id] = { key: id, seasonId: a.seasonId, amount: 0 };
+      grouped[id].amount += a.amount;
+    });
+    const allocRows = (inc || !plotMode ? store.costs.allocOf(c) : Object.keys(grouped).map(id => grouped[id])).map(a => {
+      const s = store.seasons.get(a.seasonId);
+      const p = inc || !plotMode ? s && store.plots.get(s.plotId) : store.plots.get(store.costs.allocationPlotId(a));
+      return { key: a.seasonId || a.key, name: (p ? p.name : '（季已删除）') + (s ? ' · ' + C.cropOf(s.crop).name : '') + (s ? ' · ' + stats.seasonYearLabel(s) : ''), amount: U.money(a.amount) };
+    });
+    const scopeAmount = this.range ? U.money(require('../../utils/ledger-range.js').amountFor(c, this.range)) : '';
+    const scopeTotal = scopeAmount && scopeAmount !== U.money(store.allocTotal(c)) ? U.money(store.allocTotal(c)) : '';
+    const log = c.logId ? store.logs.get(c.logId) : null;
+    this.setData({
+      allocRows, scopeAmount, scopeTotal,
+      originalTotal: c.originalTotal ? U.money(c.originalTotal) : '',
+      calcText: stats.calcText(c),
+      log: log ? { id: log.id, date: U.cnDate(log.date), text: (log.ops || []).join('、') || log.text || '记事' } : null
+    });
+    this.syncAtts();
+    this.refreshSettlement();
   },
 
   // ---------- 连续补账 ----------
@@ -266,7 +302,7 @@ Page({
     const current = {}; BATCH_FIELDS.forEach(field => { current[field] = JSON.parse(JSON.stringify(this.data[field] === undefined ? null : this.data[field])); });
     this._batchDrafts[this.data.date] = current;
     const date = this.data.batchDays[index];
-    this.setData(Object.assign({ batchIdx: index, date, amountExpr: '', priceExpr: '', peopleExpr: '', qtyExpr: '', note: '', attachments: [], debt: null, party: '', dueTag: '不约定', dueDate: '', manual: {}, saleQty: {}, soldQty: '', settlementState: 'unknown', paidAmountText: '', paymentDate: U.today() }, this._batchDrafts[date] || {}));
+    this.setData(Object.assign({ batchIdx: index, date, amountExpr: '', priceExpr: '', peopleExpr: '', qtyExpr: '', note: '', attachments: [], debt: null, party: '', dueTag: '不约定', dueDate: '', manual: {}, saleQty: {}, soldQty: '', settlementState: 'unknown' }, this._batchDrafts[date] || {}));
     this.recalc();
     this.saveBatchDraft();
   },
@@ -310,7 +346,7 @@ Page({
     catch (error) { if (error.code !== 'account_changed' && error.code !== 'noauth') U.toast('记录已保存，补账进度清理失败，请核对'); }
   },
   onHide() { this.saveBatchDraft(); },
-  onUnload() { this.saveBatchDraft(); },
+  onUnload() { this._fileGeneration = (this._fileGeneration || 0) + 1; this.saveBatchDraft(); },
 
   onShow() {
     if (!this.data.cat) return;
@@ -488,6 +524,7 @@ Page({
       dateText: d.date === d.today ? '今天' : U.cnDate(d.date),
       weekText: U.weekday(d.date)
     });
+    this.refreshSettlement();
   },
   openAlloc() { this.setData({ sheet: 'alloc' }); },
   switchAllocationMode(e) {
@@ -527,8 +564,9 @@ Page({
   onManual(e) { this._allocationDirty = true; this.setData({ ['manual.' + e.currentTarget.dataset.id]: e.detail.value }); this.recalcAlloc(); },
   closeSheet() {
     // 关闭就是关闭：不再拦着校验（✕ / 取消 / 点遮罩 都必须能退出）
-    this.setData(Object.assign({ sheet: '', debtPending: null }, this.data.sheet === 'debt' && this._settlementBefore || {}));
-    this._settlementBefore = null;
+    const restore = this.data.sheet === 'party' && this._partyBefore ? this._partyBefore : {};
+    this.setData(Object.assign({ sheet: '', debtPending: null }, restore));
+    this._partyBefore = null;
   },
   noop() {},
 
@@ -562,6 +600,7 @@ Page({
       success: r => {
         const list = this.data.attachments.concat((r.tempFiles || []).map(f => ({ name: '照片', localPath: f.tempFilePath, size: f.size })));
         this.setData({ attachments: list.slice(0, 9) });
+        this.syncAtts();
       },
       fail: error => { if (!/cancel/i.test(error && (error.errMsg || error.message) || '')) U.toast('图片未选中，请重试'); }
     });
@@ -570,36 +609,118 @@ Page({
     const i = e.currentTarget.dataset.i;
     const list = this.data.attachments.filter((_, k) => k !== i);
     this.setData({ attachments: list });
+    this.syncAtts();
+  },
+  // 编辑中的附件和已保存的附件用同一组缩略图：本地路径直接显示，云端 fileID 先换临时链接
+  syncAtts() {
+    const atts = this.data.attachments.map((a, index) => ({ key: a.fileID || a.localPath || String(index), name: a.name || '照片', fileID: a.fileID || '', src: a.localPath || '', uploaded: !!a.fileID, pending: !a.fileID && !!a.localPath, loading: !!a.fileID, error: false }));
+    this.setData({ atts, fileReadError: false });
+    if (atts.some(a => a.fileID)) this.loadAttachments(atts, this._fileGeneration = (this._fileGeneration || 0) + 1);
+  },
+  // 已保存账的附件可能是云端 fileID，预览前换成临时链接；账号切换或页面卸载后丢弃迟到结果
+  async loadAttachments(atts, generation) {
+    const snapshot = auth.requireSession();
+    const fileIDs = [...new Set(atts.map(a => a.fileID).filter(Boolean))];
+    const urls = {};
+    try {
+      for (let index = 0; index < fileIDs.length; index += 20) Object.assign(urls, await sync.fileURLs(fileIDs.slice(index, index + 20)));
+    } catch (error) {}
+    try { auth.check(snapshot); } catch (error) { return; }
+    if (generation !== this._fileGeneration) return;
+    const resolved = atts.map(a => a.fileID ? Object.assign({}, a, { src: urls[a.fileID] || a.src, loading: false, error: !urls[a.fileID] }) : a);
+    this.setData({ atts: resolved, fileReadError: resolved.some(a => a.error) });
+  },
+  onAttachmentError(e) {
+    const index = e.currentTarget.dataset.i;
+    if (this.data.atts[index] && this.data.atts[index].src === e.currentTarget.dataset.src) this.setData({ ['atts[' + index + '].src']: '', ['atts[' + index + '].error']: true, fileReadError: true });
+  },
+  retryFileRead() { this.renderReadouts(); },
+  async previewAtt(e) {
+    const index = e.currentTarget.dataset.i, a = this.data.atts[index];
+    if (!a) return;
+    if (a.fileID) await this.loadAttachments(this.data.atts, this._fileGeneration || 0);
+    const ready = this.data.atts[index];
+    if (!ready || !ready.src) return U.toast('附件加载未完成，请联网后重试');
+    wx.previewImage({ urls: this.data.atts.map(x => x.src).filter(Boolean), current: ready.src, fail: () => U.toast('照片打开失败，请重试加载') });
   },
 
-  // ---------- 赊账 ----------
-  openDebt() {
-    this._settlementBefore = { settlementState: this.data.settlementState, paidAmountText: this.data.paidAmountText, party: this.data.party, dueTag: this.data.dueTag, dueDate: this.data.dueDate, paymentDate: this.data.paymentDate };
-    if (this.data.dir === 'in') this.setData({ debtPending: { kind: 'receive' } });
-    else this.setData({ debtPending: { kind: 'pay' } });
-    this.setData({ sheet: 'debt', partyList: parties() });
+  // ---------- 结款：只记付款，状态由付款自动算 ----------
+  paidCents() {
+    if (this.data.isEdit) {
+      const c = store.costs.get(this.data.id);
+      return c ? domain.paidCents(c) : 0;
+    }
+    return (this.data.pendingPayments || []).reduce((sum, payment) => sum + payment.amountCents, 0);
   },
-  pickParty(e) {
-    const n = e.currentTarget.dataset.n;
-    this.setData({ party: this.data.party === n ? '' : n });
+  remainingCents() { return Math.max(0, Math.round(this.data.total * 100) - this.paidCents()); },
+  openPayment() {
+    if (!(this.data.total > 0)) return U.toast('先输入金额');
+    if (!this.data.party.trim()) return U.toast('先填对方，再记付款');
+    this.setData({ sheet: 'payment', acctList: store.accounts.items(), payment: { amount: String(this.remainingCents() / 100), date: U.today(), account: this.data.account || '', method: '微信' } });
   },
+  onPayAmount(e) { this.setData({ 'payment.amount': e.detail.value }); },
+  onPayDate(e) { this.setData({ 'payment.date': e.detail.value }); },
+  pickPayAccount(e) { this.setData({ 'payment.account': e.currentTarget.dataset.k }); },
+  pickPayMethod(e) { this.setData({ 'payment.method': e.currentTarget.dataset.m }); },
+  savePayment() {
+    const p = this.data.payment;
+    let cents;
+    try { cents = domain.moneyCents(String(p.amount)); } catch (error) { return U.toast('金额不对'); }
+    if (!(cents > 0)) return U.toast('先输入这笔付了多少');
+    if (cents > this.remainingCents()) return U.toast('超过剩余 ¥' + U.money(this.remainingCents() / 100));
+    const payment = { id: U.uid('payment'), amountCents: cents, occurredOn: p.date, timePrecision: 'date', method: p.method, ...(p.account ? { accountKey: p.account } : {}) };
+    if (this.data.isEdit) {
+      try { store.executeBusiness('debt.settle', { costId: this.data.id, payment }); }
+      catch (error) { return U.toast('这笔付款没记上，原结款保留'); }
+    } else this.setData({ pendingPayments: (this.data.pendingPayments || []).concat(payment) });
+    this.setData({ sheet: '' });
+    U.toast('已记一笔付款', 'success');
+    this.refreshSettlement();
+  },
+  markPaid() {
+    if (!(this.data.total > 0)) return U.toast('先输入金额');
+    if (!this.data.party.trim()) return U.toast('先填对方，再记付款');
+    const cents = this.remainingCents();
+    if (!(cents > 0)) return U.toast('这笔已经结清了');
+    const payment = { id: U.uid('payment'), amountCents: cents, occurredOn: U.today(), timePrecision: 'date', method: '微信', ...(this.data.account ? { accountKey: this.data.account } : {}) };
+    if (this.data.isEdit) {
+      try { store.executeBusiness('debt.settle', { costId: this.data.id, payment }); }
+      catch (error) { return U.toast('没记上，原结款保留'); }
+    } else this.setData({ pendingPayments: (this.data.pendingPayments || []).concat(payment) });
+    U.toast('已结清', 'success');
+    this.refreshSettlement();
+  },
+  removePayment(e) {
+    const id = e.currentTarget.dataset.id;
+    if (!this.data.isEdit) {
+      this.setData({ pendingPayments: (this.data.pendingPayments || []).filter(payment => payment.id !== id) });
+      this.refreshSettlement();
+      return;
+    }
+    this.revokePayment(e);
+  },
+  refreshSettlement() {
+    const paid = this.paidCents(), totalCents = Math.round(this.data.total * 100), remaining = Math.max(0, totalCents - paid);
+    let state = paid <= 0 ? 'unpaid' : paid >= totalCents ? 'paid' : 'partial';
+    let payments = [];
+    if (this.data.isEdit) {
+      const c = store.costs.get(this.data.id);
+      if (c) {
+        state = domain.settlementOf(c).state;
+        payments = (c.settlements || []).map(payment => ({ id: payment.id, date: payment.occurredOn || payment.date || '日期未明', amount: U.money(payment.amountCents === undefined ? payment.amount : payment.amountCents / 100), account: store.accounts.name(payment.accountKey || payment.account) || '未挂账户', time: payment.occurredAt || '', pending: false }));
+      }
+    } else {
+      payments = (this.data.pendingPayments || []).map(payment => ({ id: payment.id, date: payment.occurredOn, amount: U.money(payment.amountCents / 100), account: payment.accountKey ? store.accounts.name(payment.accountKey) : '未挂账户', time: '', pending: true }));
+    }
+    this.setData({ settlementState: state, paidText: U.money(paid / 100), remainingText: U.money(remaining / 100), progress: totalCents ? Math.min(100, Math.round(paid / totalCents * 100)) : 0, payments, unknownFlag: state === 'unknown' });
+  },
+  openParty() { this._partyBefore = { party: this.data.party, dueTag: this.data.dueTag, dueDate: this.data.dueDate }; this.setData({ sheet: 'party', partyList: parties() }); },
+  pickParty(e) { const n = e.currentTarget.dataset.n; this.setData({ party: this.data.party === n ? '' : n }); },
   onParty(e) { this.setData({ party: e.detail.value }); },
   pickDueTag(e) { this.setData({ dueTag: e.currentTarget.dataset.n }); },
   onDueDate(e) { this.setData({ dueDate: e.detail.value, dueTag: '不约定' }); },
-  pickSettlement(e) { this.setData({ settlementState: e.currentTarget.dataset.k }); },
-  onPaidAmount(e) { this.setData({ paidAmountText: e.detail.value }); },
-  onPaymentDate(e) { this.setData({ paymentDate: e.detail.value }); },
+  confirmParty() { pushParty(this.data.party.trim()); this.setData({ partyList: parties(), sheet: '' }); },
   onSoldQty(e) { this.setData({ soldQty: e.detail.value }); },
-  confirmDebt() {
-    const p = this.data.party.trim();
-    if (['unpaid', 'partial'].includes(this.data.settlementState) && !p) return U.toast('填一下' + (this.data.dir === 'in' ? '谁还没给' : '还没给谁'));
-    if (this.data.settlementState === 'partial' && !(Number(this.data.paidAmountText) > 0 && Number(this.data.paidAmountText) < this.data.total)) return U.toast('部分结款须大于0且小于总额');
-    pushParty(p);
-    this.setData({ debt: ['unpaid', 'partial'].includes(this.data.settlementState) ? { party: p, dueTag: this.data.dueDate ? '' : this.data.dueTag, dueDate: this.data.dueDate, settled: false, paidAmount: Number(this.data.paidAmountText) || 0 } : null, partyList: parties(), sheet: '' });
-    this._settlementBefore = null;
-    U.toast('结款信息已核对，保存账目后生效');
-  },
-  clearDebt() { this.setData({ settlementState: 'unknown', debt: null, sheet: '' }); this._settlementBefore = null; },
 
   // ---------- 资金账户 ----------
   openAcct() { this.setData({ sheet: 'acct', acctList: store.accounts.items() }); },
@@ -775,17 +896,27 @@ Page({
         if (!store.executeBusiness) return U.toast('领域保存接口尚未就绪，输入已保留');
         const domain = require('../../utils/business-domain.js');
         const totalCents = domain.moneyCents(String(d.total));
-        const settlement = { state: d.settlementState };
+        const paidCents = d.isEdit && previous ? domain.paidCents(previous) : (d.pendingPayments || []).reduce((sum, payment) => sum + payment.amountCents, 0);
+        if (d.isEdit && totalCents < paidCents) return U.toast('新金额不能低于已结 ¥' + U.money(paidCents / 100));
+        let state = d.settlementState;
+        if (d.isEdit) state = paidCents <= 0 ? (d.party.trim() ? 'unpaid' : 'unknown') : paidCents >= totalCents ? 'paid' : 'partial';
+        const settlement = { state };
         if (d.party.trim()) settlement.party = d.party.trim();
         if (d.dueDate) settlement.dueDate = d.dueDate;
-        if (d.isEdit && ['partial', 'paid'].includes(d.settlementState) && domain.paidCents(previous) !== (d.settlementState === 'paid' ? totalCents : domain.moneyCents(d.paidAmountText))) { U.toast('请在原账详情核对实际收付款，不通过改状态代替结款'); return; }
-        if (!d.isEdit && ['partial', 'paid'].includes(d.settlementState)) settlement.initialPayments = [{ id: U.uid('payment'), amountCents: d.settlementState === 'paid' ? totalCents : domain.moneyCents(d.paidAmountText), occurredOn: d.paymentDate, timePrecision: 'date', ...(d.account ? { accountKey: d.account } : {}) }];
+        if (!d.isEdit) {
+          const pendingPayments = d.pendingPayments || [];
+          const pendingCents = pendingPayments.reduce((sum, payment) => sum + payment.amountCents, 0);
+          if (pendingPayments.length && pendingCents < totalCents && !d.party.trim()) return U.toast('记了部分付款就要填对方');
+          if (pendingPayments.length) settlement.initialPayments = pendingPayments.map(payment => ({ id: payment.id, amountCents: payment.amountCents, occurredOn: payment.occurredOn, timePrecision: 'date', ...(payment.accountKey ? { accountKey: payment.accountKey } : {}), ...(payment.method ? { method: payment.method } : {}) }));
+          if (!pendingPayments.length && !d.party.trim()) settlement.state = 'unknown';
+        }
         const canonicalCalc = { mode: d.mode };
         if (d.mode !== 'fixed') canonicalCalc.unitPriceDecimal = String(v(d.priceExpr));
         if (['perMu', 'perMuPrice'].includes(d.mode)) canonicalCalc.areaMuDecimal = String(v(d.muExpr));
         if (d.mode === 'perDay') { canonicalCalc.quantityDecimal = String(v(d.peopleExpr)); canonicalCalc.quantityBasis = 'personDays'; }
         if (d.mode === 'perJin') canonicalCalc.quantityDecimal = String(v(d.qtyExpr));
-        const preserveOriginalAllocations = d.dir === 'out' && d.isEdit && this._originalCost && !this._allocationDirty && (this._originalCost.allocationKind || 'season') === d.allocationMode;
+        // 金额变了就必须按当前分摊重算；只有金额和归属都没动时才沿用原份额（含已删季份额）
+        const preserveOriginalAllocations = d.dir === 'out' && d.isEdit && this._originalCost && !this._allocationDirty && domain.totalCents(this._originalCost) === totalCents && (this._originalCost.allocationKind || 'season') === d.allocationMode;
         const allocationLedger = preserveOriginalAllocations ? domain.ledgerOf(this._originalCost) : plotExpense
           ? allocations.map(allocation => ({ plotId: allocation.plotId, originPlotId: allocation.plotId, amountCents: domain.moneyCents(String(allocation.amount)), attributionState: 'active' }))
           : allocations.map(allocation => ({ seasonId: allocation.seasonId, originSeasonId: allocation.seasonId, amountCents: domain.moneyCents(String(allocation.amount)), attributionState: 'active' }));
@@ -830,7 +961,7 @@ Page({
       this.setData({
         exprMemo: '', amountExpr: '', priceExpr: d.mode === 'fixed' ? '' : d.priceExpr,
         peopleExpr: '', qtyExpr: '', note: '', attachments: [], debt: null, field: fieldOf(d.mode),
-        soldQty: '', saleQty: {}, settlementState: 'unknown', paidAmountText: '', party: '', dueDate: '', logId: ''
+        soldQty: '', saleQty: {}, settlementState: 'unknown', pendingPayments: [], party: '', dueDate: '', logId: ''
       });
       this.recalc();
       this.batchAdvance();
@@ -839,7 +970,7 @@ Page({
       this.setData({
         exprMemo: '', amountExpr: '', priceExpr: d.mode === 'fixed' ? '' : d.priceExpr, peopleExpr: '', qtyExpr: d.mode === 'perJin' ? '' : this.data.qtyExpr,
         note: '', logId: '', debt: null, attachments: [], field: fieldOf(d.mode),
-        soldQty: '', saleQty: {}, settlementState: 'unknown', paidAmountText: '', party: '', dueDate: ''
+        soldQty: '', saleQty: {}, settlementState: 'unknown', pendingPayments: [], party: '', dueDate: ''
       });
       this.recalc();
     } else {
@@ -849,6 +980,48 @@ Page({
     }
   },
 
+  goLog() { if (this.data.log) wx.navigateTo({ url: '/pages/log-edit/log-edit?id=' + this.data.log.id }); },
+  goDebt() { wx.navigateTo({ url: '/pages/report/report?view=debt&dir=' + (this.data.dir === 'in' ? 'in' : 'out') + '&range=' + encodeURIComponent(JSON.stringify(this.range || {})) }); },
+  // 删除走确认 + 账号/版本校验，和原详情页一致；del 本身保留给直接调用
+  askDelete() {
+    if (!this.data.id) return;
+    const session = auth.requireSession(), id = this.data.id, cost = store.costs.get(id), version = cost && domain.version(cost);
+    if (!version) return;
+    wx.showModal({
+      title: '删除这笔账', content: '移入回收站，可以恢复；不会改变结款和分摊历史。', confirmText: '移入回收', confirmColor: '#B3372B',
+      success: result => {
+        if (!result.confirm) return;
+        try {
+          auth.check(session);
+          if (this.data.id !== id || domain.version(store.costs.get(id)) !== version) return U.toast('账目已变化，请重新确认');
+          this.del();
+        } catch (error) { return U.toast('删除未完成，原账保留'); }
+      }
+    });
+  },
+  revokePayment(e) {
+    const session = auth.requireSession(), id = this.data.id, paymentId = e.currentTarget.dataset.id;
+    const cost = store.costs.get(id), version = cost && domain.version(cost);
+    if (!version || !(cost.settlements || []).some(payment => payment.id === paymentId)) return;
+    const payment = (this.data.payments || []).find(item => item.id === paymentId);
+    wx.showModal({
+      title: '撤销结款',
+      content: '¥' + (payment ? payment.amount + '（' + payment.date + '）' : '这笔') + '会从原账移除，剩余款重新打开。',
+      confirmText: '撤销', confirmColor: '#B3372B',
+      success: result => {
+        if (!result.confirm) return;
+        try {
+          auth.check(session);
+          if (this.data.id !== id || domain.version(store.costs.get(id)) !== version) return U.toast('结款已变化，请重新确认');
+          store.executeBusiness('debt.unsettle', { costId: id, paymentId });
+        } catch (error) { return U.toast('撤销未完成，原结款保留'); }
+        U.toast('已撤销结款', 'success');
+        const latest = store.costs.get(id), state = domain.settlementOf(latest);
+        this.setData({ settlementState: state.state, party: state.party || this.data.party, debt: latest.debt || null });
+        this.renderReadouts();
+      }
+    });
+  },
   del() {
     try { store.executeBusiness('cost.remove', { costId: this.data.id }); }
     catch (error) { return U.toast('删除未完成，原账保留'); }

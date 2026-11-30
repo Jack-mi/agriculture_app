@@ -277,6 +277,7 @@
       <view class="muted" style="margin-top:12rpx;font-size:26rpx">
         共 {{met.days}} 天，已获取 {{met.known}} 天{{met.manual ? '（手工修正 ' + met.manual + ' 天）' : ''}}{{met.missing ? '，缺 ' + met.missing + ' 天' : ''}}{{met.gdd0 !== met.gdd ? ' · 仅计0℃以上：' + met.gdd0 : ''}}{{met.maxWind !== null && met.maxWind !== undefined ? ' · 全周期最大风力 ' + met.maxWind + ' m/s' : ''}}
       </view>
+      <view wx:if="{{met.todayPending}}" class="muted" style="margin-top:8rpx;font-size:24rpx">今日实况待明日回补。</view>
       <view wx:if="{{wxMsg}}" class="warn-box">{{wxMsg}}<text wx:if="{{!met.hasLoc}}" class="link" bindtap="goPlot"> 去定位 ›</text></view>
       <view class="muted" style="margin-top:12rpx">气温缺 {{met.temperatureMissing}} 天 · 雨量缺 {{met.rainMissing}} 天；缺气温不补积温，缺雨量不当作零雨量。</view>
       <view class="btn ghost small" style="margin-top:20rpx" hover-class="btn-hover" bindtap="refreshWx">{{wxLoading ? '获取中…' : '重新获取天气'}}</view>

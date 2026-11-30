@@ -48,7 +48,7 @@
 </view>
 <view class="home-capabilities">
   <view class="home-capability" bindtap="homeCapability" data-intent="plotAdd" role="button"><view class="cap-icon"><image src="/assets/icons/home_land.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">新增地块</view><text class="cap-title">名称·亩数</text><text class="cap-subtitle">位置·可后补</text></view></view>
-  <view class="home-capability" bindtap="homeCapability" data-intent="log" role="button"><view class="cap-icon"><image src="/assets/icons/home_log.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">记一笔农事</view><text class="cap-title">农活随手记</text><text class="cap-subtitle">时间·用量</text></view></view>
+  <view class="home-capability" bindtap="homeCapability" data-intent="log" role="button"><view class="cap-icon"><image src="/assets/icons/home_log.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">巡田记一笔</view><text class="cap-title">农活随手记</text><text class="cap-subtitle">时间·用量</text></view></view>
   <view class="home-capability" bindtap="homeCapability" data-intent="cost" role="button"><view class="cap-icon"><image src="/assets/icons/home_cost.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">记一笔账</view><text class="cap-title">收支说一笔</text><text class="cap-subtitle">金额·用途</text></view></view>
   <view class="home-capability" bindtap="homeCapability" data-intent="advisor" role="button"><view class="cap-icon"><image src="/assets/icons/sparkles_green.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">AI种地决策</view><text class="cap-title">农田怎么管</text><text class="cap-subtitle">天气·生育期</text></view></view>
 </view>

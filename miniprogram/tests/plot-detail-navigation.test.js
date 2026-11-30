@@ -282,7 +282,7 @@ test('season ledger uses real rows and opens scoped cost routes', () => {
   page.addCost();
   assert.match(routes[0], /cost-edit\?seasonId=current&allocationMode=season$/);
   page.openCost(event({ id: 'cost-1' }));
-  assert.match(routes[1], /cost-detail\?id=cost-1&range=/);
+  assert.match(routes[1], /cost-edit\?id=cost-1&range=/);
   assert.equal(JSON.parse(decodeURIComponent(routes[1].split('&range=')[1])).filter.seasonId, 'current');
 });
 

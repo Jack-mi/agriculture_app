@@ -20,13 +20,13 @@ test('cost entry removes stacked legacy size overrides while retaining keypad an
   const markup = read('pages/cost-edit/cost-edit.wxml');
   assert.ok(styles.includes('@import "../../utils/home-alignment.wxss";'));
   assert.equal((styles.match(/\.amtbox\s*\{/g) || []).length, 1);
-  assert.match(styles, /\.amtbox \{ height: 138rpx; overflow: hidden;/);
-  assert.match(styles, /\.mode \{[^}]*height: 54rpx/);
-  assert.match(styles, /\.pchip \{[^}]*height: 60rpx/);
+  assert.match(styles, /\.amtbox \{[^}]*height: 168rpx;[^}]*overflow: hidden;/);
+  assert.match(styles, /\.mode \{[^}]*height: 60rpx/);
+  assert.match(styles, /\.rowline \{[^}]*height: 68rpx/);
   assert.doesNotMatch(styles, /min-height:\s*88rpx|height:\s*190rpx|#FFFDF7|#F5F0E4/);
-  assert.match(styles, /\.paybar \{[^}]*flex-shrink: 0[^}]*overflow: hidden/);
+  assert.match(styles, /\.sec-block \{[^}]*border-radius: 32rpx/);
   assert.match(styles, /\.seg \{[^}]*flex-wrap: nowrap[^}]*white-space: nowrap/);
-  for (const handler of ['pickDir', 'batchPrev', 'batchNext', 'onDate', 'pickMode', 'openAlloc', 'openDebt', 'confirmDebt']) assert.ok(markup.includes('="' + handler + '"'));
+  for (const handler of ['pickDir', 'batchPrev', 'batchNext', 'onDate', 'pickMode', 'openAlloc', 'openPayment', 'savePayment', 'openParty', 'confirmParty']) assert.ok(markup.includes('="' + handler + '"'));
   assert.match(markup, /batch \? '保存并下一天'/);
   for (const handler of ['onKey', 'onKeyDone', 'onKeyAgain', 'onKeyFn']) assert.ok(markup.includes('="' + handler + '"'));
   const keypad = read('components/keypad/keypad.wxss');
@@ -57,7 +57,7 @@ test('the shared ledger editor offers selections, not configuration, and farm lo
     assert.ok(editor.includes('bindtap="' + handler + '"'), handler);
   }
   assert.doesNotMatch(editor, /addSub|goTplManage|saveAsTpl|goAcctManage|自定义/);
-  assert.match(editor, /wx:if="{{templateDirs\[dir\] && kpPref.fnKey !== 'tpl'}}" class="mng" bindtap="openTpl"/);
+  assert.match(editor, /wx:if="{{templateDirs\[dir\] && kpPref.fnKey !== 'tpl'}}" class="sec-side link" bindtap="openTpl"/);
   assert.match(editor, /preferences="{{kpPref}}"/);
   const tags = read('pages/tags/tags.wxml');
   assert.doesNotMatch(tags, /bindtap="setTab"|bindtap="reset"/);

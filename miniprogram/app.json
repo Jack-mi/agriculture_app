@@ -19,7 +19,6 @@
     "pages/season-new/season-new",
     "pages/season/season",
     "pages/cost-edit/cost-edit",
-    "pages/cost-detail/cost-detail",
     "pages/log-edit/log-edit",
     "pages/harvest/harvest",
     "pages/ledger-settings/ledger-settings",

@@ -186,7 +186,7 @@ Page(tutorial.decorate({
   weatherPosition() { homeWeather.options(); },
   onUnload() { if (this._weatherSubscription) this._weatherSubscription(); },
   onHide() { this.setData({ homeScrollTop: this._homeScrollTop || 0 }); },
-  goRecent(e) { const kind = e.currentTarget.dataset.kind; const route = kind === 'cost' ? 'cost-detail' : 'log-edit'; wx.navigateTo({ url: '/pages/' + route + '/' + route + '?id=' + encodeURIComponent(e.currentTarget.dataset.id) }); },
+  goRecent(e) { const kind = e.currentTarget.dataset.kind; const route = kind === 'cost' ? 'cost-edit' : 'log-edit'; wx.navigateTo({ url: '/pages/' + route + '/' + route + '?id=' + encodeURIComponent(e.currentTarget.dataset.id) }); },
   useTpl(e) {
     const g = store.seasons.growing();
     if (!g.length) return U.toast('先开一季再记账');

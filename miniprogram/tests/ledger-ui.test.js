@@ -77,6 +77,8 @@ test('账本页面顺序、头图和真实动作与设计契约一致', () => {
   assert.doesNotMatch(wxml, /id="ledger-debt"|bindtap="goDebt"/);
   assert.match(wxml, /bindtap="goReport"[^>]*aria-label="收支报表与欠款"/);
   assert.match(wxml, /bindtap="quickSettlement" data-k="unknown"/);
+  // 行尾用箭头示意可点，进详情页再编辑，不在列表里塞按钮
+  assert.match(wxml, /class="row-chev" aria-hidden="true">›</);
   assert.match(wxml, /待收[\s\S]*待付[\s\S]*结款未知/);
   assert.match(source, /k: 'list', n: '列表'[\s\S]*k: 'cal', n: '月历'[\s\S]*k: 'week', n: '周历'/);
   assert.doesNotMatch(source, /guest-sample|demo|mock/i);

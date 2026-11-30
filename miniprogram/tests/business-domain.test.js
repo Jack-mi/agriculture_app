@@ -431,6 +431,20 @@ test('改结款标签不能隐藏实际未付或已付金额，原账不变', ()
   assert.equal(domain.remainingCents(partial.costs[0]), 8000);
 });
 
+test('撤销一笔结款后剩余款重新打开，可以再改金额', () => {
+  let state = run(fixture(), 'cost.create', cost('revoke')).snapshot;
+  state = run(state, 'debt.settle', { costId: 'revoke', payment: { id: 'p1', amountCents: 4000, occurredOn: '2026-11-05', timePrecision: 'date' } }, 'settle-1').snapshot;
+  assert.equal(state.costs[0].settlement.state, 'partial');
+  const removed = run(state, 'debt.unsettle', { costId: 'revoke', paymentId: 'p1' }, 'unsettle-1').snapshot;
+  const record = removed.costs[0];
+  assert.equal(domain.paidCents(record), 0);
+  assert.equal(domain.remainingCents(record), 10000);
+  assert.equal(record.settlement.state, 'unpaid');
+  assert.equal(record.debt.party, '老王');
+  assert.equal(record.settlements.length, 0);
+  assert.throws(() => run(removed, 'debt.unsettle', { costId: 'revoke', paymentId: 'p1' }, 'unsettle-2'), error => error.code === 'RECORD_NOT_FOUND');
+});
+
 test('农事多记录组后项失败时整组不改原库存与任务', () => {
   const snapshot = fixture();
   snapshot.tags.stockInit = true; snapshot.tags.stock = [{ id: 'fert', name: '肥料', unit: '袋', onHand: 3 }];

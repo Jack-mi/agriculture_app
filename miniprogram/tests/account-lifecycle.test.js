@@ -327,7 +327,7 @@ test('avatar and attachment views surface signed-link failures and ignore old-ac
   assert.equal(mine.data.avatarSrc, 'https://storage.test/one');
   failed = true; await mine.loadAvatar(fileID, 1);
   assert.match(mine.data.avatarState, /失败/);
-  const detail = page('cost-detail'); detail._fileGeneration = 1;
+  const detail = page('cost-edit'); detail._fileGeneration = 1;
   const atts = [{ fileID, src: '', name: 'receipt', loading: true }];
   await detail.loadAttachments(atts, 1);
   assert.equal(detail.data.fileReadError, true);

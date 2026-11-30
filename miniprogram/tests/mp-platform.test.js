@@ -30,7 +30,9 @@ const { spawnSync } = require('node:child_process');
 //   即「代码部分按 0.16.13 上传时的实测大小算不再长」。代码长了这里不报警，由上面的源码树预算兜底
 //   （0.16.13 之后源码树没变，两条线才同时对得上）；代码变短了余量也不跟着降，偏保守。
 //   二进制资源上限因此是 2,097,152 − 1,576,960 = 520,192 字节。
-const PACKAGE_WARNING_BYTES = 2365000;
+// 2026-11-29 增加「撤销结款」和列表逐笔编辑后源码树 2,365,636 字节；0.16.16 实测上传 2,050,791，
+// 离 2 MiB 仍有 46 KB，上传侧硬约束是下面的二进制 + 代码余量线，这里按新实测同步上调。
+const PACKAGE_WARNING_BYTES = 2368000;
 const PACKAGE_HARD_BYTES = 2388000;
 const UPLOAD_BYTES_AT_0_16_13 = 2056704;
 const BINARY_BYTES_AT_0_16_13 = 485879;

@@ -84,7 +84,7 @@ function operationTargets(operations) {
       if (!/^[\w@#.:/-]{1,160}$/.test(row.seasonId || '')) auth.fail('VALIDATION');
       return { entityType: 'season', entityId: row.seasonId };
     });
-    const entityType = commandType === 'debt.settle' || commandType.startsWith('grainSale.') ? 'cost'
+    const entityType = ['debt.settle', 'debt.unsettle'].includes(commandType) || commandType.startsWith('grainSale.') ? 'cost'
       : ['budget.set', 'harvest.upsert', 'stage.calibrate'].includes(commandType) ? 'season'
       : commandType.startsWith('weather.') ? 'plot' : commandType.split('.')[0];
     const entityId = payload.id || payload[entityType + 'Id'];

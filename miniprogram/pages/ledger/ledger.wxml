@@ -183,6 +183,7 @@
       <view wx:if="{{item.thumbs.length}}" class="thumbs"><view wx:for="{{item.thumbs}}" wx:for-item="t" wx:key="name" class="thumb">票</view></view>
     </view>
     <view class="f-side"><text class="f-a {{item.inc ? 'in' : ''}}">{{item.inc ? '+' : '-'}}¥{{item.amountText}}</text><text wx:if="{{item.badge}}" class="entry-badge {{item.badge.kind}}">{{item.badge.text}}</text></view>
+    <text class="row-chev" aria-hidden="true">›</text>
   </view>
 </template>
 

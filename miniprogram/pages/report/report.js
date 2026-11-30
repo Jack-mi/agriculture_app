@@ -131,7 +131,7 @@ Page({
   // ---- 欠款分段：应收（别人欠我）/ 应付（我欠别人），未结在上，支持部分销账 ----
   setDebtTab(e) { this.setData({ debtTab: e.currentTarget.dataset.k }); loadDebt(this); },
   addDebt() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?debt=1' }); },
-  goCost(e) { wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + e.currentTarget.dataset.id + '&range=' + encodeURIComponent(JSON.stringify(debtScope(this) || {})) }); },
+  goCost(e) { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + e.currentTarget.dataset.id + '&range=' + encodeURIComponent(JSON.stringify(debtScope(this) || {})) }); },
 
   openDetail(e) {
     const id = e.currentTarget.dataset.id;
@@ -236,7 +236,7 @@ Page({
     this.setData({ categoryRows: rows.map(cost => ({ id: cost.id, date: cost.date, title: cost.sub || C.catOf(cost.cat).name, amount: U.money(ledgerRange.amountFor(cost, this.reportRange)) })), categoryName: C.catOf(category).name });
   },
   closeCategory() { this.setData({ categoryRows: null }); },
-  openRecord(e) { wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + encodeURIComponent(e.currentTarget.dataset.id) + '&range=' + encodeURIComponent(JSON.stringify(this.reportRange)) }); },
+  openRecord(e) { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + encodeURIComponent(e.currentTarget.dataset.id) + '&range=' + encodeURIComponent(JSON.stringify(this.reportRange)) }); },
   goLedger() { wx.switchTab({ url: '/pages/ledger/ledger' }); },
   // 待收 / 待付不再跳页：留在本页切到欠款分段的对应方向
   goDebt(e) {

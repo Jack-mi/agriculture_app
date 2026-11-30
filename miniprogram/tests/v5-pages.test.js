@@ -199,6 +199,64 @@ test('同一地块多季旧账只改备注时保留原始分季明细', async ()
   assert.equal(state.messages.at(-1), '记好了');
 });
 
+test('已结清的账改大金额自动变成部分结，改到已结以下才拦，撤销付款后可改小', async () => {
+  seed();
+  store.executeBusiness('cost.create', { id: 'paid', dir: 'out', date: '2026-11-05', category: 'agri', subtypeName: '化肥', totalCents: 10000, allocationLedger: [{ seasonId: 's1', originSeasonId: 's1', amountCents: 10000, attributionState: 'active' }], settlement: { state: 'paid', party: '老王', initialPayments: [{ id: 'pay1', amountCents: 10000, occurredOn: '2026-11-05', timePrecision: 'date' }] } });
+  let editor = page('cost-edit', { id: 'paid' });
+  editor.setData({ amountExpr: '120' });
+  editor.recalc();
+  await editor.save(false);
+  let saved = store.costs.get('paid');
+  assert.equal(saved.totalCents, 12000);
+  assert.equal(domain.paidCents(saved), 10000);
+  assert.equal(saved.settlement.state, 'partial');
+  editor = page('cost-edit', { id: 'paid' });
+  editor.setData({ amountExpr: '50' });
+  editor.recalc();
+  await editor.save(false);
+  assert.match(state.messages.at(-1), /低于已结/);
+  assert.equal(store.costs.get('paid').totalCents, 12000);
+  store.executeBusiness('debt.unsettle', { costId: 'paid', paymentId: 'pay1' });
+  editor = page('cost-edit', { id: 'paid' });
+  editor.setData({ amountExpr: '80' });
+  editor.recalc();
+  await editor.save(false);
+  saved = store.costs.get('paid');
+  assert.equal(saved.totalCents, 8000);
+  assert.equal(domain.paidCents(saved), 0);
+  assert.equal(saved.allocationLedger.reduce((sum, item) => sum + item.amountCents, 0), 8000);
+});
+
+test('已有账记一笔付款走 debt.settle，撤销后剩余恢复', () => {
+  seed();
+  store.executeBusiness('cost.create', { id: 'payflow', dir: 'out', date: '2026-11-05', category: 'agri', subtypeName: '化肥', totalCents: 10000, allocationLedger: [{ seasonId: 's1', originSeasonId: 's1', amountCents: 10000, attributionState: 'active' }], settlement: { state: 'unpaid', party: '老王' } });
+  const editor = page('cost-edit', { id: 'payflow' });
+  editor.openPayment();
+  assert.equal(editor.data.sheet, 'payment');
+  editor.setData({ 'payment.amount': '40', 'payment.date': '2026-11-05' });
+  editor.savePayment();
+  assert.equal(domain.paidCents(store.costs.get('payflow')), 4000);
+  assert.equal(store.costs.get('payflow').settlements.length, 1);
+  assert.equal(editor.data.remainingText, '60');
+  const paymentId = store.costs.get('payflow').settlements[0].id;
+  editor.removePayment({ currentTarget: { dataset: { id: paymentId } } });
+  state.modals.at(-1).success({ confirm: true });
+  assert.equal(domain.paidCents(store.costs.get('payflow')), 0);
+  assert.equal(editor.data.remainingText, '100');
+});
+
+test('合并后的这笔账页展示结款流水、结款摘要和当前范围份额', () => {
+  seed();
+  store.executeBusiness('cost.create', { id: 'merged', dir: 'out', date: '2026-11-05', category: 'agri', subtypeName: '化肥', totalCents: 10000, allocationLedger: [{ seasonId: 's1', originSeasonId: 's1', amountCents: 10000, attributionState: 'active' }], settlement: { state: 'paid', party: '老王', initialPayments: [{ id: 'pay1', amountCents: 10000, occurredOn: '2026-11-05', timePrecision: 'date' }] } });
+  const editor = page('cost-edit', { id: 'merged', range: encodeURIComponent(JSON.stringify({ filter: { seasonId: 's1' } })) });
+  assert.equal(editor.data.payments.length, 1);
+  assert.equal(editor.data.payments[0].amount, '100');
+  assert.equal(editor.data.paidText, '100');
+  assert.equal(editor.data.remainingText, '0');
+  assert.equal(editor.data.scopeAmount, '100');
+  assert.equal(editor.data.allocRows.length, 1);
+});
+
 test('跨种植季新建保留每季金额，模式切换不丢各地选择', async () => {
   seed();
   store.seasons.save({ id: 's1-old', plotId: 'p1', crop: 'wheat', sowDate: '2025-01-01', status: 'done', harvestDate: '2025-06-01' });
@@ -212,10 +270,9 @@ test('跨种植季新建保留每季金额，模式切换不丢各地选择', as
   const saved = store.costs.all()[0];
   assert.equal(saved.allocationKind, 'season');
   assert.deepEqual(saved.allocationLedger.map(item => [item.seasonId, item.amountCents]), [['s1-old', 4000], ['s1', 6000]]);
-  const detail = page('cost-detail', { id: saved.id });
-  detail.render();
-  assert.equal(detail.data.c.plotMode, false);
-  assert.equal(detail.data.allocs.length, 2);
+  const merged = page('cost-edit', { id: saved.id });
+  assert.equal(merged.data.isEdit, true);
+  assert.equal(merged.data.allocRows.length, 2);
   editor.switchAllocationMode(event({ k: 'plot' }));
   assert.equal(JSON.stringify(editor.data.picked), JSON.stringify(initialPicked));
 });
@@ -245,7 +302,7 @@ test('T03最近记录按kind和原编号跳转，返回保留工作台位置且�
   const home = page('index'); home.render();
   const original = JSON.parse(JSON.stringify({ costs: store.db().costs, logs: store.db().logs }));
   home.onHomeScroll({ detail: { scrollTop: 215 } });
-  for (const [kind, id, target] of [['cost', 'recent-cost:one', 'cost-detail'], ['log', 'recent-log:one', 'log-edit']]) {
+  for (const [kind, id, target] of [['cost', 'recent-cost:one', 'cost-edit'], ['log', 'recent-log:one', 'log-edit']]) {
     assert.ok(home.data.recent.some(record => record.kind === kind && record.id === id));
     home.goRecent(event({ kind, id })); home.onHide();
     const route = state.routes.at(-1).url;
@@ -270,12 +327,10 @@ test('T44旧advisor/cost/log/wx和新命名入口均保留同一往季身份', (
   }
 });
 
-test('cost detail scope explanations are below the heading and cannot squeeze the title into a column', () => {
-  const markup = fs.readFileSync(path.join(__dirname, '../pages/cost-detail/cost-detail.wxml'), 'utf8');
-  const styles = fs.readFileSync(path.join(__dirname, '../pages/cost-detail/cost-detail.wxss'), 'utf8');
-  assert.match(markup, /<view class="row cost-heading"/);
-  assert.match(markup, /<\/text>\s*<\/view>\s*<view wx:if="{{c.scopeAmount}}" class="muted cost-scope"/);
-  assert.match(styles, /\.cost-heading > \.flex1\s*\{\s*flex: 1 0 220rpx;/);
+test('merged bill page keeps scope share and calc explanation as caption lines', () => {
+  const markup = fs.readFileSync(path.join(__dirname, '../pages/cost-edit/cost-edit.wxml'), 'utf8');
+  assert.match(markup, /当前范围份额 ¥\{\{scopeAmount\}\}/);
+  assert.match(markup, /wx:if="\{\{calcText\}\}" class="caption"/);
 });
 
 test('homepage todo redesign uses full-width restrained rows with title before source and stable targets', () => {
@@ -424,12 +479,12 @@ test('cost saves a comma-formatted amount from raw numeric value, not formatted 
   await editor.save(false);
   assert.equal(store.costs.all()[0].totalCents, 1512000, state.messages.join(' / '));
 });
-test('cancel settlement editor restores entered values without changing original account', () => {
+test('取消对方编辑不改动原值', () => {
   seed();
   const editor = page('cost-edit', { seasonId: 's1' });
-  editor.setData({ party: '原买方', settlementState: 'unpaid' });
-  editor.openDebt(); editor.setData({ party: '误填', settlementState: 'paid' }); editor.closeSheet();
-  assert.equal(editor.data.party, '原买方'); assert.equal(editor.data.settlementState, 'unpaid');
+  editor.setData({ party: '原买方' });
+  editor.openParty(); editor.setData({ party: '误填' }); editor.closeSheet();
+  assert.equal(editor.data.party, '原买方');
 });
 test('附件选择失败保留已填内容，用户取消不重复提示', () => {
   seed();
@@ -520,7 +575,7 @@ test('ordinary and catchup keypad completion retain arithmetic, manual allocatio
     seed(); store.seasons.save({ id: 's1', sowDate: '2026-11-04' });
     const editor = page('cost-edit', { seasonId: 's1', ...(batch ? { batch: '1' } : {}) });
     editor.onKey({ detail: { expr: '10+20', value: 30 } });
-    editor.setData({ picked: ['p1', 'p2'], split: 'manual', manual: { p1: '10', p2: '20' }, settlementState: 'partial', paidAmountText: '5', paymentDate: '2026-11-04', party: '供货人' });
+    editor.setData({ picked: ['p1', 'p2'], split: 'manual', manual: { p1: '10', p2: '20' }, pendingPayments: [{ id: 'pay1', amountCents: 500, occurredOn: '2026-11-04', method: '现金' }], party: '供货人' });
     editor.recalc();
     const save = editor.save;
     let completion;

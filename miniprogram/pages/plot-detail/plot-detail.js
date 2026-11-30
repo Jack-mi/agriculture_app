@@ -177,7 +177,7 @@ Page({
   },
   openCost(e) {
     if (!this.render() || !this.seasonId) return;
-    wx.navigateTo({ url: '/pages/cost-detail/cost-detail?id=' + encodeURIComponent(e.currentTarget.dataset.id) + '&range=' + encodeURIComponent(JSON.stringify({ filter: { seasonId: this.seasonId } })) });
+    wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + encodeURIComponent(e.currentTarget.dataset.id) + '&range=' + encodeURIComponent(JSON.stringify({ filter: { seasonId: this.seasonId } })) });
   },
   editPlot() { if (this.render()) wx.navigateTo({ url: '/pages/plot-edit/plot-edit?id=' + encodeURIComponent(this.plotId) }); },
   newSeason() { if (this.render() && !this.seasonId) wx.navigateTo({ url: '/pages/season-new/season-new?plotId=' + encodeURIComponent(this.plotId) }); },

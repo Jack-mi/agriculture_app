@@ -367,7 +367,7 @@ test('AI requests, capture, bookkeeping and every business editor are gated befo
     assert.equal(harness.state.cloudCalls.length, 0, name + '.' + method);
     assert.deepEqual(harness.memory, {}, name + '.' + method);
   }
-  for (const name of ['plot-edit', 'cost-edit', 'log-edit', 'season-new', 'harvest', 'profile-setup', 'season', 'task', 'cost-detail', 'alert']) {
+  for (const name of ['plot-edit', 'cost-edit', 'log-edit', 'season-new', 'harvest', 'profile-setup', 'season', 'task', 'alert']) {
     const harness = setup();
     harness.page(name, { id: 'private' });
     assert.equal(harness.state.routes.at(-1).url, '/pages/mine/mine', name);
