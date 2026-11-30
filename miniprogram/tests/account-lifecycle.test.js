@@ -150,9 +150,9 @@ test('cleanup removes only the deleted account, attachments and rate limits', as
   const cleanup = loadCloudFunction('accountCleanup', '', db, { deleteFile: async ({ fileList }) => { deletedFiles.push(...fileList); return {}; } });
   await db.collection('users').add({ data: { _openid: 'target', status: 'closing', deletionScheduledAt: 1, avatarUrl: 'cloud://avatar' } });
   await db.collection('users').add({ data: { _openid: 'other', status: 'active' } });
-  const owned = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'weather', 'tags', 'advisorThreads', 'advisorMessages', 'advisorRequests', 'advisorActions', 'userEvents', 'plotBoundaries'];
+  const owned = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'weather', 'tags', 'advisorThreads', 'advisorMessages', 'advisorRequests', 'advisorActions', 'userEvents', 'plotBoundaries', 'feedback'];
   for (const name of owned) {
-    await db.collection(name).add({ data: { _openid: 'target', attachments: [{ fileID: 'cloud://attachment' }] } });
+    await db.collection(name).add({ data: { _openid: 'target', attachments: [{ fileID: 'cloud://attachment' }], images: name === 'feedback' ? ['cloud://feedback-shot'] : [] } });
     await db.collection(name).add({ data: { _openid: 'other' } });
   }
   await db.collection('config').doc('advisor_ai_target').set({ data: { apiKey: 'secret' } });
@@ -165,7 +165,7 @@ test('cleanup removes only the deleted account, attachments and rate limits', as
   assert.equal(db.dump('config').some(item => item._id === 'advisor_ai_target'), false);
   assert.equal(db.dump('config').some(item => item._id === 'rl_agent_target_2026-10-30'), false);
   assert.equal(db.dump('config').find(item => item._id === 'advisor_ai').apiKey, 'global');
-  assert.deepEqual(deletedFiles.sort(), ['cloud://attachment', 'cloud://avatar']);
+  assert.deepEqual(deletedFiles.sort(), ['cloud://attachment', 'cloud://avatar', 'cloud://feedback-shot']);
   assert.equal(db.dump('advisorProgress').length, 0);
   const users = db.dump('users');
   assert.equal(users.find(item => item._openid === 'target').status, 'deleted');
