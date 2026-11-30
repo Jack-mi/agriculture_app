@@ -3,11 +3,12 @@
   "apis": [
     {
       "api": "wx.chooseMedia",
-      "purpose": "记一笔时给收支记录拍照或从相册选图做附件（最多 9 张）；参谋对话里拍一张现场照交给 AI 解读",
+      "purpose": "记一笔时给收支记录拍照或从相册选图做附件（最多 9 张）；参谋对话里拍一张现场照交给 AI 解读；意见反馈里附问题截图（最多 3 张）",
       "guide": "用户隐私保护指引 → 选择的照片或视频信息、摄像头",
       "files": [
         "pages/cost-edit/cost-edit.js",
-        "utils/advisor-runtime.js"
+        "utils/advisor-runtime.js",
+        "subpackages/feedback/feedback.js"
       ]
     },
     {

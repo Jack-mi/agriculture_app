@@ -6,7 +6,7 @@ const db = cloud.database();
 
 const OWNER_COLLECTIONS = [
   'plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'weather', 'tags',
-  'advisorThreads', 'advisorMessages', 'advisorRequests', 'advisorActions', 'userEvents', 'plotBoundaries'
+  'advisorThreads', 'advisorMessages', 'advisorRequests', 'advisorActions', 'userEvents', 'plotBoundaries', 'feedback'
 ];
 
 function notFound(error) {
@@ -37,6 +37,15 @@ async function attachmentIds(openid, avatarUrl) {
     offset += page.data.length;
   }
   if (avatarUrl && String(avatarUrl).startsWith('cloud://')) ids.push(avatarUrl);
+  let feedbackOffset = 0;
+  while (true) {
+    const page = await db.collection('feedback').where({ _openid: openid }).skip(feedbackOffset).limit(100).get();
+    page.data.forEach(item => (item.images || []).forEach(fileID => {
+      if (fileID && String(fileID).startsWith('cloud://')) ids.push(fileID);
+    }));
+    if (page.data.length < 100) break;
+    feedbackOffset += page.data.length;
+  }
   let cursor = '';
   while (true) {
     const filter = { _openid: openid };

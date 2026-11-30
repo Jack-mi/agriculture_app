@@ -57,15 +57,14 @@
       <view class="tutorial-link">去看看<text>›</text></view>
     </view>
 
-    <view class="feedback-card" hover-class="menu-hover">
+    <navigator class="feedback-card" url="/subpackages/feedback/feedback?from=mine" hover-class="menu-hover" aria-label="意见反馈">
       <view class="feedback-icon"><image src="/assets/icons/message_green.svg" /></view>
       <view class="feedback-copy">
         <view class="feedback-title">意见反馈</view>
         <view class="feedback-hint">用得不顺手、缺功能、数据不对都能说</view>
       </view>
       <view class="feedback-link">去反馈<text>›</text></view>
-      <button class="share-hit" open-type="feedback" hover-class="none" aria-label="意见反馈"></button>
-    </view>
+    </navigator>
 
     <view wx:if="{{canUse}}" class="menu-section">
       <view class="menu-section-title">记录与提醒</view>

@@ -1,0 +1,14 @@
+{
+  "version": "1",
+  "collections": {
+    "feedback": { "read": false, "write": false }
+  },
+  "retention": {
+    "automaticDeletion": false,
+    "userDeletion": ["accountCleanup"],
+    "images": "账号注销时由 accountCleanup 删除记录关联的截图"
+  },
+  "indexes": {
+    "feedback": [["_openid", "createdAt"], ["_openid", "submissionId"]]
+  }
+}

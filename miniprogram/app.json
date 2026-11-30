@@ -32,6 +32,12 @@
     "pages/guide/guide",
     "pages/privacy/privacy"
   ],
+  "subpackages": [
+    {
+      "root": "subpackages/feedback",
+      "pages": ["feedback"]
+    }
+  ],
   "window": {
     "navigationBarBackgroundColor": "#2E5B34",
     "navigationBarTextStyle": "white",

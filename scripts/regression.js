@@ -242,7 +242,7 @@ function buildPlan({ manifest, texts = new Map(), baseline = null, mode = 'dev',
     localTestFiles.sort();
   }
   if (runtime && mode !== 'dev') select('startup-tabs', '每个新体验候选必须检查启动与四 Tab');
-  const pages = expanded ? Object.keys(manifest.files).filter(file => /^miniprogram\/pages\/[^/]+\/[^/]+\.wxml$/.test(file)) : affected.filter(file => /^miniprogram\/pages\/[^/]+\/[^/]+\.wxml$/.test(file));
+  const pages = expanded ? Object.keys(manifest.files).filter(file => /^miniprogram\/(?:pages|subpackages\/[^/]+)\/[^/]+\/[^/]+\.wxml$/.test(file)) : affected.filter(file => /^miniprogram\/(?:pages|subpackages\/[^/]+)\/[^/]+\/[^/]+\.wxml$/.test(file));
   if (expanded) pages.push(...Object.keys(manifest.files).filter(file => /^miniprogram\/(?:components\/|utils\/advisor-template\.wxml$)/.test(file) && file.endsWith('.wxml')));
   for (const file of pages) {
     const page = file.slice('miniprogram/'.length, -'.wxml'.length);

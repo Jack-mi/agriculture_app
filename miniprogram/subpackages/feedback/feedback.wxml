@@ -1,0 +1,41 @@
+<view class="wrap">
+  <view class="fb-intro">
+    <view class="fb-title">哪里不好用，说给我们听</view>
+    <view class="fb-sub">分类和描述越具体，改得越快。可附截图，不用登录。</view>
+  </view>
+
+  <view class="card fb-block">
+    <view class="label">这是什么问题</view>
+    <view class="chips">
+      <view wx:for="{{categories}}" wx:key="key" class="chip {{category === item.key ? 'on' : ''}}" bindtap="pickCategory" data-key="{{item.key}}" role="button" aria-pressed="{{category === item.key}}">{{item.label}}</view>
+    </view>
+
+    <view class="field fb-field">
+      <view class="label">具体说说<text class="req">*</text></view>
+      <textarea class="textarea fb-textarea" maxlength="500" value="{{content}}" bindinput="onContent" placeholder="比如：记一笔账保存后金额变了；或者希望地块列表能按作物筛选" placeholder-class="ph" />
+      <view class="fb-count">{{count}}/500</view>
+    </view>
+
+    <view class="field fb-field">
+      <view class="label">联系方式（选填）</view>
+      <input class="input" maxlength="40" value="{{contact}}" bindinput="onContact" placeholder="微信号或手机号" placeholder-class="ph" />
+    </view>
+
+    <view class="field fb-field">
+      <view class="label">截图（选填，最多 3 张）</view>
+      <view class="fb-shots">
+        <view wx:for="{{images}}" wx:key="path" class="fb-shot">
+          <image class="fb-shot-img" src="{{item.path}}" mode="aspectFill" bindtap="previewImage" data-i="{{index}}" />
+          <view class="fb-shot-del" catchtap="removeImage" data-i="{{index}}" role="button" aria-label="删除这张截图">×</view>
+        </view>
+        <view wx:if="{{images.length < 3}}" class="fb-shot fb-shot-add" bindtap="chooseImages" role="button" aria-label="添加截图">
+          <text class="fb-plus">＋</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{error}}" class="fb-error" role="alert">{{error}}</view>
+  <view class="btn {{submitting ? 'fb-btn-off' : ''}}" bindtap="submit" hover-class="btn-hover" role="button" aria-disabled="{{submitting}}">{{submitting ? '提交中…' : '提交反馈'}}</view>
+  <view class="fb-note">反馈会存进田祖记的数据库，只用于改进产品；账号注销时记录和截图一并删除。</view>
+</view>

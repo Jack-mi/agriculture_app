@@ -14,7 +14,8 @@ const warns = [];
 function read(p) { return fs.readFileSync(p, 'utf8'); }
 
 const app = JSON.parse(read(path.join(ROOT, 'app.json')));
-const pages = app.pages || [];
+const subpackages = app.subpackages || app.subPackages || [];
+const pages = (app.pages || []).concat(subpackages.flatMap(pkg => (pkg.pages || []).map(page => String(pkg.root || '').replace(/^\/+|\/+$/g, '') + '/' + page)));
 const modalSources = new Set(['app.js', 'utils/advisor-runtime.js', ...pages.map(page => page + '.js'), 'components/keypad/keypad.js', 'components/advisor-panel/advisor-panel.js']);
 modalSources.forEach(relative => {
   const filename = path.join(ROOT, relative);

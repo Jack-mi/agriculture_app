@@ -299,7 +299,8 @@ test('location: requiredPrivateInfos equals the location capabilities the code a
 
 // ---------------------------------------------------------------- c) 页面跳转
 const NAV_METHODS = ['navigateTo', 'redirectTo', 'reLaunch', 'switchTab'];
-const pages = new Set(app.pages);
+const subpackages = app.subpackages || app.subPackages || [];
+const pages = new Set((app.pages || []).concat(subpackages.flatMap(pkg => (pkg.pages || []).map(page => String(pkg.root || '').replace(/^\/+|\/+$/g, '') + '/' + page))));
 const tabPages = new Set((app.tabBar && app.tabBar.list || []).map(item => item.pagePath));
 
 function skipString(text, start) {
@@ -558,7 +559,7 @@ test('navigation: every page path literal in live code names a registered page',
   const problems = [];
   for (const [file, text] of masked) {
     // 不带开头 / 的 'pages/x/x' 是页面 route 字符串（app.json pages 的写法），同样必须已注册
-    for (const match of text.matchAll(/['"`](\/?)pages\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/g)) {
+    for (const match of text.matchAll(/['"`](\/?)(?:pages|subpackages)\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/g)) {
       const page = match[0].slice(1).replace(/^\//, '');       if (!pages.has(page)) problems.push(`${mpRel(file)}:${lineOf(text, match.index)} 页面路径字面量未注册：${page}`);
     }
   }
@@ -569,6 +570,8 @@ test('navigation: every page path literal in live code names a registered page',
 // 与 scripts/regression.js packIgnored 相同的规则：先看 include 再看 ignore
 function measurePackage(root = REPO) {
   const project = readJson(path.join(root, 'project.config.json'));
+  const miniApp = readJson(path.join(root, 'miniprogram', 'app.json'));
+  const subpackageRoots = (miniApp.subpackages || miniApp.subPackages || []).map(pkg => String(pkg.root || '').replace(/^\/+|\/+$/g, '')).filter(Boolean);
   const base = path.join(root, String(project.miniprogramRoot || 'miniprogram/').replace(/\/+$/, ''));
   const hits = (file, list) => (list || []).some(rule => {
     const value = String(rule.value || '').replace(/^\/+|\/+$/g, '');
@@ -582,6 +585,7 @@ function measurePackage(root = REPO) {
   const pack = project.packOptions || {};
   return walk(base)
     .map(file => slash(path.relative(base, file)))
+    .filter(file => !subpackageRoots.some(sub => file === sub || file.startsWith(sub + '/')))
     .filter(file => !file.split('/').includes('node_modules'))
     .map(file => ({ file: slash(path.relative(root, path.join(base, file))), bytes: fs.statSync(path.join(base, file)).size, packed: hits(file, pack.include) || !hits(file, pack.ignore) }));
 }
@@ -593,7 +597,7 @@ function packageBudget(files) {
   const binaryBytes = packed.filter(file => BINARY_EXT.test(file.file)).reduce((sum, file) => sum + file.bytes, 0);
   const codeBytes = bytes - binaryBytes;
   const largest = packed.slice().sort((a, b) => b.bytes - a.bytes).slice(0, 5).map(file => `${file.file} ${file.bytes}`).join('，');
-  const detail = `源码树实测 ${bytes} 字节（${packed.length} 个文件）；最大的 5 个：${largest}。参考：0.16.13 上传包 ${UPLOAD_BYTES_AT_0_16_13} 字节（约为源码树的 0.878）。`;
+  const detail = `主包源码树实测 ${bytes} 字节（${packed.length} 个文件）；最大的 5 个：${largest}。参考：0.16.13 上传包 ${UPLOAD_BYTES_AT_0_16_13} 字节（约为源码树的 0.878）。`;
   const binaryDetail = `二进制资源实测 ${binaryBytes} 字节 + 代码折算余量 ${CODE_ALLOWANCE_BYTES} 字节 = ${binaryBytes + CODE_ALLOWANCE_BYTES} 字节，上限 ${WECHAT_MAIN_PACKAGE_LIMIT} 字节（二进制资源最多 ${WECHAT_MAIN_PACKAGE_LIMIT - CODE_ALLOWANCE_BYTES} 字节）；源码树里非二进制 ${codeBytes} 字节。`;
   const problems = [];
   if (bytes > PACKAGE_HARD_BYTES) problems.push(`包体超过硬线 ${PACKAGE_HARD_BYTES} 字节。${detail}`);
