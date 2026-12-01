@@ -109,7 +109,7 @@ test('inputHash covers every cloud function, so a weatherForecast change invalid
     put('miniprogram/app.js', 'App({})');
     put('scripts/capability-matrix.js', ''); put('scripts/capability-page-e2e.js', ''); put('project.config.json', '{}');
     const names = fs.readdirSync(path.join(__dirname, '../../cloudfunctions'), { withFileTypes: true }).filter(entry => entry.isDirectory() && fs.existsSync(path.join(__dirname, '../../cloudfunctions', entry.name, 'package.json'))).map(entry => entry.name);
-    assert.equal(names.length, 9);
+    assert.equal(names.length, 10);
     names.forEach(name => put(`cloudfunctions/${name}/index.js`, `// ${name}\n`));
     const before = inputHash(root);
     // 原有输入仍然参与

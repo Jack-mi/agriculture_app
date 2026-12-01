@@ -38,7 +38,7 @@
     </view>
 
     <view wx:if="{{boundaryOpen}}" class="boundary-body">
-      <view wx:if="{{mode === 'import'}}" class="map-shell import-preview">
+      <view wx:if="{{mode === 'import' && filePreview}}" class="map-shell import-preview">
         <block wx:if="{{filePreview}}">
           <view class="outline-grid" aria-label="导入文件的地块轮廓预览">
             <block wx:for="{{outline}}" wx:key="index">
@@ -115,7 +115,7 @@
           </view>
           <button wx:if="{{!walking}}" class="primary-button walk-toggle" bindtap="startWalk" disabled="{{!walkAvailable || !canEdit || filePreview || busy || importing}}">{{samples ? '继续采点' : sourceKey === 'phone_walk' && boundaryArea ? '重新采点' : '开始采点'}}</button>
           <button wx:else class="primary-button walk-toggle pause" bindtap="stopWalk">暂停采点</button>
-          <view wx:if="{{!walkAvailable}}" class="capability-note">当前版本未开放绕地采点，不会请求定位权限。请使用地图手绘。</view>
+          <view wx:if="{{!walkAvailable}}" class="capability-note">当前版本请使用地图手绘。</view>
           <view wx:elif="{{filePreview}}" class="capability-note">请先改为地图手绘，再开始手机绕地。</view>
           <view class="walk-actions">
             <button class="secondary-button" bindtap="finishWalk" disabled="{{walking || !samples || !canEdit}}">检查并生成边界</button>

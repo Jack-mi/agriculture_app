@@ -19,7 +19,7 @@ test('plot detail keeps the map and one clear row for editing plots and recordin
   assert.match(wxml, /class="farm-actions"><picker[^>]*bindchange="recordAt"/);
   assert.equal((wxml.match(/bindtap="record"/g) || []).length, 1);
   assert.doesNotMatch(wxml, /openCurrent|进入种植季/);
-  assert.match(js, /\/pages\/plot-edit\/plot-edit\?id=/);
+  assert.match(js, /\/subpackages\/plot\/boundary\?id=/);
   assert.doesNotMatch(wxml, /map-plot-label/);
   assert.match(js, /scale: 18/);
   assert.match(js, /plot-vertex\.png/);

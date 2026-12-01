@@ -45,7 +45,7 @@ Page({
       return;
     }
     if (!plots.length) {
-      wx.showModal({ title: '还没有地块', content: '先添加一块地再开季', showCancel: false, success: () => wx.redirectTo({ url: '/pages/plot-edit/plot-edit' }) });
+      wx.showModal({ title: '还没有地块', content: '先添加一块地再开季', showCancel: false, success: () => wx.redirectTo({ url: '/subpackages/plot/boundary' }) });
     }
   },
 

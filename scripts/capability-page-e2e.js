@@ -219,7 +219,7 @@ async function queryChecks(run, client, admin, save, signal, { only, batch = fal
     }
     assertNoBusinessWrite(run.queryActive.before, await snapshot(), run.created.filter(key => key.startsWith('seasons:')).map(key => key.slice(8)));
     const query = ['season', 'cost-detail'].includes(definition.page) ? '?id=' + encodeURIComponent(run.evidence[definition.page === 'season' ? 'season.start' : 'cost.create'].targetRefs[0].id) : '';
-    await navigate('/pages/' + definition.page + '/' + definition.page + query);
+    await navigate((definition.page === 'plot-edit' ? '/subpackages/plot/edit' : '/pages/' + definition.page + '/' + definition.page) + query);
     const view = await runtime('return {route:p.route,id:p.data.id||p.data.seasonId||""};');
     assert.equal(view.route, 'pages/' + definition.page + '/' + definition.page);
     run.evidence[definition.id] = { status: 'passed', aiSubmitted: true, modelCalls: request.result.stageDurations.modelCalls, reqId: run.queryActive.reqId, cloudReadback: true, cancelVerified: true, queryEvidenceHash: domain.fingerprint(observations) };
@@ -456,7 +456,7 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     const routes = { plots: 'plot-edit', seasons: id === 'budget.set' ? 'budget' : 'season', costs: 'cost-detail', logs: 'log-edit', tasks: 'task', tags: id.startsWith('recurring.') ? 'recurring' : id === 'accounts.update' ? 'funds' : 'stock' };
     const route = routes[collection];
     const routeQuery = collection === 'tags' ? '' : id === 'budget.set' ? '?seasonId=' + encodeURIComponent(change.id) : '?id=' + encodeURIComponent(change.id);
-    await navigate('/pages/' + route + '/' + route + routeQuery);
+    await navigate((route === 'plot-edit' ? '/subpackages/plot/edit' : '/pages/' + route + '/' + route) + routeQuery);
     const readback = await runtime('return s.db()[' + JSON.stringify(collection) + '];');
     const local = collection === 'tags' ? readback : readback.find(row => row.id === change.id);
     assert.equal(domain.version(local), domain.version(change.next), 'page_reload_record_mismatch');
@@ -515,10 +515,10 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     if (only === 'stock') return run;
   }
   if (!run.pageEvidence['plot.create']) {
-    await begin('plot.create', '/pages/plot-edit/plot-edit');
+    await begin('plot.create', '/subpackages/plot/edit');
     await input('.field .input', run.name + '页面地'); await input('.input-unit .input', '3');
     await navigate('/pages/index/index'); await unchanged();
-    await navigate('/pages/plot-edit/plot-edit'); await input('.field .input', run.name + '页面地'); await input('.input-unit .input', '3'); await tap('.fixed-bar .btn');
+    await navigate('/subpackages/plot/edit'); await input('.field .input', run.name + '页面地'); await input('.input-unit .input', '3'); await tap('.fixed-bar .btn');
     run.pagePlotId = await finish('plot.create', 'plots', row => row.name === run.name + '页面地' && row.area === 3); save();
   }
   if (!run.pageEvidence['season.start']) {
@@ -573,10 +573,10 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     throw new Error('NATIVE_KEYPAD_SAVE_PENDING:' + id);
   }
   if (!run.pageEvidence['plot.update']) {
-    await begin('plot.update', '/pages/plot-edit/plot-edit' + query(plot));
+    await begin('plot.update', '/subpackages/plot/edit' + query(plot));
     await input('.input', run.name + '东地页面更正');
     await navigate('/pages/index/index'); await unchanged();
-    await navigate('/pages/plot-edit/plot-edit' + query(plot));
+    await navigate('/subpackages/plot/edit' + query(plot));
     await input('.input', run.name + '东地页面更正'); await tap('.fixed-bar .btn');
     await finish('plot.update', 'plots', row => row.name === run.name + '东地页面更正');
   }
@@ -911,7 +911,7 @@ async function main({ directory = STORE, signal, pagesOnly = false, queriesOnly 
     if (['plot-edit', 'season', 'cost-detail', 'log-edit', 'task'].includes(definition.page) && !['tags', 'weather'].includes(target.collection)) query = '?id=' + encodeURIComponent(target.id);
     if (definition.page === 'budget') query = '?seasonId=' + encodeURIComponent(target.id);
     if (target.collection === 'weather') query = '?id=' + encodeURIComponent((await snapshot()).seasons.find(row => row.plotId === target.id.split('@')[0]).id);
-    await navigate('/pages/' + definition.page + '/' + definition.page + query);
+    await navigate((definition.page === 'plot-edit' ? '/subpackages/plot/edit' : '/pages/' + definition.page + '/' + definition.page) + query);
     const readback = await snapshot();
     assert.equal(domain.version(domain.collectionRecord(readback, target.collection, target.id)), domain.version(target.next), 'refreshed_page_local_record_mismatch');
     const pageData = await runtime('return {route:p.route,id:p.data.id||p.data.seasonId||"",title:p.data.title||p.data.plotName||p.data.seasonName||""};');

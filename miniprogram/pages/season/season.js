@@ -250,7 +250,7 @@ Page({
   addLogAt(e) { wx.navigateTo({ url: '/pages/log-edit/log-edit?seasonId=' + this.data.id + '&date=' + e.currentTarget.dataset.date }); },
   editLog(e) { wx.navigateTo({ url: '/pages/log-edit/log-edit?id=' + e.currentTarget.dataset.id }); },
   harvest() { wx.navigateTo({ url: '/pages/harvest/harvest?id=' + this.data.id }); },
-  goPlot() { wx.navigateTo({ url: '/pages/plot-edit/plot-edit?id=' + this.data.season.plotId }); },
+  goPlot() { wx.navigateTo({ url: '/subpackages/plot/edit?id=' + this.data.season.plotId }); },
   refreshWx() { this.loadWeather(true); },
 
   // 手工修正天气

@@ -43,7 +43,9 @@ function seed() {
 }
 
 function page(name, query = {}, events = {}) {
-  const filename = path.join(__dirname, '../pages', name, name + '.js');
+  const filename = name === 'plot-edit'
+    ? path.join(__dirname, '../subpackages/plot/edit.js')
+    : path.join(__dirname, '../pages', name, name + '.js');
   let definition;
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     require: Module.createRequire(filename), wx: global.wx, getApp: global.getApp,
@@ -659,7 +661,7 @@ test('地图选点进入自带选点页且不自动取当前位置，地块拒�
   let locations = 0;
   wx.getLocation = () => { locations++; };
   editor.pickLoc();
-  assert.match(state.routes.at(-1).url, /^\/pages\/plot-locate\/plot-locate/);
+  assert.match(state.routes.at(-1).url, /^\/subpackages\/plot\/locate/);
   assert.equal(locations, 0);
   const count = store.plots.all().length;
   for (const area of ['Infinity', '12亩', '-1']) {

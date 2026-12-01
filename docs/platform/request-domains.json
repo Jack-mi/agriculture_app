@@ -3,6 +3,7 @@
   "miniprogram": [],
   "cloudfunctions": [
     "api.deepseek.com",
+    "api.open.geovisearth.com",
     "api.weixin.qq.com",
     "apis.map.qq.com"
   ]

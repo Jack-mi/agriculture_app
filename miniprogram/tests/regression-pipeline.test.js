@@ -112,7 +112,7 @@ test('当前位置定位与手选逻辑选择真实手机定位权限，不把�
 }));
 
 test('建地选点逻辑需要真实手机定位，而纯天气云查询不依赖手机授权', () => fixture(({ put, plan }) => {
-  put('miniprogram/pages/plot-edit/plot-edit.js', 'Page({ locate() { wx.chooseLocation({}); } });');
+  put('miniprogram/subpackages/plot/edit.js', 'Page({ locate() { wx.chooseLocation({}); } });');
   assert.ok(plan().scenarios.some(item => item.id === 'native-location'));
 }));
 

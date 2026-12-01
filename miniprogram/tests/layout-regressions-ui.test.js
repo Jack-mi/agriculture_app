@@ -39,7 +39,7 @@ test('cost entry removes stacked legacy size overrides while retaining keypad an
 test('compact and map-select buttons center labels with flex instead of line-height', () => {
   const shared = read('utils/home-alignment.wxss');
   assert.match(shared, /page \.btn\.small \{[^}]*display: inline-flex[^}]*align-items: center[^}]*justify-content: center[^}]*height: auto/);
-  const locate = read('pages/plot-locate/plot-locate.wxss');
+  const locate = read('subpackages/plot/locate.wxss');
   assert.match(locate, /\.locate-actions button \{[^}]*display: flex[^}]*align-items: center[^}]*justify-content: center/);
 });
 
@@ -167,8 +167,8 @@ test('draft action labels are centered in both axes', () => {
 });
 
 test('plot editor starts with basic fields and keeps the boundary optional', () => {
-  const markup = read('pages/plot-edit/plot-edit.wxml');
-  const styles = read('pages/plot-edit/plot-edit.wxss');
+  const markup = read('subpackages/plot/edit.wxml');
+  const styles = read('subpackages/plot/edit.wxss');
   assert.match(styles, /@import "\.\.\/\.\.\/utils\/home-alignment\.wxss"/);
   assert.ok(markup.indexOf('class="editor-fields"') < markup.indexOf('class="boundary-section'));
   assert.match(markup, /第 1 步 · 基础资料/);
@@ -180,8 +180,8 @@ test('plot editor starts with basic fields and keeps the boundary optional', () 
 });
 
 test('current location is an explicit action with a fixed touch target', () => {
-  const markup = read('pages/plot-edit/plot-edit.wxml');
-  const styles = read('pages/plot-edit/plot-edit.wxss');
+  const markup = read('subpackages/plot/edit.wxml');
+  const styles = read('subpackages/plot/edit.wxss');
   assert.match(markup, /class="editor-link" bindtap="useCurrent">用当前位置/);
   assert.match(styles, /\.boundary-page \.editor-link \{[^}]*min-height: 64rpx;[^}]*line-height: 64rpx/);
 });

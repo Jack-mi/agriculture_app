@@ -73,7 +73,7 @@ function cost(overrides = {}) {
 test('v5 keeps finance routes while the ledger exposes only core farmer tasks', () => {
   const app = require('../app.json');
   assert.ok(app.pages.includes('pages/plot-detail/plot-detail'));
-  assert.ok(app.pages.includes('pages/plot-boundary/plot-boundary'));
+  assert.ok(app.subpackages.some(pkg => pkg.root === 'subpackages/plot' && pkg.pages.includes('boundary')));
   assert.ok(app.pages.includes('pages/guide/guide'));
   assert.deepEqual(app.tabBar.list.map(item => item.text), ['参谋', '地块', '账本', '我的']);
   for (const name of ['report', 'stock', 'budget', 'funds', 'balance', 'recurring']) assert.ok(app.pages.includes(`pages/${name}/${name}`));

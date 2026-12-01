@@ -5,13 +5,16 @@ const path = require('node:path');
 
 const read = relative => fs.readFileSync(path.join(__dirname, '..', relative), 'utf8');
 const pages = ['harvest', 'plot-edit', 'report'];
+const pageFile = (name, extension) => name === 'plot-edit'
+  ? `subpackages/plot/edit.${extension}`
+  : `pages/${name}/${name}.${extension}`;
 
 test('three secondary pages share the exact current-home visual tokens', () => {
   const shared = read('utils/home-alignment.wxss');
   for (const token of ['#F4F1E8', '#FCFBF5', '#2E5B34', '#6C7062', '#E4DFCF']) assert.ok(shared.includes(token), token);
   for (const name of pages) {
-    assert.match(read(`pages/${name}/${name}.wxss`), /@import "\.\.\/\.\.\/utils\/home-alignment\.wxss"/);
-    assert.match(read(`pages/${name}/${name}.wxml`), /home-aligned/);
+    assert.match(read(pageFile(name, 'wxss')), /@import "\.\.\/\.\.\/utils\/home-alignment\.wxss"/);
+    assert.match(read(pageFile(name, 'wxml')), /home-aligned/);
   }
   assert.doesNotMatch(read('pages/index/index.wxss'), /home-alignment\.wxss/);
   assert.doesNotMatch(read('components/advisor-panel/advisor-panel.wxss'), /home-alignment\.wxss/);
@@ -26,12 +29,12 @@ test('visual alignment keeps every existing business binding and field marker', 
       'setView', 'setDebtTab', 'openDetail', 'addDebt', 'closeSheet', 'goCost', 'onSettleAmt', 'onSettleDate', 'onSettleTime', 'pickMethod', 'pickAccount', 'chooseOpening', 'urge', 'doSettle']
   };
   for (const [name, bindings] of Object.entries(expectations)) {
-    const source = read(`pages/${name}/${name}.wxml`);
+    const source = read(pageFile(name, 'wxml'));
     for (const binding of bindings) assert.match(source, new RegExp('(?:bindtap|bindinput|bindchange|catchtap)="' + binding + '"'), name + ':' + binding);
   }
   const harvest = read('pages/harvest/harvest.wxml');
   for (const key of ['saleDate', 'soldQty', 'saleAmount', 'paidAmount', 'paymentDate']) assert.ok(harvest.includes(`data-k="${key}"`), key);
-  assert.match(read('pages/plot-edit/plot-edit.wxml'), /maxlength="60"/);
+  assert.match(read('subpackages/plot/edit.wxml'), /maxlength="60"/);
   assert.match(read('pages/report/report.wxml'), /不是现金余额，也不是最终经营利润/);
 });
 

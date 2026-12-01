@@ -254,7 +254,7 @@ Page({
   goBalance() { wx.navigateTo({ url: '/pages/balance/balance' }); },
   goSeason(e) {
     if (e.currentTarget.dataset.id) return wx.navigateTo({ url: '/pages/season/season?id=' + e.currentTarget.dataset.id + '&tab=cost' });
-    if (e.currentTarget.dataset.plot) return wx.navigateTo({ url: '/pages/plot-edit/plot-edit?id=' + e.currentTarget.dataset.plot });
+    if (e.currentTarget.dataset.plot) return wx.navigateTo({ url: '/subpackages/plot/edit?id=' + e.currentTarget.dataset.plot });
     const g = store.seasons.growing()[0] || store.seasons.all()[0];
     if (!g) return U.toast('还没有种植季');
     wx.navigateTo({ url: '/pages/season/season?id=' + g.id + '&tab=cost' });

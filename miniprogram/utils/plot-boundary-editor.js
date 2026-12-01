@@ -3,10 +3,12 @@ const store = require('./store.js');
 const U = require('./util.js');
 const boundary = require('./plot-boundary.js');
 const geometry = require('./plot-geometry.js');
+const geodesic = require('./plot-geodesic.js');
 const walk = require('./plot-walk.js');
 const track = require('./plot-track.js');
 const imported = require('./plot-import.js');
-const { DEFAULT_VIEWPORT, mapPositionForPlot, positionNeedsVerification } = require('./map-position.js');
+const rtkFile = require('./plot-rtk-file.js');
+const { DEFAULT_VIEWPORT, mapPositionForPlot, positionNeedsVerification, mapPointsForBoundary } = require('./map-position.js');
 
 function point(latitude, longitude) {
   const value = [longitude, latitude];
@@ -28,7 +30,11 @@ const geometryErrors = {
 };
 
 function modeForSource(source) {
-  return source === 'geojson_import' ? 'import' : source === 'phone_walk' ? 'walk' : 'draw';
+  return ['geojson_import', 'rtk_file'].includes(source) ? 'import' : source === 'phone_walk' ? 'walk' : 'draw';
+}
+
+function measureSource(vertices, source) {
+  return geodesic.measure(vertices, ['geojson_import', 'rtk_file', 'rtk_ble'].includes(source) ? 'wgs84' : 'gcj02');
 }
 
 module.exports = {
@@ -186,8 +192,9 @@ module.exports = {
 
   renderBoundary(vertices, selected, fit) {
     this._vertices = vertices;
-    const path = vertices.map(([longitude, latitude]) => ({ latitude, longitude }));
-    const result = geometry.measure(vertices);
+    const crs = ['geojson_import', 'rtk_file', 'rtk_ble'].includes(this._source) ? 'wgs84' : 'gcj02';
+    const path = mapPointsForBoundary({ crs, ring: vertices }) || [];
+    const result = measureSource(vertices, this._source);
     const filePreview = this._source === 'geojson_import';
     const areaMu = result.error ? null : result.areaM2 * 0.0015;
     const position = !path.length && fit ? (this._id === boundary.NEW ? this._initialPosition : mapPositionForPlot(store.plots.get(this._id))) : null;
@@ -195,10 +202,11 @@ module.exports = {
       path.length ? { longitude: path[0].longitude, latitude: path[0].latitude, scale: 18 } :
         position ? { ...position, scale: 18 } : { ...DEFAULT_VIEWPORT } : {};
     this.setData({
-      ...viewport, selected, count: vertices.length, markers: filePreview ? [] : markers(vertices, selected),
+      ...viewport, selected, count: vertices.length, markers: filePreview ? [] : markers(path.map(point => [point.longitude, point.latitude]), selected),
       filePreview, outline: filePreview && !result.error ? imported.outline(vertices) : [],
-      estimateLabel: filePreview ? '文件面积' : this._source === 'phone_walk' ? '绕地估算' : '地图估算',
-      sourceKey: this._source, sourceLabel: filePreview ? '导入 GeoJSON' : this._source === 'phone_walk' ? '手机绕地' : '地图手绘',
+      estimateLabel: filePreview ? '文件面积' : this._source === 'phone_walk' ? '绕地估算' : ['rtk_file', 'rtk_ble'].includes(this._source) ? 'RTK 估算' : '地图估算',
+      sourceKey: this._source, sourceLabel: this._source === 'smart_stroke' ? '智能画地' : this._source === 'rtk_file' ? 'RTK 文件' :
+        this._source === 'rtk_ble' ? '蓝牙 RTK' : this._source === 'auto_select' ? '自动选地' : filePreview ? '导入 GeoJSON' : this._source === 'phone_walk' ? '手机绕地' : '地图手绘',
       polygons: result.error || filePreview ? [] : [{ points: path, strokeColor: '#FFF4BB', strokeWidth: 3, fillColor: '#48825255' }],
       polyline: !filePreview && result.error && path.length > 1 ? [{ points: path, color: '#FFF4BB', width: 3 }] : [],
       boundaryArea: result.error ? '' : (result.areaM2 * 0.0015).toFixed(2),
@@ -210,7 +218,7 @@ module.exports = {
   edit(vertices, selected, undo) {
     if (!this.active() || !this.data.available || !this.data.canEdit || this.data.busy || this._boundarySaving || this.data.importing ||
       this.data.filePreview || this.data.walking || this._samples.length) return;
-    const local = { vertices, version: this._version, source: this._source, hadBoundary: this.data.hasBoundary };
+    const local = { ...(this._local || {}), vertices, version: this._version, source: this._source, hadBoundary: this.data.hasBoundary };
     try { boundary.write(this._session, this._id, local); }
     catch (error) { return U.toast('存储空间不足，未更改草稿'); }
     this._local = local;
@@ -226,7 +234,7 @@ module.exports = {
 
   switchMode(event) {
     const mode = event && event.currentTarget && event.currentTarget.dataset.mode;
-    if (!['draw', 'walk', 'import'].includes(mode) || mode === this.data.mode || this.data.busy || this._boundarySaving || this.data.importing) return;
+    if (!['draw', 'walk', 'import', 'smart', 'rtkFile', 'rtkBle'].includes(mode) || mode === this.data.mode || this.data.busy || this._boundarySaving || this.data.importing) return;
     if (this.data.walking) this.stopWalk('已暂停，回到上个有效点后可继续');
     if (mode === 'draw' && this.data.filePreview) return this.switchToManual();
     this.setData({ mode, importError: mode === 'import' ? this.data.importError : '' }, () => this.mountMap());
@@ -249,16 +257,20 @@ module.exports = {
         if (!this.active()) return;
         const file = result.tempFiles && result.tempFiles[0];
         if (!file || typeof file.path !== 'string' || !Number.isSafeInteger(file.size) ||
-          file.size < 1 || file.size > imported.MAX_FILE_BYTES) return finish('请选择不超过 64 KB 的 GeoJSON 文件');
+          file.size < 1 || file.size > rtkFile.MAX_FILE_BYTES) return finish('请选择不超过 2 MB 的 GeoJSON 文件');
         wx.getFileSystemManager().readFile({ filePath: file.path, encoding: 'utf8', length: file.size,
           success: read => {
             if (!this.active()) return;
-            const parsed = imported.parse(read.data);
-            if (parsed.error) return finish('无法导入：需要 WGS 84 单地块闭合边界，不支持内洞或自交');
-            wx.showModal({ title: '导入指定地块的边界？', content: '请确认文件是 WGS 84，且对应当前地块。仅预览和估算，不核定测量精度；确认保存前不替换已保存的边界。',
+            const polygon = imported.parse(read.data);
+            const rtk = polygon.error ? rtkFile.read(read.data) : null;
+            const parsed = rtk && !rtk.error ? rtk : polygon;
+            if (parsed.error) return finish(rtk && rtk.error === 'quality' ? 'RTK 轨迹缺少逐点质量记录，只能联系厂商导出完整数据' : '无法导入：需要 WGS 84 单地块闭合边界，或带逐点质量记录的 RTK 轨迹');
+            const source = parsed.source || 'geojson_import';
+            wx.showModal({ title: '导入指定地块的边界？', content: source === 'rtk_file' ? '将读取文件中的 RTK 轨迹和设备质量记录。请核对边界，确认保存前仍可修点。' : '请确认文件是 WGS 84，且对应当前地块。仅预览和估算，不核定测量精度；确认保存前不替换已保存的边界。',
               confirmText: '预览边界', success: answer => {
                 if (!answer.confirm || !this.active() || this._local !== baseline || !this.data.canEdit) return;
-                const next = { vertices: parsed.vertices, version: this._version, source: 'geojson_import', hadBoundary: this.data.hasBoundary };
+                const next = { vertices: parsed.vertices, version: this._version, source, hadBoundary: this.data.hasBoundary,
+                  ...(parsed.quality ? { quality: parsed.quality } : {}) };
                 try { boundary.write(this._session, this._id, next); }
                 catch (error) { return U.toast('草稿空间不足，原边界不变'); }
                 this._source = next.source;
@@ -266,7 +278,7 @@ module.exports = {
                 this._history = [];
                 this.renderBoundary(next.vertices, -1, true);
                 this.setData({ dirty: true, mode: 'import', importName: file.name || '已导入的 GeoJSON 文件', importError: '',
-                  notice: '已读取文件，请核对轮廓和估算面积后确认边界' });
+                  notice: source === 'rtk_file' ? '已读取 RTK 轨迹，请核对边界和估算面积后确认' : '已读取文件，请核对轮廓和估算面积后确认边界' });
               }, complete: () => finish() });
           }, fail: () => finish('读不到文件，请重新选择') });
       },
@@ -404,7 +416,12 @@ module.exports = {
     const detail = event.detail || {};
     const value = point(detail.latitude, detail.longitude) || point(event.latitude, event.longitude);
     if (!value || this.data.centering || this.data.selected >= 0) return;
-    this.addAt(value);
+    this.addAt(this._rawPoint(value));
+  },
+
+  _rawPoint(value) {
+    return ['geojson_import', 'rtk_file', 'rtk_ble'].includes(this._source) ?
+      require('./map-position.js').rawPosition(value[1], value[0], 'wgs84') : value;
   },
 
   addAt(value) {
@@ -433,7 +450,7 @@ module.exports = {
     this.setData({ centering: true });
     this._map.getCenterLocation({
       success: result => {
-        const value = point(result.latitude, result.longitude);
+        const value = this._rawPoint(point(result.latitude, result.longitude));
         if (!value || !this.active() || this._vertices !== vertices || this.data.selected !== index) return;
         if (index < 0) return this.addAt(value);
         const next = vertices.slice();
@@ -460,9 +477,10 @@ module.exports = {
       this.data.importing || this.data.loading || this.data.walking || this._samples.length) return;
     if (this.data.pending) return this.sendPending();
     if (this._id === boundary.NEW || !this._local) return;
-    if (!this.data.canEdit || geometry.measure(this._vertices).error) return U.toast('请先画出有效的边界');
+    if (!this.data.canEdit || measureSource(this._vertices, this._source).error) return U.toast('请先画出有效的边界');
     try {
-      const command = boundary.prepare(this._id, this._version, this._vertices, false, this._source);
+      const command = boundary.prepare(this._id, this._version, this._vertices, false, this._source,
+        { recognition: this._local && this._local.recognition, quality: this._local && this._local.quality });
       boundary.write(this._session, this._id, { ...this._local, vertices: this._vertices, version: this._version, source: this._source, command });
     } catch (error) { return U.toast('未能暂存边界，请重试'); }
     return this.sendPending();

@@ -112,7 +112,7 @@ test('参谋删地卡仅打开专用核对页，不直接删除或宣称已完�
   entry.prepareReview = async value => entry.putReview(value);
   try { await panel.confirm({ currentTarget: { dataset: { id: card.id } } }); }
   finally { entry.prepareReview = original; }
-  assert.match(destination, /^\/pages\/plot-edit\/plot-edit\?id=delete-plot&reviewToken=/);
+  assert.match(destination, /^\/subpackages\/plot\/edit\?id=delete-plot&reviewToken=/);
   assert.equal(entry.readReview(decodeURIComponent(destination.split('reviewToken=')[1]), 'plot.remove').command.payload.plotId, 'delete-plot');
   assert.equal(panel.data.msgs[0].cards[0].state, 'open');
   assert.ok(store.plots.get('delete-plot'));

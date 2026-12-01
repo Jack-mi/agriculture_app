@@ -88,7 +88,10 @@ function defaultSources(root) {
   return {
     ai: read('cloudfunctions/advisorAgent/index.js'),
     adapter: read('miniprogram/utils/business-domain.js'),
-    pages: Object.fromEntries(fs.readdirSync(path.join(root, 'miniprogram/pages')).map(name => [name, read(`miniprogram/pages/${name}/${name}.js`)])),
+    pages: {
+      ...Object.fromEntries(fs.readdirSync(path.join(root, 'miniprogram/pages')).map(name => [name, read(`miniprogram/pages/${name}/${name}.js`)])),
+      'plot-edit': read('miniprogram/subpackages/plot/edit.js')
+    },
     cloud: read('cloudfunctions/userRecords/business-command.js') + read('cloudfunctions/userRecords/business-domain.js') + read('cloudfunctions/userRecords/service.js'),
     tests: fs.readdirSync(path.join(root, 'miniprogram/tests')).filter(file => file.endsWith('.test.js')).map(file => ({ file, source: read(`miniprogram/tests/${file}`) }))
   };

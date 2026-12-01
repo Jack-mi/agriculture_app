@@ -62,7 +62,7 @@ test('five entries stay in plot scope, plot editing keeps its id and recording o
   assert.equal(routes[0].sourcePage, 'plot-detail');
   assert.equal(page.data.segment, 'ledger');
   page.editPlot();
-  assert.equal(routes[1], '/pages/plot-edit/plot-edit?id=east');
+  assert.equal(routes[1], '/subpackages/plot/boundary?id=east');
   page.record();
   assert.equal(routes[2], '/pages/log-edit/log-edit?seasonId=current');
   page.openPast(event({ id: 'other' }));

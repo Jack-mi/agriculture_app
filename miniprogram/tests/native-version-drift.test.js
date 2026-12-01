@@ -33,7 +33,9 @@ function harness(name, create = false, options = {}) {
     check: original => { assert.deepEqual(original, session, 'account_changed'); },
     publicPlace: options.publicPlace
   };
-  const filename = path.join(__dirname, '../pages', name, name + '.js');
+  const filename = name === 'plot-edit'
+    ? path.join(__dirname, '../subpackages/plot/edit.js')
+    : path.join(__dirname, '../pages', name, name + '.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     Page: value => { definition = value; },
     require: request => request.endsWith('/map-position.js') ? require('../utils/map-position.js') : request.endsWith('/plot-boundary-editor.js') ? { onLoad() {}, active: () => true } : request.endsWith('/store.js') ? store : request.endsWith('/auth.js') ? auth : request.endsWith('/business-domain.js') ? domain : request.endsWith('/plot-boundary.js') ? options.boundaries || { draft: () => null } : request.endsWith('/plot-geometry.js') ? require('../utils/plot-geometry') : request.endsWith('/sync.js') ? options.sync : request.endsWith('/util.js') ? { recordQuery: value => value, uid: prefix => prefix + (++nextId), today: () => '2026-11-10', toast: text => messages.push(text) } : request.endsWith('/weather.js') ? { fillSeason: season => new Promise((resolve, reject) => fills.push({ season: structuredClone(season), resolve, reject })) } : {},
@@ -59,7 +61,7 @@ test('plot picker opens at the converted viewing position and a cancelled pick w
     const expected = require('../utils/map-position.js').mapPositionForPlot(plot);
     const url = f.navigations[0].url;
     if (expected) assert.ok(url.includes('lat=' + expected.latitude + '&lng=' + expected.longitude), url);
-    else assert.equal(url, '/pages/plot-locate/plot-locate');
+    else assert.equal(url, '/subpackages/plot/locate');
     assert.deepEqual(f.records.plots.plot, before);
     assert.equal(f.page.data.lat, 39.9);
     assert.equal(f.writes.length, 0);

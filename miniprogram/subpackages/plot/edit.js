@@ -87,7 +87,7 @@ Page({
     const current = selectionGuard(this);
     const initial = this._selectedPosition ? { latitude: this._selectedPosition.lat, longitude: this._selectedPosition.lng } : mapPositionForPlot(store.plots.get(this.data.id));
     wx.navigateTo({
-      url: '/pages/plot-locate/plot-locate' + (initial ? '?lat=' + initial.latitude + '&lng=' + initial.longitude : ''),
+      url: '/subpackages/plot/locate' + (initial ? '?lat=' + initial.latitude + '&lng=' + initial.longitude : ''),
       events: {
         picked: pos => {
           if (!current()) return;
@@ -197,7 +197,8 @@ Page({
     const session = this._plotSession;
     if (!boundaries.draft(session, id)) {
       boundaries.write(session, id, { ...draft, basePlotPending: true,
-        command: boundaries.prepare(id, 0, draft.vertices, false, draft.source || 'manual') });
+        command: boundaries.prepare(id, 0, draft.vertices, false, draft.source || 'manual',
+          { recognition: draft.recognition, quality: draft.quality }) });
     }
     boundaries.write(session, boundaries.NEW, null);
   },

@@ -368,7 +368,7 @@ test('sessions reject forged owner, missing, expired, revoked and previous accou
 test('all independently deployed session verifiers match the canonical verifier', () => {
   const fs = require('node:fs');
   const canonical = fs.readFileSync(path.join(__dirname, '../../cloudfunctions/login/auth.js'), 'utf8');
-  for (const name of ['userRecords', 'advisorAgent', 'advisorChat', 'weatherBackfill', 'weatherForecast', 'weatherDaily', 'accountCleanup']) {
+  for (const name of ['userRecords', 'advisorAgent', 'advisorChat', 'weatherBackfill', 'weatherForecast', 'weatherDaily', 'accountCleanup', 'plotRecognition']) {
     assert.equal(fs.readFileSync(path.join(__dirname, '../../cloudfunctions', name, 'auth.js'), 'utf8'), canonical, name);
   }
 });

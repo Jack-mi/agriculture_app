@@ -41,7 +41,7 @@ Page(tutorial.decorate({
     this.setData({ list, markers, mapPoints, mapLat: center ? center.lat : DEFAULT_VIEWPORT.latitude, mapLng: center ? center.lng : DEFAULT_VIEWPORT.longitude, groups, activePlots: list.filter(plot => plot.cur).length, fallowPlots: list.filter(plot => !plot.cur).length, farmLocation, totalArea: Math.round(totalArea * 10) / 10, guest }, () => this.maybeStartTutorial());
   },
 
-  addPlot() { wx.navigateTo({ url: '/pages/plot-edit/plot-edit' }); },
+  addPlot() { wx.navigateTo({ url: '/subpackages/plot/boundary' }); },
   goStock() { wx.navigateTo({ url: '/pages/stock/stock' }); },
   askAdvisor() {
     const plots = auth.isAuthenticated() ? this.data.list : [];
@@ -75,9 +75,9 @@ Page(tutorial.decorate({
   },
   locatePlot(e) {
     const id = e.currentTarget.dataset.id;
-    if (auth.isAuthenticated() && store.plots.get(id)) wx.navigateTo({ url: '/pages/plot-edit/plot-edit?id=' + encodeURIComponent(id) + '&focus=location' });
+    if (auth.isAuthenticated() && store.plots.get(id)) wx.navigateTo({ url: '/subpackages/plot/edit?id=' + encodeURIComponent(id) + '&focus=location' });
   },
-  editPlot(e) { wx.navigateTo({ url: '/pages/plot-edit/plot-edit?id=' + e.currentTarget.dataset.id }); },
+  editPlot(e) { wx.navigateTo({ url: '/subpackages/plot/boundary?id=' + e.currentTarget.dataset.id }); },
   goSeason(e) { wx.navigateTo({ url: '/pages/season/season?id=' + e.currentTarget.dataset.id }); },
   newSeason(e) { wx.navigateTo({ url: '/pages/season-new/season-new?plotId=' + e.currentTarget.dataset.id }); },
   toggleHistory(e) { const id = e.currentTarget.dataset.id; this.setData({ ['historyOpen.' + id]: !this.data.historyOpen[id] }); },

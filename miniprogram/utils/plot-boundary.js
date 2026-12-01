@@ -27,9 +27,10 @@ async function request(session, data) {
 
 function read(session, plotId) { return request(session, { action: 'getPlotBoundary', plotId }); }
 
-function prepare(plotId, version, vertices, remove, source = 'manual') {
+function prepare(plotId, version, vertices, remove, source = 'manual', metadata = {}) {
   return { action: remove ? 'removePlotBoundary' : 'savePlotBoundary', plotId, commandId: U.uid('boundary'),
-    expectedVersion: version, ...(remove ? {} : { vertices, source }) };
+    expectedVersion: version, ...(remove ? {} : { vertices, source, ...(metadata.recognition ? { recognition: metadata.recognition } : {}),
+      ...(metadata.quality ? { quality: metadata.quality } : {}) }) };
 }
 
 async function submit(session, plotId) {

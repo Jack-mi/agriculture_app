@@ -84,7 +84,8 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
       for (const [id, plot] of records) await db.collection('plots').doc(id).set({ data: { ...plot, _openid: 'owner' } });
     } },
     'util.js': util, 'plot-boundary.js': client, 'plot-geometry.js': geometry, 'plot-walk.js': null, 'business-domain.js': domain,
-    'plot-track.js': require('../utils/plot-track'), 'plot-import.js': importer, 'map-position.js': require('../utils/map-position')
+    'plot-track.js': require('../utils/plot-track'), 'plot-import.js': importer, 'map-position.js': require('../utils/map-position'),
+    'plot-geodesic.js': require('../utils/plot-geodesic'), 'plot-rtk-file.js': require('../utils/plot-rtk-file')
   };
   const modal = [];
   let fileData = geojson;
@@ -102,7 +103,7 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   const resolve = name => modules[name.split('/').at(-1)];
   modules['plot-boundary-editor.js'] = load(require.resolve('../utils/plot-boundary-editor'), { wx }, resolve);
   let definition;
-  load(require.resolve('../pages/plot-edit/plot-edit'), { wx, setTimeout: () => {}, Page: value => { definition = value; } }, resolve);
+  load(require.resolve('../subpackages/plot/edit'), { wx, setTimeout: () => {}, Page: value => { definition = value; } }, resolve);
   const makePage = async (query = { id: 'p1' }) => {
     const page = { ...definition, data: structuredClone(definition.data), setData: (patch, callback) => { Object.assign(page.data, patch); if (callback) callback(); } };
     page.onLoad(query);
@@ -195,7 +196,7 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   const saved = db.dump('plotBoundaries')[0];
   assert.equal(saved.crs, 'wgs84');
   assert.equal(saved.quality.fieldVerified, false);
-  assert.equal(saved.areaM2, geometry.measure(field).areaM2);
+  assert.equal(saved.areaM2, require('../utils/plot-geodesic').measureWgs84(field).areaM2);
   const importedAgain = await makePage();
   assert.equal(importedAgain.data.filePreview, true);
   assert.equal(importedAgain.data.polygons.length, 0);
@@ -325,4 +326,21 @@ test('one boundary per plot, up to 50 plots for each of 50 isolated accounts', a
   }
   assert.equal(db.dump('plotBoundaries').length, 2500);
   await assert.rejects(service.dispatch('farm_0', { action: 'getPlotBoundary', plotId: 'farm_49_49' }), { code: 'PLOT_UNAVAILABLE' });
+});
+
+test('smart and RTK saves preserve provenance without trusting field verification', async () => {
+  const db = createDatabase(), service = createAuthenticatedService(db);
+  await db.collection('plots').doc('p1').set({ data: { _openid: 'owner', id: 'p1' } });
+  const smart = await service.dispatch('owner', { action: 'savePlotBoundary', plotId: 'p1', commandId: 'smart', expectedVersion: 0,
+    source: 'smart_stroke', vertices: field, recognition: { candidateId: 'candidate', provider: 'provider', modelVersion: 'm1' } });
+  assert.equal(smart.boundary.quality.classification, 'estimate');
+  assert.equal(smart.boundary.recognition.provider, 'provider');
+  assert.equal(smart.boundary.quality.fieldVerified, false);
+  const saved = await service.dispatch('owner', { action: 'savePlotBoundary', plotId: 'p1', commandId: 'rtk', expectedVersion: 1,
+    source: 'rtk_ble', vertices: field, quality: { classification: 'rtk_fixed', fieldVerified: true, sampleCount: 10, accuracyP95: 0.2 } });
+  assert.equal(saved.boundary.crs, 'wgs84');
+  assert.equal(saved.boundary.algorithmVersion, 'wgs84-geodesic-v1');
+  assert.equal(saved.boundary.quality.classification, 'device_reported');
+  assert.equal(saved.boundary.quality.fieldVerified, false);
+  assert.equal(saved.boundary.quality.sampleCount, 10);
 });

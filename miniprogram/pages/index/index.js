@@ -192,8 +192,8 @@ Page(tutorial.decorate({
   goBudget() { wx.navigateTo({ url: '/pages/budget/budget' }); },
   goDue() { wx.navigateTo({ url: '/pages/recurring/recurring?due=1' }); },
   openGuide() { wx.navigateTo({ url: '/pages/guide/guide' }); },
-  addPlot() { wx.navigateTo({ url: '/pages/plot-edit/plot-edit' }); },
+  addPlot() { wx.navigateTo({ url: '/subpackages/plot/boundary' }); },
   peekSample() { this.setData({ sampleOpen: !this.data.sampleOpen }); },
-  startMine() { auth.requestLogin('pages/plot-edit/plot-edit'); },
+  startMine() { auth.requestLogin('subpackages/plot/boundary'); },
   newSeason() { wx.navigateTo({ url: '/pages/season-new/season-new' }); }
 }, 'pages/index/index', true));

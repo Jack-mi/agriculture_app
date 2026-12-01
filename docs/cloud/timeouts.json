@@ -37,6 +37,10 @@
     "weatherForecast": {
       "timeoutSeconds": 10,
       "why": "只读的 16 天天气预报与地名解析，上游请求内部 8 秒超时（index.js 的 timeout），函数超时只需略高于它；10 秒为 2026-11-26 多次读回的线上生效值（docs/releases.md 0.16.13 节）。"
+    },
+    "plotRecognition": {
+      "timeoutSeconds": 10,
+      "why": "只读描线识别代理：provider.js 对供应商请求设 8 秒超时，10 秒函数超时为其保留鉴权与返回校验余量。尚未部署或做真实供应商验收。"
     }
   }
 }

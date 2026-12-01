@@ -3,7 +3,7 @@
 page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .boundary-page { min-height: 100vh; box-sizing: border-box; padding-bottom: calc(224rpx + env(safe-area-inset-bottom)); }
 .boundary-page view, .boundary-page text, .boundary-page button { box-sizing: border-box; }
-.boundary-page button { margin: 0; padding: 0; font-family: inherit; line-height: 1.35; }
+.boundary-page button { margin: 0; padding: 0; font-family: inherit; line-height: 1.35; text-align: center; }
 .boundary-page button::after { border: 0; }
 .boundary-page button[disabled], .boundary-mask button[disabled] { opacity: 1; border-color: #E4DFD1; background: #E8E4D6; color: #676A5C; }
 .boundary-page .mode-tabs > .mode-tab, .boundary-page .action-grid > button, .boundary-page .walk-actions > button, .boundary-page .boundary-content button.primary-button, .boundary-page .boundary-content button.secondary-button, .boundary-page .boundary-content button.soft-button, .boundary-page .import-empty > button { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; margin: 0; }
@@ -31,7 +31,7 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .notice-card, .saved-card, .walk-warning, .precision-warning, .crs-note { padding: 24rpx 28rpx; border-radius: 24rpx; font-size: 25rpx; line-height: 1.65; }
 .notice-card, .saved-card { background: #E4ECDD; color: #2E5B34; }
 .notice-card.warning, .saved-card.warning { background: #F4EAD0; color: #5E4615; }
-.notice-action { margin-top: 12rpx !important; padding: 8rpx 0 !important; background: transparent; color: #2E5B34; font-size: 25rpx; font-weight: 600; text-align: left; }
+.notice-action { margin-top: 12rpx !important; padding: 8rpx 0 !important; background: transparent; color: #2E5B34; font-size: 25rpx; font-weight: 600; text-align: center; }
 
 .action-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16rpx; }
 .action-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10rpx; width: 100%; height: 128rpx; border: 1rpx solid #E4DFD1; border-radius: 24rpx; background: #FCFBF5; color: #23271F; font-size: 24rpx; font-weight: 500; white-space: nowrap; }
@@ -122,7 +122,7 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .boundary-page .editor-fields label { display: block; margin: 0 0 8rpx; color: var(--sub); font-size: 24rpx; }
 .boundary-page .editor-fields .input { width: 100%; height: 76rpx; min-height: 76rpx; box-sizing: border-box; padding: 0 18rpx; }
 .boundary-page .editor-link { min-width: 0; min-height: 64rpx; padding: 0 8rpx; background: transparent; color: var(--green); font-size: 24rpx; font-weight: 500; line-height: 64rpx; white-space: nowrap; }
-.boundary-page .editor-location > button:first-child { flex: 1; overflow: hidden; padding-left: 0; text-align: left; text-overflow: ellipsis; }
+.boundary-page .editor-location > button:first-child { flex: 1; overflow: hidden; padding-left: 0; text-align: center; text-overflow: ellipsis; }
 .boundary-page .editor-options { flex-wrap: nowrap; gap: 12rpx; margin-top: 4rpx; padding-top: 20rpx; border-top: 1rpx solid var(--line); }
 .boundary-page .editor-action { flex: 1 1 0; min-width: 0; min-height: 64rpx; padding: 0 12rpx; border: 1rpx solid var(--line); border-radius: 999rpx; background: #F7F4EA; color: var(--sub); font-size: 24rpx; font-weight: 500; line-height: 64rpx; text-align: center; white-space: nowrap; }
 .boundary-page .editor-action.danger { border-color: rgba(165, 81, 47, .3); background: #F9EDE7; color: var(--heat); }

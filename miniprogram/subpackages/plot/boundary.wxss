@@ -1,0 +1,64 @@
+
+page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
+.draw-page { min-height: 100vh; padding-bottom: calc(156rpx + env(safe-area-inset-bottom)); }
+.draw-page view, .draw-page text, .draw-page button { box-sizing: border-box; }
+.draw-page button { margin: 0; font-family: inherit; line-height: 1.4; text-align: center; }
+.draw-page button::after { border: 0; }
+.draw-page .method-secondary > button, .draw-page .draw-heading > button, .draw-page .draw-actions > button,
+.draw-page .import-button, .draw-page .draw-bottom > button { display: flex; align-items: center; justify-content: center; text-align: center; }
+.map-stage { height: 43vh; min-height: 310px; max-height: 430px; background: #46523A; }
+.draw-map { display: block; width: 100%; height: 100%; }
+.map-metrics { position: absolute; top: 20rpx; right: 20rpx; left: 20rpx; display: flex; justify-content: space-around; padding: 20rpx 12rpx; border-radius: 20rpx; background: rgba(35,39,31,.82); color: #fff; font-size: 22rpx; }
+.map-location { position: absolute; top: 112rpx; right: 20rpx; width: 76rpx; height: 76rpx; border-radius: 22rpx; background: #FCFBF5; color: #2E5B34; font-size: 36rpx; line-height: 76rpx; text-align: center; }
+.map-zoom { position: absolute; top: 208rpx; right: 20rpx; overflow: hidden; width: 76rpx; border-radius: 22rpx; background: #FCFBF5; }
+.map-zoom cover-view { height: 72rpx; color: #23271F; font-size: 34rpx; line-height: 72rpx; text-align: center; }
+.map-zoom cover-view + cover-view { border-top: 1rpx solid #E4DFD1; }
+.map-crosshair { position: absolute; top: 50%; left: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; color: #C89A3D; font-size: 34px; line-height: 44px; text-align: center; text-shadow: 0 1px 3px #000; }
+.stroke-surface { position: absolute; top: 112rpx; right: 0; bottom: 0; left: 0; touch-action: none; }
+.import-outline { position: absolute; inset: 130rpx 40rpx 40rpx; background: rgba(252,251,245,.94); }
+.import-edge { position: absolute; height: 5rpx; border-radius: 4rpx; background: #2E5B34; transform-origin: left center; }
+.import-dot { position: absolute; width: 16rpx; height: 16rpx; margin: -8rpx 0 0 -8rpx; border: 4rpx solid #2E5B34; border-radius: 50%; background: #FCFBF5; }
+
+.method-sheet { position: relative; z-index: 2; margin-top: -28rpx; padding: 20rpx 28rpx calc(32rpx + env(safe-area-inset-bottom)); border-radius: 36rpx 36rpx 0 0; background: #FCFBF5; }
+.sheet-handle { width: 80rpx; height: 8rpx; margin: 0 auto 24rpx; border-radius: 8rpx; background: #E4DFD1; }
+.method-title { font-size: 38rpx; font-weight: 700; }
+.method-subtitle { margin-top: 8rpx; color: #676A5C; font-size: 24rpx; }
+.draw-page .method-sheet > button { width: 100%; min-width: 0; max-width: 100%; }
+.draw-page .import-button { width: 100%; min-width: 0; max-width: 100%; }
+.method { display: flex; flex-direction: column; align-items: center; width: 100%; margin-top: 20rpx !important; padding: 26rpx 28rpx !important; border: 1rpx solid #E4DFD1; border-radius: 24rpx; background: #FCFBF5; color: #23271F; text-align: center; }
+.method.smart { border-color: #2E5B34; background: #EDF3E7; }
+.method-name { font-size: 32rpx; font-weight: 600; }
+.method-name text { margin-left: 10rpx; padding: 4rpx 12rpx; border-radius: 999rpx; background: #C89A3D; color: #fff; font-size: 20rpx; }
+.method-note { margin-top: 8rpx; color: #676A5C; font-size: 24rpx; }
+.method-state { margin-top: 10rpx; color: #8A5A0B; font-size: 22rpx; }
+.method-secondary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16rpx; margin-top: 20rpx; }
+.method-secondary button { min-height: 92rpx; padding: 18rpx; border: 1rpx solid #E4DFD1; border-radius: 20rpx; background: #F5F0E4; color: #2E5B34; font-size: 23rpx; }
+.method-link { display: block; width: 100%; padding: 20rpx 0 0 !important; background: transparent; color: #676A5C; font-size: 23rpx; text-align: center; }
+
+.draw-content { position: relative; z-index: 2; margin-top: -24rpx; padding: 28rpx 28rpx 16rpx; border-radius: 36rpx 36rpx 0 0; background: #F4F1E8; }
+.draw-heading { display: flex; align-items: center; justify-content: space-between; }
+.draw-title { font-size: 34rpx; font-weight: 700; }
+.draw-source { margin-top: 4rpx; color: #676A5C; font-size: 22rpx; }
+.draw-heading button { padding: 16rpx 20rpx; border-radius: 16rpx; background: #E4ECDD; color: #2E5B34; font-size: 24rpx; }
+.draw-notice, .recognizing, .draw-error { margin-top: 20rpx; padding: 20rpx 24rpx; border-radius: 20rpx; font-size: 24rpx; line-height: 1.55; }
+.draw-notice, .recognizing { background: #E4ECDD; color: #2E5B34; }
+.draw-error { background: #F8E1D6; color: #A3432F; }
+.draw-help { margin-top: 20rpx; color: #676A5C; font-size: 24rpx; line-height: 1.6; }
+.draw-actions { display: flex; gap: 16rpx; margin-top: 20rpx; }
+.draw-actions button, .import-button { flex: 1; min-width: 0; min-height: 88rpx; padding: 18rpx 20rpx; border-radius: 22rpx; background: #FCFBF5; color: #2E5B34; font-size: 25rpx; }
+.draw-actions button:first-child, .import-button { background: #2E5B34; color: #fff; }
+.draw-actions button[disabled] { background: #E8E4D6; color: #676A5C; }
+.import-button { width: 100%; margin-top: 20rpx; }
+.walk-status { margin-top: 20rpx; padding: 24rpx; border: 1rpx solid #E4DFD1; border-radius: 22rpx; background: #FCFBF5; font-size: 26rpx; }
+.file-summary { margin-top: 16rpx; color: #2E5B34; font-size: 24rpx; }
+.estimate-row { display: flex; justify-content: space-between; margin-top: 24rpx; padding-top: 24rpx; border-top: 1rpx solid #E4DFD1; font-size: 26rpx; font-weight: 600; }
+.precision-note { margin-top: 12rpx; color: #676A5C; font-size: 22rpx; line-height: 1.55; }
+.discard-link { padding: 24rpx 0 0; color: #A3432F; font-size: 23rpx; text-align: center; }
+.draw-bottom { position: fixed; z-index: 20; right: 0; bottom: 0; left: 0; padding: 20rpx 28rpx calc(20rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid #E4DFD1; background: #FCFBF5; }
+.draw-page .draw-bottom > button { width: 100%; min-width: 0; max-width: 100%; }
+.draw-bottom button { height: 96rpx; border-radius: 24rpx; background: #2E5B34; color: #fff; font-size: 30rpx; font-weight: 600; line-height: 96rpx; }
+.draw-bottom button[disabled] { background: #E8E4D6; color: #676A5C; }
+.mask { position: fixed; z-index: 50; inset: 0; display: flex; align-items: flex-end; background: rgba(35,39,31,.45); }
+.discard-sheet { width: 100%; padding: 36rpx 32rpx calc(36rpx + env(safe-area-inset-bottom)); border-radius: 36rpx 36rpx 0 0; background: #FCFBF5; }
+.discard-title { font-size: 34rpx; font-weight: 700; }
+@media (max-width:350px) { .draw-content, .method-sheet { padding-right: 22rpx; padding-left: 22rpx; } .method-secondary { grid-template-columns: 1fr; } .draw-actions { gap: 10rpx; } }

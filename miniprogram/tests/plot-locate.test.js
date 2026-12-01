@@ -13,7 +13,7 @@ function harness(options = {}) {
     createMapContext: () => ({ getCenterLocation: opts => opts.success(center) }),
     navigateBack: () => { backs += 1; }
   };
-  const filename = path.join(__dirname, '../pages/plot-locate/plot-locate.js');
+  const filename = path.join(__dirname, '../subpackages/plot/locate.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     Page: value => { definition = value; },
     require: name => name.endsWith('/util.js')

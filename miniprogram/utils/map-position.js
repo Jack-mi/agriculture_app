@@ -58,4 +58,17 @@ function mapPointsForBoundary(boundary) {
   return points.every(Boolean) ? points : null;
 }
 
-module.exports = { DEFAULT_VIEWPORT, hasPlotPosition, positionNeedsVerification, mapPosition, mapPositionForPlot, mapPointsForBoundary };
+function rawPosition(latitude, longitude, coordinateSystem) {
+  if (coordinateSystem === 'gcj02') return [longitude, latitude];
+  if (coordinateSystem !== 'wgs84') return null;
+  if (longitude < 72.004 || longitude > 137.8347 || latitude < 0.8293 || latitude > 55.8271) return [longitude, latitude];
+  let lat = latitude, lng = longitude;
+  for (let index = 0; index < 5; index++) {
+    const projected = mapPosition(lat, lng, 'wgs84');
+    lat += latitude - projected.latitude;
+    lng += longitude - projected.longitude;
+  }
+  return [lng, lat];
+}
+
+module.exports = { DEFAULT_VIEWPORT, hasPlotPosition, positionNeedsVerification, mapPosition, mapPositionForPlot, mapPointsForBoundary, rawPosition };

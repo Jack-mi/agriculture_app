@@ -1,0 +1,81 @@
+<view class="draw-page">
+  <view class="map-stage">
+    <map id="boundary-map" class="draw-map" latitude="{{latitude}}" longitude="{{longitude}}" scale="{{scale}}" max-scale="{{20}}"
+      enable-satellite markers="{{markers}}" polygons="{{vectorCandidates.length ? vectorPolygons : polygons}}" polyline="{{samples ? trackLine : polyline}}"
+      bind:tap="mapTap" bind:markertap="selectVertex" bind:abilityfail="tileError">
+      <cover-view class="map-metrics"><cover-view>距离 {{walked || 0}} 米</cover-view><cover-view>周长 {{perimeter || 0}} 米</cover-view><cover-view>面积 {{boundaryArea || 0}} 亩</cover-view></cover-view>
+      <cover-view class="map-location" bindtap="locateMap" aria-label="定位或选择地块位置">◎</cover-view>
+      <cover-view class="map-zoom"><cover-view bindtap="zoomIn" aria-label="放大">＋</cover-view><cover-view bindtap="zoomOut" aria-label="缩小">−</cover-view></cover-view>
+      <cover-view wx:if="{{mode === 'smart' && smartStatus !== 'result'}}" class="stroke-surface" catchtouchstart="smartStart" catchtouchmove="smartMove" catchtouchend="smartEnd" catchtouchcancel="cancelSmart" />
+      <cover-view wx:if="{{mode === 'draw' && canEdit}}" class="map-crosshair">＋</cover-view>
+      <cover-view wx:if="{{filePreview}}" class="import-outline"><cover-view wx:for="{{outline}}" wx:key="index" class="import-edge" style="left:{{item.x}}%;top:{{item.y}}%;width:{{item.width}}%;transform:rotate({{item.angle}}deg)" /><cover-view wx:for="{{outline}}" wx:key="index" class="import-dot" style="left:{{item.x}}%;top:{{item.y}}%" /></cover-view>
+    </map>
+  </view>
+
+  <view wx:if="{{choosing}}" class="method-sheet">
+    <view class="sheet-handle"></view>
+    <view class="method-title">选择画地方式</view>
+    <view class="method-subtitle">先完成边界，再补名称与经营面积</view>
+    <button class="method smart" bindtap="chooseMethod" data-mode="smart"><text class="method-name">智能画地 <text>暂未开放</text></text><text class="method-note">田内随手描线，识别后由你修边确认</text></button>
+    <button class="method" bindtap="chooseMethod" data-mode="draw"><text class="method-name">手绘地块</text><text class="method-note">沿田边选点，用准星微调</text></button>
+    <button class="method" bindtap="chooseMethod" data-mode="walk"><text class="method-name">绕地行走</text><text class="method-note">沿田走一圈，轨迹生成估算边界</text></button>
+    <view class="method-secondary">
+      <button bindtap="chooseMethod" data-mode="rtkFile">RTK 文件导入</button>
+      <button bindtap="chooseMethod" data-mode="rtkBle">蓝牙 RTK · 暂未开放</button>
+    </view>
+    <button class="method-link" bindtap="chooseMethod" data-mode="autoSelect">从矢量文件自动选地</button>
+    <button wx:if="{{!isExisting}}" class="method-link" bindtap="skipBoundary">不画边界，只填地块资料</button>
+  </view>
+
+  <view wx:else class="draw-content">
+    <view wx:if="{{notice || problem}}" class="draw-notice">{{problem || notice}}</view>
+    <view class="draw-heading"><view><view class="draw-title">{{mode === 'smart' ? '智能画地' : mode === 'walk' ? '绕地行走' : mode === 'import' ? '导入地块文件' : mode === 'autoSelect' ? '自动选地' : '手绘地块'}}</view><view class="draw-source">{{mode === 'autoSelect' ? '自动选地' : sourceLabel}} · 不自动保存</view></view><button bindtap="showMethods">换方式</button></view>
+
+    <block wx:if="{{mode === 'draw'}}">
+      <view wx:if="{{selected >= 0}}" class="draw-actions"><button bindtap="useCenter">移到准星</button><button bindtap="deleteVertex">删除此点</button><button bindtap="cancelSelection">取消选择</button></view>
+      <view wx:else class="draw-actions"><button bindtap="useCenter">准星加点</button><button bindtap="undo" disabled="{{!count}}">撤销</button></view>
+    </block>
+
+    <block wx:if="{{mode === 'smart'}}">
+      <view class="draw-help">在田块内部划线或画圈，不用沿边，也不用闭合；识别完成后可修点。</view>
+      <view wx:if="{{smartStatus === 'recognizing'}}" class="recognizing">正在识别地块边界…不会自动保存</view>
+      <view wx:if="{{smartError}}" class="draw-error">{{smartErrorText}}</view>
+      <view class="draw-actions"><button bindtap="armSmart">开始描线</button><button bindtap="resetSmart">重新描线</button></view>
+    </block>
+
+    <block wx:if="{{mode === 'walk'}}">
+      <view class="walk-status">{{walking ? '正在采点' : samples ? '已暂停' : '未开始'}} · {{samples}} 点 · {{walkAccuracy ? '约 ±' + walkAccuracy + ' 米' : '等待有效定位'}}</view>
+      <view wx:if="{{walkNotice}}" class="draw-help">{{walkNotice}}</view>
+      <view wx:if="{{!walkAvailable}}" class="draw-help">当前版本请使用手绘或导入文件。</view>
+      <view class="draw-actions"><button wx:if="{{!walking}}" bindtap="startWalk" disabled="{{!walkAvailable || !canEdit}}">{{samples ? '继续采点' : '开始采点'}}</button><button wx:else bindtap="stopWalk">暂停</button><button bindtap="finishWalk" disabled="{{walking || !samples}}">检查并生成</button><button bindtap="discardWalk" disabled="{{walking || !samples}}">放弃</button></view>
+    </block>
+
+    <block wx:if="{{mode === 'import'}}">
+      <button class="import-button" bindtap="importFile" disabled="{{importing || !canEdit}}">{{importing ? '正在读取文件…' : '选择 GeoJSON / RTK 文件'}}</button>
+      <view class="draw-help">支持 WGS 84 单个闭合 Polygon；RTK LineString 必须带逐点质量记录。最大 2 MB。</view>
+      <view wx:if="{{importError}}" class="draw-error">{{importError}}</view>
+      <view wx:if="{{importName}}" class="file-summary">{{importName}} · {{sourceLabel}}</view>
+    </block>
+
+    <block wx:if="{{mode === 'autoSelect'}}">
+      <button class="import-button" bindtap="importVector" disabled="{{importing || !canEdit}}">{{importing ? '正在读取文件…' : '选择矢量地块文件'}}</button>
+      <view class="draw-help">支持你有权使用的 WGS 84 GeoJSON 地块面。文件只在本机读取，点选高亮地块后再确认边界。</view>
+      <view wx:if="{{vectorName}}" class="file-summary">{{vectorName}} · {{vectorCandidates.length ? '请在地图上点选一块高亮地块' : '已选择，可继续修边'}}</view>
+      <view wx:if="{{vectorNotice}}" class="draw-error">{{vectorNotice}}</view>
+    </block>
+
+    <block wx:if="{{mode === 'rtkBle'}}">
+      <view class="draw-help">{{rtkNotice || '连接蓝牙 RTK 设备后，符合质量要求的轨迹点才会进入候选边界。'}}</view>
+      <button wx:for="{{rtkDevices}}" wx:key="deviceId" class="import-button" data-id="{{item.deviceId}}" bindtap="selectRtkDevice">{{item.name}}</button>
+      <view class="draw-actions"><button bindtap="startRtkBle" disabled="{{rtkConnecting}}">连接参考设备</button><button bindtap="finishRtkBle" disabled="{{!rtkPoints}}">生成边界</button></view>
+    </block>
+
+    <view class="estimate-row"><text>{{boundaryArea ? estimateLabel + ' ' + boundaryArea + ' 亩' : '还没有有效边界'}}</text><text>{{count}} 个编辑点</text></view>
+    <view class="precision-note">经营面积与地图估算分别保留，地图结果仅供经营参考。</view>
+    <view wx:if="{{dirty && !pending}}" class="discard-link" bindtap="discardDraft">放弃边界草稿</view>
+  </view>
+
+  <view wx:if="{{!choosing}}" class="draw-bottom"><button bindtap="saveOrContinue" disabled="{{busy || loading || importing || walking || samples || (mode === 'autoSelect' && sourceKey !== 'auto_select')}}">{{isExisting ? '保存边界' : '下一步，填写资料'}}</button></view>
+
+  <view wx:if="{{discardSheet}}" class="mask" bindtap="closeDiscard"><view class="discard-sheet" catchtap="noop"><view class="discard-title">放弃这份草稿？</view><view class="draw-help">本次采集与修边会清除，已保存的边界不受影响。</view><view class="draw-actions"><button bindtap="closeDiscard">继续编辑</button><button bindtap="confirmDiscard">放弃草稿</button></view></view></view>
+</view>

@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
-const page = name => fs.readFileSync(require.resolve(`../pages/plot-edit/plot-edit.${name}`), 'utf8');
+const page = name => fs.readFileSync(require.resolve(`../subpackages/plot/edit.${name}`), 'utf8');
 const wxml = page('wxml');
 const wxss = page('wxss');
 const js = fs.readFileSync(require.resolve('../utils/plot-boundary-editor.js'), 'utf8');
@@ -63,13 +63,13 @@ test('boundary editor keeps three tools and one fixed save action', () => {
 test('discard still confirms and unified save uses the existing boundary command pipeline', () => {
   assert.match(wxml, /wx:if="\{\{discardSheet\}\}"/);
   assert.match(wxml, /bindtap="confirmDiscard"/);
-  assert.match(js, /boundary\.prepare\(this\._id, this\._version, this\._vertices, false, this\._source\)/);
+  assert.match(js, /boundary\.prepare\(this\._id, this\._version, this\._vertices, false, this\._source,/);
   assert.match(js, /return this\.sendPending\(\)/);
   assert.doesNotMatch(js, /commandId\s*:/);
 });
 
 test('unavailable walk and unverified imports stay honest and never use demo wording', () => {
-  assert.match(wxml, /当前版本未开放绕地采点，不会请求定位权限/);
+  assert.match(wxml, /当前版本请使用地图手绘/);
   assert.match(wxml, /轮廓预览 · 未叠加卫星图/);
   assert.match(wxml, /精度未核验/);
   assert.match(wxml, /WGS 84/);

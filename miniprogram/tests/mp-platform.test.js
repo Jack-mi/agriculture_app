@@ -65,7 +65,7 @@ function walk(directory, out = [], excludedDirs = new Set()) {
 // 非测试代码：miniprogram/ 下除 tests/、node_modules/ 以外的源码文件
 const codeFiles = walk(MP).filter(file => {
   const rel = slash(path.relative(MP, file));
-  return !rel.startsWith('tests/') && !rel.startsWith('node_modules/') && CODE_EXT.test(rel);
+  return !rel.startsWith('tests/') && !rel.startsWith('node_modules/') && rel !== 'package-lock.json' && CODE_EXT.test(rel);
 });
 const mpRel = file => slash(path.relative(MP, file));
 
@@ -180,6 +180,10 @@ const PRIVACY_API_NAMES = [
   // 定位类隐私接口与 LOCATION_KEYS 对应，调用处同样必须在 privacy-apis.json 里声明
   'getFuzzyLocation', 'onLocationChange', 'startLocationUpdate', 'startLocationUpdateBackground', 'choosePoi',
   'chooseMedia', 'chooseImage', 'getRecorderManager', 'startRecord', 'authorize', 'getSetting', 'openSetting',
+  'openBluetoothAdapter', 'closeBluetoothAdapter', 'startBluetoothDevicesDiscovery', 'stopBluetoothDevicesDiscovery',
+  'onBluetoothDeviceFound', 'offBluetoothDeviceFound', 'createBLEConnection', 'closeBLEConnection',
+  'getBLEDeviceServices', 'getBLEDeviceCharacteristics', 'notifyBLECharacteristicValueChange',
+  'onBLECharacteristicValueChange', 'offBLECharacteristicValueChange', 'onBLEConnectionStateChange', 'offBLEConnectionStateChange',
   'setClipboardData', 'getClipboardData', 'chooseLocation', 'getLocation', 'saveImageToPhotosAlbum',
   'requestSubscribeMessage', 'login', 'getUserProfile', 'getUserInfo'
 ];

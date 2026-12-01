@@ -495,7 +495,9 @@ test('cloudApplied acknowledgement requires actual record readback and restores 
 });
 function businessPage(name, query, effects, options = {}) {
   const fs = require('node:fs'), vm = require('node:vm'), Module = require('node:module'), path = require('node:path');
-  const filename = path.join(__dirname, '../pages', name, name + '.js');
+  const filename = name === 'plot-edit'
+    ? path.join(__dirname, '../subpackages/plot/edit.js')
+    : path.join(__dirname, '../pages', name, name + '.js');
   const nativeRequire = Module.createRequire(filename);
   let definition;
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { Page: value => { definition = value; }, require: requested => requested.endsWith('/weather.js') ? { fillSeason: async () => {} } : nativeRequire(requested), wx: global.wx, getApp: global.getApp, setTimeout: options.immediate ? fn => (fn(), 0) : () => 0, clearTimeout, Date, Promise }, { filename });

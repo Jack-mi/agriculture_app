@@ -632,7 +632,7 @@ const definition = {
   pickCollectLocation() {
     if (this.data.homeCollect !== 'plot') return;
     wx.navigateTo({
-      url: '/pages/plot-locate/plot-locate',
+      url: '/subpackages/plot/locate',
       events: {
         picked: pos => {
           if (!pos || this._closed || this.data.homeCollect !== 'plot') return;
@@ -1140,8 +1140,9 @@ const definition = {
     const targetKind = target && target.entityType || card.type.split('.')[0];
     const kind = { stage: 'season', harvest: 'season', debt: 'cost', grainSale: 'cost' }[targetKind] || targetKind;
     const id = target && target.entityId || payload.costId || payload.logId || payload.taskId || payload.seasonId || payload.plotId;
-    const routes = { cost: 'cost-edit', log: 'log-edit', task: 'task', season: 'season', plot: 'plot-edit' };
-    if (!id || !routes[kind]) return wx.showToast({ title: '尚无原记录，请先核对', icon: 'none' });
+    const routes = { cost: 'cost-edit', log: 'log-edit', task: 'task', season: 'season' };
+    if (!id || kind !== 'plot' && !routes[kind]) return wx.showToast({ title: '尚无原记录，请先核对', icon: 'none' });
+    if (kind === 'plot') return wx.navigateTo({ url: '/subpackages/plot/edit?id=' + encodeURIComponent(id) });
     wx.navigateTo({ url: '/pages/' + routes[kind] + '/' + routes[kind] + '?id=' + encodeURIComponent(id) });
   },
   openReference(e) {
@@ -1168,7 +1169,8 @@ const definition = {
     const context = this.ctx;
     const kind = context.taskId ? 'task' : context.seasonId ? 'season' : context.plotId ? 'plot' : '';
     const id = context.taskId || context.seasonId || context.plotId;
-    const route = kind === 'plot' ? 'plot-edit' : kind;
+    if (kind === 'plot') return wx.navigateTo({ url: '/subpackages/plot/edit?id=' + encodeURIComponent(id) });
+    const route = context.taskId ? 'task' : context.seasonId ? 'season' : '';
     if (route) wx.navigateTo({ url: '/pages/' + route + '/' + route + '?id=' + encodeURIComponent(id) });
   }
 };

@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "geographiclib-geodesic": "2.2.0"
+  }
+}

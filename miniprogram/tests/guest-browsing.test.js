@@ -72,10 +72,11 @@ function setup(saved = {}) {
     return module.exports;
   }
   function page(name, query = {}) {
-    load('pages/' + name + '/' + name + '.js');
+    const route = name === 'plot-edit' ? 'subpackages/plot/edit' : 'pages/' + name + '/' + name;
+    load(route + '.js');
     const definition = state.definitions.at(-1);
     const instance = Object.assign({}, definition, {
-      route: 'pages/' + name + '/' + name,
+      route,
       data: JSON.parse(JSON.stringify(definition.data || {})),
       setData(patch, callback) { Object.assign(this.data, patch); if (callback) callback(); }
     });
@@ -221,7 +222,7 @@ test('guest sees one labeled sample day without writing it, then login opens add
   assert.equal(harness.auth.isAuthenticated(), true);
   harness.state.routes.length = 0;
   harness.auth.restoreRoute();
-  assert.equal(harness.state.routes.at(-1).url, '/pages/plot-edit/plot-edit');
+  assert.equal(harness.state.routes.at(-1).url, '/subpackages/plot/boundary');
   assert.equal(harness.load('utils/store.js').db().plots.length, 0);
 });
 
@@ -310,7 +311,7 @@ test('guest can expand real setup guidance and start plot creation through the i
   assert.equal(harness.auth.isAuthenticated(), true);
   harness.state.routes.length = 0;
   harness.auth.restoreRoute();
-  assert.equal(harness.state.routes.at(-1).url, '/pages/plot-edit/plot-edit');
+  assert.equal(harness.state.routes.at(-1).url, '/subpackages/plot/boundary');
 });
 
 test('home cards only request login for plot creation, logging, bookkeeping and AI decisions', () => {

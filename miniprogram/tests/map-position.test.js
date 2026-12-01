@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const { DEFAULT_VIEWPORT, mapPosition, mapPositionForPlot, mapPointsForBoundary, positionNeedsVerification } = require('../utils/map-position');
+const { DEFAULT_VIEWPORT, mapPosition, mapPositionForPlot, mapPointsForBoundary, positionNeedsVerification, rawPosition } = require('../utils/map-position');
 const { coordinateSystemForPlot } = require('../utils/weather-position');
 
 function close(actual, expected) {
@@ -15,6 +15,14 @@ test('map WGS84 forward transform matches independent Beijing and Shanghai refer
   close(mapPosition(31.2304, 121.4737, 'wgs84'), { latitude: 31.22845773757727, longitude: 121.47822305927693 });
   assert.deepEqual(mapPosition('37', '116', 'gcj02'), { latitude: 37, longitude: 116 });
   assert.deepEqual(mapPosition(48.8566, 2.3522, 'wgs84'), { latitude: 48.8566, longitude: 2.3522 });
+});
+
+test('WGS84 boundary editing converts the GCJ02 display point back without changing the raw coordinate contract', () => {
+  const raw = rawPosition(39.91022649807321, 116.4037135824225, 'wgs84');
+  close(mapPosition(raw[1], raw[0], 'wgs84'), { latitude: 39.91022649807321, longitude: 116.4037135824225 });
+  assert.ok(Math.abs(raw[1] - 39.908823) < 1e-9);
+  assert.ok(Math.abs(raw[0] - 116.39747) < 1e-9);
+  assert.deepEqual(rawPosition(48.8566, 2.3522, 'wgs84'), [2.3522, 48.8566]);
 });
 
 test('plot display reuses weather source inference and never guesses an unknown coordinate system', () => {
@@ -70,6 +78,7 @@ async function editorFixture(plot, query = {}) {
     'store.js': { plots: { get: () => plot } }, 'util.js': { recordQuery: value => value },
     'plot-boundary.js': { NEW: '@new', draft: () => null, read: async () => ({ version: 0, boundary: null }) },
     'plot-geometry.js': require('../utils/plot-geometry'), 'plot-import.js': require('../utils/plot-import'),
+    'plot-geodesic.js': require('../utils/plot-geodesic'), 'plot-rtk-file.js': require('../utils/plot-rtk-file'),
     'plot-track.js': {}, 'plot-walk.js': null, 'map-position.js': require('../utils/map-position')
   };
   vm.runInNewContext(fs.readFileSync(require.resolve('../utils/plot-boundary-editor'), 'utf8'), {

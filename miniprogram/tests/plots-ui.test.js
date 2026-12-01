@@ -53,7 +53,7 @@ test('plots overview uses real area, groups, location and scoped routes', () => 
   page.markPlot({ detail: { markerId: 1 } });
   assert.equal(routes[1], '/pages/plot-detail/plot-detail?plotId=east');
   page.locatePlot({ currentTarget: { dataset: { id: 'west' } } });
-  assert.equal(routes[2], '/pages/plot-edit/plot-edit?id=west&focus=location');
+  assert.equal(routes[2], '/subpackages/plot/edit?id=west&focus=location');
   assert.equal(JSON.stringify(page.data.mapPoints), JSON.stringify([{ latitude: 37, longitude: 116 }]));
   page.mapError();
   assert.equal(page.data.showMap, false);

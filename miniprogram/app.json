@@ -12,10 +12,7 @@
     "pages/balance/balance",
     "pages/plots/plots",
     "pages/mine/mine",
-    "pages/plot-edit/plot-edit",
-    "pages/plot-locate/plot-locate",
     "pages/plot-detail/plot-detail",
-    "pages/plot-boundary/plot-boundary",
     "pages/season-new/season-new",
     "pages/season/season",
     "pages/cost-edit/cost-edit",
@@ -38,6 +35,10 @@
     {
       "root": "subpackages/legal",
       "pages": ["terms", "privacy"]
+    },
+    {
+      "root": "subpackages/plot",
+      "pages": ["boundary", "edit", "locate"]
     }
   ],
   "window": {
@@ -81,7 +82,7 @@
   },
   "permission": {
     "scope.userLocation": {
-      "desc": "用于获取当前位置的天气和所在区县，也可手动选择地块或天气位置"
+      "desc": "用于当前位置天气、所在区县、地块选点与画地定位"
     }
   },
   "plugins": {

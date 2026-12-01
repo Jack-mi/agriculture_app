@@ -11,7 +11,7 @@ const repo = path.join(__dirname, '../..');
 const filename = path.join(repo, 'scripts/deploy-records.js');
 const nativeRequire = createRequire(filename);
 const PRODUCTION = { appid: 'wxd63b1265355b0538', env: 'cloud1-d5gzevmwkdff99eb5' };
-const FUNCTIONS = ['accountCleanup', 'advisorAgent', 'advisorChat', 'feedback', 'login', 'userRecords', 'weatherBackfill', 'weatherDaily', 'weatherForecast'];
+const FUNCTIONS = ['accountCleanup', 'advisorAgent', 'advisorChat', 'feedback', 'login', 'plotRecognition', 'userRecords', 'weatherBackfill', 'weatherDaily', 'weatherForecast'];
 
 // 与 rich-release-contract.test.js 相同的做法：在 vm 沙箱里加载脚本，只替换 ./cloud-admin 与 child_process，绝不触达真实云端。
 function load({ root = repo, state = 'Active', timeout = 20, cloud: extra = {}, request = () => Buffer.from('zip'), execFileSync } = {}) {
@@ -43,7 +43,7 @@ function fakeUnzip(entries) {
   };
 }
 
-test('可部署函数由 cloudfunctions/ 目录推导，共 9 个且与超时表一一对应', () => {
+test('可部署函数由 cloudfunctions/ 目录推导，共 10 个且与超时表一一对应', () => {
   const { helper } = load();
   assert.deepEqual([...helper.functionNames()], FUNCTIONS);
   const table = helper.timeoutTable();
@@ -109,7 +109,7 @@ test('timeout-verify 只读比对线上超时与 docs/cloud/timeouts.json，并�
   assert.equal(single.ok, true);
   // 全量比对：mock 对所有函数返回 20 秒，只有 login 与 weatherBackfill 真正是 20
   const all = ok.helper.timeoutVerify();
-  assert.equal(all.functions.length, 9);
+  assert.equal(all.functions.length, 10);
   assert.equal(all.ok, false);
   assert.deepEqual([...all.functions].filter(item => item.matches).map(item => item.function), ['login', 'weatherBackfill']);
   assert.equal(all.functions.find(item => item.function === 'advisorAgent').actual, 20);
