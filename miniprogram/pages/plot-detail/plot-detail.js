@@ -152,7 +152,6 @@ Page({
     wx.navigateTo({ url: '/pages/season/season?id=' + encodeURIComponent(id) + (tab ? '&tab=' + tab + '&single=1' : '') });
   },
   openPast(e) { this.openSeason(e.currentTarget.dataset.id); },
-  openCurrent() { if (this.render() && this.seasonId) this.openSeason(this.seasonId, 'overview'); },
   historyWeather() { this.setData({ weatherMode: 'log' }); this.goSegment('weather'); },
   setWeatherMode(e) { this.setData({ weatherMode: e.currentTarget.dataset.mode === 'log' ? 'log' : 'forecast' }); },
   toggleLog(e) { const id = e.currentTarget.dataset.id; this.setData({ openLog: this.data.openLog === id ? '' : id }); },

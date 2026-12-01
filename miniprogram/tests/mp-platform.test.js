@@ -32,8 +32,10 @@ const { spawnSync } = require('node:child_process');
 //   二进制资源上限因此是 2,097,152 − 1,576,960 = 520,192 字节。
 // 2026-11-29 增加「撤销结款」和列表逐笔编辑后源码树 2,365,636 字节；0.16.16 实测上传 2,050,791，
 // 离 2 MiB 仍有 46 KB，上传侧硬约束是下面的二进制 + 代码余量线，这里按新实测同步上调。
-const PACKAGE_WARNING_BYTES = 2368000;
-const PACKAGE_HARD_BYTES = 2388000;
+// 2026-11-30 首页三个能力改为对话内信息收集卡，源码树 2,382,999 字节；按 0.16.16 的 0.867
+// 折算上传约 2,066,000，仍在 2 MiB 内；二进制 + 代码余量实测 2,063,136 / 2,097,152。
+const PACKAGE_WARNING_BYTES = 2392000;
+const PACKAGE_HARD_BYTES = 2412000;
 const UPLOAD_BYTES_AT_0_16_13 = 2056704;
 const BINARY_BYTES_AT_0_16_13 = 485879;
 const WECHAT_MAIN_PACKAGE_LIMIT = 2097152;

@@ -34,9 +34,6 @@
           <button class="settlement-stat settlement-button" bindtap="quickSettlement" data-k="pending" disabled="{{guest}}" aria-label="筛选待收待付">
             <view class="settlement-label">待付</view><view class="settlement-value {{!guest && unsettled.payable > 0 ? 'emphasis' : ''}}">{{guest ? '--' : '¥' + unsettled.payableText}}</view>
           </button>
-          <button class="settlement-stat settlement-button" bindtap="quickSettlement" data-k="unknown" disabled="{{guest}}" aria-label="筛选结款未知">
-            <view class="settlement-label">结款未知</view><view class="settlement-value {{!guest && unsettled.settlementUnknownCount > 0 ? 'emphasis' : ''}}">{{guest ? '--' : unsettled.settlementUnknownCount + ' 笔'}}</view>
-          </button>
         </view>
 
         <view class="overview-actions">
@@ -155,8 +152,8 @@
         <view wx:if="{{filterSection === 'cat'}}" class="chips filter-options"><view wx:for="{{filterCats}}" wx:key="key" class="chip {{f.cats.indexOf(item.key) >= 0 ? 'on' : ''}}" bindtap="fPickCat" data-k="{{item.key}}">{{item.name}}</view></view>
       </view>
       <view class="filter-section">
-        <button class="filter-section-head" bindtap="toggleFilterSection" data-k="settlement"><text>结款状态</text><text class="filter-selection">{{f.onlyDebt ? '未结款' : f.onlyUnknown ? '结款未知' : '不限'}}</text><text class="filter-chevron {{filterSection === 'settlement' ? 'open' : ''}}">⌄</text></button>
-        <view wx:if="{{filterSection === 'settlement'}}" class="chips filter-options"><view class="chip {{!f.onlyDebt && !f.onlyUnknown ? 'on' : ''}}" bindtap="fSettlement" data-k="all">全部</view><view class="chip {{f.onlyDebt ? 'on' : ''}}" bindtap="fSettlement" data-k="pending">未结款</view><view class="chip {{f.onlyUnknown ? 'on' : ''}}" bindtap="fSettlement" data-k="unknown">结款未知</view></view>
+        <button class="filter-section-head" bindtap="toggleFilterSection" data-k="settlement"><text>结款状态</text><text class="filter-selection">{{f.onlyDebt ? '未结款' : '不限'}}</text><text class="filter-chevron {{filterSection === 'settlement' ? 'open' : ''}}">⌄</text></button>
+        <view wx:if="{{filterSection === 'settlement'}}" class="chips filter-options"><view class="chip {{!f.onlyDebt ? 'on' : ''}}" bindtap="fSettlement" data-k="all">全部</view><view class="chip {{f.onlyDebt ? 'on' : ''}}" bindtap="fSettlement" data-k="pending">未结款</view></view>
       </view>
       <view class="filter-section">
         <button class="filter-section-head" bindtap="toggleFilterSection" data-k="time"><text>时间</text><text class="filter-selection">{{timeKey === 'all' ? '不限' : timeKey === 'month' ? '本月' : '今年'}}</text><text class="filter-chevron {{filterSection === 'time' ? 'open' : ''}}">⌄</text></button>

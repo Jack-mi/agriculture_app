@@ -139,8 +139,7 @@ Page({
     if (!c) return;
     const d = c.debt || {};
     const amount = store.allocTotal(c);
-    const remain = domain.remainingCents(c) === null ? null : domain.remainingCents(c) / 100;
-    if (remain === null) return U.toast('结款状态未核对，请先核对原账');
+    const remain = domain.remainingCents(c) === null ? amount : domain.remainingCents(c) / 100;
     const allocs = store.costs.allocOf(c);
     const plots = [];
     allocs.forEach(a => { const s = store.seasons.get(a.seasonId); const p = s && store.plots.get(s.plotId); if (p && p.name && plots.indexOf(p.name) < 0) plots.push(p.name); });

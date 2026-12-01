@@ -160,7 +160,7 @@ async function updateDraft(draft, payload) {
     if (value.allocationLedger) rows.push('归属 ' + value.allocationLedger.map(item => item.originSeasonId + ' ¥' + require('./util.js').money(item.amountCents / 100)).join(' · '));
     if (value.ops) rows.push('作业 ' + value.ops.join('、'));
     if (value.text || value.note) rows.push(value.text || value.note);
-    if (value.settlement) rows.push('结款 ' + ({ unknown: '还没核对', unpaid: '还没结', partial: '结了一部分', paid: '全部结清' }[value.settlement.state] || '还没核对'));
+    if (value.settlement) rows.push('结款 ' + ({ unknown: '还没记付款', unpaid: '还没结', partial: '结了一部分', paid: '全部结清' }[value.settlement.state] || '还没记付款'));
     if (value.stockChoice) rows.push(value.stockChoice === 'deduct' ? '确认后扣库存' : '只记录，不扣库存');
     rows.push('已修改草稿，尚未保存业务，请返回核对确认');
     return rows;

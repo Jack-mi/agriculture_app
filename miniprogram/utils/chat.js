@@ -126,7 +126,7 @@ function cardCost(seasons, money, draft) {
   }
   const settlement = draft.settlement || (debt ? { state: 'unpaid', party: debt.party, dueDate: debt.dueDate || '' } : { state: 'unknown' });
   if (settlement.state === 'partial' && (!Number.isSafeInteger(settlement.paidCents) || settlement.paidCents <= 0 || settlement.paidCents >= Math.round(total * 100))) throw auth.error('VALIDATION');
-  rows.push(settlement.state === 'unknown' ? '结款情况没确定，确认后仍标待核对' : settlement.state === 'paid' ? '已给 / 已到账：按你确认的实际金额记录' : settlement.state === 'partial' ? '只记已给 / 已到部分，剩余仍待结' : '还没给 / 还没到账');
+  rows.push(settlement.state === 'unknown' ? '这笔还没记收付款，确认后按实际到账/付出记' : settlement.state === 'paid' ? '已给 / 已到账：按你确认的实际金额记录' : settlement.state === 'partial' ? '只记已给 / 已到部分，剩余仍待结' : '还没给 / 还没到账');
   return { id: cid(), type: 'cost.create', tag: dir === 'in' ? '记收入' : '记账', tagCls: dir === 'in' ? 'blu' : 'org',
     title: C.catOf(draft.cat).name + (sub && sub !== C.catOf(draft.cat).name ? ' · ' + sub : ''), rows, ok: '记上',
     payload: { date, dir, cat: draft.cat, sub, allocations: allocs, allocationKind: dir === 'out' ? (plotExpense ? 'plot' : 'season') : undefined, plotId: plotExpense ? draft.plotIds[0] : undefined, calc, split: allocs.length > 1 ? 'area' : '', note: draft.note || '', account, debt, settlement } };

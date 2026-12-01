@@ -78,7 +78,8 @@ page .btn {
 page .btn.wheat { background: var(--green); color: #fff; }
 page .btn.ghost { border: 2rpx solid var(--green); background: transparent; color: var(--green); line-height: 1.35; }
 page .btn.danger { border: 2rpx solid #E5C2BD; background: transparent; color: var(--danger); line-height: 1.35; }
-page .btn.small { min-height: 72rpx; padding: 0 24rpx; font-size: 28rpx; line-height: 1.35; }
+/* app.wxss 的 .btn.small 用 height + inline-block，会把行高撑在顶部；小按钮统一改用 flex 居中 */
+page .btn.small { display: inline-flex; align-items: center; justify-content: center; height: auto; min-height: 72rpx; padding: 0 24rpx; font-size: 28rpx; line-height: 1.35; }
 page button.btn { margin: 0; }
 page button.btn::after { border: 0; }
 page .fixed-bar {

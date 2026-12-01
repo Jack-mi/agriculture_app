@@ -95,7 +95,7 @@
         <view wx:for="{{partyList}}" wx:key="*this" class="chip small {{party === item ? 'on' : ''}}" bindtap="pickParty" data-n="{{item}}">{{item}}</view>
       </view>
       <input class="input" style="margin-top:16rpx" value="{{party}}" bindinput="onParty" placeholder="{{settle === 'due' ? '谁欠：粮站 / 收粮人' : '卖给谁（选填）'}}" placeholder-class="ph" />
-      <view wx:if="{{settle === 'unpaid' || settle === 'partial'}}" class="muted" style="font-size:26rpx;margin-top:12rpx">剩余款在欠款页核对；结款不再新记一笔收入。</view>
+      <view wx:if="{{settle === 'unpaid' || settle === 'partial'}}" class="muted" style="font-size:26rpx;margin-top:12rpx">剩余款可在账单页记收款；结款不再新记一笔收入。</view>
       <block wx:if="{{settle === 'partial' || settle === 'paid'}}">
       <view class="label">实际到账金额（元）</view><input class="input" type="digit" value="{{paidAmount}}" bindinput="onSaleField" data-k="paidAmount" placeholder="全部收齐可沿用总额；部分须明确金额" />
       <picker mode="date" value="{{paymentDate}}" end="{{today}}" bindchange="onSaleField" data-k="paymentDate"><view class="picker">到账日期 {{paymentDate}}</view></picker>

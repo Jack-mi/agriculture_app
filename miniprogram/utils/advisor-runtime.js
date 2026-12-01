@@ -14,14 +14,23 @@ const auth = require('./auth.js');
 const entry = require('./advisor-entry.js');
 const sync = require('./sync.js');
 const sample = require('./guest-sample.js');
+const U = require('./util.js');
 
 let si = null;
 try { si = requirePlugin('WechatSI'); } catch (e) { si = null; }
 let guestDrafts = {};
 let guestGeneration;
 
+const COLLECT_COPY = {
+  plot: { from: '新增地块', title: '先给我这几样', desc: '名称和亩数就够了，位置和边界可以稍后补。', cta: '让参谋拟好' },
+  log: { from: '巡田记一笔', title: '今天干了啥？', desc: '选地块、点农事；只有施肥打药才要填用量。', cta: '交给参谋' },
+  cost: { from: '记一笔账', title: '说清这一笔', desc: '金额和类目必填，其余可后补。', cta: '交给参谋' }
+};
+const COLLECT_ACTS = ['施肥', '打药', '浇水', '除草', '巡田', '机械作业', '其他'];
+const COLLECT_SHORT = { agri: '农资', mach: '机械', trans: '运输', labor: '雇工', asset: '固定资产', grain: '卖粮', subsidy: '补贴', rent: '租金', service: '农机', insure: '保险', inother: '其他' };
+
 const definition = {
-  data: { head: null, msgs: [], typing: false, text: '', recording: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [] },
+  data: { head: null, msgs: [], typing: false, text: '', recording: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [], homeCollect: '', collect: null, collectError: '', collectTitle: '', collectDesc: '', collectFrom: '', collectCta: '', collectPlots: [], collectPlotIndex: 0, collectActs: [], collectCats: [], collectNeedMaterial: false, collectToday: '', collectDateLabel: '' },
 
   onLoad(q) {
     this._sessionGeneration = (this._sessionGeneration || 0) + 1;
@@ -519,16 +528,156 @@ const definition = {
   sendText() { const t = this.data.text.trim(); if (t) this.send(t); else this.setData({ typing: true, homeFocus: true }); },
   openHomeIntent(intent, options) {
     if (!this.requireLogin() || this.data.sending) return;
+    if (['plotAdd', 'log', 'cost'].includes(intent)) return this.openCollect(intent === 'plotAdd' ? 'plot' : intent);
     const prompt = options && typeof options.prompt === 'string' ? options.prompt.trim() : '';
     const apply = () => {
-      this.pending = intent === 'log' ? { kind: 'clarify', intent: 'log_create' } : intent === 'cost' ? { kind: 'clarify', slot: 'kind', options: [{ label: '记支出', value: 'out' }, { label: '记收入', value: 'in' }] } : null;
-      this.setData({ text: prompt || this.data.text, typing: true, homeFocus: true, homeManualKind: ['log', 'cost'].includes(intent) ? intent : '', homePrompt: intent === 'log' ? '说说哪块地、做了什么' : intent === 'cost' ? '说说收支、金额和归属' : '问参谋，需要时可说地块名' });
+      this.pending = null;
+      this.setData({ text: prompt || this.data.text, typing: true, homeFocus: true, homeManualKind: '', homePrompt: '问参谋，需要时可说地块名' });
     };
     if (prompt && this.data.text.trim() && this.data.text.trim() !== prompt) {
       if (!wx.showModal) return wx.showToast({ title: '请先发送或清空当前草稿', icon: 'none' });
       return wx.showModal({ title: '替换未发送内容？', content: '当前输入框已有草稿，保留原内容或替换为这条追问。', confirmText: '替换', cancelText: '保留', success: result => { if (result.confirm) apply(); } });
     }
     apply();
+  },
+  collectDateLabel(date, today) { return date === today ? '今天 · ' + String(today).slice(5).replace('-', '/') : date; },
+  openCollect(kind) {
+    let mode = ['plot', 'log', 'cost'].includes(kind) ? kind : 'plot';
+    const today = U.today();
+    const plots = store.plots.all().filter(plot => !plot.deletedAt);
+    if (!plots.length && mode !== 'plot') {
+      wx.showToast({ title: '先添加一块地', icon: 'none' });
+      mode = 'plot';
+    }
+    const growing = store.seasons.growing();
+    const defaultPlot = (growing[0] && growing[0].plotId) || (plots[0] && plots[0].id) || '';
+    const rows = plots.map(plot => ({ id: plot.id, name: plot.name, on: false }));
+    if (mode === 'cost') rows.push({ id: 'none', name: '不归地块', on: false });
+    const selected = mode === 'cost' ? (defaultPlot || 'none') : defaultPlot;
+    const cats = C.catsFor('out').map((cat, index) => ({ key: cat.key, name: cat.name, short: COLLECT_SHORT[cat.key] || cat.name, on: index === 0 }));
+    const copy = COLLECT_COPY[mode];
+    this.pending = null;
+    this.setData({
+      homeCollect: mode,
+      collect: { name: '', area: '', address: '', plotId: mode === 'log' ? selected : '', acts: [], material: '', rate: '', dir: 'out', amount: '', cat: cats[0] ? cats[0].key : '', scopePlotId: mode === 'cost' ? selected : '', note: '', date: today },
+      collectError: '',
+      collectTitle: copy.title,
+      collectDesc: copy.desc,
+      collectFrom: copy.from,
+      collectCta: copy.cta,
+      collectPlots: rows,
+      collectPlotIndex: Math.max(0, rows.findIndex(row => row.id === selected)),
+      collectActs: COLLECT_ACTS.map(name => ({ name, on: false })),
+      collectCats: cats,
+      collectNeedMaterial: false,
+      collectToday: today,
+      collectDateLabel: this.collectDateLabel(today, today),
+      typing: false,
+      homeFocus: false,
+      homePrompt: '',
+      homeManualKind: mode === 'plot' ? '' : mode
+    });
+  },
+  onCollectInput(e) {
+    const field = e.currentTarget.dataset.field;
+    if (!this.data.homeCollect || !field) return;
+    this.setData({ collect: Object.assign({}, this.data.collect, { [field]: e.detail.value }), collectError: '' });
+  },
+  pickCollectPlot(e) {
+    if (!this.data.homeCollect) return;
+    const index = Number(e.detail.value) || 0;
+    const row = this.data.collectPlots[index];
+    if (!row) return;
+    const key = this.data.homeCollect === 'log' ? 'plotId' : 'scopePlotId';
+    this.setData({
+      collect: Object.assign({}, this.data.collect, { [key]: row.id }),
+      collectPlotIndex: index,
+      collectError: ''
+    });
+  },
+  tapCollectAct(e) {
+    if (this.data.homeCollect !== 'log') return;
+    const name = e.currentTarget.dataset.name;
+    const acts = this.data.collectActs.map(act => act.name === name ? Object.assign({}, act, { on: !act.on }) : act);
+    const picked = acts.filter(act => act.on).map(act => act.name);
+    this.setData({ collectActs: acts, collect: Object.assign({}, this.data.collect, { acts: picked }), collectNeedMaterial: picked.includes('施肥') || picked.includes('打药'), collectError: '' });
+  },
+  tapCollectDir(e) {
+    if (this.data.homeCollect !== 'cost') return;
+    const dir = e.currentTarget.dataset.dir;
+    if (dir !== 'out' && dir !== 'in') return;
+    const cats = C.catsFor(dir).map((cat, index) => ({ key: cat.key, name: cat.name, short: COLLECT_SHORT[cat.key] || cat.name, on: index === 0 }));
+    this.setData({ collectCats: cats, collect: Object.assign({}, this.data.collect, { dir, cat: cats[0] ? cats[0].key : '' }), collectError: '' });
+  },
+  tapCollectCat(e) {
+    if (this.data.homeCollect !== 'cost') return;
+    const key = e.currentTarget.dataset.key;
+    this.setData({
+      collect: Object.assign({}, this.data.collect, { cat: key }),
+      collectCats: this.data.collectCats.map(cat => Object.assign({}, cat, { on: cat.key === key })),
+      collectError: ''
+    });
+  },
+  pickCollectDate(e) {
+    if (!this.data.homeCollect) return;
+    const date = e.detail.value;
+    this.setData({ collect: Object.assign({}, this.data.collect, { date }), collectDateLabel: this.collectDateLabel(date, this.data.collectToday) });
+  },
+  dismissCollect() {
+    const kind = this.data.homeCollect;
+    if (!kind) return;
+    const prompts = { plot: '说说地块名称和亩数', log: '说说哪块地、做了什么', cost: '说说收支、金额和归属' };
+    this.setData({ homeCollect: '', collect: null, collectError: '', collectNeedMaterial: false, typing: true, homeFocus: true, homePrompt: prompts[kind] || '问参谋，需要时可说地块名' });
+  },
+  pickCollectLocation() {
+    if (this.data.homeCollect !== 'plot') return;
+    wx.navigateTo({
+      url: '/pages/plot-locate/plot-locate',
+      events: {
+        picked: pos => {
+          if (!pos || this._closed || this.data.homeCollect !== 'plot') return;
+          this.setData({ collect: Object.assign({}, this.data.collect, { address: pos.address || '已选位置' }) });
+        }
+      }
+    });
+  },
+  submitCollect() {
+    const kind = this.data.homeCollect;
+    const form = this.data.collect;
+    if (!kind || !form || this.data.sending) return;
+    let text = '';
+    if (kind === 'plot') {
+      const name = String(form.name || '').trim();
+      const area = Number(form.area);
+      if (!name) return this.setData({ collectError: '先填一下地块名称' });
+      if (!Number.isFinite(area) || !(area > 0)) return this.setData({ collectError: '亩数要填一个大于 0 的数字' });
+      text = '新增地块：名称「' + name + '」，经营面积 ' + area + ' 亩' + (form.address ? '，位置：' + form.address : '') + '。请先拟一份地块草稿，保存前给我核对。';
+    } else if (kind === 'log') {
+      const plot = this.data.collectPlots.find(item => item.id === form.plotId && item.id !== 'none');
+      if (!plot) return this.setData({ collectError: '先选一块地' });
+      const acts = (form.acts || []).filter(Boolean);
+      if (!acts.length) return this.setData({ collectError: '至少选一样今天干的活' });
+      const dateText = form.date === this.data.collectToday ? '今天' : form.date;
+      const material = String(form.material || '').trim();
+      const rate = String(form.rate || '').trim();
+      text = dateText + '在「' + plot.name + '」' + acts.join('、') + (material ? '，用了 ' + material + (rate ? ' ' + rate + ' 斤/亩' : '') : '') + (form.note ? '，备注：' + String(form.note).trim() : '') + '。请拟成农事记录草稿，保存前给我核对。';
+    } else {
+      const amount = Number(String(form.amount || '').replace(/,/g, ''));
+      if (!Number.isFinite(amount) || !(amount > 0)) return this.setData({ collectError: '金额要填一个大于 0 的数字' });
+      const cat = this.data.collectCats.find(item => item.key === form.cat);
+      if (!cat) return this.setData({ collectError: '选一个类目' });
+      const dateText = form.date === this.data.collectToday ? '今天' : form.date;
+      const scope = form.scopePlotId && form.scopePlotId !== 'none' ? this.data.collectPlots.find(item => item.id === form.scopePlotId) : null;
+      text = dateText + (form.dir === 'out' ? '支出 ' : '收入 ') + amount + ' 元，类目「' + cat.name + '」，' + (scope ? '记在「' + scope.name + '」' : '不归地块') + (form.note ? '，备注：' + String(form.note).trim() : '') + '。请拟成账目草稿，保存前给我核对。';
+    }
+    if (!this.requireLogin() || !this._account || !auth.isAuthenticated()) return;
+    const draft = this.data.text;
+    this.setData({ homeCollect: '', collect: null, collectError: '', collectNeedMaterial: false });
+    this.send(text, 'manual', null);
+    if (draft.trim()) {
+      this.setData({ text: draft, typing: true });
+      this.saveDraft();
+    }
   },
   openHomeWeather(e) {
     if (this.data.sending || e.currentTarget.dataset.req !== this._latestHomeRequest) return;

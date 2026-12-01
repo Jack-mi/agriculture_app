@@ -15,6 +15,10 @@ test('plot detail keeps the map and one clear row for editing plots and recordin
   assert.match(wxss, /\.plot-heading::before \{[^}]*top: calc\(var\(--map-overlap\) - 8rpx\);[^}]*background: var\(--paper\); pointer-events: none/);
   assert.doesNotMatch(wxml + wxss, /map-actions|patrol-button|boundary-button|画地块|巡田/);
   assert.match(wxml, /class="plot-actions"><view class="edit-button" bindtap="editPlot">✎ 编辑地块<\/view><view class="record-button" bindtap="record">＋ 记录农事<\/view>/);
+  assert.doesNotMatch(wxml, /class="farm-actions"><view class="record-button"/);
+  assert.match(wxml, /class="farm-actions"><picker[^>]*bindchange="recordAt"/);
+  assert.equal((wxml.match(/bindtap="record"/g) || []).length, 1);
+  assert.doesNotMatch(wxml, /openCurrent|进入种植季/);
   assert.match(js, /\/pages\/plot-edit\/plot-edit\?id=/);
   assert.doesNotMatch(wxml, /map-plot-label/);
   assert.match(js, /scale: 18/);

@@ -98,12 +98,15 @@ page { height: 100%; overflow: hidden; }
 .revoke { margin-left: 12rpx; padding: 2rpx 10rpx; border: 2rpx solid #E5C2BD; border-radius: 10rpx; color: var(--danger); font-size: 22rpx; line-height: 1; }
 
 /* 04 结款 */
+.pay-toggle { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-bottom: 12rpx; color: var(--sub); font-size: 26rpx; }
+.pay-toggle .chips { display: flex; gap: 8rpx; }
+.pay-toggle .chip { min-height: 56rpx; padding: 0 20rpx; font-size: 24rpx; }
 .pay-sum { padding: 0 0 12rpx; }
 .pay-sum-line { display: flex; align-items: baseline; justify-content: space-between; color: var(--sub); font-size: 24rpx; }
 .pay-sum-line .num { margin-left: 6rpx; color: var(--ink); font-size: 36rpx; font-weight: 700; }
 .pay-bar { height: 8rpx; margin-top: 10rpx; border-radius: 4rpx; background: #EFEADD; overflow: hidden; }
 .pay-bar view { height: 100%; border-radius: 4rpx; background: var(--green); }
-.pay-quick { margin-top: 10rpx; color: var(--green); font-size: 26rpx; font-weight: 600; }
+.pay-settle { margin-top: 12rpx; height: 72rpx; border: 2rpx solid var(--green); border-radius: 16rpx; color: var(--green); font-size: 27rpx; font-weight: 600; line-height: 68rpx; text-align: center; }
 .pay-big { padding: 8rpx 0 4rpx; font-size: 64rpx; font-weight: 800; }
 .pay-big .yen { margin-right: 6rpx; color: var(--wheat); font-size: 32rpx; }
 

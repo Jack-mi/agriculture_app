@@ -40,7 +40,6 @@ page { --paper: #F4F1E8; --card-bg: #FCFBF5; --moss: #2E5B34; --moss-dark: #244A
 .season-eyebrow { color: var(--ink-faint); font-size: 24rpx; }
 .season-title { margin-top: 4rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 32rpx; font-weight: 600; }
 .season-title text { margin-left: 12rpx; color: var(--ink-muted); font-size: 26rpx; font-weight: 400; font-variant-numeric: tabular-nums; }
-.season-link { flex-shrink: 0; color: var(--moss); font-size: 26rpx; font-weight: 500; }
 .season-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 2rpx solid var(--line); border-bottom: 2rpx solid var(--line); }
 .season-metric { min-width: 0; padding: 24rpx; }
 .season-metric.divided { border-left: 2rpx solid var(--line); }
@@ -101,7 +100,7 @@ page { --paper: #F4F1E8; --card-bg: #FCFBF5; --moss: #2E5B34; --moss-dark: #244A
 .overview-hours { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 24rpx 32rpx 0; padding-top: 24rpx; border-top: 2rpx solid var(--line); }
 .overview-hour { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 12rpx; color: var(--ink-muted); font-size: 22rpx; font-variant-numeric: tabular-nums; }
 .overview-hour text { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.farm-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20rpx; }
+.farm-actions { display: block; }
 .farm-actions picker { display: block; }
 .empty-panel { padding: 48rpx 32rpx; border: 2rpx dashed var(--line); border-radius: 32rpx; color: var(--ink-muted); background: var(--card-bg); font-size: 26rpx; text-align: center; }
 .farm-timeline { margin-top: 32rpx; }
@@ -202,4 +201,4 @@ page { --paper: #F4F1E8; --card-bg: #FCFBF5; --moss: #2E5B34; --moss-dark: #244A
 .unavailable-card { margin: 60rpx 32rpx; padding: 48rpx 32rpx; border: 2rpx solid var(--line); border-radius: 32rpx; background: var(--card-bg); text-align: center; }
 .unavailable-title { font-size: 34rpx; font-weight: 600; }
 .secondary-button { height: 80rpx; margin-top: 32rpx; display: flex; align-items: center; justify-content: center; border-radius: 24rpx; color: #fff; background: var(--moss); }
-@media (max-width: 350px) { .plot-heading, .detail-top, .segment-panels { padding-left: 24rpx; padding-right: 24rpx; } .season-head, .season-metric, .season-stage, .panel-head, .current-weather-card, .ledger-summary { padding-left: 24rpx; padding-right: 24rpx; } .season-title text { display: block; margin-left: 0; } .season-link { font-size: 23rpx; } .entry-title { font-size: 22rpx; } .entry-icon { width: 68rpx; height: 68rpx; } .entry-meta { font-size: 20rpx; } .plot-title { font-size: 48rpx; } .current-temp { font-size: 80rpx; } .ledger-total { font-size: 52rpx; } .timeline-row { grid-template-columns: 78rpx minmax(0, 1fr); gap: 8rpx; } }
+@media (max-width: 350px) { .plot-heading, .detail-top, .segment-panels { padding-left: 24rpx; padding-right: 24rpx; } .season-head, .season-metric, .season-stage, .panel-head, .current-weather-card, .ledger-summary { padding-left: 24rpx; padding-right: 24rpx; } .season-title text { display: block; margin-left: 0; } .entry-title { font-size: 22rpx; } .entry-icon { width: 68rpx; height: 68rpx; } .entry-meta { font-size: 20rpx; } .plot-title { font-size: 48rpx; } .current-temp { font-size: 80rpx; } .ledger-total { font-size: 52rpx; } .timeline-row { grid-template-columns: 78rpx minmax(0, 1fr); gap: 8rpx; } }

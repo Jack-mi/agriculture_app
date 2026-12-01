@@ -6,7 +6,7 @@ page { height: 100%; }
 .locate-bar { padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid #E4DFCF; background: #FCFBF5; }
 .locate-hint { color: #5E6656; font-size: 26rpx; line-height: 1.5; }
 .locate-actions { display: flex; gap: 16rpx; margin-top: 16rpx; }
-.locate-actions button { flex: 1; height: 96rpx; margin: 0; border-radius: 18rpx; font-size: 30rpx; font-weight: 600; line-height: 96rpx; }
+.locate-actions button { display: flex; align-items: center; justify-content: center; flex: 1; height: 96rpx; margin: 0; padding: 0 16rpx; border-radius: 18rpx; font-size: 30rpx; font-weight: 600; line-height: 1.2; }
 .locate-actions button::after { border: none; }
 .locate-secondary { border: 2rpx solid #2E5B34; background: #fff; color: #2E5B34; }
 .locate-primary { background: #2E5B34; color: #fff; }

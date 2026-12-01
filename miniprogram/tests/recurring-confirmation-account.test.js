@@ -214,7 +214,10 @@ test('installment confirmation rechecks first stage and unchanged double confirm
   recurring.setData({ 'edit.installTotal': '1300' }); recurring.save();
   changedRule(); modals.at(-1).success({ confirm: true });
   assert.equal(modals.length, 1); assert.equal(writes.length, 0);
-  seed({ installment: true }); const fresh = page('recurring'); fresh.openEdit(event('rule'));
+  seed({ installment: true });
+  // 固定规则日期，避免 12 期按真实日期全部开始而让“改总额”被拒
+  const rule = store.recurring.get('rule'); rule.startAt = '2026-12-01'; rule.installment.firstDueDate = '2026-12-01'; rule.occurrences[0].date = '2026-12-01';
+  const fresh = page('recurring'); fresh.openEdit(event('rule'));
   fresh.setData({ 'edit.installTotal': '1300' }); fresh.save();
   modals.at(-1).success({ confirm: true }); const final = modals.at(-1);
   final.success({ confirm: true }); final.success({ confirm: true });

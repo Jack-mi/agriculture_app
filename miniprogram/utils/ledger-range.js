@@ -54,12 +54,11 @@ function matches(cost, range) {
 function rows(range) { return store.costs.all(cost => matches(cost, range)); }
 
 function summary(range, records) {
-  const result = { income: 0, expense: 0, receivable: 0, payable: 0, settlementUnknown: 0, settlementUnknownCount: 0, count: 0 };
+  const result = { income: 0, expense: 0, receivable: 0, payable: 0, count: 0 };
   (records || rows(range)).forEach(cost => {
     const cents = Math.round(amountFor(cost, range) * 100);
     result[store.isIncome(cost) ? 'income' : 'expense'] += cents;
     result.count++;
-    if (store.businessDomain.settlementOf(cost).state === 'unknown') { result.settlementUnknown += cents; result.settlementUnknownCount++; }
     if (store.isDebtOpen(cost)) {
       const total = store.allocTotal(cost);
       const paid = Math.min(total, Math.max(0, store.businessDomain.paidCents(cost) / 100));
@@ -76,7 +75,7 @@ function summary(range, records) {
       result[store.isIncome(cost) ? 'receivable' : 'payable'] += remaining;
     }
   });
-  ['income', 'expense', 'receivable', 'payable', 'settlementUnknown'].forEach(field => { result[field] /= 100; });
+  ['income', 'expense', 'receivable', 'payable'].forEach(field => { result[field] /= 100; });
   result.net = Math.round((result.income - result.expense) * 100) / 100;
   return result;
 }

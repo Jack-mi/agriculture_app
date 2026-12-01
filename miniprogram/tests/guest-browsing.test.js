@@ -313,8 +313,8 @@ test('guest can expand real setup guidance and start plot creation through the i
   assert.equal(harness.state.routes.at(-1).url, '/pages/plot-edit/plot-edit');
 });
 
-test('home cards only request login for plot creation, logging and AI decisions', () => {
-  for (const intent of ['plotAdd', 'log', 'advisor']) {
+test('home cards only request login for plot creation, logging, bookkeeping and AI decisions', () => {
+  for (const intent of ['plotAdd', 'log', 'cost', 'advisor']) {
     const harness = setup();
     const home = harness.page('index');
     home.selectComponent = () => assert.fail('guest must not touch the authenticated composer');
@@ -324,14 +324,15 @@ test('home cards only request login for plot creation, logging and AI decisions'
   }
 });
 
-test('home bookkeeping card opens the ledger tab directly without login or AI draft', () => {
+test('authenticated home routes the first three cards into the inline collect surface', async () => {
   const harness = setup();
+  await harness.auth.login({ reconnect: true });
   const home = harness.page('index');
-  home.selectComponent = () => assert.fail('ledger navigation must not open the AI composer');
-  home.homeCapability({ currentTarget: { dataset: { intent: 'cost' } } });
-  assert.deepEqual(harness.state.routes, [{ method: 'switchTab', url: '/pages/ledger/ledger' }]);
-  assert.equal(harness.state.modals.length, 0);
-  assert.equal(harness.state.cloudCalls.length, 0);
+  const calls = [];
+  home.selectComponent = () => ({ openHomeIntent: intent => calls.push(intent) });
+  for (const intent of ['plotAdd', 'log', 'cost', 'advisor']) home.homeCapability({ currentTarget: { dataset: { intent } } });
+  assert.deepEqual(calls, ['plotAdd', 'log', 'cost', 'advisor']);
+  assert.deepEqual(harness.state.routes, []);
 });
 
 test('guest standalone drafts persist in memory across scope changes and return without logging in', () => {

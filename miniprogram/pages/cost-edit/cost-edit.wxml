@@ -118,25 +118,24 @@
 
     <!-- 04 结款：只记付款，已结/剩余自动算 -->
     <view class="sec-block">
-      <view class="sec-head"><text class="sec-no">04</text><text class="sec-name">结款</text><text class="sec-side link" bindtap="openPayment">记一笔付款 ＋</text></view>
+      <view class="sec-head"><text class="sec-no">04</text><text class="sec-name">结款</text></view>
+      <view wx:if="{{!isEdit}}" class="pay-toggle"><text>{{dir === 'in' ? '这笔收了吗？' : '这笔付了吗？'}}</text><view class="chips"><view class="chip {{payNow ? 'on' : ''}}" bindtap="pickPayNow" data-k="1">{{dir === 'in' ? '收了' : '付了'}}</view><view class="chip {{!payNow ? 'on' : ''}}" bindtap="pickPayNow" data-k="0">{{dir === 'in' ? '没收' : '没付'}}</view></view></view>
       <view class="pay-sum">
-        <view class="pay-sum-line"><text>已结<text class="num">¥{{paidText}}</text></text><text>剩余<text class="num">¥{{remainingText}}</text></text></view>
-        <view class="pay-bar"><view style="width:{{progress}}%"></view></view>
+        <view class="pay-sum-line"><text>{{remainingText === '0' ? (dir === 'in' ? '已收' : '已付') : (dir === 'in' ? '未收' : '未付')}}<text class="num">¥{{remainingText === '0' ? paidText : remainingText}}</text></text></view>
       </view>
-      <view wx:if="{{unknownFlag}}" class="caption">这笔的收付款还没核对；记一笔付款后自动更新。</view>
       <view class="rowline" bindtap="openParty">
         <text class="k">对方</text>
         <text class="v {{party ? '' : 'faint'}}">{{party || '未填'}}</text>
         <text class="chev">›</text>
       </view>
       <view class="rowline" bindtap="openAcct">
-        <text class="k">账户</text>
+        <text class="k">{{dir === 'in' ? '收款账户' : '付款账户'}}</text>
         <text class="v {{account ? '' : 'faint'}}">{{account ? acctName : '未指定'}}</text>
         <text class="chev">›</text>
       </view>
-      <view wx:if="{{!payments.length && remainingText !== '0'}}" class="pay-quick" bindtap="markPaid">这笔已经结清</view>
+      <view wx:if="{{isEdit && remainingText !== '0'}}" class="pay-settle" bindtap="openPayment">{{paidText === '0' ? (dir === 'in' ? '标记已收' : '标记已付') : (dir === 'in' ? '收齐剩余 ¥' : '付清剩余 ¥') + remainingText}}</view>
       <view wx:for="{{payments}}" wx:key="id" class="pay-row">
-        <text class="k">{{item.date}} · {{item.account}} {{item.time}}</text>
+        <text class="k">{{item.date}} · {{item.account}}{{item.method ? ' · ' + item.method : ''}} {{item.time}}</text>
         <view class="pay-side"><text class="num v">¥{{item.amount}}</text><text class="revoke" catchtap="removePayment" data-id="{{item.id}}" role="button" aria-label="撤销这笔付款">{{item.pending ? '删除' : '撤销'}}</text></view>
       </view>
     </view>
@@ -167,7 +166,7 @@
       </view>
       <view wx:if="{{dir === 'in' && cat === 'grain'}}" class="sold">
         <view class="sold-lb">实际售出斤数 · 独立于金额算法</view>
-        <input class="input" type="digit" value="{{soldQty}}" bindinput="onSoldQty" placeholder="只知道金额可留空，库存待核对" />
+        <input class="input" type="digit" value="{{soldQty}}" bindinput="onSoldQty" placeholder="只知道金额可留空，库存数量待确认" />
         <view class="caption">{{soldQty ? '已明确 ' + soldQty + ' 斤，切金额模式仍保留；清空须核对库存影响。' : '未确认数量，不以收获量当售出量。'}}</view>
         <view wx:for="{{allocView}}" wx:key="id" wx:if="{{item.on && picked.length > 1}}" class="sold-season">
           <view class="caption">{{item.name}}</view>
@@ -230,18 +229,15 @@
 <view wx:if="{{sheet === 'payment'}}" class="mask" bindtap="closeSheet">
   <view class="sheet" catchtap="noop">
     <view class="sh-close" bindtap="closeSheet">✕</view>
-    <view class="sheet-title">记一笔付款</view>
-    <view class="pay-big num"><text class="yen">¥</text>{{payment.amount || '0'}}</view>
+    <view class="sheet-title">{{dir === 'in' ? '标记已收' : '标记已付'}}</view>
+    <view class="pay-big num"><text class="yen">¥</text>{{remainingText}}</view>
     <view class="muted">这笔还差 ¥{{remainingText}}</view>
-    <view class="sheet-lb" style="margin-top:24rpx">这笔付了多少</view>
-    <input class="input num" type="digit" value="{{payment.amount}}" bindinput="onPayAmount" />
+    <view class="sheet-lb" style="margin-top:24rpx">{{dir === 'in' ? '收款方式' : '付款方式'}}</view>
+    <view class="chips"><view wx:for="{{payMethods}}" wx:key="*this" class="chip {{payment.method === item ? 'on' : ''}}" bindtap="pickPayMethod" data-m="{{item}}">{{item}}</view></view>
     <view class="sheet-lb" style="margin-top:24rpx">日期</view>
     <picker mode="date" value="{{payment.date}}" end="{{today}}" bindchange="onPayDate"><view class="picker">{{payment.date}}</view></picker>
-    <view class="sheet-lb" style="margin-top:24rpx">账户</view>
-    <view class="chips"><view class="chip {{!payment.account ? 'on' : ''}}" bindtap="pickPayAccount" data-k="">暂不记录</view><view wx:for="{{acctList}}" wx:key="key" class="chip {{payment.account === item.key ? 'on' : ''}}" bindtap="pickPayAccount" data-k="{{item.key}}">{{item.name}}</view></view>
-    <view class="sheet-lb" style="margin-top:24rpx">方式</view>
-    <view class="chips"><view wx:for="{{payMethods}}" wx:key="*this" class="chip {{payment.method === item ? 'on' : ''}}" bindtap="pickPayMethod" data-m="{{item}}">{{item}}</view></view>
-    <view class="btn" style="margin-top:24rpx" bindtap="savePayment">保存这笔付款</view>
+    <view wx:if="{{account}}" class="muted" style="margin-top:16rpx">{{dir === 'in' ? '进' + acctName : '从' + acctName + '付'}}；要换账户先在 04 里改“{{dir === 'in' ? '收款' : '付款'}}账户”。</view>
+    <view class="btn" style="margin-top:24rpx" bindtap="savePayment">保存</view>
   </view>
 </view>
 

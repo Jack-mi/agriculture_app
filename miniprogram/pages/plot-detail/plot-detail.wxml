@@ -21,7 +21,7 @@
 
     <view class="detail-top">
       <view wx:if="{{brief}}" class="season-card">
-        <view class="season-head" bindtap="openCurrent" role="button"><view class="season-heading"><view class="season-eyebrow">当前种植季</view><view class="season-title">{{seasonName}} <text>第 {{brief.dayN}} 天</text></view></view><view class="season-link">进入种植季 ›</view></view>
+        <view class="season-head"><view class="season-heading"><view class="season-eyebrow">当前种植季</view><view class="season-title">{{seasonName}} <text>第 {{brief.dayN}} 天</text></view></view></view>
         <view class="season-metrics"><view class="season-metric"><view class="metric-label">已记投入</view><view class="metric-value">¥{{brief.costText}}</view><view class="metric-sub">{{brief.logCount}} 次农事 · {{ledger.expenseCount}} 笔</view></view><view class="season-metric divided"><view class="metric-label">已知积温</view><view class="metric-value">{{brief.gdd}} <text>℃·天</text></view><view class="metric-sub">自 {{brief.sowDate}}</view></view><view class="season-metric divided"><view class="metric-label">已知降雨</view><view class="metric-value">{{brief.rain}} <text>mm</text></view><view class="metric-sub">缺测不补零</view></view></view>
         <view wx:if="{{seasonStage}}" class="season-stage"><view class="stage-labels"><text>{{seasonStage.current}}</text><text>{{seasonStage.next}}</text></view><view class="stage-track"><text wx:for="{{seasonStage.segments}}" wx:key="key" class="stage-segment {{item.state}}"></text></view></view>
       </view>
@@ -42,7 +42,7 @@
 
         <view class="panel-card">
           <view class="panel-head"><view class="panel-title">最近农事</view><view wx:if="{{logs.length}}" class="panel-link" bindtap="link" data-view="farm">全部 {{logs.length}} 条 ›</view></view>
-          <view wx:if="{{!recentLogs.length}}" class="panel-empty"><view>{{brief ? '本季还没有农事记录，干了什么随手记一笔。' : '暂无当前种植季，往期农事可在「往期记录」查看。'}}</view><view wx:if="{{brief}}" class="outline-button" bindtap="record">记今天的农事</view><view wx:else class="outline-button" bindtap="newSeason">开始新一季</view></view>
+          <view wx:if="{{!recentLogs.length}}" class="panel-empty"><view>{{brief ? '本季还没有农事记录，干了什么随手记一笔。' : '暂无当前种植季，往期农事可在「往期记录」查看。'}}</view><view wx:if="{{!brief}}" class="outline-button" bindtap="newSeason">开始新一季</view></view>
           <view wx:else><view wx:for="{{recentLogs}}" wx:key="id" class="overview-log"><view class="log-date"><view>{{item.dateLabel}}</view><text>{{item.weekday}}</text></view><view class="overview-log-main"><view class="overview-log-title">{{item.title}}</view><view class="overview-log-material">{{item.materialText || '未登记用量'}}</view></view><view class="overview-log-cost">{{item.linked === '' ? '—' : '¥' + item.linked}}</view></view></view>
         </view>
 
@@ -56,7 +56,7 @@
 
       <block wx:elif="{{segment === 'farm'}}">
         <view wx:if="{{brief}}">
-          <view class="farm-actions"><view class="record-button" bindtap="record">＋ 记今天</view><picker mode="date" value="{{dateEnd}}" end="{{dateEnd}}" bindchange="recordAt"><view class="edit-button">▣ 选日期补记</view></picker></view>
+          <view class="farm-actions"><picker mode="date" value="{{dateEnd}}" end="{{dateEnd}}" bindchange="recordAt"><view class="edit-button">▣ 选日期补记</view></picker></view>
           <view wx:if="{{!logs.length}}" class="empty-panel">{{seasonName}}还没有农事记录</view>
           <view wx:else class="farm-timeline"><view wx:for="{{logs}}" wx:key="id" class="timeline-row"><view class="timeline-date"><view>{{item.dateLabel}}</view><text>{{item.weekday}}</text></view><view class="timeline-content"><view class="timeline-line"></view><view class="timeline-dot"></view><view class="farm-card"><view class="farm-card-head" bindtap="toggleLog" data-id="{{item.id}}"><view class="farm-title-line"><text class="farm-category">{{item.category}}</text><text class="farm-title">{{item.title}}</text><text class="farm-chevron">{{openLog === item.id ? '⌃' : '⌄'}}</text></view><view wx:if="{{!item.materials.length}}" class="farm-no-material">未登记用量</view><view wx:if="{{item.materials.length > 0}}" class="farm-material" wx:for="{{item.materials}}" wx:for-item="material" wx:key="name"><text>{{material.name}}</text><text>{{material.amount}}</text></view><view class="farm-cost"><text>关联花费 · {{item.linkedCount}} 笔</text><text>{{item.linked === '' ? '—' : '¥' + item.linked}}</text></view></view><view wx:if="{{openLog === item.id}}" class="farm-detail"><view wx:if="{{item.occurredAt}}">发生于 {{item.occurredAt}}</view><view>作业人 {{item.operator}}</view><view wx:if="{{item.note}}">备注 {{item.note}}</view><view class="edit-log-button" bindtap="editLog" data-id="{{item.id}}">✎ 编辑原记录</view></view></view></view></view></view>
         </view>

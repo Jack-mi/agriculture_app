@@ -36,6 +36,13 @@ test('cost entry removes stacked legacy size overrides while retaining keypad an
   assert.ok(keypad.indexOf('.k.ok.dis') > keypad.indexOf('.k.ok.in'), 'disabled income keys must not regain the active green background');
 });
 
+test('compact and map-select buttons center labels with flex instead of line-height', () => {
+  const shared = read('utils/home-alignment.wxss');
+  assert.match(shared, /page \.btn\.small \{[^}]*display: inline-flex[^}]*align-items: center[^}]*justify-content: center[^}]*height: auto/);
+  const locate = read('pages/plot-locate/plot-locate.wxss');
+  assert.match(locate, /\.locate-actions button \{[^}]*display: flex[^}]*align-items: center[^}]*justify-content: center/);
+});
+
 test('the legacy ledger settings route only offers record recovery', () => {
   const styles = read('pages/ledger-settings/ledger-settings.wxss');
   const markup = read('pages/ledger-settings/ledger-settings.wxml');
@@ -77,19 +84,19 @@ test('mixed settlement view and native buttons explicitly fill equal border-box 
   const markup = read('pages/ledger/ledger.wxml');
   const styles = read('pages/ledger/ledger.wxss');
   const rule = styles.match(/\.settlement-stat \{([^}]+)\}/)[1];
-  assert.match(styles, /\.settlement-stats \{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/);
+  assert.match(styles, /\.settlement-stats \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/);
   for (const declaration of ['width: 100%;', 'max-width: 100%;', 'box-sizing: border-box;', 'margin: 0;', 'min-width: 0;']) assert.ok(rule.includes(declaration), declaration);
   assert.equal((markup.match(/<view class="settlement-stat">/g) || []).length, 1);
   const buttons = Array.from(markup.matchAll(/<button class="settlement-stat settlement-button"([^>]+)>/g));
-  assert.equal(buttons.length, 2);
-  for (const [index, button] of buttons.entries()) {
+  assert.equal(buttons.length, 1);
+  for (const button of buttons) {
     assert.ok(button[1].includes('bindtap="quickSettlement"'));
-    assert.ok(button[1].includes(`data-k="${['pending', 'unknown'][index]}"`));
+    assert.ok(button[1].includes('data-k="pending"'));
     assert.ok(button[1].includes('disabled="{{guest}}"'));
   }
   assert.match(styles, /\.settlement-label \{[^}]*white-space: nowrap/);
   assert.match(styles, /\.settlement-value\.emphasis \{ color: var\(--wheat\); \}/);
-  for (const condition of ['unsettled.payable > 0', 'unsettled.settlementUnknownCount > 0']) assert.ok(markup.includes(condition + " ? 'emphasis' : ''"));
+  assert.ok(markup.includes("unsettled.payable > 0 ? 'emphasis' : ''"));
 });
 
 test('week title and summary stay on one line', () => {

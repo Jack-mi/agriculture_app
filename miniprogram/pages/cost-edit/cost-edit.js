@@ -17,7 +17,7 @@ const sync = require('../../utils/sync.js');
 const LAST_KEY = 'guyuji_last_cat';
 const PARTY_KEY = 'guyuji_debt_parties';
 const BATCH_DRAFT_KEY = 'tianzuji_batch_draft_v1';
-const BATCH_FIELDS = ['dir', 'amountExpr', 'exprMemo', 'priceExpr', 'muExpr', 'peopleExpr', 'qtyExpr', 'note', 'attachments', 'debt', 'picked', 'split', 'manual', 'allocationMode', 'selectionDrafts', 'cat', 'sub', 'mode', 'field', 'account', 'acctName', 'party', 'dueTag', 'dueDate', 'unit', 'muTouched', 'saleQty', 'soldQty', 'logId', 'rec'];
+const BATCH_FIELDS = ['dir', 'amountExpr', 'exprMemo', 'priceExpr', 'muExpr', 'peopleExpr', 'qtyExpr', 'note', 'attachments', 'debt', 'picked', 'split', 'manual', 'allocationMode', 'selectionDrafts', 'cat', 'sub', 'mode', 'field', 'account', 'acctName', 'party', 'dueTag', 'dueDate', 'unit', 'muTouched', 'saleQty', 'soldQty', 'payNow', 'logId', 'rec'];
 // 三种计算方式对应的键盘字段
 function fieldOf(mode) {
   if (mode === 'perMu') return 'price';
@@ -77,8 +77,8 @@ Page({
     rec: null, recFreqs: R.FREQS, weekDays: R.WEEK_DAYS, monthOpts: R.MONTH_OPTS, dayOpts: R.DAY_OPTS,
     recNeedMonth: false, recRule: '', recNext: '', recSaved: '', recLabel: '周期',
     dueTags: C.DUE_TAGS,
-    kpPref: {}, settlementState: 'unknown', paidText: '0', remainingText: '0', progress: 0, payments: [], pendingPayments: [], unknownFlag: false,
-    payment: { amount: '', date: '', account: '', method: '微信' }, payMethods: ['微信', '支付宝', '银行卡', '现金'], soldQty: '', saleQty: {},
+    kpPref: {}, settlementState: 'unknown', payNow: true, paidText: '0', remainingText: '0', progress: 0, payments: [], pendingPayments: [],
+    payment: { method: '微信', date: '' }, payMethods: ['微信', '支付宝', '银行卡', '现金'], soldQty: '', saleQty: {},
     // 合并详情页后的只读展示：结款流水、范围份额、算式、附件预览
     payments: [], settlementSummary: '', settlementFigures: '', allocRows: [], scopeAmount: '', scopeTotal: '', originalTotal: '', calcText: '', log: null,
     atts: [], fileReadError: false
@@ -650,44 +650,31 @@ Page({
       const c = store.costs.get(this.data.id);
       return c ? domain.paidCents(c) : 0;
     }
+    if (this.data.payNow) return Math.round(this.data.total * 100);
     return (this.data.pendingPayments || []).reduce((sum, payment) => sum + payment.amountCents, 0);
   },
+  pickPayNow(e) { this.setData({ payNow: e.currentTarget.dataset.k === '1' }); this.refreshSettlement(); },
   remainingCents() { return Math.max(0, Math.round(this.data.total * 100) - this.paidCents()); },
   openPayment() {
     if (!(this.data.total > 0)) return U.toast('先输入金额');
-    if (!this.data.party.trim()) return U.toast('先填对方，再记付款');
-    this.setData({ sheet: 'payment', acctList: store.accounts.items(), payment: { amount: String(this.remainingCents() / 100), date: U.today(), account: this.data.account || '', method: '微信' } });
+    if (!this.data.party.trim()) { U.toast('先填对方，再记收付款'); this.openParty(); return; }
+    if (!(this.remainingCents() > 0)) return U.toast('这笔已经付清了');
+    this.setData({ sheet: 'payment', payment: { method: this.payMethod(), date: U.today() } });
   },
-  onPayAmount(e) { this.setData({ 'payment.amount': e.detail.value }); },
   onPayDate(e) { this.setData({ 'payment.date': e.detail.value }); },
-  pickPayAccount(e) { this.setData({ 'payment.account': e.currentTarget.dataset.k }); },
+  payMethod() { const name = this.data.acctName || ''; return /微信/.test(name) ? '微信' : /支付宝/.test(name) ? '支付宝' : /银行/.test(name) ? '银行卡' : '现金'; },
   pickPayMethod(e) { this.setData({ 'payment.method': e.currentTarget.dataset.m }); },
   savePayment() {
     const p = this.data.payment;
-    let cents;
-    try { cents = domain.moneyCents(String(p.amount)); } catch (error) { return U.toast('金额不对'); }
-    if (!(cents > 0)) return U.toast('先输入这笔付了多少');
-    if (cents > this.remainingCents()) return U.toast('超过剩余 ¥' + U.money(this.remainingCents() / 100));
-    const payment = { id: U.uid('payment'), amountCents: cents, occurredOn: p.date, timePrecision: 'date', method: p.method, ...(p.account ? { accountKey: p.account } : {}) };
+    const cents = this.remainingCents();
+    if (!(cents > 0)) return U.toast('这笔已经付清了');
+    const payment = { id: U.uid('payment'), amountCents: cents, occurredOn: p.date, timePrecision: 'date', method: p.method, ...(this.data.account ? { accountKey: this.data.account } : {}) };
     if (this.data.isEdit) {
       try { store.executeBusiness('debt.settle', { costId: this.data.id, payment }); }
       catch (error) { return U.toast('这笔付款没记上，原结款保留'); }
     } else this.setData({ pendingPayments: (this.data.pendingPayments || []).concat(payment) });
     this.setData({ sheet: '' });
-    U.toast('已记一笔付款', 'success');
-    this.refreshSettlement();
-  },
-  markPaid() {
-    if (!(this.data.total > 0)) return U.toast('先输入金额');
-    if (!this.data.party.trim()) return U.toast('先填对方，再记付款');
-    const cents = this.remainingCents();
-    if (!(cents > 0)) return U.toast('这笔已经结清了');
-    const payment = { id: U.uid('payment'), amountCents: cents, occurredOn: U.today(), timePrecision: 'date', method: '微信', ...(this.data.account ? { accountKey: this.data.account } : {}) };
-    if (this.data.isEdit) {
-      try { store.executeBusiness('debt.settle', { costId: this.data.id, payment }); }
-      catch (error) { return U.toast('没记上，原结款保留'); }
-    } else this.setData({ pendingPayments: (this.data.pendingPayments || []).concat(payment) });
-    U.toast('已结清', 'success');
+    U.toast(this.data.dir === 'in' ? '已记一笔收款' : '已记一笔付款', 'success');
     this.refreshSettlement();
   },
   removePayment(e) {
@@ -707,12 +694,12 @@ Page({
       const c = store.costs.get(this.data.id);
       if (c) {
         state = domain.settlementOf(c).state;
-        payments = (c.settlements || []).map(payment => ({ id: payment.id, date: payment.occurredOn || payment.date || '日期未明', amount: U.money(payment.amountCents === undefined ? payment.amount : payment.amountCents / 100), account: store.accounts.name(payment.accountKey || payment.account) || '未挂账户', time: payment.occurredAt || '', pending: false }));
+        payments = (c.settlements || []).map(payment => ({ id: payment.id, date: payment.occurredOn || payment.date || '日期未明', amount: U.money(payment.amountCents === undefined ? payment.amount : payment.amountCents / 100), account: store.accounts.name(payment.accountKey || payment.account) || '未挂账户', method: payment.method || '', time: payment.occurredAt || '', pending: false }));
       }
     } else {
-      payments = (this.data.pendingPayments || []).map(payment => ({ id: payment.id, date: payment.occurredOn, amount: U.money(payment.amountCents / 100), account: payment.accountKey ? store.accounts.name(payment.accountKey) : '未挂账户', time: '', pending: true }));
+      payments = (this.data.pendingPayments || []).map(payment => ({ id: payment.id, date: payment.occurredOn, amount: U.money(payment.amountCents / 100), account: payment.accountKey ? store.accounts.name(payment.accountKey) : '未挂账户', method: payment.method || '', time: '', pending: true }));
     }
-    this.setData({ settlementState: state, paidText: U.money(paid / 100), remainingText: U.money(remaining / 100), progress: totalCents ? Math.min(100, Math.round(paid / totalCents * 100)) : 0, payments, unknownFlag: state === 'unknown' });
+    this.setData({ settlementState: state, paidText: U.money(paid / 100), remainingText: U.money(remaining / 100), progress: totalCents ? Math.min(100, Math.round(paid / totalCents * 100)) : 0, payments });
   },
   openParty() { this._partyBefore = { party: this.data.party, dueTag: this.data.dueTag, dueDate: this.data.dueDate }; this.setData({ sheet: 'party', partyList: parties() }); },
   pickParty(e) { const n = e.currentTarget.dataset.n; this.setData({ party: this.data.party === n ? '' : n }); },
@@ -908,7 +895,8 @@ Page({
           const pendingCents = pendingPayments.reduce((sum, payment) => sum + payment.amountCents, 0);
           if (pendingPayments.length && pendingCents < totalCents && !d.party.trim()) return U.toast('记了部分付款就要填对方');
           if (pendingPayments.length) settlement.initialPayments = pendingPayments.map(payment => ({ id: payment.id, amountCents: payment.amountCents, occurredOn: payment.occurredOn, timePrecision: 'date', ...(payment.accountKey ? { accountKey: payment.accountKey } : {}), ...(payment.method ? { method: payment.method } : {}) }));
-          if (!pendingPayments.length && !d.party.trim()) settlement.state = 'unknown';
+          else if (d.payNow) settlement.initialPayments = [{ id: U.uid('payment'), amountCents: totalCents, occurredOn: d.date <= U.today() ? d.date : U.today(), timePrecision: 'date', method: this.payMethod(), ...(d.account ? { accountKey: d.account } : {}) }];
+          if (!pendingPayments.length && !d.payNow && !d.party.trim()) settlement.state = 'unknown';
         }
         const canonicalCalc = { mode: d.mode };
         if (d.mode !== 'fixed') canonicalCalc.unitPriceDecimal = String(v(d.priceExpr));

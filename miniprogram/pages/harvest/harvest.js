@@ -7,7 +7,7 @@ const pref = require('../../utils/pref.js');
 const domain = require('../../utils/business-domain.js');
 
 const PARTY_KEY = 'guyuji_debt_parties';
-const SETTLE = [{ k: 'unknown', n: '还没核对' }, { k: 'unpaid', n: '还没收到' }, { k: 'partial', n: '收到一部分' }, { k: 'paid', n: '全部收齐' }];
+const SETTLE = [{ k: 'unpaid', n: '还没收到' }, { k: 'partial', n: '收到一部分' }, { k: 'paid', n: '全部收齐' }];
 
 function parties() { try { return wx.getStorageSync(pref.accountKey(PARTY_KEY)) || []; } catch (e) { return []; } }
 function pushParty(n) {
@@ -39,7 +39,7 @@ Page({
     id: '', date: '', today: '', sowDate: '', yieldJin: '', note: '', preview: {}, area: 0, perMu: '',
     rows: [], rowTotal: 0, rowTotalText: '0', plotName: '', cropName: '',
     // 收入
-    withIncome: false, price: '', soldQty: '', saleAmount: '', paidAmount: '', saleDate: '', paymentDate: '', settle: 'unknown', party: '', partyList: [], settleOpts: SETTLE, saleSelection: '', sales: [], saving: false,
+    withIncome: false, price: '', soldQty: '', saleAmount: '', paidAmount: '', saleDate: '', paymentDate: '', settle: 'unpaid', party: '', partyList: [], settleOpts: SETTLE, saleSelection: '', sales: [], saving: false,
     incomeText: '', netText: '', netPos: true, plotOptions: [], account: '', acctList: [], saleCostId: '', legacyHarvest: false, confirmNewIncome: false
   },
 
@@ -63,7 +63,7 @@ Page({
       withIncome: false, saleDate: U.today(), paymentDate: U.today(),
       sales: store.costs.bySeason(s.id).filter(cost => store.isIncome(cost) && cost.cat === 'grain').map(cost => ({ id: cost.id, date: cost.date, amountText: U.money(domain.totalCents(cost) / 100) })),
       price: sale && sale.calc ? String(sale.calc.unitPrice || '') : '',
-      party: sale && sale.debt ? sale.debt.party || '' : '', settle: 'unknown',
+      party: sale && sale.debt ? sale.debt.party || '' : '', settle: 'unpaid',
       account: sale && sale.account || '', acctList: store.accounts.items()
     });
     this.calc();
@@ -104,7 +104,7 @@ Page({
   onSaleField(e) { this.setData({ [e.currentTarget.dataset.k]: e.detail.value }); this.calc(); },
   sellAll() { if (this.data.rows.length) return U.toast('多季收获请分别核对销售'); this.setData({ soldQty: this.data.yieldJin }); this.calc(); },
   onRowDate(e) { const rows = this.data.rows.slice(); rows[e.currentTarget.dataset.i] = Object.assign({}, rows[e.currentTarget.dataset.i], { date: e.detail.value }); this.setData({ rows }); },
-  newSale() { this.setData({ saleSelection: 'new', saleCostId: '', soldQty: '', price: '', saleAmount: '', paidAmount: '', party: '', account: '', settle: 'unknown' }); this.calc(); },
+  newSale() { this.setData({ saleSelection: 'new', saleCostId: '', soldQty: '', price: '', saleAmount: '', paidAmount: '', party: '', account: '', settle: 'unpaid' }); this.calc(); },
   onShow() {
     if (!this.data.id) return;
     this.setData({ sales: store.costs.bySeason(this.data.id).filter(cost => store.isIncome(cost) && cost.cat === 'grain').map(cost => ({ id: cost.id, date: cost.date, amountText: U.money(domain.totalCents(cost) / 100) })) });

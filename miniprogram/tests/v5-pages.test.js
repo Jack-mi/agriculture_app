@@ -227,22 +227,31 @@ test('已结清的账改大金额自动变成部分结，改到已结以下才�
   assert.equal(saved.allocationLedger.reduce((sum, item) => sum + item.amountCents, 0), 8000);
 });
 
-test('已有账记一笔付款走 debt.settle，撤销后剩余恢复', () => {
+test('已有账标记已付走 debt.settle，撤销后恢复未付', () => {
   seed();
   store.executeBusiness('cost.create', { id: 'payflow', dir: 'out', date: '2026-11-05', category: 'agri', subtypeName: '化肥', totalCents: 10000, allocationLedger: [{ seasonId: 's1', originSeasonId: 's1', amountCents: 10000, attributionState: 'active' }], settlement: { state: 'unpaid', party: '老王' } });
   const editor = page('cost-edit', { id: 'payflow' });
   editor.openPayment();
   assert.equal(editor.data.sheet, 'payment');
-  editor.setData({ 'payment.amount': '40', 'payment.date': '2026-11-05' });
+  editor.setData({ 'payment.method': '现金', 'payment.date': '2026-11-05' });
   editor.savePayment();
-  assert.equal(domain.paidCents(store.costs.get('payflow')), 4000);
+  assert.equal(domain.paidCents(store.costs.get('payflow')), 10000);
   assert.equal(store.costs.get('payflow').settlements.length, 1);
-  assert.equal(editor.data.remainingText, '60');
+  assert.equal(editor.data.remainingText, '0');
+  assert.equal(editor.data.payments[0].method, '现金');
   const paymentId = store.costs.get('payflow').settlements[0].id;
   editor.removePayment({ currentTarget: { dataset: { id: paymentId } } });
   state.modals.at(-1).success({ confirm: true });
   assert.equal(domain.paidCents(store.costs.get('payflow')), 0);
   assert.equal(editor.data.remainingText, '100');
+});
+
+test('打开账单页只读，不改旧账任何字段', () => {
+  seed();
+  store.executeBusiness('cost.create', { id: 'readonly', dir: 'out', date: '2026-11-05', category: 'agri', subtypeName: '化肥', totalCents: 10000, allocationLedger: [{ seasonId: 's1', originSeasonId: 's1', amountCents: 10000, attributionState: 'active' }], settlement: { state: 'unpaid', party: '老王' } });
+  const before = JSON.stringify(store.costs.get('readonly'));
+  page('cost-edit', { id: 'readonly' });
+  assert.equal(JSON.stringify(store.costs.get('readonly')), before);
 });
 
 test('合并后的这笔账页展示结款流水、结款摘要和当前范围份额', () => {
@@ -505,7 +514,7 @@ test('catchup opens the first missing date and preserves each date draft when da
   store.seasons.save({ id: 's1', sowDate: '2026-11-01' });
   const editor = page('cost-edit', { seasonId: 's1', batch: '1' });
   assert.equal(editor.data.date, editor.data.batchDays[0]);
-  editor.setData({ amountExpr: '30', note: '第一天', settlementState: 'unpaid', party: '供货人' }); editor.recalc();
+  editor.setData({ amountExpr: '30', note: '第一天', settlementState: 'unpaid', payNow: false, party: '供货人' }); editor.recalc();
   editor.onDate(event({}, '2026-11-02'));
   editor.setData({ amountExpr: '40', note: '第二天' }); editor.recalc();
   editor.onDate(event({}, '2026-11-01'));
@@ -518,7 +527,7 @@ test('catchup retains per-date unsaved input after page unload and isolates acco
   seed();store.seasons.save({ id:'s1',sowDate:'2026-11-01' });
   const query={seasonId:'s1',batch:'1'};
   const editor=page('cost-edit',query);
-  editor.setData({ amountExpr:'12.34',note:'第一天',party:'老王',settlementState:'unpaid',attachments:[{localPath:'wxfile://draft',name:'收据'}] });editor.recalc();
+  editor.setData({ amountExpr:'12.34',note:'第一天',party:'老王',settlementState:'unpaid',payNow:false,attachments:[{localPath:'wxfile://draft',name:'收据'}] });editor.recalc();
   editor.onDate(event({},'2026-11-02'));
   editor.setData({amountExpr:'56.78',note:'第二天',mode:'fixed'});editor.recalc();editor.onUnload();
   const before=domain.fingerprint(store.db());
@@ -575,7 +584,7 @@ test('ordinary and catchup keypad completion retain arithmetic, manual allocatio
     seed(); store.seasons.save({ id: 's1', sowDate: '2026-11-04' });
     const editor = page('cost-edit', { seasonId: 's1', ...(batch ? { batch: '1' } : {}) });
     editor.onKey({ detail: { expr: '10+20', value: 30 } });
-    editor.setData({ picked: ['p1', 'p2'], split: 'manual', manual: { p1: '10', p2: '20' }, pendingPayments: [{ id: 'pay1', amountCents: 500, occurredOn: '2026-11-04', method: '现金' }], party: '供货人' });
+    editor.setData({ picked: ['p1', 'p2'], split: 'manual', manual: { p1: '10', p2: '20' }, payNow: false, pendingPayments: [{ id: 'pay1', amountCents: 500, occurredOn: '2026-11-04', method: '现金' }], party: '供货人' });
     editor.recalc();
     const save = editor.save;
     let completion;

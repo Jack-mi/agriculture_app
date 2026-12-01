@@ -76,10 +76,9 @@ test('账本页面顺序、头图和真实动作与设计契约一致', () => {
   }
   assert.doesNotMatch(wxml, /id="ledger-debt"|bindtap="goDebt"/);
   assert.match(wxml, /bindtap="goReport"[^>]*aria-label="收支报表与欠款"/);
-  assert.match(wxml, /bindtap="quickSettlement" data-k="unknown"/);
   // 行尾用箭头示意可点，进详情页再编辑，不在列表里塞按钮
   assert.match(wxml, /class="row-chev" aria-hidden="true">›</);
-  assert.match(wxml, /待收[\s\S]*待付[\s\S]*结款未知/);
+  assert.match(wxml, /待收[\s\S]*待付/);
   assert.match(source, /k: 'list', n: '列表'[\s\S]*k: 'cal', n: '月历'[\s\S]*k: 'week', n: '周历'/);
   assert.doesNotMatch(source, /guest-sample|demo|mock/i);
   assert.doesNotMatch(source, /syncNow|sync\.flush\(\)|syncIssueCount|unsynced/);
@@ -101,16 +100,10 @@ test('账本页面顺序、头图和真实动作与设计契约一致', () => {
   assert.doesNotMatch(wxml, /待同步|同步问题|立即同步|去核对/);
 });
 
-test('结款未知与未结款快捷筛选使用真实账目和范围汇总', () => {
+test('未结款快捷筛选使用真实账目和范围汇总', () => {
   reset();
-  addCost('unknown', 'unknown');
   addCost('pending', 'unpaid');
   const page = loadPage();
-  page.quickSettlement(event({ k: 'unknown' }));
-  assert.equal(page.data.total.count, 1);
-  assert.equal(page.data.days[0].items[0].id, 'unknown');
-  assert.equal(page.data.days[0].items[0].badge.text, '结款未知');
-  assert.equal(page.data.statusCount, 0);
   page.quickSettlement(event({ k: 'pending' }));
   assert.equal(page.data.total.count, 1);
   assert.equal(page.data.days[0].items[0].id, 'pending');
@@ -118,7 +111,7 @@ test('结款未知与未结款快捷筛选使用真实账目和范围汇总', ()
   assert.equal(page.data.unsettled.payable, 100);
 });
 
-test('月历和周历只调整显示为周一起始，日期明细保留未知筛选', () => {
+test('月历和周历只调整显示为周一起始，日期明细跟随当前范围', () => {
   reset();
   addCost('unknown', 'unknown');
   addCost('paid', 'paid');
@@ -129,13 +122,11 @@ test('月历和周历只调整显示为周一起始，日期明细保留未知�
     '2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29'
   ]);
   assert.equal(page.data.wk.title, '11月23日 – 11月29日');
-  page.quickSettlement(event({ k: 'unknown' }));
   page.setData({ view: 'cal' });
   page.render();
   const index = page.data.cal.cells.findIndex(cell => cell.date === '2026-11-23');
   page.openDay(event({ i: index }));
-  assert.equal(page.data.dayRows.length, 1);
-  assert.equal(page.data.dayRows[0].id, 'unknown');
+  assert.equal(page.data.dayRows.length, 2);
   page.openDay(event({ i: index }));
   assert.equal(page.data.day, null);
 });

@@ -18,7 +18,7 @@ const AMT_PRESETS = [
   { n: '¥1,000–1万', min: '1000', max: '10000' },
   { n: '¥1 万以上', min: '10000', max: '' }
 ];
-const EMPTY = { dir: 'all', cats: [], subs: [], amtMin: '', amtMax: '', from: '', to: '', onlyDebt: false, onlyUnknown: false, onlyAttach: false, onlyLinked: false, plotId: '', account: '' };
+const EMPTY = { dir: 'all', cats: [], subs: [], amtMin: '', amtMax: '', from: '', to: '', onlyDebt: false, onlyAttach: false, onlyLinked: false, plotId: '', account: '' };
 const SIMPLE_CATS = [
   { key: 'agri', name: '农资', dir: 'out' }, { key: 'mach', name: '农机', dir: 'out' },
   { key: 'labor', name: '雇工', dir: 'out' }, { key: 'grain', name: '卖粮', dir: 'in' },
@@ -66,7 +66,7 @@ Page(tutorial.decorate({
 
   rangeRows(range) {
     const rows = ledgerRange.rows(range || this.range());
-    return this.data.f.onlyUnknown ? rows.filter(cost => store.businessDomain.settlementOf(cost).state === 'unknown') : rows;
+    return rows;
   },
 
   mondayCells(cells) {
@@ -118,13 +118,9 @@ Page(tutorial.decorate({
   toggleStatus() { this.setData({ statusOpen: !this.data.statusOpen }); },
   goMine() { wx.switchTab({ url: '/pages/mine/mine' }); },
 
-  quickSettlement(e) {
-    const unknown = e.currentTarget.dataset.k === 'unknown';
+  quickSettlement() {
     const current = this.data.f;
-    const f = Object.assign({}, EMPTY, {
-      plotId: current.plotId || '', seasonId: current.seasonId || '', currentGrowing: !!current.currentGrowing,
-      onlyDebt: !unknown, onlyUnknown: unknown
-    });
+    const f = Object.assign({}, EMPTY, { plotId: current.plotId || '', seasonId: current.seasonId || '', currentGrowing: !!current.currentGrowing, onlyDebt: true });
     this.setData({ f, q: '', searchText: '', view: 'list', day: null, dayRows: [] });
     this.render();
   },
@@ -142,8 +138,7 @@ Page(tutorial.decorate({
     const settlement = store.businessDomain.settlementOf(c);
     const debtOpen = store.isDebtOpen(c);
     const badge = debtOpen ? { text: inc ? '待收' : '待付', kind: 'pending' }
-      : settlement.state === 'unknown' ? { text: '结款未知', kind: 'unknown' }
-        : d.party && d.settled ? { text: '已结', kind: 'settled' } : null;
+      : d.party && d.settled ? { text: '已结', kind: 'settled' } : null;
     const acct = store.accounts.name(c.account);
     const bits = [];
     if (plots.length) bits.push(plots.join('、'));
@@ -204,7 +199,6 @@ Page(tutorial.decorate({
     if (f.amtMin !== '' || f.amtMax !== '') chips.push({ k: 'amt', n: '¥' + (f.amtMin || '0') + '–' + (f.amtMax || '不限') });
     if (f.from || f.to) chips.push({ k: 'time', n: (f.from || '') + ' 起' + (f.to ? ' 至 ' + f.to : '') });
     if (f.onlyDebt) chips.push({ k: 'onlyDebt', n: '只看赊账' });
-    if (f.onlyUnknown) chips.push({ k: 'onlyUnknown', n: '结款未知' });
     if (f.onlyAttach) chips.push({ k: 'onlyAttach', n: '只看带附件' });
     if (f.onlyLinked) chips.push({ k: 'onlyLinked', n: '只看关联记事' });
     if (f.account) chips.push({ k: 'account', n: '账户 · ' + store.accounts.name(f.account) });
@@ -212,7 +206,7 @@ Page(tutorial.decorate({
     const subs = [];
     store.costs.all().forEach(c => { if (c.sub && subs.indexOf(c.sub) < 0) subs.push(c.sub); });
     const plots = store.plots.all().map(p => ({ id: p.id, name: p.name }));
-    const scopeName = ledgerRange.title(range) + (f.onlyUnknown ? ' · 结款未知' : '');
+    const scopeName = ledgerRange.title(range);
     const statusParts = [];
     if (due.length) statusParts.push('周期账到期 ' + due.length);
     this.setData({
@@ -220,7 +214,7 @@ Page(tutorial.decorate({
       cal, calYm, wk, wkStart, weekDays, dayRows,
       statusCount: due.length, statusSummary: statusParts.join(' · '),
       itemCount: list.length, guest: !auth.isAuthenticated(),
-      unsettled: Object.assign({}, summary, { receivableText: U.money(summary.receivable), payableText: U.money(summary.payable), settlementUnknownText: U.money(summary.settlementUnknown) }),
+      unsettled: Object.assign({}, summary, { receivableText: U.money(summary.receivable), payableText: U.money(summary.payable) }),
       noGrowing: !!range.filter.currentGrowing && !store.seasons.growing().length
     }, () => this.rememberPosition(position));
   },
@@ -316,7 +310,7 @@ Page(tutorial.decorate({
   },
   fSettlement(e) {
     const value = e.currentTarget.dataset.k;
-    this.setData({ f: Object.assign({}, this.data.f, { onlyDebt: value === 'pending', onlyUnknown: value === 'unknown' }) });
+    this.setData({ f: Object.assign({}, this.data.f, { onlyDebt: value === 'pending' }) });
   },
   fToggleCat(e) {
     const k = e.currentTarget.dataset.k;

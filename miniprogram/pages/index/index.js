@@ -148,12 +148,7 @@ Page(tutorial.decorate({
   addLog() { this.pickSeason(id => wx.navigateTo({ url: '/pages/log-edit/log-edit?seasonId=' + id })); },
   homeCapability(e) {
     const intent = e.currentTarget.dataset.intent;
-    if (intent === 'plotAdd') {
-      if (!auth.isAuthenticated()) return auth.requestLogin('pages/plot-edit/plot-edit');
-      return this.addPlot();
-    }
-    if (intent === 'cost') return wx.switchTab({ url: '/pages/ledger/ledger' });
-    if (!['advisor', 'log'].includes(intent)) return;
+    if (!['plotAdd', 'log', 'cost', 'advisor'].includes(intent)) return;
     if (!auth.isAuthenticated()) return auth.requestLogin('pages/index/index');
     const panel = this.selectComponent('#home-advisor');
     if (panel) panel.openHomeIntent(intent);
