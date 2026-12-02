@@ -278,7 +278,7 @@ test('walking filter does not bridge long gaps or accept a missing accuracy', ()
   assert.deepEqual(track.finish([...points, points[0]]).vertices, field);
 });
 
-test('pilot detaches immediately when hidden before native start completes', () => {
+test('walk adapter detaches immediately when hidden before native start completes', () => {
   const adapters = [], stopped = [], points = [], active = new Set();
   const wx = {
     startLocationUpdate: options => adapters.push(options),
@@ -287,7 +287,7 @@ test('pilot detaches immediately when hidden before native start completes', () 
     stopLocationUpdate: options => { stopped.push(true); options.complete(); }
   };
   const module = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(require.resolve('../../scripts/plot-walk-pilot'), 'utf8'), { module, wx });
+  vm.runInNewContext(fs.readFileSync(require.resolve('../utils/plot-walk'), 'utf8'), { module, wx });
   const adapter = module.exports;
   const stop = adapter.start(value => points.push(value), () => assert.fail());
   const listener = [...active][0];

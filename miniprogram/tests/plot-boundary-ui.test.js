@@ -78,6 +78,13 @@ test('unavailable walk and unverified imports stay honest and never use demo wor
   assert.match(js, /polygons: result\.error \|\| filePreview \? \[\]/);
 });
 
+test('walk has explicit start, pause, resume and end states', () => {
+  const boundaryWxml = fs.readFileSync(require.resolve('../subpackages/plot/boundary.wxml'), 'utf8');
+  for (const copy of ['开始绕地', '继续绕地', '重新绕地', '结束绕地', '绕地已结束']) assert.match(boundaryWxml, new RegExp(copy));
+  assert.match(js, /本次绕地已结束，请检查边界、修点后再保存/);
+  assert.match(js, /当前微信不支持前台连续定位，请先使用手绘/);
+});
+
 test('new plot flow keeps basic fields first and binds the skipped season to the plot', () => {
   const season = name => fs.readFileSync(require.resolve(`../pages/season-new/season-new.${name}`), 'utf8');
   assert.match(wxml, /第 1 步 · 基础资料/);

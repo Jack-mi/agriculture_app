@@ -33,6 +33,18 @@
       ]
     },
     {
+      "api": "wx.startLocationUpdate",
+      "purpose": "用户明确点击开始手机绕地后，在当前页面前台连续采集定位点，用于生成估算边界；暂停、结束、退出或切后台即停止",
+      "guide": "用户隐私保护指引 → 位置信息",
+      "files": ["utils/plot-walk.js"]
+    },
+    {
+      "api": "wx.onLocationChange",
+      "purpose": "手机绕地过程中接收前台定位变化并仅在本机暂存采样点，生成或放弃边界后清除原始采样",
+      "guide": "用户隐私保护指引 → 位置信息",
+      "files": ["utils/plot-walk.js"]
+    },
+    {
       "api": "wx.authorize",
       "purpose": "按住说话前申请麦克风权限（scope.record），拒绝后退回文字输入",
       "guide": "用户隐私保护指引 → 麦克风",

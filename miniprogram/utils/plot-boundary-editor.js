@@ -338,6 +338,7 @@ module.exports = {
   },
 
   startWalk() {
+    if (!walk || !this.data.walkAvailable) return U.toast('当前微信不支持前台连续定位，请先使用手绘');
     if (!walk || !this.data.available || !this.data.canEdit || this.data.busy || this.data.importing || this.data.filePreview || this._stopWalk) return;
     if (this._samples.length) return this.beginWalk();
     wx.showModal({ title: '开始手机绕地？', content: '仅在此页前台采集位置，用于估算边界；原始点只暂存，确认生成边界或放弃后清除。请沿田边步行，注意安全。', confirmText: '同意开始',
@@ -380,11 +381,12 @@ module.exports = {
       this._sampleTimer = setTimeout(() => {
         if (this.active() && this.data.walking) this.setData({ walkNotice: '暂未收到新的有效点，请留意定位信号' });
       }, track.GAP_MS);
-    }, () => {
+    }, error => {
       failed = true;
       this._stopWalk = null;
       clearTimeout(this._sampleTimer);
-      if (this.active()) this.setData({ walking: false, walkNotice: '未能开始定位。请检查权限，或返回手绘。' });
+      if (this.active()) this.setData({ walking: false,
+        walkNotice: /requiredPrivateInfos/.test(error && error.errMsg || '') ? '当前版本缺少连续定位声明，请先使用手绘。' : '未能开始定位。请检查定位权限，或返回手绘。' });
     });
     if (!failed) this._stopWalk = stop;
     if (!stop && !failed) this.setData({ walking: false, walkNotice: '定位正在切换或当前机型不支持，请稍后重试或改用手绘。' });
@@ -394,7 +396,8 @@ module.exports = {
     if (this._stopWalk) this._stopWalk();
     this._stopWalk = null;
     clearTimeout(this._sampleTimer);
-    if (this.active()) this.setData({ walking: false, walkNotice: typeof message === 'string' ? message : '已暂停，草稿已保留' });
+    if (this.active()) this.setData({ walking: false,
+      walkNotice: typeof message === 'string' ? message : this._samples.length ? '已暂停，草稿已保留' : '已停止定位，尚未采集到有效点' });
   },
 
   finishWalk() {
@@ -402,7 +405,7 @@ module.exports = {
     const samples = this._samples;
     const result = track.finish(samples);
     if (!result.vertices) return this.setData({ walkNotice: result.error === 'too_many' ? '边界点过多，请分段重测或手绘' : '请沿边回到起点附近再结束' });
-    wx.showModal({ title: '用绕地轨迹生成边界？', content: '将用这次轨迹替换编辑中的边界，不会自动保存。可继续修点，结果仅作估算。', confirmText: '生成边界',
+    wx.showModal({ title: '结束绕地并生成边界？', content: '将结束本次定位，用轨迹替换编辑中的边界，不会自动保存。可继续修点，结果仅作估算。', confirmText: '结束并生成',
       success: answer => {
         if (!answer.confirm || !this.active() || this.data.walking || !this.data.canEdit || this._samples !== samples) return;
         const local = { vertices: result.vertices, version: this._version, source: 'phone_walk', hadBoundary: this.data.hasBoundary };
@@ -411,7 +414,7 @@ module.exports = {
         this._local = local; this._samples = []; this._source = local.source; this._history = [];
         this.renderTrack();
         this.renderBoundary(local.vertices, -1, true);
-        this.setData({ dirty: true, mode: 'walk', walkNotice: '已生成手机绕地估算，请检查再保存' });
+        this.setData({ dirty: true, mode: 'walk', walkNotice: '本次绕地已结束，请检查边界、修点后再保存' });
       } });
   },
 

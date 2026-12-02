@@ -41,10 +41,10 @@
     </block>
 
     <block wx:if="{{mode === 'walk'}}">
-      <view class="walk-status">{{walking ? '正在采点' : samples ? '已暂停' : '未开始'}} · {{samples}} 点 · {{walkAccuracy ? '约 ±' + walkAccuracy + ' 米' : '等待有效定位'}}</view>
+      <view class="walk-status">{{walking ? '正在绕地' : samples ? '已暂停' : sourceKey === 'phone_walk' && boundaryArea ? '绕地已结束' : '未开始'}} · {{samples}} 点 · {{walkAccuracy ? '约 ±' + walkAccuracy + ' 米' : '等待有效定位'}}</view>
       <view wx:if="{{walkNotice}}" class="draw-help">{{walkNotice}}</view>
       <view wx:if="{{!walkAvailable}}" class="draw-help">当前版本请使用手绘或导入文件。</view>
-      <view class="draw-actions"><button wx:if="{{!walking}}" bindtap="startWalk" disabled="{{!walkAvailable || !canEdit}}">{{samples ? '继续采点' : '开始采点'}}</button><button wx:else bindtap="stopWalk">暂停</button><button bindtap="finishWalk" disabled="{{walking || !samples}}">检查并生成</button><button bindtap="discardWalk" disabled="{{walking || !samples}}">放弃</button></view>
+      <view class="draw-actions"><button wx:if="{{!walking}}" bindtap="startWalk" disabled="{{!canEdit}}">{{samples ? '继续绕地' : sourceKey === 'phone_walk' && boundaryArea ? '重新绕地' : '开始绕地'}}</button><button wx:else bindtap="stopWalk">暂停</button><button bindtap="finishWalk" disabled="{{walking || !samples}}">结束绕地</button><button bindtap="discardWalk" disabled="{{walking || !samples}}">放弃</button></view>
     </block>
 
     <block wx:if="{{mode === 'import'}}">
