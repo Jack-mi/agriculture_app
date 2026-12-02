@@ -8,7 +8,7 @@ const walk = require('./plot-walk.js');
 const track = require('./plot-track.js');
 const imported = require('./plot-import.js');
 const rtkFile = require('./plot-rtk-file.js');
-const { DEFAULT_VIEWPORT, mapPositionForPlot, positionNeedsVerification, mapPointsForBoundary } = require('./map-position.js');
+const { DEFAULT_VIEWPORT, mapPosition, mapPositionForPlot, positionNeedsVerification } = require('./map-position.js');
 
 function point(latitude, longitude) {
   const value = [longitude, latitude];
@@ -18,7 +18,7 @@ function point(latitude, longitude) {
 function markers(vertices, selected) {
   return vertices.map(([longitude, latitude], index) => ({
     id: index + 1, latitude, longitude, iconPath: '/assets/icons/plot-vertex.png', width: selected === index ? 26 : 20,
-    height: selected === index ? 26 : 20, anchor: { x: 0.5, y: 0.5 }
+    height: selected === index ? 26 : 20, anchor: { x: 0.5, y: 0.5 }, draggable: true
   }));
 }
 
@@ -40,8 +40,8 @@ function measureSource(vertices, source) {
 module.exports = {
   data: {
     loading: true, busy: false, available: true, notice: '', canReload: false, canEdit: false, hasBoundary: false,
-    pending: false, dirty: false, markers: [], polygons: [], polyline: [], count: 0, selected: -1, boundaryArea: '', perimeter: '',
-    problem: '', estimateLabel: '地图估算', sourceKey: 'manual', sourceLabel: '地图手绘', ...DEFAULT_VIEWPORT, satellite: true, centering: false,
+    pending: false, dirty: false, markers: [], polygons: [], polyline: [], count: 0, selected: -1, boundaryArea: '', perimeter: '', pathDistance: 0,
+    problem: '', estimateLabel: '地图估算', sourceKey: 'manual', sourceLabel: '地图手绘', ...DEFAULT_VIEWPORT, satellite: true,
     walkAvailable: false, walking: false, samples: 0, trackLine: [], walkNotice: '',
     canImportFile: false, importing: false, filePreview: false, outline: [], importName: '', importError: '',
     mode: 'draw', walkAccuracy: '', walked: 0,
@@ -193,8 +193,11 @@ module.exports = {
   renderBoundary(vertices, selected, fit) {
     this._vertices = vertices;
     const crs = ['geojson_import', 'rtk_file', 'rtk_ble'].includes(this._source) ? 'wgs84' : 'gcj02';
-    const path = mapPointsForBoundary({ crs, ring: vertices }) || [];
+    const display = vertices.map(value => Array.isArray(value) && value.length === 2 ? mapPosition(value[1], value[0], crs) : null);
+    const path = display.every(Boolean) ? display : [];
     const result = measureSource(vertices, this._source);
+    const pathDistance = vertices.length > 1
+      ? vertices.slice(1).reduce((sum, value, index) => sum + geometry.distance(vertices[index], value), 0) : 0;
     const filePreview = this._source === 'geojson_import';
     const areaMu = result.error ? null : result.areaM2 * 0.0015;
     const position = !path.length && fit ? (this._id === boundary.NEW ? this._initialPosition : mapPositionForPlot(store.plots.get(this._id))) : null;
@@ -211,6 +214,7 @@ module.exports = {
       polyline: !filePreview && result.error && path.length > 1 ? [{ points: path, color: '#FFF4BB', width: 3 }] : [],
       boundaryArea: result.error ? '' : (result.areaM2 * 0.0015).toFixed(2),
       perimeter: result.error ? '' : result.perimeterM.toFixed(1),
+      pathDistance: pathDistance.toFixed(1),
       problem: vertices.length && result.error ? geometryErrors[result.error] : ''
     });
   },
@@ -231,6 +235,26 @@ module.exports = {
   zoomIn() { if (!this.data.busy) this.setData({ scale: Math.min(20, this.data.scale + 1) }); },
 
   zoomOut() { if (!this.data.busy) this.setData({ scale: Math.max(3, this.data.scale - 1) }); },
+
+  searchLocation() {
+    if (this.data.busy || this.data.importing) return;
+    if (!wx.chooseLocation) return U.toast('当前微信不支持搜索地点，请拖动地图找到田块');
+    wx.chooseLocation({
+      success: result => {
+        const value = point(result.latitude, result.longitude);
+        if (!value || !this.active()) return;
+        this.setData({ longitude: value[0], latitude: value[1], scale: 18 });
+      },
+      fail: error => {
+        if (this.active() && !/cancel/i.test(error && error.errMsg || '')) U.toast('没有打开地点搜索，请拖动地图找到田块');
+      }
+    });
+  },
+
+  toggleLayer() {
+    if (this.data.busy || this.data.importing) return;
+    this.setData({ satellite: !this.data.satellite });
+  },
 
   switchMode(event) {
     const mode = event && event.currentTarget && event.currentTarget.dataset.mode;
@@ -415,7 +439,7 @@ module.exports = {
     if (this.data.mode !== 'draw') return;
     const detail = event.detail || {};
     const value = point(detail.latitude, detail.longitude) || point(event.latitude, event.longitude);
-    if (!value || this.data.centering || this.data.selected >= 0) return;
+    if (!value || this.data.selected >= 0) return;
     this.addAt(this._rawPoint(value));
   },
 
@@ -428,7 +452,10 @@ module.exports = {
     const vertices = this._vertices;
     if (vertices.length >= geometry.MAX_VERTICES) return U.toast('最多标 200 个边界点');
     const add = () => { if (this.active() && this._vertices === vertices && this.data.selected < 0) this.edit(vertices.concat([value]), -1); };
-    const check = scale => { if (scale >= 15) add(); else U.toast('请先找到田块并放大地图'); };
+    const check = scale => {
+      if (scale >= 15) add();
+      else this.setData({ latitude: value[1], longitude: value[0], scale: 18 }, add);
+    };
     if (this._map && this._map.getScale) this._map.getScale({ success: result => check(result.scale), fail: () => check(this.data.scale) });
     else check(this.data.scale);
   },
@@ -440,26 +467,35 @@ module.exports = {
     }
   },
 
+  moveVertex(event) {
+    const detail = event.detail || {};
+    const index = Number(detail.markerId || event.markerId) - 1;
+    const value = point(detail.latitude, detail.longitude);
+    if (!this.data.canEdit || index < 0 || !this._vertices[index] || !value) return;
+    const next = this._vertices.slice();
+    next[index] = this._rawPoint(value);
+    this.edit(next, index);
+  },
+
   cancelSelection() { this.renderBoundary(this._vertices, -1, false); },
 
-  useCenter() {
+  selectRelative(delta) {
+    const count = this._vertices.length;
+    if (!this.data.canEdit || !count || this.data.walking || this._samples.length) return;
+    const next = this.data.selected < 0 ? (delta > 0 ? 0 : count - 1) : (this.data.selected + delta + count) % count;
+    this.renderBoundary(this._vertices, next, false);
+  },
+
+  prevVertex() { this.selectRelative(-1); },
+
+  nextVertex() { this.selectRelative(1); },
+
+  addBetween() {
     const index = this.data.selected;
-    if (this.data.centering || !this.data.canEdit) return;
-    if (!this._map || !this._map.getCenterLocation) return U.toast('当前微信不支持准星，仍可点击地图加点');
-    const vertices = this._vertices;
-    this.setData({ centering: true });
-    this._map.getCenterLocation({
-      success: result => {
-        const value = this._rawPoint(point(result.latitude, result.longitude));
-        if (!value || !this.active() || this._vertices !== vertices || this.data.selected !== index) return;
-        if (index < 0) return this.addAt(value);
-        const next = vertices.slice();
-        next[index] = value;
-        this.edit(next, -1);
-      },
-      fail: () => { if (this.active()) U.toast('无法读取地图中心，请重试'); },
-      complete: () => { if (this.active()) this.setData({ centering: false }); }
-    });
+    if (index < 0 || this._vertices.length < 2) return U.toast('先选中一个角点');
+    if (this._vertices.length >= geometry.MAX_VERTICES) return U.toast('最多标 200 个边界点');
+    const [a, b] = [this._vertices[index], this._vertices[(index + 1) % this._vertices.length]];
+    this.edit(this._vertices.slice(0, index + 1).concat([[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]], this._vertices.slice(index + 1)), index + 1);
   },
 
   deleteVertex() {

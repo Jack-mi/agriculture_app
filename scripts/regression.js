@@ -200,7 +200,8 @@ function buildPlan({ manifest, texts = new Map(), baseline = null, mode = 'dev',
   if (mode === 'full') reasons.push('明确要求全量模式');
   if (!usableBaseline && !docOnly) reasons.push('无有效逐文件检查点；不得用历史聚合 hash 冒充差异基线');
   const select = (id, reason) => { if (!selected.has(id)) selected.set(id, []); selected.get(id).push(reason); };
-  const inheritedPending = pendingScenarios.filter(id => config.scenarios.some(item => item.id === id && item.required !== false) || id.startsWith('compile:'));
+  const inheritedPending = pendingScenarios.filter(id => config.scenarios.some(item => item.id === id && item.required !== false) ||
+    id.startsWith('compile:') && Object.hasOwn(manifest.files, 'miniprogram/' + id.slice('compile:'.length) + '.wxml'));
   if (mode !== 'dev') for (const id of inheritedPending) select(id, '上次候选仍未完成的真实验收；小改和本地检查点不得洗掉缺口');
   for (const file of affected) {
     if (isDoc(file) || file.startsWith('miniprogram/tests/')) continue;

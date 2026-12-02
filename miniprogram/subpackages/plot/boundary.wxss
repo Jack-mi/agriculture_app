@@ -4,16 +4,18 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .draw-page view, .draw-page text, .draw-page button { box-sizing: border-box; }
 .draw-page button { margin: 0; font-family: inherit; line-height: 1.4; text-align: center; }
 .draw-page button::after { border: 0; }
-.draw-page .method-secondary > button, .draw-page .draw-heading > button, .draw-page .draw-actions > button,
+.draw-page .draw-heading > button, .draw-page .draw-actions > button,
 .draw-page .import-button, .draw-page .draw-bottom > button { display: flex; align-items: center; justify-content: center; text-align: center; }
 .map-stage { height: 43vh; min-height: 310px; max-height: 430px; background: #46523A; }
 .draw-map { display: block; width: 100%; height: 100%; }
-.map-metrics { position: absolute; top: 20rpx; right: 20rpx; left: 20rpx; display: flex; justify-content: space-around; padding: 20rpx 12rpx; border-radius: 20rpx; background: rgba(35,39,31,.82); color: #fff; font-size: 22rpx; }
-.map-location { position: absolute; top: 112rpx; right: 20rpx; width: 76rpx; height: 76rpx; border-radius: 22rpx; background: #FCFBF5; color: #2E5B34; font-size: 36rpx; line-height: 76rpx; text-align: center; }
-.map-zoom { position: absolute; top: 208rpx; right: 20rpx; overflow: hidden; width: 76rpx; border-radius: 22rpx; background: #FCFBF5; }
+.map-search { position: absolute; top: 20rpx; right: 20rpx; left: 20rpx; display: flex; align-items: center; height: 72rpx; padding: 0 24rpx; border-radius: 36rpx; background: #FCFBF5; box-shadow: 0 2rpx 10rpx rgba(0,0,0,.2); color: #676A5C; font-size: 25rpx; }
+.map-search-icon { margin-right: 12rpx; font-size: 28rpx; line-height: 1; }
+.map-metrics { position: absolute; top: 108rpx; right: 20rpx; left: 20rpx; display: flex; justify-content: space-around; padding: 20rpx 12rpx; border-radius: 20rpx; background: rgba(35,39,31,.82); color: #fff; font-size: 22rpx; }
+.map-location { position: absolute; top: 200rpx; right: 20rpx; width: 76rpx; height: 76rpx; border-radius: 22rpx; background: #FCFBF5; color: #2E5B34; font-size: 36rpx; line-height: 76rpx; text-align: center; }
+.map-zoom { position: absolute; top: 296rpx; right: 20rpx; overflow: hidden; width: 76rpx; border-radius: 22rpx; background: #FCFBF5; }
 .map-zoom cover-view { height: 72rpx; color: #23271F; font-size: 34rpx; line-height: 72rpx; text-align: center; }
 .map-zoom cover-view + cover-view { border-top: 1rpx solid #E4DFD1; }
-.map-crosshair { position: absolute; top: 50%; left: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; color: #C89A3D; font-size: 34px; line-height: 44px; text-align: center; text-shadow: 0 1px 3px #000; }
+.map-layer { position: absolute; top: 448rpx; right: 20rpx; width: 76rpx; height: 76rpx; border-radius: 22rpx; background: #FCFBF5; box-shadow: 0 2rpx 8rpx rgba(0,0,0,.2); color: #23271F; font-size: 22rpx; line-height: 76rpx; text-align: center; }
 .stroke-surface { position: absolute; top: 112rpx; right: 0; bottom: 0; left: 0; touch-action: none; }
 .import-outline { position: absolute; inset: 130rpx 40rpx 40rpx; background: rgba(252,251,245,.94); }
 .import-edge { position: absolute; height: 5rpx; border-radius: 4rpx; background: #2E5B34; transform-origin: left center; }
@@ -31,10 +33,6 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .method-name text { margin-left: 10rpx; padding: 4rpx 12rpx; border-radius: 999rpx; background: #C89A3D; color: #fff; font-size: 20rpx; }
 .method-note { margin-top: 8rpx; color: #676A5C; font-size: 24rpx; }
 .method-state { margin-top: 10rpx; color: #8A5A0B; font-size: 22rpx; }
-.method-secondary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16rpx; margin-top: 20rpx; }
-.method-secondary button { min-height: 92rpx; padding: 18rpx; border: 1rpx solid #E4DFD1; border-radius: 20rpx; background: #F5F0E4; color: #2E5B34; font-size: 23rpx; }
-.method-link { display: block; width: 100%; padding: 20rpx 0 0 !important; background: transparent; color: #676A5C; font-size: 23rpx; text-align: center; }
-
 .draw-content { position: relative; z-index: 2; margin-top: -24rpx; padding: 28rpx 28rpx 16rpx; border-radius: 36rpx 36rpx 0 0; background: #F4F1E8; }
 .draw-heading { display: flex; align-items: center; justify-content: space-between; }
 .draw-title { font-size: 34rpx; font-weight: 700; }
@@ -61,4 +59,4 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .mask { position: fixed; z-index: 50; inset: 0; display: flex; align-items: flex-end; background: rgba(35,39,31,.45); }
 .discard-sheet { width: 100%; padding: 36rpx 32rpx calc(36rpx + env(safe-area-inset-bottom)); border-radius: 36rpx 36rpx 0 0; background: #FCFBF5; }
 .discard-title { font-size: 34rpx; font-weight: 700; }
-@media (max-width:350px) { .draw-content, .method-sheet { padding-right: 22rpx; padding-left: 22rpx; } .method-secondary { grid-template-columns: 1fr; } .draw-actions { gap: 10rpx; } }
+@media (max-width:350px) { .draw-content, .method-sheet { padding-right: 22rpx; padding-left: 22rpx; } .draw-actions { gap: 10rpx; } }

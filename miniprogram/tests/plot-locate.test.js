@@ -41,6 +41,8 @@ test('a known plot position opens the map without asking for location again', ()
 
 test('confirming returns the map center with the resolved district', async () => {
   const f = harness();
+  assert.equal(f.located[0].isHighAccuracy, true);
+  assert.equal(f.located[0].highAccuracyExpireTime, 5000);
   f.located[0].success({ latitude: 36.6, longitude: 117.1 });
   f.setCenter({ latitude: 36.651234567, longitude: 117.123456789 });
   f.page.confirm();

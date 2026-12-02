@@ -7,12 +7,62 @@ const assert = require('node:assert/strict');
 const { createClient, evaluate, runtimeIdentity, waitPage } = require('./regression-ide');
 const { createAdmin, ROOT, readPages } = require('./cloud-admin');
 const domain = require('../miniprogram/utils/business-domain');
+const keypad = require('../miniprogram/utils/keypad');
 const { inputHash } = require('./capability-matrix');
 
 const STORE = path.join(os.homedir(), '.local/share/agriculture/capability-page-e2e');
 const STATE = path.join(STORE, process.argv.includes('--ai-full') ? 'ai-full-workflow.json' : 'workflow.json');
 const COLLECTIONS = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'weather', 'tags'];
 function acceptanceToday(now = Date.now()) { return new Date(now + 8 * 3600000).toISOString().slice(0, 10); }
+function routeFor(page) { return page === 'plot-edit' ? 'subpackages/plot/edit' : 'pages/' + page + '/' + page; }
+function naturalFixtureName(before) {
+  const serialized = JSON.stringify(before);
+  const name = ['南洼', '东岗', '西坡', '北甸', '河湾', '柳林'].find(candidate => !serialized.includes(candidate));
+  assert.ok(name, 'NATURAL_FIXTURE_NAME_UNAVAILABLE');
+  return name;
+}
+function bounded(promise, label) {
+  let timer;
+  return Promise.race([promise, new Promise((resolve, reject) => { timer = setTimeout(() => reject(new Error('NATIVE_KEYPAD_TIMEOUT:' + label)), 30000); })]).finally(() => clearTimeout(timer));
+}
+async function withKeypad(action) {
+  const automator = require(require.resolve('miniprogram-automator', { paths: [path.join(ROOT, 'node_modules'), '/tmp/agriculture-automator-sdk/node_modules'] }));
+  let program;
+  try {
+    program = await bounded(automator.connect({ wsEndpoint: 'ws://127.0.0.1:9420' }), 'connect');
+    const page = await bounded(program.currentPage(), 'currentPage');
+    assert.equal(page.path, 'pages/cost-edit/cost-edit', 'NATIVE_KEYPAD_WRONG_PAGE');
+    await bounded(page.waitFor('.entry-keypad'), 'waitComponent');
+    const component = await bounded(page.$('.entry-keypad'), 'component');
+    assert.ok(component, 'NATIVE_KEYPAD_COMPONENT_MISSING');
+    return await action(page, component);
+  } finally { if (program) await program.disconnect(); }
+}
+async function enterKeypadAmount(amount) {
+  return withKeypad(async (page, component) => {
+    if (await bounded(component.data('expr'), 'readExpression')) {
+      const del = await bounded(component.$('.k[data-k="del"]'), 'deleteKey');
+      assert.ok(del, 'NATIVE_KEYPAD_DELETE_MISSING');
+      await bounded(del.longpress(), 'clear');
+      await bounded(page.waitFor(async () => await component.data('expr') === ''), 'cleared');
+    }
+    for (const key of String(amount)) {
+      const previous = await bounded(component.data('expr'), 'beforeKey');
+      const expected = keypad.press(previous, key);
+      const element = await bounded(component.$('.k[data-k="' + key + '"]'), 'key:' + key);
+      assert.ok(element, 'NATIVE_KEYPAD_KEY_MISSING:' + key);
+      await bounded(element.tap(), 'tap:' + key);
+      await bounded(page.waitFor(async () => await component.data('expr') === expected), 'expression:' + key);
+    }
+  });
+}
+async function tapKeypadDone() {
+  return withKeypad(async (page, component) => {
+    const done = await bounded(component.$('.k.ok'), 'doneKey');
+    assert.ok(done, 'NATIVE_KEYPAD_DONE_MISSING');
+    await bounded(done.tap(), 'done');
+  });
+}
 function compactJournalScript(actionId) {
   return 'const entry=(s.db()._commandJournal||[]).find(item=>item.command.actionId===' + JSON.stringify(actionId) + ');return entry?Object.assign({},entry,{changes:(entry.changes||[]).map(change=>({collection:change.collection,id:change.id,previous:change.previous?{id:change.previous.id}:null,next:change.next}))}):null;';
 }
@@ -72,7 +122,7 @@ function workflowStatus(run) {
 function queryScenarios(run) {
   return [
     { id: 'queryWorkspace', text: `请查询「${run.name}」测试地块、种植季和待办，只查询不新增`, page: 'index', tools: ['query_tasks', 'query_plots'] },
-    { id: 'readRecord', text: `请读取「${run.name}化肥更正」原账金额、已付剩款、版本和保存来源，不修改`, page: 'cost-detail', tools: ['read_record', 'query_costs'] },
+    { id: 'readRecord', text: `请读取「${run.name}化肥更正」原账金额、已付剩款、版本和保存来源，不修改`, page: 'cost-edit', tools: ['read_record', 'query_costs'] },
     { id: 'queryLedger', text: `请用 query_summary 给出「${run.name}东地」本季账本收支总览，引用原账，不自行逐笔猜合计`, page: 'ledger', tools: ['query_summary', 'query_costs'] },
     { id: 'querySeason', text: `请查询「${run.name}东地」原季播种、品种、收获与实际农事`, page: 'season', tools: ['query_seasons', 'query_logs'] },
     { id: 'queryFinance', text: '请查询本月、今年和全部财务的账面收支、近六个月趋势及资产负债；缺期初或库存价不能当零', page: 'report', tools: ['query_finance'] },
@@ -218,10 +268,10 @@ async function queryChecks(run, client, admin, save, signal, { only, batch = fal
       assert.equal(records.length, 1); assert.equal(domain.version(cloudBusinessRecord(ref.collection, records[0])), ref.version, 'query_cloud_original_readback_mismatch');
     }
     assertNoBusinessWrite(run.queryActive.before, await snapshot(), run.created.filter(key => key.startsWith('seasons:')).map(key => key.slice(8)));
-    const query = ['season', 'cost-detail'].includes(definition.page) ? '?id=' + encodeURIComponent(run.evidence[definition.page === 'season' ? 'season.start' : 'cost.create'].targetRefs[0].id) : '';
-    await navigate((definition.page === 'plot-edit' ? '/subpackages/plot/edit' : '/pages/' + definition.page + '/' + definition.page) + query);
+    const query = ['season', 'cost-edit'].includes(definition.page) ? '?id=' + encodeURIComponent(run.evidence[definition.page === 'season' ? 'season.start' : 'cost.create'].targetRefs[0].id) : '';
+    await navigate('/' + routeFor(definition.page) + query);
     const view = await runtime('return {route:p.route,id:p.data.id||p.data.seasonId||""};');
-    assert.equal(view.route, 'pages/' + definition.page + '/' + definition.page);
+    assert.equal(view.route, routeFor(definition.page));
     run.evidence[definition.id] = { status: 'passed', aiSubmitted: true, modelCalls: request.result.stageDurations.modelCalls, reqId: run.queryActive.reqId, cloudReadback: true, cancelVerified: true, queryEvidenceHash: domain.fingerprint(observations) };
     run.pageEvidence ||= {}; run.pageEvidence[definition.id] = { pageInteraction: true, pageReadback: true, cloudReadback: true, cancelVerified: true, inputHash: inputHash(), observedAt: new Date().toISOString() };
     run.queryActive = null; save(); console.log(JSON.stringify({ capability: definition.id, queryCloudChain: 'passed' }));
@@ -230,10 +280,6 @@ async function queryChecks(run, client, admin, save, signal, { only, batch = fal
 
 function scenarios(run) {
   const name = run.name;
-  const costRef = run.evidence?.['cost.update']?.targetRefs?.[0]?.id || '';
-  const taskRef = run.evidence?.['task.create']?.targetRefs?.[0]?.id || '';
-  const logRef = run.evidence?.['log.update']?.targetRefs?.[0]?.id || '';
-  const memoryRef = run.evidence?.['memory.update']?.targetRefs?.[0]?.id || '';
   run.taskDate ||= new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
   run.taskNextDate ||= new Date(Date.parse(run.taskDate + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
   const taskMonth = +run.taskDate.slice(5, 7), taskDay = +run.taskDate.slice(8, 10), taskNextMonth = +run.taskNextDate.slice(5, 7), taskNextDay = +run.taskNextDate.slice(8, 10);
@@ -245,40 +291,40 @@ function scenarios(run) {
     scenario('season.start', `请拟给「${name}东地」开一季小麦，2026年11月1日播种，品种云测麦`, 'season', 'seasons', row => row.crop === 'wheat' && row.sowDate === '2026-11-01', ['season.create']),
     scenario('season.update', `请拟把「${name}东地」这季品种改为云测麦2，其他不变`, 'season', 'seasons', row => row.variety === '云测麦2', ['season.variety']),
     scenario('stage.calibrate', `「${name}东地」这季小麦11月10日实际已出苗，请拟校准到出苗期`, 'season', 'seasons', row => !!row.stageCalib),
-    scenario('cost.create', `请拟11月10日「${name}东地」本季化肥支出100元，备注「${name}化肥」，往来方「${name}农资」，还未付款`, 'cost-detail', 'costs', row => domain.totalCents(row) === 10000 && domain.remainingCents(row) === 10000),
-    scenario('cost.update', `请拟把「${name}化肥」100元支出的备注改为「${name}化肥更正」，金额不变`, 'cost-detail', 'costs', row => row.note === name + '化肥更正' && domain.totalCents(row) === 10000),
-    scenario('debt.settle', `请拟给「${name}化肥更正」这笔100元未付账11月10日先付40元，剩余60元未付`, 'cost-detail', 'costs', row => domain.paidCents(row) === 4000 && domain.remainingCents(row) === 6000),
+    scenario('cost.create', `请拟11月10日「${name}东地」本季化肥支出100元，备注「${name}化肥」，往来方「${name}农资」，还未付款`, 'cost-edit', 'costs', row => domain.totalCents(row) === 10000 && domain.remainingCents(row) === 10000),
+    scenario('cost.update', `请拟把「${name}化肥」100元支出的备注改为「${name}化肥更正」，金额不变`, 'cost-edit', 'costs', row => row.note === name + '化肥更正' && domain.totalCents(row) === 10000),
+    scenario('debt.settle', `请拟给「${name}化肥更正」这笔100元未付账11月10日先付40元，剩余60元未付`, 'cost-edit', 'costs', row => domain.paidCents(row) === 4000 && domain.remainingCents(row) === 6000),
     scenario('configuration.apply', `请拟把农事联动库存${logStockTarget ? '打开' : '关闭'}，库存已初始化；只修改这两个偏好，不改其他设置`, 'stock', 'tags', row => row.logStock === logStockTarget && row.stockInit === true),
     scenario('stock.item.create', `请拟新增库存品项「${name}尿素」，单位袋，暂不入库`, 'stock', 'tags', row => row.stock.some(item => item.name === name + '尿素')),
     scenario('stock.initialize', `请拟「${name}尿素」2026年11月1日期初10袋，只记录数量，单价未知`, 'stock', 'tags', row => row.stock.some(item => item.name === name + '尿素' && Number(item.onHand) === 10)),
-    scenario('stock.item.update', `请拟把「${name}尿素」库存预警改为2袋`, 'stock', 'tags', row => row.stock.some(item => item.name === name + '尿素' && Number(item.warnAt) === 2)),
+    scenario('stock.item.update', `「${name}尿素」低于2袋时提醒我补货，请拟修改库存预警，其他不变`, 'stock', 'tags', row => row.stock.some(item => item.name === name + '尿素' && Number(item.warnAt) === 2)),
     scenario('stock.move', `请拟「${name}尿素」11月2日出库1袋，实际扣库存，不记费用`, 'stock', 'tags', row => row.stock.some(item => item.name === name + '尿素' && Number(item.onHand) === 9), ['stock.adjust']),
     scenario('stock.movement.update', `请拟把「${name}尿素」11月2日出库1袋那条流水日期改为11月3日、单价20元，原因录错价，数量不能再次扣`, 'stock', 'tags', row => row.stock.some(item => item.name === name + '尿素' && Number(item.onHand) === 9) && row.stockMoves.some(item => item.occurredOn === '2026-11-03' && String(item.unitCostDecimal) === '20')),
     scenario('log.create', `请拟11月4日「${name}东地」本季施肥，总共用「${name}尿素」2袋，明确实际扣库存，不新增费用`, 'log-edit', 'logs', row => (row.stockApplied || []).some(item => Number(item.consumedDecimal) === 2)),
     scenario('log.update', `请拟把「${name}东地」11月4日施肥农事备注改为「${name}农事更正」，其他不动`, 'log-edit', 'logs', row => row.text === name + '农事更正'),
     scenario('log.correctAppliedUsage', `「${name}东地」11月4日施肥原扣「${name}尿素」2袋，实际只用1袋，请拟更正原扣量，不新建农事`, 'log-edit', 'logs', row => (row.stockApplied || []).some(item => Number(item.consumedDecimal) === 1)),
     scenario('task.create', `请拟${taskMonth}月${taskDay}日给「${name}东地」浇地待办，标题「${name}浇地」`, 'task', 'tasks', row => row.title === name + '浇地' && row.status === 'open'),
-    scenario('task.update', `请拟把「${name}浇地」待办${taskRef ? '（原编号 ' + taskRef + '）' : ''}改到${taskNextMonth}月${taskNextDay}日`, 'task', 'tasks', row => row.dueStart === run.taskNextDate),
-    scenario('task.complete', `「${name}浇地」待办${taskRef ? '（原编号 ' + taskRef + '）' : ''}已经做完，请拟标记完成，不新增农事`, 'task', 'tasks', row => row.status === 'done'),
-    scenario('task.reopen', `「${name}浇地」待办${taskRef ? '（原编号 ' + taskRef + '）' : ''}误标完成，请拟重新放回待办`, 'task', 'tasks', row => row.status === 'open'),
-    scenario('task.dismiss', `「${name}浇地」待办${taskRef ? '（原编号 ' + taskRef + '）' : ''}本轮不做，原因天气不合适，请拟忽略这条待办，不记成农事`, 'task', 'tasks', row => row.status === 'dismissed'),
+    scenario('task.update', `请拟把「${name}浇地」待办改到${taskNextMonth}月${taskNextDay}日`, 'task', 'tasks', row => row.dueStart === run.taskNextDate),
+    scenario('task.complete', `「${name}浇地」待办已经做完，请拟标记完成，不新增农事`, 'task', 'tasks', row => row.status === 'done'),
+    scenario('task.reopen', `「${name}浇地」待办误标完成，请拟重新放回待办`, 'task', 'tasks', row => row.status === 'open'),
+    scenario('task.dismiss', `「${name}浇地」待办本轮不做，原因天气不合适，请拟忽略这条待办，不记成农事`, 'task', 'tasks', row => row.status === 'dismissed'),
     scenario('harvest.upsert', `请拟登记「${name}东地」本季11月10日收获1000斤，只登记收获，不记收入`, 'season', 'seasons', row => Number(row.yieldJin) === 1000 && row.status === 'done', ['season.harvest']),
-    scenario('grainSale.create', `请用售粮专用草稿拟「${name}东地」本季11月10日卖粮100斤共400元，备注「${name}售粮」，买方「${name}粮站」，款未收，不再登记收获`, 'cost-detail', 'costs', row => domain.totalCents(row) === 40000 && domain.grainQuantity(row, domain.activeAllocations(row)[0]?.seasonId).quantity === 100, ['cost.create']),
-    scenario('grainSale.update', `请用售粮专用草稿拟把「${name}售粮」100斤400元收入备注改为「${name}售粮更正」，金额数量不动`, 'cost-detail', 'costs', row => row.note === name + '售粮更正' && domain.grainQuantity(row, domain.activeAllocations(row)[0]?.seasonId).quantity === 100, ['cost.update']),
+    scenario('grainSale.create', `请用售粮专用草稿拟「${name}东地」本季11月10日卖粮100斤共400元，备注「${name}售粮」，买方「${name}粮站」，款未收，不再登记收获`, 'cost-edit', 'costs', row => domain.totalCents(row) === 40000 && domain.grainQuantity(row, domain.activeAllocations(row)[0]?.seasonId).quantity === 100, ['cost.create']),
+    scenario('grainSale.update', `请用售粮专用草稿拟把「${name}售粮」100斤400元收入备注改为「${name}售粮更正」，金额数量不动`, 'cost-edit', 'costs', row => row.note === name + '售粮更正' && domain.grainQuantity(row, domain.activeAllocations(row)[0]?.seasonId).quantity === 100, ['cost.update']),
     scenario('budget.set', `请拟给「${name}东地」刚收获的原季设总预算1000元，不修改任何账目`, 'budget', 'seasons', row => row.budget && row.budget.total === 1000),
     scenario('accounts.update', `请拟新增资金账户「${name}现金」，期初2026年1月1日100元，其他账户全部保留`, 'funds', 'tags', row => row.accounts.some(item => item.name === name + '现金' && item.openingCents === 10000)),
     scenario('recurring.create', `请拟新建周期规则「${name}地租」，每月1日土地租金支出100元，从2026年11月1日起，只建规则不入账`, 'recurring', 'tags', row => row.recurring.some(item => item.name === name + '地租')),
     scenario('recurring.update', `请拟把「${name}地租」规则改为每月2日，金额100元不变`, 'recurring', 'tags', row => row.recurring.some(item => item.name === name + '地租' && Number(item.day) === 2)),
     scenario('recurring.toggle', `请拟暂停「${name}地租」周期规则，不删除原账`, 'recurring', 'tags', row => row.recurring.some(item => item.name === name + '地租' && item.enabled === false)),
-    scenario('recurring.recordOccurrence', `请拟补记「${name}地租」2026年11月2日这期100元支出，归属「${name}东地」原季。当前尚未记过期次，规则已改每月2日；暂停提醒不影响明确补这期`, 'cost-detail', 'costs', row => domain.totalCents(row) === 10000 && row.recurringDate === '2026-11-02' && !!row.occurrenceKey),
+    scenario('recurring.recordOccurrence', `请拟补记「${name}地租」2026年11月2日这期100元支出，归属「${name}东地」原季。当前尚未记过期次，规则已改每月2日；暂停提醒不影响明确补这期`, 'cost-edit', 'costs', row => domain.totalCents(row) === 10000 && row.recurringDate === '2026-11-02' && !!row.occurrenceKey),
     scenario('memory.create', `请给「${name}东地」保存地块范围的明确记忆，文字逐字为「${name}东地雨后及时排水」，不追加建议，先拟草稿让我确认`, 'advisor-settings', 'memory', row => (row.text || '') === name + '东地雨后及时排水' && !!row.plotId, ['memory.add']),
     scenario('memory.update', `请拟把「${name}东地雨后及时排水」这条记忆改成「${name}东地雨后第二天检查排水」`, 'advisor-settings', 'memory', row => (row.text || '') === name + '东地雨后第二天检查排水'),
     scenario('weather.correct', `请拟改正「${name}东地」11月5日天气，气温零下5度、雨量未知、风速2米每秒，其他日期不动`, 'season', 'weather', row => row.t === -5 && row.p === null && row.wind === 2, ['weather.set']),
     scenario('weather.reset', `请拟把「${name}东地」11月5日气温恢复自动来源，只恢复气温，雨量和风不变`, 'season', 'weather', row => !Object.hasOwn(row.manualOverlay || {}, 't') && row.p === null && row.wind === 2),
-    scenario('cost.remove', `请拟把「${name}化肥更正」100元原账${costRef ? '（原编号 ' + costRef + '）' : ''}移入回收站，不永久删除`, 'trash', 'costs', row => !!row.deletedAt),
-    scenario('recycle.restore', `请拟恢复回收站里的「${name}化肥更正」100元账${costRef ? '（原编号 ' + costRef + '）' : ''}，仍保留已付40元`, 'cost-detail', 'costs', row => !row.deletedAt && domain.paidCents(row) === 4000),
-    scenario('log.remove', `请拟把「${name}东地」11月4日「${name}农事更正」农事${logRef ? '（原编号 ' + logRef + '）' : ''}移入回收站，不恢复库存`, 'trash', 'logs', row => !!row.deletedAt),
-    scenario('memory.forget', `请拟忘掉「${name}东地雨后第二天检查排水」这条记忆${memoryRef ? '（原编号 ' + memoryRef + '）' : ''}，不动账目和农事`, 'advisor-settings', 'memory', row => !row || !!row.deletedAt, ['memory.remove']),
+    scenario('cost.remove', `请拟把「${name}化肥更正」100元原账移入回收站，不永久删除`, 'trash', 'costs', row => !!row.deletedAt),
+    scenario('recycle.restore', `请拟恢复回收站里的「${name}化肥更正」100元账，仍保留已付40元`, 'cost-edit', 'costs', row => !row.deletedAt && domain.paidCents(row) === 4000),
+    scenario('log.remove', `请拟把「${name}东地」11月4日「${name}农事更正」农事移入回收站，不恢复库存`, 'trash', 'logs', row => !!row.deletedAt),
+    scenario('memory.forget', `请拟忘掉「${name}东地雨后第二天检查排水」这条记忆，不动账目和农事`, 'advisor-settings', 'memory', row => !row || !!row.deletedAt, ['memory.remove']),
     scenario('stock.item.remove', `请拟把「${name}尿素」移出库存品项，保留历史农事及流水`, 'stock', 'tags', row => !row.stock.some(item => item.name === name + '尿素')),
     scenario('recurring.remove', `请拟删除「${name}地租」周期规则，已记账保留`, 'recurring', 'tags', row => row.recurring.some(item => item.name === name + '地租' && item.deletedAt)),
     scenario('plot.locate', `请给「${name}东地」补地图位置，带我到地图选点，不能猜坐标`, 'plot-edit', 'plots', row => row.locationSource === 'user_selected'),
@@ -453,10 +499,10 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     }
     run.pageCommandIds = [...new Set([...(run.pageCommandIds || []), entry.command.commandId])];
     run.pageEvidence = run.pageEvidence || {};
-    const routes = { plots: 'plot-edit', seasons: id === 'budget.set' ? 'budget' : 'season', costs: 'cost-detail', logs: 'log-edit', tasks: 'task', tags: id.startsWith('recurring.') ? 'recurring' : id === 'accounts.update' ? 'funds' : 'stock' };
+    const routes = { plots: 'plot-edit', seasons: id === 'budget.set' ? 'budget' : 'season', costs: 'cost-edit', logs: 'log-edit', tasks: 'task', tags: id.startsWith('recurring.') ? 'recurring' : id === 'accounts.update' ? 'funds' : 'stock' };
     const route = routes[collection];
     const routeQuery = collection === 'tags' ? '' : id === 'budget.set' ? '?seasonId=' + encodeURIComponent(change.id) : '?id=' + encodeURIComponent(change.id);
-    await navigate((route === 'plot-edit' ? '/subpackages/plot/edit' : '/pages/' + route + '/' + route) + routeQuery);
+    await navigate('/' + routeFor(route) + routeQuery);
     const readback = await runtime('return s.db()[' + JSON.stringify(collection) + '];');
     const local = collection === 'tags' ? readback : readback.find(row => row.id === change.id);
     assert.equal(domain.version(local), domain.version(change.next), 'page_reload_record_mismatch');
@@ -474,7 +520,7 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
       assert.equal(entries.length, 1, 'page_recovery_multiple_commands');
       if (['cost.create', 'grainSale.create', 'grainSale.update'].includes(id)) {
         const sale = id.startsWith('grainSale.'), amount = sale ? 2000 : 5000;
-        const note = run.name + (id === 'grainSale.update' ? '页面售粮更正' : sale ? '页面售粮' : '页面费用');
+        const note = run.name + (id === 'grainSale.update' ? '售粮更正' : sale ? '售粮' : '费用');
         const recordId = await finish(id, 'costs', row => row.note === note && domain.totalCents(row) === amount && (!sale || domain.grainQuantity(row, run.pageSeasonId).quantity === 10), id === 'grainSale.update' ? 'cost.update' : 'cost.create');
         if (sale) run.pageSaleId = recordId; else run.pageCostId = recordId;
         save();
@@ -486,7 +532,7 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
         const payload = entries[0].command.payload;
         await finish(id, 'tags', row => row.recurring.some(item => item.id === payload.ruleId && item.enabled === false), 'recurring.update');
       } else if (id === 'log.update') {
-        await finish(id, 'logs', row => row.text === run.name + '页面农事更正');
+        await finish(id, 'logs', row => row.text === run.name + '巡田更正');
       } else if (run.pageActive.applied) {
         const { collection, commandType, change } = run.pageActive.applied;
         await finish(id, collection, row => domain.version(row) === domain.version(change.next), commandType);
@@ -500,40 +546,40 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     if (!run.pageEvidence['stock.item.create']) {
       // 「新增品项」并入入库弹层：先打开入库，再打开「只建品项」开关（保留 new-stock-item 作为验收选择器）
       await begin('stock.item.create', '/pages/stock/stock');
-      await tap('.stock-fixed-bar .primary'); await tap('.new-stock-item'); await input('input[data-k="name"]', run.name + '页面农资');
+      await tap('.stock-fixed-bar .primary'); await tap('.new-stock-item'); await input('input[data-k="name"]', run.name + '农资');
       await tap('.sh-close'); await unchanged();
-      await tap('.stock-fixed-bar .primary'); await tap('.new-stock-item'); await input('input[data-k="name"]', run.name + '页面农资'); await tap('.save-stock-move');
-      await finish('stock.item.create', 'tags', row => row.stock.some(item => item.name === run.name + '页面农资') && !row.stockMoves.some(item => item.name === run.name + '页面农资'));
+      await tap('.stock-fixed-bar .primary'); await tap('.new-stock-item'); await input('input[data-k="name"]', run.name + '农资'); await tap('.save-stock-move');
+      await finish('stock.item.create', 'tags', row => row.stock.some(item => item.name === run.name + '农资') && !row.stockMoves.some(item => item.name === run.name + '农资'));
     }
     if (!run.pageEvidence['stock.initialize']) {
       await begin('stock.initialize', '/pages/stock/stock');
-      const open = '.flow[data-n="' + run.name + '页面农资"]';
+      const open = '.flow[data-n="' + run.name + '农资"]';
       await tap(open); await tap('.initialize-stock-item'); await input('input[data-k="qty"]', '5'); await tap('.sh-close'); await unchanged();
       await tap(open); await tap('.initialize-stock-item'); await input('input[data-k="qty"]', '5'); await tap('.save-stock-move');
-      await finish('stock.initialize', 'tags', row => row.stock.some(item => item.name === run.name + '页面农资' && Number(item.onHand) === 5 && item.openingOn));
+      await finish('stock.initialize', 'tags', row => row.stock.some(item => item.name === run.name + '农资' && Number(item.onHand) === 5 && item.openingOn));
     }
     if (only === 'stock') return run;
   }
   if (!run.pageEvidence['plot.create']) {
     await begin('plot.create', '/subpackages/plot/edit');
-    await input('.field .input', run.name + '页面地'); await input('.input-unit .input', '3');
+    await input('#plot-name', run.name + '西地'); await input('#plot-area', '3');
     await navigate('/pages/index/index'); await unchanged();
-    await navigate('/subpackages/plot/edit'); await input('.field .input', run.name + '页面地'); await input('.input-unit .input', '3'); await tap('.fixed-bar .btn');
-    run.pagePlotId = await finish('plot.create', 'plots', row => row.name === run.name + '页面地' && row.area === 3); save();
+    await navigate('/subpackages/plot/edit'); await input('#plot-name', run.name + '西地'); await input('#plot-area', '3'); await tap('#plot-save');
+    run.pagePlotId = await finish('plot.create', 'plots', row => row.name === run.name + '西地' && row.area === 3); save();
   }
   if (!run.pageEvidence['season.start']) {
     const url = '/pages/season-new/season-new?plotId=' + encodeURIComponent(run.pagePlotId);
-    await begin('season.start', url); await input('.field .input', run.name + '页面麦');
+    await begin('season.start', url); await input('.field .input', run.name + '麦');
     await navigate('/pages/index/index'); await unchanged();
-    await navigate(url); await input('.field .input', run.name + '页面麦'); await tap('.fixed-bar .btn');
-    run.pageSeasonId = await finish('season.start', 'seasons', row => row.plotId === run.pagePlotId && row.variety === run.name + '页面麦' && row.status === 'growing'); save();
+    await navigate(url); await input('.field .input', run.name + '麦'); await tap('.fixed-bar .btn');
+    run.pageSeasonId = await finish('season.start', 'seasons', row => row.plotId === run.pagePlotId && row.variety === run.name + '麦' && row.status === 'growing'); save();
   }
   if (!run.pageEvidence['log.create']) {
     const url = '/pages/log-edit/log-edit?seasonId=' + encodeURIComponent(run.pageSeasonId);
-    await begin('log.create', url); await tap('.tile[data-o="巡田"]'); await input('textarea', run.name + '页面巡田');
+    await begin('log.create', url); await tap('.tile[data-o="巡田"]'); await input('textarea', run.name + '巡田');
     await navigate('/pages/index/index'); await unchanged();
-    await navigate(url); await tap('.tile[data-o="巡田"]'); await input('textarea', run.name + '页面巡田'); await tap('.save-log');
-    run.pageLogId = await finish('log.create', 'logs', row => row.seasonId === run.pageSeasonId && row.text === run.name + '页面巡田'); save();
+    await navigate(url); await tap('.tile[data-o="巡田"]'); await input('textarea', run.name + '巡田'); await tap('.save-log');
+    run.pageLogId = await finish('log.create', 'logs', row => row.seasonId === run.pageSeasonId && row.text === run.name + '巡田'); save();
   }
   if (!run.pageEvidence['harvest.upsert']) {
     const url = '/pages/harvest/harvest?id=' + encodeURIComponent(run.pageSeasonId);
@@ -545,46 +591,50 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
   for (const id of ['cost.create', 'grainSale.create', 'grainSale.update']) {
     if (run.pageEvidence[id]) continue;
     const sale = id.startsWith('grainSale.'), update = id.endsWith('update'), amount = sale ? 20 : 50;
-    const note = run.name + (update ? '页面售粮更正' : sale ? '页面售粮' : '页面费用');
+    const note = run.name + (update ? '售粮更正' : sale ? '售粮' : '费用');
     const url = '/pages/cost-edit/cost-edit' + (update ? query(run.pageSaleId) : '?seasonId=' + encodeURIComponent(run.pageSeasonId) + (sale ? '&dir=in&cat=grain' : '&cat=agri'));
     if (run.pageActive?.id !== id || !run.pageActive.nativePhase) {
       await begin(id, url); run.pageActive.nativePhase = 'cancelInput'; save();
     }
     await waitPage(client, 'pages/cost-edit/cost-edit');
-    if (run.pageActive.nativePhase === 'cancelInput' || run.pageActive.nativePhase === 'saveInput') {
+    if (['cancelInput', 'saveInput', 'saving'].includes(run.pageActive.nativePhase)) {
       await tap('.mode[data-m="fixed"]');
+      if (run.pageActive.nativePhase !== 'saving') await enterKeypadAmount(amount);
       const observed = await runtime('return {total:p.data.total,kpExpr:p.data.kpExpr};');
-      if (observed.total !== amount) {
-        run.pageActive.nativePending = { action: 'enter_amount', expectedAmount: amount, phase: run.pageActive.nativePhase }; save();
-        throw new Error('NATIVE_KEYPAD_PENDING:' + id + ':' + amount);
-      }
-      await input('.inline-in', run.pageActive.nativePhase === 'cancelInput' ? run.name + '取消页面费用' : note);
-      if (sale) await input('.inline .input', '10');
+      assert.equal(observed.total, amount, 'native_keypad_amount_mismatch:' + id);
+      await input('.inline-in', run.pageActive.nativePhase === 'cancelInput' ? run.name + '取消费用' : note);
+      if (sale) await input('.sold input.input', '10');
       if (run.pageActive.nativePhase === 'cancelInput') {
         await navigate('/pages/index/index'); await unchanged();
         run.pageActive.nativePhase = 'saveInput'; save();
         await navigate(url);
-        run.pageActive.nativePending = { action: 'enter_amount', expectedAmount: amount, phase: 'saveInput' }; save();
-        throw new Error('NATIVE_KEYPAD_PENDING:' + id + ':' + amount);
+        await waitPage(client, 'pages/cost-edit/cost-edit');
+        await tap('.mode[data-m="fixed"]'); await enterKeypadAmount(amount);
+        assert.equal(await runtime('return p.data.total;'), amount, 'native_keypad_save_amount_mismatch:' + id);
+        await input('.inline-in', note); if (sale) await input('.sold input.input', '10');
       }
       run.pageActive.nativePhase = 'saving';
       run.pageActive.nativePending = { action: 'press_done', expectedAmount: amount }; save();
+      await tapKeypadDone();
+      const recordId = await finish(id, 'costs', row => row.note === note && domain.totalCents(row) === amount * 100 && (!sale || domain.grainQuantity(row, run.pageSeasonId).quantity === 10), id === 'grainSale.update' ? 'cost.update' : 'cost.create');
+      if (sale) run.pageSaleId = recordId; else run.pageCostId = recordId;
+      save(); continue;
     }
-    throw new Error('NATIVE_KEYPAD_SAVE_PENDING:' + id);
+    throw new Error('NATIVE_KEYPAD_RECOVERY_REQUIRED:' + id);
   }
   if (!run.pageEvidence['plot.update']) {
     await begin('plot.update', '/subpackages/plot/edit' + query(plot));
-    await input('.input', run.name + '东地页面更正');
+    await input('#plot-name', run.name + '东地更名');
     await navigate('/pages/index/index'); await unchanged();
     await navigate('/subpackages/plot/edit' + query(plot));
-    await input('.input', run.name + '东地页面更正'); await tap('.fixed-bar .btn');
-    await finish('plot.update', 'plots', row => row.name === run.name + '东地页面更正');
+    await input('#plot-name', run.name + '东地更名'); await tap('#plot-save');
+    await finish('plot.update', 'plots', row => row.name === run.name + '东地更名');
   }
   if (!run.pageEvidence['cost.update']) {
-    await begin('cost.update', '/pages/cost-detail/cost-detail' + query(cost));
-    await tap('.edit-note'); await input('textarea', run.name + '页面取消'); await tap('.sheet .btn.ghost'); await unchanged();
-    await tap('.edit-note'); await input('textarea', run.name + '页面账目更正'); await tap('.save-note');
-    await finish('cost.update', 'costs', row => row.note === run.name + '页面账目更正');
+    await begin('cost.update', '/pages/cost-edit/cost-edit' + query(cost));
+    await input('.inline-in', run.name + '取消更正'); await navigate('/pages/index/index'); await unchanged();
+    await navigate('/pages/cost-edit/cost-edit' + query(cost)); await input('.inline-in', run.name + '账目更正'); await tapKeypadDone();
+    await finish('cost.update', 'costs', row => row.note === run.name + '账目更正');
   }
   if (!run.pageEvidence['budget.set']) {
     await begin('budget.set', '/pages/budget/budget?seasonId=' + encodeURIComponent(season));
@@ -595,8 +645,8 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
   if (!run.pageEvidence['log.update']) {
     await begin('log.update', '/pages/log-edit/log-edit' + query(log));
     await input('textarea', run.name + '取消农事修改'); await navigate('/pages/index/index'); await unchanged();
-    await navigate('/pages/log-edit/log-edit' + query(log)); await input('textarea', run.name + '页面农事更正'); await tap('.save-log');
-    await finish('log.update', 'logs', row => row.text === run.name + '页面农事更正');
+    await navigate('/pages/log-edit/log-edit' + query(log)); await input('textarea', run.name + '巡田更正'); await tap('.save-log');
+    await finish('log.update', 'logs', row => row.text === run.name + '巡田更正');
   }
   if (!run.pageEvidence['stock.item.update']) {
     await begin('stock.item.update', '/pages/stock/stock');
@@ -621,34 +671,34 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     const movement = await runtime('const item=s.stock.find(' + JSON.stringify(run.name + '尿素') + ');return s.stock.movements(item.id).find(row=>!row.deletedAt);');
     assert.ok(movement, 'test_stock_movement_missing');
     const selector = '.kv[data-id="' + movement.id + '"]';
-    await tap(selector); await input('input[data-k="unitCostDecimal"]', '21'); await input('input[data-k="reason"]', run.name + '页面流水核对');
+    await tap(selector); await input('input[data-k="unitCostDecimal"]', '21'); await input('input[data-k="reason"]', run.name + '流水核对');
     await tap('.cancel-movement'); await unchanged();
-    await tap(selector); await input('input[data-k="unitCostDecimal"]', '21'); await input('input[data-k="reason"]', run.name + '页面流水核对'); await tap('.save-movement');
+    await tap(selector); await input('input[data-k="unitCostDecimal"]', '21'); await input('input[data-k="reason"]', run.name + '流水核对'); await tap('.save-movement');
     const prior = run.pageActive.before.tags.stock.find(item => item.name === run.name + '尿素').onHand;
     await finish('stock.movement.update', 'tags', row => row.stock.find(item => item.name === run.name + '尿素').onHand === prior && row.stockMoves.some(item => item.id === movement.id && String(item.unitCostDecimal) === '21'));
   }
   if (!run.pageEvidence['task.create']) {
     await begin('task.create', '/pages/task/task?create=1&seasonId=' + encodeURIComponent(season));
-    await input('input', run.name + '页面待办'); await navigate('/pages/index/index'); await unchanged();
-    await navigate('/pages/task/task?create=1&seasonId=' + encodeURIComponent(season)); await input('input', run.name + '页面待办'); await tap('.card .btn');
-    await finish('task.create', 'tasks', row => row.title === run.name + '页面待办');
+    await input('input', run.name + '待办'); await navigate('/pages/index/index'); await unchanged();
+    await navigate('/pages/task/task?create=1&seasonId=' + encodeURIComponent(season)); await input('input', run.name + '待办'); await tap('.card .btn');
+    await finish('task.create', 'tasks', row => row.title === run.name + '待办');
   }
   if (!run.pageEvidence['accounts.update']) {
     await begin('accounts.update', '/pages/funds/funds');
     await tap('.add-account');
     let index = await runtime('return p.data.edit.length-1;');
-    await input('input[data-i="' + index + '"][data-k="name"]', run.name + '页面钱包'); await navigate('/pages/index/index'); await unchanged();
+    await input('input[data-i="' + index + '"][data-k="name"]', run.name + '钱包'); await navigate('/pages/index/index'); await unchanged();
     await navigate('/pages/funds/funds'); await tap('.add-account'); index = await runtime('return p.data.edit.length-1;');
-    await input('input[data-i="' + index + '"][data-k="name"]', run.name + '页面钱包'); await tap('.save-accounts');
-    await finish('accounts.update', 'tags', row => row.accounts.some(item => item.name === run.name + '页面钱包' && item.openingKnown === false));
+    await input('input[data-i="' + index + '"][data-k="name"]', run.name + '钱包'); await tap('.save-accounts');
+    await finish('accounts.update', 'tags', row => row.accounts.some(item => item.name === run.name + '钱包' && item.openingKnown === false));
   }
   if (!run.pageEvidence['recurring.create']) {
     await begin('recurring.create', '/pages/recurring/recurring');
     const open = await client('automation_page_action', ['--action', 'querySelectorAll', '--selector', '.btn']);
     assert.ok(open.elements?.length, 'recurring_create_entry_missing');
-    await tap('.btn.wheat'); await input('input[data-k="name"]', run.name + '页面周期'); await input('input[data-k="amount"]', '50'); await navigate('/pages/index/index'); await unchanged();
-    await navigate('/pages/recurring/recurring'); await tap('.btn.wheat'); await input('input[data-k="name"]', run.name + '页面周期'); await input('input[data-k="amount"]', '50'); await tap('.save-recurring');
-    await finish('recurring.create', 'tags', row => row.recurring.some(item => item.name === run.name + '页面周期' && item.amount === 50));
+    await tap('.btn.wheat'); await input('input[data-k="name"]', run.name + '周期'); await input('input[data-k="amount"]', '50'); await navigate('/pages/index/index'); await unchanged();
+    await navigate('/pages/recurring/recurring'); await tap('.btn.wheat'); await input('input[data-k="name"]', run.name + '周期'); await input('input[data-k="amount"]', '50'); await tap('.save-recurring');
+    await finish('recurring.create', 'tags', row => row.recurring.some(item => item.name === run.name + '周期' && item.amount === 50));
   }
   if (!run.pageEvidence['configuration.apply']) {
     await begin('configuration.apply', '/pages/tags/tags?tab=log');
@@ -661,10 +711,10 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
   }
   if (!run.pageEvidence['recurring.update']) {
     await begin('recurring.update', '/pages/recurring/recurring');
-    const rule = await runtime('return s.recurring.items().find(row=>row.name===' + JSON.stringify(run.name + '页面周期') + ');');
+    const rule = await runtime('return s.recurring.items().find(row=>row.name===' + JSON.stringify(run.name + '周期') + ');');
     await tap('.recurring-card[data-id="' + rule.id + '"]'); await input('input[data-k="name"]', run.name + '取消周期修改'); await navigate('/pages/index/index'); await unchanged();
-    await navigate('/pages/recurring/recurring'); await tap('.recurring-card[data-id="' + rule.id + '"]'); await input('input[data-k="name"]', run.name + '页面周期更正'); await tap('.save-recurring');
-    await finish('recurring.update', 'tags', row => row.recurring.some(item => item.id === rule.id && item.name === run.name + '页面周期更正'));
+    await navigate('/pages/recurring/recurring'); await tap('.recurring-card[data-id="' + rule.id + '"]'); await input('input[data-k="name"]', run.name + '周期更正'); await tap('.save-recurring');
+    await finish('recurring.update', 'tags', row => row.recurring.some(item => item.id === rule.id && item.name === run.name + '周期更正'));
   }
   if (!run.pageEvidence['debt.settle']) {
     await begin('debt.settle', '/pages/report/report?view=debt&dir=out');
@@ -674,7 +724,7 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
   }
   if (!run.pageEvidence['recurring.toggle']) {
     await begin('recurring.toggle', '/pages/recurring/recurring');
-    const rule = await runtime('return s.recurring.items().find(row=>row.name===' + JSON.stringify(run.name + '页面周期更正') + ');');
+    const rule = await runtime('return s.recurring.items().find(row=>row.name===' + JSON.stringify(run.name + '周期更正') + ');');
     assert.ok(rule, 'test_recurring_rule_missing');
     const open = '.recurring-card[data-id="' + rule.id + '"]';
     await tap(open); await tap('.toggle-recurring'); await tap('.sh-close'); await unchanged();
@@ -733,7 +783,7 @@ async function main({ directory = STORE, signal, pagesOnly = false, queriesOnly 
     assert.equal(identity.pending + identity.commands, 0, 'existing_pending_operations');
     const before = await snapshot(), parent = process.argv.includes('--ai-full') ? JSON.parse(fs.readFileSync(path.join(STORE, 'workflow.json'), 'utf8')) : null;
     const runId = parent ? parent.runId + '_fullAI' : 'e2e_' + Date.now().toString(36);
-    run = { schema: 2, root: fs.realpathSync(ROOT), runId, ...(parent ? { parentRunId: parent.runId, purpose: 'complete_AI_collection_not_replacement_of_prior_failures' } : {}), name: '验收' + runId, owner: identity.owner, environment: admin.env, inputHash: inputHash(), startedAt: new Date().toISOString(), before, beforeCloudTags: admin.query('db.collection("tags").where({_openid:' + JSON.stringify(identity.owner) + '}).limit(1).get()').rows[0] || null, original: identity.original, evidence: {}, created: [], active: null, reqIds: [], threadKey: runId, cleaned: false };
+    run = { schema: 2, root: fs.realpathSync(ROOT), runId, ...(parent ? { parentRunId: parent.runId, purpose: 'complete_AI_collection_not_replacement_of_prior_failures' } : {}), name: naturalFixtureName(before), owner: identity.owner, environment: admin.env, inputHash: inputHash(), startedAt: new Date().toISOString(), before, beforeCloudTags: admin.query('db.collection("tags").where({_openid:' + JSON.stringify(identity.owner) + '}).limit(1).get()').rows[0] || null, original: identity.original, evidence: {}, created: [], active: null, reqIds: [], threadKey: runId, cleaned: false };
     save();
   }
   assert.equal((await runtimeIdentity(client)).owner, run.owner, 'account_changed');
@@ -908,10 +958,10 @@ async function main({ directory = STORE, signal, pagesOnly = false, queriesOnly 
     const target = run.active.changes.find(change => change.collection === primary.collection && change.id === primary.id) || primary;
     if (!run.active.changes.length) assert.equal(domain.version(cloudRecord(target.collection, target.id)), domain.version(target.next), 'noop_command_readback_mismatch');
     let query = '';
-    if (['plot-edit', 'season', 'cost-detail', 'log-edit', 'task'].includes(definition.page) && !['tags', 'weather'].includes(target.collection)) query = '?id=' + encodeURIComponent(target.id);
+    if (['plot-edit', 'season', 'cost-edit', 'log-edit', 'task'].includes(definition.page) && !['tags', 'weather'].includes(target.collection)) query = '?id=' + encodeURIComponent(target.id);
     if (definition.page === 'budget') query = '?seasonId=' + encodeURIComponent(target.id);
     if (target.collection === 'weather') query = '?id=' + encodeURIComponent((await snapshot()).seasons.find(row => row.plotId === target.id.split('@')[0]).id);
-    await navigate((definition.page === 'plot-edit' ? '/subpackages/plot/edit' : '/pages/' + definition.page + '/' + definition.page) + query);
+    await navigate('/' + routeFor(definition.page) + query);
     const readback = await snapshot();
     assert.equal(domain.version(domain.collectionRecord(readback, target.collection, target.id)), domain.version(target.next), 'refreshed_page_local_record_mismatch');
     const pageData = await runtime('return {route:p.route,id:p.data.id||p.data.seasonId||"",title:p.data.title||p.data.plotName||p.data.seasonName||""};');
@@ -965,6 +1015,31 @@ async function main({ directory = STORE, signal, pagesOnly = false, queriesOnly 
   return run;
 }
 
+function canRecoverTerminalModel(error, request) {
+  return /^(?:real_model_request_not_succeeded|model_draft_missing_or_ambiguous)/.test(error.message) && missingTerminalDraft(request);
+}
+
+async function runWithModelRecovery(options) {
+  const recoveries = {};
+  for (;;) {
+    try { return await main(options); }
+    catch (error) {
+      const run = JSON.parse(fs.readFileSync(STATE, 'utf8'));
+      const id = run.active?.id, reqId = run.active?.reqId;
+      if (!id || !reqId || (recoveries[id] || 0) >= 2) throw error;
+      const admin = createAdmin();
+      const request = admin.query('db.collection("advisorRequests").where({_openid:' + JSON.stringify(run.owner) + ',reqId:' + JSON.stringify(reqId) + '}).limit(1).get()').rows[0];
+      if (!canRecoverTerminalModel(error, request)) throw error;
+      const identity = await runtimeIdentity(createClient(ROOT, options.signal));
+      assert.equal(identity.owner, run.owner, 'account_changed');
+      assert.equal(identity.pending + identity.commands, 0, 'model_recovery_pending_operations');
+      assert.equal(identity.original, domain.fingerprint(run.active.before), 'model_recovery_business_changed');
+      recoveries[id] = (recoveries[id] || 0) + 1;
+      console.log(JSON.stringify({ capability: id, terminalModelRecovery: recoveries[id], reqId, status: request.status }));
+    }
+  }
+}
+
 if (require.main === module) {
   if (process.argv.includes('--status')) console.log(JSON.stringify(workflowStatus(JSON.parse(fs.readFileSync(STATE, 'utf8'))), null, 2));
   else {
@@ -972,10 +1047,10 @@ if (require.main === module) {
     try {
       lock = require('./regression').acquireLock(path.join(os.homedir(), '.local/share/agriculture/regression/locks'), 'ide:' + ROOT, { runId: 'capability:' + process.pid, candidateHash: inputHash() });
       heartbeat = setInterval(() => lock.heartbeat(), 1000);
-      main({ pagesOnly: process.argv.includes('--pages') || process.argv.includes('--stock-pages'), queriesOnly: process.argv.includes('--queries'), pageGroup: process.argv.includes('--stock-pages') ? 'stock' : undefined, aiBatch: process.argv.includes('--ai-batch') || process.argv.includes('--ai-full') })
+      runWithModelRecovery({ pagesOnly: process.argv.includes('--pages') || process.argv.includes('--stock-pages'), queriesOnly: process.argv.includes('--queries'), pageGroup: process.argv.includes('--stock-pages') ? 'stock' : undefined, aiBatch: process.argv.includes('--ai-batch') || process.argv.includes('--ai-full') })
         .catch(error => { console.error(error.stack || error.message); process.exitCode = 1; })
         .finally(() => { clearInterval(heartbeat); lock.release(); });
     } catch (error) { console.error(error.message); process.exitCode = 1; }
   }
 }
-module.exports = { main, scenarios, queryScenarios, orderedQueryScenarios, missingTerminalDraft, acceptanceToday, assertQueryReceipt, queryChecks, modelQuotaReached, workflowStatus, cloudBusinessRecord, safeChanges, assertNoBusinessWrite, pageChecks, cleanup };
+module.exports = { main, runWithModelRecovery, canRecoverTerminalModel, scenarios, queryScenarios, orderedQueryScenarios, missingTerminalDraft, acceptanceToday, assertQueryReceipt, queryChecks, modelQuotaReached, workflowStatus, cloudBusinessRecord, safeChanges, assertNoBusinessWrite, pageChecks, cleanup };

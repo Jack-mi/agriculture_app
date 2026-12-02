@@ -96,6 +96,29 @@ test('auto select keeps its own label and blocks continuation before a parcel is
   assert.match(markup, /disabled="\{\{[^}]*mode === 'autoSelect' && sourceKey !== 'auto_select'/);
 });
 
+test('method sheet only exposes the three primary drawing methods', () => {
+  const markup = fs.readFileSync(require.resolve('../subpackages/plot/boundary.wxml'), 'utf8');
+  const sheet = markup.slice(markup.indexOf('class="method-sheet"'), markup.indexOf('<view wx:else'));
+  assert.doesNotMatch(sheet, /method-link|data-mode="autoSelect"|skipBoundary/);
+  assert.doesNotMatch(sheet, /data-mode="rtkFile"|data-mode="rtkBle"|RTK 文件导入|蓝牙 RTK/);
+  assert.equal((sheet.match(/data-mode=/g) || []).length, 3);
+  assert.doesNotMatch(sheet, /准星/);
+});
+
+test('hand drawing uses direct map taps and draggable vertices instead of a crosshair', () => {
+  for (const page of ['boundary', 'edit']) {
+    const markup = fs.readFileSync(require.resolve(`../subpackages/plot/${page}.wxml`), 'utf8');
+    assert.match(markup, /bind:markerdragend="moveVertex"/);
+    assert.match(markup, /enable-satellite="\{\{satellite\}\}"/);
+    assert.match(markup, /bindtap="searchLocation"/);
+    assert.match(markup, /bindtap="toggleLayer"/);
+    assert.doesNotMatch(markup, /map-crosshair|准星/);
+  }
+  const editor = fs.readFileSync(require.resolve('../utils/plot-boundary-editor.js'), 'utf8');
+  assert.match(editor, /draggable: true/);
+  assert.doesNotMatch(editor, /useCenter|centering/);
+});
+
 test('new plot staging keeps recognition provenance and RTK quality in the original command', () => {
   const drafts = new Map();
   const boundaries = {
@@ -146,7 +169,6 @@ test('internal supplier and acceptance wording never appears in user-facing plot
 test('all plot page button labels are explicitly centered', () => {
   const boundary = fs.readFileSync(require.resolve('../subpackages/plot/boundary.wxss'), 'utf8');
   assert.match(boundary, /\.draw-page button \{[^}]*text-align: center;/);
-  assert.match(boundary, /\.draw-page \.method-secondary > button,[^{]+\{[^}]*display: flex[^}]*align-items: center[^}]*justify-content: center[^}]*text-align: center/);
   assert.match(boundary, /\.method \{[^}]*align-items: center[^}]*text-align: center/);
   assert.doesNotMatch(boundary, /text-align:\s*left|align-items:\s*flex-start/);
   const edit = fs.readFileSync(require.resolve('../subpackages/plot/edit.wxss'), 'utf8');

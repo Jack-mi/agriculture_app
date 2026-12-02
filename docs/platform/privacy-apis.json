@@ -13,11 +13,12 @@
     },
     {
       "api": "wx.chooseLocation",
-      "purpose": "参谋核对地块卡片时重新选位置；首页天气手动选择天气位置",
+      "purpose": "编辑或新建地块时选择位置；参谋核对地块卡片时重新选位置；首页天气手动选择天气位置；画地页搜索地点移动地图视野",
       "guide": "用户隐私保护指引 → 位置信息",
       "files": [
         "utils/advisor-runtime.js",
-        "utils/home-weather.js"
+        "utils/home-weather.js",
+        "utils/plot-boundary-editor.js"
       ]
     },
     {
@@ -49,9 +50,10 @@
     },
     {
       "api": "wx.openSetting",
-      "purpose": "首页天气位置菜单里打开定位权限设置，用户手动允许后重新取当前位置",
+      "purpose": "首页天气位置菜单或画地定位被拒后打开定位权限设置，用户手动允许后重新取当前位置",
       "guide": "用户隐私保护指引 → 位置信息",
       "files": [
+        "subpackages/plot/boundary.js",
         "utils/home-weather.js"
       ]
     },

@@ -17,11 +17,13 @@ function fixture() {
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../utils/home-weather.js'),'utf8'), { module, require: name => name === './auth.js' ? auth : {today:()=> '2026-11-07'}, wx, setTimeout, clearTimeout, Date, Promise });
   module.exports.subscribe(value => listeners.push(value));
-  return { weather: module.exports, calls, listeners, auth, wx, located: result => pendingLocation.success(result), denied: () => pendingLocation.fail({errMsg:'getLocation:fail auth deny'}), chosen: result => pendingChoice.success(result), choiceCancelled:()=>pendingChoice.fail({errMsg:'chooseLocation:fail cancel'}), action:()=>action };
+  return { weather: module.exports, calls, listeners, auth, wx, pending: () => pendingLocation, located: result => pendingLocation.success(result), denied: () => pendingLocation.fail({errMsg:'getLocation:fail auth deny'}), chosen: result => pendingChoice.success(result), choiceCancelled:()=>pendingChoice.fail({errMsg:'chooseLocation:fail cancel'}), action:()=>action };
 }
 test('homepage requests the user current GPS position once and never a plot name or saved test coordinate', async () => {
   const f=fixture(),first=f.weather.start();
   assert.equal(f.weather.start(),first);
+  assert.equal(f.pending().isHighAccuracy, true);
+  assert.equal(f.pending().highAccuracyExpireTime, 5000);
   f.located({latitude:31.2,longitude:121.4});
   await first;
   assert.equal(f.calls.length,1);

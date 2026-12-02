@@ -4,7 +4,6 @@ const domain = require('../../utils/business-domain.js');
 const auth = require('../../utils/auth.js');
 const boundaries = require('../../utils/plot-boundary.js');
 const editor = require('../../utils/plot-boundary-editor.js');
-const { mapPositionForPlot } = require('../../utils/map-position.js');
 
 function selectionGuard(page) {
   const session = auth.requireSession(), id = page.data.id, version = page._plotVersion;
@@ -61,7 +60,9 @@ Page({
           if (pending && pending.plotId === this._newPlotId && pending.confirmed) this.stageNewBoundary(this._newPlotId, pending);
         } catch (error) { U.toast('边界草稿仍保留，请重试保存'); }
       }
-      return editor.onLoad.call(this, q);
+      const loaded = editor.onLoad.call(this, q);
+      if (q.focus === 'location' && this.data.isEdit) this.pickLoc();
+      return loaded;
     }
   },
 
@@ -81,21 +82,18 @@ Page({
 
   onName(e) { this.setData({ name: e.detail.value }); },
   onArea(e) { this.setData({ area: e.detail.value }); },
-  // 自带地图选点页有明确的「定位」按钮，原生 chooseLocation 的小图标容易找不到。
+  // 恢复已验证的自带定位页；不带旧坐标，进入后自动获取当前真实位置。
   pickLoc() {
     if (this._boundarySaving || this.data.busy || this.data.walking || this.data.importing || this._finished) return;
     const current = selectionGuard(this);
-    const initial = this._selectedPosition ? { latitude: this._selectedPosition.lat, longitude: this._selectedPosition.lng } : mapPositionForPlot(store.plots.get(this.data.id));
     wx.navigateTo({
-      url: '/subpackages/plot/locate' + (initial ? '?lat=' + initial.latitude + '&lng=' + initial.longitude : ''),
-      events: {
-        picked: pos => {
-          if (!current()) return;
-          this._selectionReceiptId = U.uid('selection');
-          this._selectedPosition = { lat: pos.lat, lng: pos.lng, address: pos.address, source: 'user_selected', capturedAt: Date.now() };
-          this.setData({ lat: pos.lat, lng: pos.lng, latitude: pos.lat, longitude: pos.lng, scale: 18, address: pos.address });
-        }
-      }
+      url: '/subpackages/plot/locate',
+      events: { picked: pos => {
+        if (!current()) return;
+        this._selectionReceiptId = U.uid('selection');
+        this._selectedPosition = { lat: pos.lat, lng: pos.lng, address: pos.address, source: 'user_selected', capturedAt: Date.now() };
+        this.setData({ lat: pos.lat, lng: pos.lng, latitude: pos.lat, longitude: pos.lng, scale: 18, address: pos.address });
+      } }
     });
   },
 
@@ -122,7 +120,8 @@ Page({
       }).catch(() => {});
     };
     if (!wx.getLocation) return U.toast('当前微信版本不支持定位，请在地图上选位置');
-    wx.getLocation({ type: 'gcj02', success: done, fail: () => { if (current()) U.toast('没拿到精确位置，请在设置里允许定位'); } });
+    wx.getLocation({ type: 'gcj02', isHighAccuracy: true, highAccuracyExpireTime: 5000, success: done,
+      fail: () => { if (current()) U.toast('没拿到精确位置，请在设置里允许定位'); } });
   },
 
   locateMap() { this.pickLoc(); },

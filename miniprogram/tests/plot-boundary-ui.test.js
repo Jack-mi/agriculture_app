@@ -92,3 +92,12 @@ test('new plot flow keeps basic fields first and binds the skipped season to the
   assert.match(season('js'), /skipSeason\(\)/);
   assert.match(season('js'), /plot-detail\/plot-detail\?plotId=/);
 });
+
+test('hand drawing locates with high accuracy and zooms into the first tap before adding a point', () => {
+  const boundaryJs = fs.readFileSync(require.resolve('../subpackages/plot/boundary.js'), 'utf8');
+  const boundaryWxml = fs.readFileSync(require.resolve('../subpackages/plot/boundary.wxml'), 'utf8');
+  assert.match(boundaryJs, /isHighAccuracy: true/);
+  assert.match(boundaryJs, /highAccuracyExpireTime: 5000/);
+  assert.match(boundaryWxml, /<map id="boundary-map"[^>]*show-location/);
+  assert.match(js, /else this\.setData\(\{ latitude: value\[1\], longitude: value\[0\], scale: 18 \}, add\)/);
+});

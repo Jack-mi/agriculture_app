@@ -93,8 +93,9 @@ function start(options = {}) {
     try {
       if (saved) return await forecast(saved, current);
       let result;
-      try { result = await location('getLocation', { type: 'gcj02' }); }
-      catch (error) { if (error.code !== 'account_changed' || current !== sequence) throw error; result = await location('getLocation', { type: 'gcj02' }); }
+      const options = { type: 'gcj02', isHighAccuracy: true, highAccuracyExpireTime: 5000 };
+      try { result = await location('getLocation', options); }
+      catch (error) { if (error.code !== 'account_changed' || current !== sequence) throw error; result = await location('getLocation', options); }
       const calibratedName = typeof result.name === 'string' && result.name.trim() ? result.name.trim().slice(0, 60) : '';
       return await forecast({ latitude: result.latitude, longitude: result.longitude, mode: 'auto', coordinateSystem: 'gcj02', ...(calibratedName ? { name: calibratedName } : {}) }, current);
     } catch (error) {

@@ -31,9 +31,19 @@ Page({
 
   locateMap() {
     if (this.data.busy || this.data.importing) return;
-    wx.getLocation({ type: 'gcj02', success: result => {
-      if (!this._disposed) this.setData({ latitude: result.latitude, longitude: result.longitude, scale: 18 });
-    }, fail: () => U.toast('没拿到位置，请检查定位权限后重试') });
+    wx.getLocation({ type: 'gcj02', isHighAccuracy: true, highAccuracyExpireTime: 5000, success: result => {
+      if (this._disposed) return;
+      this.setData({ latitude: result.latitude, longitude: result.longitude, scale: 18 });
+      if (this._map && this._map.moveToLocation) this._map.moveToLocation({ latitude: result.latitude, longitude: result.longitude });
+      if (typeof result.accuracy === 'number' && result.accuracy > 50) U.toast('定位精度约 ±' + Math.round(result.accuracy) + ' 米，请放大地图核对');
+    }, fail: error => {
+      if (this._disposed) return;
+      if (/auth|deny|denied/i.test((error && error.errMsg) || '')) {
+        wx.showModal({ title: '需要定位权限', content: '请在设置中允许使用位置信息后再定位。', confirmText: '去设置', success: result => {
+          if (result.confirm && wx.openSetting) wx.openSetting();
+        } });
+      } else U.toast('没拿到位置，请检查定位权限后重试');
+    } });
   },
 
   chooseMethod(event) {

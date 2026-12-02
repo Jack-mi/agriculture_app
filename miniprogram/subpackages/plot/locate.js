@@ -24,6 +24,8 @@ Page({
     this.setData({ locating: true });
     wx.getLocation({
       type: 'gcj02',
+      isHighAccuracy: true,
+      highAccuracyExpireTime: 5000,
       success: r => {
         const accuracy = typeof r.accuracy === 'number' && Number.isFinite(r.accuracy) && r.accuracy >= 0 ? Math.round(r.accuracy) : null;
         const hint = accuracy === null ? '已定位，拖动地图把十字对准地块'

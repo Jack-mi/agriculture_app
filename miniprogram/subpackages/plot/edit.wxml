@@ -62,11 +62,12 @@
       <view wx:elif="{{available && !filePreview}}" class="map-shell">
         <map id="boundary-map" class="boundary-map" latitude="{{latitude}}" longitude="{{longitude}}" scale="{{scale}}" max-scale="{{20}}"
           enable-satellite="{{satellite}}" markers="{{markers}}" polygons="{{polygons}}" polyline="{{samples ? trackLine : polyline}}"
-          bind:tap="mapTap" bind:markertap="selectVertex" bind:abilityfail="tileError">
+          bind:tap="mapTap" bind:markertap="selectVertex" bind:markerdragend="moveVertex" bind:abilityfail="tileError">
+          <cover-view class="map-search" bindtap="searchLocation" aria-label="搜索地点"><cover-view class="map-search-icon">🔍</cover-view><cover-view>搜索地点</cover-view></cover-view>
           <cover-view class="map-chip">{{name || '新地块'}}{{area ? ' · ' + area + ' 亩' : ''}}</cover-view>
-          <cover-view wx:if="{{mode === 'draw' && canEdit && !walking && !samples}}" class="map-crosshair">＋</cover-view>
           <cover-view class="map-locate" bindtap="locateMap" aria-label="在地图上找田">◎</cover-view>
           <cover-view class="map-zoom"><cover-view class="map-zoom-button" bindtap="zoomIn" aria-label="放大">＋</cover-view><cover-view class="map-zoom-button" bindtap="zoomOut" aria-label="缩小">−</cover-view></cover-view>
+          <cover-view class="map-layer" bindtap="toggleLayer" aria-label="切换图层">图层</cover-view>
           <cover-view class="map-crs">卫星图 · GCJ-02</cover-view>
         </map>
       </view>
@@ -92,12 +93,15 @@
 
         <block wx:if="{{mode === 'draw' && available}}">
           <view wx:if="{{selected >= 0}}" class="action-grid">
-            <button class="action-button primary" bindtap="useCenter" disabled="{{!canEdit || centering || busy}}"><text class="action-icon">＋</text>移到准星</button>
-            <button class="action-button danger" bindtap="deleteVertex" disabled="{{!canEdit || busy}}"><text class="action-icon">×</text>删除此点</button>
+            <button class="action-button" bindtap="prevVertex"><text class="action-icon">‹</text>上一点</button>
+            <button class="action-button" bindtap="nextVertex"><text class="action-icon">›</text>下一点</button>
+            <button class="action-button" bindtap="addBetween" disabled="{{!canEdit || busy}}"><text class="action-icon">＋</text>加点</button>
+          </view>
+          <view wx:if="{{selected >= 0}}" class="action-grid">
             <button class="action-button" bindtap="cancelSelection"><text class="action-icon">○</text>取消选择</button>
+            <button class="action-button danger" bindtap="deleteVertex" disabled="{{!canEdit || busy}}"><text class="action-icon">×</text>删除此点</button>
           </view>
           <view wx:else class="action-grid">
-            <button class="action-button primary" bindtap="useCenter" disabled="{{!canEdit || centering || busy || walking || samples}}"><text class="action-icon">＋</text>准星加点</button>
             <button id="boundary-undo" class="action-button" bindtap="undo" disabled="{{!canEdit || !count || busy || walking || samples}}"><image class="action-icon-image" src="/assets/icons/undo_sub.svg" mode="aspectFit" />撤销</button>
           </view>
         </block>
@@ -134,7 +138,7 @@
 
         <view class="editor-estimate">
           <view class="row between"><text>{{boundaryArea ? estimateLabel + ' · ' + boundaryArea + ' 亩' : '边界可选'}}{{count ? ' · ' + count + ' 点' : ''}}</text><button wx:if="{{boundaryArea}}" class="editor-link" bindtap="useEstimatedArea">填入经营面积</button></view>
-          <view wx:if="{{boundaryArea || available && mode === 'draw'}}" class="muted">{{boundaryArea ? '周长 ' + perimeter + ' 米 · 估算不自动改写经营面积' : '点地图或用准星加点，至少标 3 个田角。'}}</view>
+          <view wx:if="{{boundaryArea || available && mode === 'draw'}}" class="muted">{{boundaryArea ? '周长 ' + perimeter + ' 米 · 估算不自动改写经营面积' : '点击地图沿田边加角点，拖动角点可微调，至少 3 个。'}}</view>
           <view wx:if="{{problem}}" class="boundary-problem" aria-live="polite">{{problem}}</view>
         </view>
 

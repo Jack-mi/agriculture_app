@@ -655,13 +655,14 @@ test('新增钱包不把缺少时间戳的旧钱包改写成null更新', () => {
   assert.equal(command.payload.listPatch.some(row => row.operation === 'update' && row.accountKey === 'legacy-custom'), false);
 });
 
-test('地图选点进入自带选点页且不自动取当前位置，地块拒绝非有限或非数字面积', () => {
+test('地图选点进入自带定位页且不传旧位置，地块拒绝非有限或非数字面积', () => {
   seed();
   const editor = page('plot-edit');
-  let locations = 0;
-  wx.getLocation = () => { locations++; };
+  let locations = 0, picks = 0;
+  wx.getLocation = options => { locations++; options.success({ latitude: 40.027, longitude: 116.47 }); };
+  wx.chooseLocation = () => { picks++; };
   editor.pickLoc();
-  assert.match(state.routes.at(-1).url, /^\/subpackages\/plot\/locate/);
+  assert.match(state.routes.at(-1).url, /^\/subpackages\/plot\/locate$/);
   assert.equal(locations, 0);
   const count = store.plots.all().length;
   for (const area of ['Infinity', '12亩', '-1']) {

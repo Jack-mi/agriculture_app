@@ -6,6 +6,7 @@ const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 const { captureManifest, buildPlan, changedFiles, acquireLock, runProcess, executeLocal, finishReceipt, parseArgs, fingerprint, redact, validateDocuments, packIgnored, reuseEvidence, evidenceBundle, resumeScenario } = require('../../scripts/regression');
 const { executeIde, waitPage, runtimeIdentity, responseResult, compileInput, compilerEnvironment } = require('../../scripts/regression-ide');
+const { canRecoverTerminalModel } = require('../../scripts/capability-page-e2e');
 
 function fixture(run) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agriculture-regression-'));
@@ -301,6 +302,17 @@ test('本轮已通过或复用场景不继续继承为待验，失败缺口与de
   assert.ok(devReceipt.inheritedPending.includes('business-chain'));
   assert.ok(devReceipt.inheritedPending.includes('home-workspace'));
   assert.ok(devReceipt.inheritedPending.includes('compile:pages/index/index'));
+}));
+
+test('历史编译缺口只继承当前仍存在的页面，已删除页面不会阻塞新候选', () => fixture(({ root }) => {
+  const current = captureManifest(root);
+  const result = buildPlan({ ...current, baseline: current.manifest, mode: 'full', pendingScenarios: [
+    'compile:pages/deleted/deleted', 'compile:pages/index/index', 'business-chain'
+  ] });
+  assert.equal(result.inheritedPending.includes('compile:pages/deleted/deleted'), false);
+  assert.equal(result.inheritedPending.includes('compile:pages/index/index'), true);
+  assert.equal(result.scenarios.some(item => item.scenarioId === 'compile:pages/deleted/deleted'), false);
+  assert.ok(result.inheritedPending.includes('business-chain'));
 }));
 test('小修和 dev 本地检查点不会洗掉上次完整改版仍未完成的真实验收', () => fixture(({ root, put }) => {
   const baseline = captureManifest(root).manifest;
@@ -754,4 +766,11 @@ test('微信只读元素结果允许数值 / 文本，不把协议允许的 prim
   assert.throws(() => responseResult({ ok: false, result: 1 }, 'automation_element_action'), /拒绝或失败/);
   assert.throws(() => responseResult({ ok: true, result: { success: false } }, 'automation_navigate'), /拒绝或失败/);
   assert.throws(() => responseResult({ ok: true, result: { status: 'pending', taskId: 'original' } }, 'automation_navigate'), error => error.taskId === 'original');
+});
+
+test('模型恢复只接受终态零动作请求，其他断言和已有草稿不重放', () => {
+  const timeout = new Error('real_model_request_not_succeeded:req');
+  assert.equal(canRecoverTerminalModel(timeout, { status: 'timed_out', result: { actions: [] } }), true);
+  assert.equal(canRecoverTerminalModel(timeout, { status: 'succeeded', result: { actions: [{ type: 'plot.create' }] } }), false);
+  assert.equal(canRecoverTerminalModel(new Error('page_semantic_assertion'), { status: 'timed_out', result: { actions: [] } }), false);
 });

@@ -48,7 +48,7 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   const db = createDatabase(), service = createAuthenticatedService(db);
   await db.collection('plots').doc('p1').set({ data: { _openid: 'owner', id: 'p1', lat: 34, lng: 117, coordinateSystem: 'gcj02', area: 20 } });
   const session = { openid: 'owner' }, local = new Map(), calls = [];
-  let offline = false, missingSatellite = false;
+  let offline = false, missingSatellite = false, mapScale = 17;
   const auth = {
     requireSession: () => session, check: () => session, error: code => Object.assign(new Error(code), { code }),
     subscribe: () => () => {},
@@ -93,9 +93,10 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
     canIUse: name => !missingSatellite || name !== 'map.enable-satellite',
     setNavigationBarTitle() {},
     createMapContext: () => ({
-      getScale: args => args.success({ scale: 17 }),
+      getScale: args => args.success({ scale: mapScale }),
       getCenterLocation: args => { args.success({ latitude: 34.0001, longitude: 117 }); args.complete(); }
     }),
+    chooseLocation: args => args.success({ latitude: 34.12, longitude: 117.34 }),
     showModal: value => modal.push(value),
     chooseMessageFile: args => args.success({ tempFiles: [{ path: 'fixture', size: fileData.length }] }),
     getFileSystemManager: () => ({ readFile: args => args.success({ data: fileData }) })
@@ -116,6 +117,13 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   assert.equal(page.data.area, '20');
   assert.equal(page.data.scale, 18);
   assert.equal(page.data.walkAvailable, false);
+  page.toggleLayer();
+  assert.equal(page.data.satellite, false);
+  page.toggleLayer();
+  assert.equal(page.data.satellite, true);
+  page.searchLocation();
+  assert.equal(page.data.latitude, 34.12);
+  assert.equal(page.data.longitude, 117.34);
   page.switchMode({ currentTarget: { dataset: { mode: 'walk' } } });
   page.mapTap({ detail: { longitude: 117, latitude: 34 } });
   assert.equal(page.data.count, 0);
@@ -127,12 +135,27 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   }
   assert.equal(page.data.count, 4);
   assert.ok(Number(page.data.boundaryArea) > 15);
+  assert.ok(Number(page.data.pathDistance) > 0);
+  assert.ok(Number(page.data.pathDistance) < Number(page.data.perimeter));
   assert.equal(page.data.area, '20');
+  assert.ok(page.data.markers.every(marker => marker.draggable));
   page.selectVertex({ detail: { markerId: 1 } });
-  page.useCenter();
+  page.moveVertex({ detail: { markerId: 1, longitude: 117.0002, latitude: 34.0002 } });
   assert.notEqual(page._vertices[0][1], field[0][1]);
+  assert.equal(page.data.count, 4);
   page.undo();
   assert.equal(page._vertices[0][1], field[0][1]);
+  page.nextVertex();
+  assert.equal(page.data.selected, 0);
+  page.prevVertex();
+  assert.equal(page.data.selected, 3);
+  page.nextVertex();
+  page.addBetween();
+  assert.equal(page.data.count, 5);
+  assert.equal(page.data.selected, 1);
+  page.undo();
+  assert.equal(page.data.count, 4);
+  assert.equal(page.data.selected, -1);
   offline = true;
   await page.saveBoundary();
   assert.equal(page.data.pending, true);
@@ -163,6 +186,15 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   assert.equal(reopened.data.count, 4);
   assert.equal(reopened.data.dirty, false);
   assert.equal(local.size, 0);
+  mapScale = 5;
+  reopened.mapTap({ detail: { longitude: 117.002, latitude: 34.002 } });
+  assert.equal(reopened.data.count, 5);
+  assert.equal(reopened.data.scale, 18);
+  assert.equal(reopened.data.latitude, 34.002);
+  assert.equal(reopened.data.longitude, 117.002);
+  reopened.renderBoundary([[117, 34]], -1, false);
+  assert.equal(reopened.data.markers.length, 1);
+  assert.equal(reopened.data.polygons.length, 0);
   reopened.removeBoundary();
   modal.pop().success({ confirm: true });
   await new Promise(resolve => setImmediate(resolve));

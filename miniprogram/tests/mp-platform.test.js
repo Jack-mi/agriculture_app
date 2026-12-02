@@ -247,7 +247,7 @@ test('privacy: a privacy API reached through a dynamic wx[name](…) call is sti
   assert.match(problems[0], /^utils\/zz-dynamic\.js:2 用了 wx\.saveImageToPhotosAlbum/);
   // 真实仓库：utils/home-weather.js 用 wx[method](…) 调 getLocation / chooseLocation，必须被归因到这个文件
   const dynamic = dynamicCallUsages(masked);
-  assert.deepEqual(dynamic.filter(usage => /Location$/.test(usage.api)).map(usage => where(usage) + " " + usage.api).sort(), ["utils/home-weather.js:15 wx.getLocation", "utils/home-weather.js:96 wx.getLocation", "utils/home-weather.js:97 wx.getLocation", "utils/home-weather.js:114 wx.chooseLocation"].sort(), "动态调用检测器应命中 utils/home-weather.js 里的接口名");
+  assert.deepEqual(dynamic.filter(usage => /Location$/.test(usage.api)).map(usage => where(usage) + " " + usage.api).sort(), ["utils/home-weather.js:15 wx.getLocation", "utils/home-weather.js:97 wx.getLocation", "utils/home-weather.js:98 wx.getLocation", "utils/home-weather.js:115 wx.chooseLocation"].sort(), "动态调用检测器应命中 utils/home-weather.js 里的接口名");
   // 探测 / 打补丁不是调用：utils/auth.js 的写法不应产生使用
   assert.deepEqual(probe("['chooseMedia', 'getLocation'].forEach(name => {\n  if (typeof wx[name] !== 'function') return;\n  wx[name] = options => original(options);\n});\n"), []);
 });
