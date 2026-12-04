@@ -20,6 +20,7 @@
     <button class="method smart" bindtap="chooseMethod" data-mode="smart"><text class="method-name">智能画地 <text>暂未开放</text></text><text class="method-note">田内随手描线，识别后由你修边确认</text></button>
     <button class="method" bindtap="chooseMethod" data-mode="draw"><text class="method-name">手绘地块</text><text class="method-note">点击地图沿边加角点，拖动角点微调</text></button>
     <button class="method" bindtap="chooseMethod" data-mode="walk"><text class="method-name">绕地行走</text><text class="method-note">沿田走一圈，轨迹生成估算边界</text></button>
+    <view class="method-guide" bindtap="openGuide">第一次画？看四步手绘教学 ›</view>
   </view>
 
   <view wx:else class="draw-content">
@@ -63,7 +64,7 @@
 
     <view class="estimate-row"><text>{{boundaryArea ? estimateLabel + ' ' + boundaryArea + ' 亩' : '还没有有效边界'}}</text><text>{{count}} 个编辑点</text></view>
     <view class="precision-note">经营面积与地图估算分别保留，地图结果仅供经营参考。</view>
-    <view wx:if="{{dirty && !pending}}" class="discard-link" bindtap="discardDraft">放弃边界草稿</view>
+    <button wx:if="{{dirty && !pending}}" class="discard-link" bindtap="discardDraft">放弃边界草稿</button>
   </view>
 
   <view wx:if="{{!choosing}}" class="draw-bottom"><button bindtap="saveOrContinue" disabled="{{busy || loading || importing || walking || samples || (mode === 'autoSelect' && sourceKey !== 'auto_select')}}">{{isExisting ? '保存边界' : '下一步，填写资料'}}</button></view>

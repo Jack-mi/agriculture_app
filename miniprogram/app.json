@@ -38,7 +38,7 @@
     },
     {
       "root": "subpackages/plot",
-      "pages": ["boundary", "edit", "locate"]
+      "pages": ["boundary", "edit", "locate", "guide"]
     }
   ],
   "window": {

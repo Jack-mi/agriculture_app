@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const field = [[117, 34], [117.001, 34], [117.001, 34.001], [117, 34.001]];
 
 function loadPage(existing) {
-  const routes = [], messages = [], drafts = [];
+  const routes = [], messages = [], drafts = [], locations = [];
   const boundary = {
     NEW: '@new',
     draft: () => null,
@@ -34,12 +34,13 @@ function loadPage(existing) {
   vm.runInNewContext(fs.readFileSync(require.resolve('../subpackages/plot/boundary'), 'utf8'), {
     module: { exports: {} }, Page: value => { definition = value; },
     require: name => modules[name.split('/').at(-1)],
-    wx: { setNavigationBarTitle() {}, redirectTo: value => routes.push(value), navigateBack: () => routes.push('back') },
+    wx: { setNavigationBarTitle() {}, redirectTo: value => routes.push(value), navigateBack: () => routes.push('back'),
+      getLocation: value => locations.push(value) },
     setTimeout, clearTimeout
   });
   const page = { ...definition, data: structuredClone(definition.data), setData(patch, callback) { Object.assign(this.data, patch); if (callback) callback(); } };
   page.onLoad(existing ? { id: 'plot' } : {});
-  return { page, routes, messages, drafts };
+  return { page, routes, messages, drafts, locations };
 }
 
 test('map-first creation keeps the same draft and continues to the existing profile form', async () => {
@@ -61,6 +62,17 @@ test('existing plot saves through the shared boundary transaction and returns', 
   assert.equal(page.data.choosing, false);
   await page.saveOrContinue();
   assert.deepEqual(routes, ['back']);
+});
+
+test('a new drawing page starts fresh and asks for the current position', () => {
+  const created = loadPage(false);
+  assert.equal(created.page._freshBoundary, true);
+  assert.equal(created.locations.length, 1);
+  assert.equal(created.locations[0].isHighAccuracy, true);
+  assert.equal(created.locations[0].type, 'gcj02');
+  const existing = loadPage(true);
+  assert.equal(existing.page._freshBoundary, false);
+  assert.equal(existing.locations.length, 0);
 });
 
 test('smart stroke converts viewport touches into map-local screen coordinates', async () => {
@@ -176,4 +188,12 @@ test('all plot page button labels are explicitly centered', () => {
   assert.doesNotMatch(edit, /text-align:\s*left/);
   const locate = fs.readFileSync(require.resolve('../subpackages/plot/locate.wxss'), 'utf8');
   assert.match(locate, /\.locate-actions button \{[^}]*display: flex[^}]*align-items: center[^}]*justify-content: center/);
+});
+
+test('every map surface defaults to satellite', () => {
+  for (const file of ['../subpackages/plot/boundary.wxml', '../subpackages/plot/edit.wxml']) {
+    assert.match(fs.readFileSync(require.resolve(file), 'utf8'), /enable-satellite="\{\{satellite\}\}"/);
+  }
+  assert.match(fs.readFileSync(require.resolve('../utils/plot-boundary-editor.js'), 'utf8'), /satellite: true/);
+  assert.match(fs.readFileSync(require.resolve('../pages/plot-detail/plot-detail.wxml'), 'utf8'), /<map[^>]*enable-satellite/);
 });

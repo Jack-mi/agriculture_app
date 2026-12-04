@@ -92,6 +92,7 @@
         </view>
 
         <block wx:if="{{mode === 'draw' && available}}">
+          <view class="draw-guide-link" data-from="edit" bindtap="openGuide">不会画？看四步手绘教学 ›</view>
           <view wx:if="{{selected >= 0}}" class="action-grid">
             <button class="action-button" bindtap="prevVertex"><text class="action-icon">‹</text>上一点</button>
             <button class="action-button" bindtap="nextVertex"><text class="action-icon">›</text>下一点</button>

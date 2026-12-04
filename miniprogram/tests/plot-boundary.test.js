@@ -85,7 +85,10 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
     } },
     'util.js': util, 'plot-boundary.js': client, 'plot-geometry.js': geometry, 'plot-walk.js': null, 'business-domain.js': domain,
     'plot-track.js': require('../utils/plot-track'), 'plot-import.js': importer, 'map-position.js': require('../utils/map-position'),
-    'plot-geodesic.js': require('../utils/plot-geodesic'), 'plot-rtk-file.js': require('../utils/plot-rtk-file')
+    'plot-geodesic.js': require('../utils/plot-geodesic'), 'plot-rtk-file.js': require('../utils/plot-rtk-file'),
+    'plot-stroke.js': require('../utils/plot-stroke'), 'plot-recognition.js': require('../utils/plot-recognition'),
+    'plot-rtk-ble.js': require('../utils/plot-rtk-ble'), 'plot-rtk.js': require('../utils/plot-rtk'),
+    'plot-vector.js': require('../subpackages/plot/plot-vector')
   };
   const modal = [];
   let fileData = geojson;
@@ -139,6 +142,21 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   assert.ok(Number(page.data.pathDistance) < Number(page.data.perimeter));
   assert.equal(page.data.area, '20');
   assert.ok(page.data.markers.every(marker => marker.draggable));
+  assert.equal(page.data.markers.length, 8, 'four corners plus four closed-edge midpoints');
+  const midpoint = page.data.markers.find(marker => marker.kind === 'midpoint');
+  assert.equal(midpoint.edgeIndex, 0);
+  page.selectVertex({ detail: { markerId: midpoint.id } });
+  assert.equal(page.data.count, 5);
+  assert.equal(page.data.selected, 1);
+  page.undo();
+  assert.equal(page.data.count, 4);
+  const draggedMidpoint = page.data.markers.find(marker => marker.kind === 'midpoint');
+  page.moveVertex({ detail: { markerId: draggedMidpoint.id, longitude: 117.0006, latitude: 34.0002 } });
+  assert.equal(page.data.count, 5);
+  assert.ok(Math.abs(page._vertices[1][0] - 117.0006) < 1e-9);
+  assert.ok(Math.abs(page._vertices[1][1] - 34.0002) < 1e-9);
+  page.undo();
+  assert.equal(page.data.count, 4);
   page.selectVertex({ detail: { markerId: 1 } });
   page.moveVertex({ detail: { markerId: 1, longitude: 117.0002, latitude: 34.0002 } });
   assert.notEqual(page._vertices[0][1], field[0][1]);
@@ -262,6 +280,28 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   assert.equal(records.get(withoutBoundary.data.id).lat, undefined, 'default browsing coordinates cannot be saved as an empty plot location');
   assert.equal(records.get(withoutBoundary.data.id).lng, undefined);
   assert.equal(db.dump('plotBoundaries').length, 2);
+
+  local.set('guyuji_plot_boundary_owner:@new', { vertices: field, version: 0, source: 'manual', hadBoundary: false });
+  let boundaryDefinition, located = 0;
+  load(require.resolve('../subpackages/plot/boundary'), {
+    wx: { ...wx, getLocation: args => {
+      located += 1;
+      args.success({ latitude: 39.98, longitude: 116.47, accuracy: 12 });
+    } },
+    setTimeout: () => {}, clearTimeout: () => {},
+    Page: value => { boundaryDefinition = value; }
+  }, resolve);
+  const drawing = { ...boundaryDefinition, data: structuredClone(boundaryDefinition.data),
+    setData: (patch, callback) => { Object.assign(drawing.data, patch); if (callback) callback(); } };
+  drawing.onLoad({});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(drawing._vertices.length, 0, 'a new drawing entry never restores the previous @new draft');
+  assert.equal(drawing.data.count, 0);
+  assert.equal(drawing.data.dirty, false);
+  assert.equal(located, 1, 'a new drawing entry centers on the current position');
+  assert.equal(drawing.data.latitude, 39.98);
+  assert.equal(drawing.data.longitude, 116.47);
+  assert.equal(local.has('guyuji_plot_boundary_owner:@new'), false);
 });
 
 test('walking filter does not bridge long gaps or accept a missing accuracy', () => {

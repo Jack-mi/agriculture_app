@@ -7,10 +7,12 @@ const LOCATING = '正在获取当前位置…';
 const FAILED = '定位失败：没有拿到当前位置。请点「定位」重试，或在设置中允许位置信息。';
 
 Page({
-  data: { ...VIEWPORT, address: LOCATING, locating: false, saving: false, canPick: false, locateFailed: false },
+  data: { ...VIEWPORT, satellite: true, address: LOCATING, locating: false, saving: false, canPick: false, locateFailed: false },
 
   // 不接收任何旧坐标或默认坐标：进来只按当前位置定位。
   onLoad() { this.locate(); },
+
+  toggleLayer() { this.setData({ satellite: !this.data.satellite }); },
 
   // 定位失败也不锁死页面：地图仍可手动拖到地块上。
   locate() {

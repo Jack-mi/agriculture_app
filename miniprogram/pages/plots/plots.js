@@ -5,10 +5,10 @@ const auth = require('../../utils/auth.js');
 const advisorEntry = require('../../utils/advisor-entry.js');
 const sample = require('../../utils/guest-sample.js');
 const tutorial = require('../../utils/tutorial.js');
-const { DEFAULT_VIEWPORT, mapPositionForPlot, positionNeedsVerification } = require('../../utils/map-position.js');
+const { mapPositionForPlot, positionNeedsVerification } = require('../../utils/map-position.js');
 
 Page(tutorial.decorate({
-  data: { list: [], groups: [], markers: [], mapPoints: [], showMap: false, selectedPlot: '', mapLat: DEFAULT_VIEWPORT.latitude, mapLng: DEFAULT_VIEWPORT.longitude, totalArea: 0, activePlots: 0, fallowPlots: 0, farmLocation: '', historyOpen: {}, sample, tutorialModel: { visible: false } },
+  data: { list: [], groups: [], totalArea: 0, activePlots: 0, fallowPlots: 0, farmLocation: '', historyOpen: {}, sample, tutorialModel: { visible: false } },
 
   onShow() {
     let totalArea = 0;
@@ -28,17 +28,14 @@ Page(tutorial.decorate({
         })
       };
     });
-    const located = list.filter(plot => plot.hasLoc);
-    const center = located.find(plot => plot.id === this.data.selectedPlot) || located[0];
-    const markers = located.map((plot, index) => ({ id: index + 1, plotId: plot.id, latitude: plot.lat, longitude: plot.lng, title: plot.name, iconPath: '/assets/icons/tab_plots_selected.png', width: 22, height: 22 }));
-    const mapPoints = located.map(plot => ({ latitude: plot.lat, longitude: plot.lng }));
     const addresses = [...new Set(list.map(plot => plot.address.trim()).filter(Boolean))];
     const guest = !auth.isAuthenticated();
     const unverified = list.filter(plot => plot.locationUnverified).length;
-    const locationSummary = addresses.length === 1 ? addresses[0] : addresses.length > 1 ? addresses[0] + ' 等 ' + addresses.length + ' 个位置' : located.length ? located.length + ' 块地已定位' : list.length ? '尚未填写地块位置' : '添加地块后显示田块位置';
+    const locatedCount = list.filter(plot => plot.hasLoc).length;
+    const locationSummary = addresses.length === 1 ? addresses[0] : addresses.length > 1 ? addresses[0] + ' 等 ' + addresses.length + ' 个位置' : locatedCount ? locatedCount + ' 块地已定位' : list.length ? '尚未填写地块位置' : '添加地块后显示田块位置';
     const farmLocation = guest ? '登录后显示你的田块位置' : locationSummary + (unverified ? ' · ' + unverified + ' 块地坐标基准待核验，请重新选择位置' : '');
     const groups = [{ key: 'planting', label: '种植中', plots: list.filter(plot => plot.cur) }, { key: 'fallow', label: '休耕', plots: list.filter(plot => !plot.cur) }].filter(group => group.plots.length).map(group => ({ ...group, area: Math.round(group.plots.reduce((sum, plot) => sum + (+plot.area || 0), 0) * 10) / 10 }));
-    this.setData({ list, markers, mapPoints, mapLat: center ? center.lat : DEFAULT_VIEWPORT.latitude, mapLng: center ? center.lng : DEFAULT_VIEWPORT.longitude, groups, activePlots: list.filter(plot => plot.cur).length, fallowPlots: list.filter(plot => !plot.cur).length, farmLocation, totalArea: Math.round(totalArea * 10) / 10, guest }, () => this.maybeStartTutorial());
+    this.setData({ list, groups, activePlots: list.filter(plot => plot.cur).length, fallowPlots: list.filter(plot => !plot.cur).length, farmLocation, totalArea: Math.round(totalArea * 10) / 10, guest }, () => this.maybeStartTutorial());
   },
 
   addPlot() { wx.navigateTo({ url: '/subpackages/plot/boundary' }); },
@@ -53,21 +50,6 @@ Page(tutorial.decorate({
       success: result => result.tapIndex === 5 ? pick(offset + 5) : open(plots[offset + result.tapIndex])
     });
     pick(0);
-  },
-  setView(e) {
-    const showMap = e.currentTarget.dataset.view === 'map';
-    this.setData({ showMap });
-    if (showMap && this.data.list.some(plot => plot.locationUnverified) && wx.showToast) {
-      wx.showToast({ title: '部分地块坐标基准待核验，请重新选择位置；原记录未改动', icon: 'none' });
-    }
-  },
-  mapError() { this.setData({ showMap: false }); if (wx.showToast) wx.showToast({ title: '地图暂不可用，可继续看清单', icon: 'none' }); },
-  markPlot(e) {
-    const marker = this.data.markers.find(item => item.id === Number(e.detail.markerId));
-    if (marker) {
-      this.setData({ selectedPlot: marker.plotId, mapLat: marker.latitude, mapLng: marker.longitude });
-      this.openPlot({ currentTarget: { dataset: { id: marker.plotId } } });
-    }
   },
   openPlot(e) {
     const id = e.currentTarget.dataset.id;

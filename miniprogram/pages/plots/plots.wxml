@@ -1,4 +1,12 @@
 <brand-nav />
+<template name="plotRow">
+  <view class="plot-row" bindtap="openPlot" data-id="{{id}}" role="button" aria-label="查看{{name}}详情">
+    <view class="plot-icon {{cur ? 'planting' : 'fallow'}}"><image wx:if="{{cur}}" src="{{cur.cropIcon}}" mode="aspectFit" /><image wx:else src="/assets/icons/home_land.svg" mode="aspectFit" /></view>
+    <view class="plot-copy"><view class="plot-name-line"><text class="plot-name">{{name}}</text><text class="plot-area">{{area}} 亩</text></view><view class="plot-season {{cur ? 'growing' : ''}}">{{cur ? cur.yearLabel + ' ' + cur.cropFull : '暂无当前季'}}</view><view class="plot-address">{{hasLoc ? (address || '已定位') : '未定位'}}</view></view>
+    <view wx:if="{{!hasLoc}}" class="plot-locate-link" catchtap="locatePlot" data-id="{{id}}">去定位</view>
+    <view wx:else class="plot-detail-link">详情 <text>›</text></view>
+  </view>
+</template>
 <view class="plots-page">
   <view class="plots-hero">
     <image class="plots-hero-image" src="/assets/heroes/plots-hero.jpg" mode="aspectFill" lazy-load="{{false}}" />
@@ -32,23 +40,12 @@
         <view class="stats-grid"><view><text class="stat-dot total-dot"></text><text class="stat-value">{{list.length}}</text><text class="stat-label">块地</text></view><view><text class="stat-dot planting-dot"></text><text class="stat-value">{{activePlots}}</text><text class="stat-label">在种</text></view><view><text class="stat-dot fallow-dot"></text><text class="stat-value">{{fallowPlots}}</text><text class="stat-label">休耕</text></view></view>
       </view>
 
-      <view class="plots-section-head"><view class="section-title">我的地块</view><view wx:if="{{list.length}}" class="view-toggle"><view class="{{!showMap ? 'on' : ''}}" bindtap="setView" data-view="list">清单</view><view class="{{showMap ? 'on' : ''}}" bindtap="setView" data-view="map">地图</view></view></view>
+      <view class="plots-section-head"><view class="section-title">我的地块</view></view>
       <view wx:if="{{!list.length}}" class="empty-plots"><view class="empty-icon"><image src="/assets/icons/home_land.svg" mode="aspectFit" /></view><view class="empty-title">还没有地块</view><view class="empty-desc">先添加一块地，填好面积就能开始记账和问参谋。</view><view class="empty-add" bindtap="addPlot">＋ 添加第一块地</view></view>
-      <block wx:elif="{{showMap}}">
-        <map wx:if="{{markers.length}}" class="plots-map" latitude="{{mapLat}}" longitude="{{mapLng}}" markers="{{markers}}" include-points="{{mapPoints}}" bindmarkertap="markPlot" binderror="mapError" />
-        <view wx:else class="map-no-location">还没有已定位的地块，可在清单中进入地块详情补充位置。</view>
-        <view wx:for="{{list}}" wx:key="id" wx:if="{{!item.hasLoc}}" class="unlocated-row"><view class="unlocated-text" bindtap="openPlot" data-id="{{item.id}}" role="button">{{item.name}}（{{item.area}} 亩）未定位，仅不显示地图标记</view><view class="unlocated-action" bindtap="locatePlot" data-id="{{item.id}}" role="button">去定位</view></view>
-      </block>
       <view wx:else class="plot-groups">
         <view wx:for="{{groups}}" wx:key="key" wx:for-item="group" class="plot-group">
           <view class="group-head"><text class="group-dot {{group.key}}"></text><text class="group-title">{{group.label}}</text><text class="group-meta">{{group.plots.length}} 块 · {{group.area}} 亩</text></view>
-          <view class="plot-list-card">
-            <view wx:for="{{group.plots}}" wx:key="id" class="plot-row" bindtap="openPlot" data-id="{{item.id}}" role="button" aria-label="查看{{item.name}}详情">
-              <view class="plot-icon {{group.key}}"><image wx:if="{{item.cur}}" src="{{item.cur.cropIcon}}" mode="aspectFit" /><image wx:else src="/assets/icons/home_land.svg" mode="aspectFit" /></view>
-              <view class="plot-copy"><view class="plot-name-line"><text class="plot-name">{{item.name}}</text><text class="plot-area">{{item.area}} 亩</text></view><view class="plot-season {{item.cur ? 'growing' : ''}}">{{item.cur ? item.cur.yearLabel + ' ' + item.cur.cropFull : '暂无当前季'}}</view><view class="plot-address">{{item.hasLoc ? (item.address || '已定位') : '未定位'}}</view></view>
-              <view class="plot-detail-link">详情 <text>›</text></view>
-            </view>
-          </view>
+          <view class="plot-list-card"><template is="plotRow" wx:for="{{group.plots}}" wx:key="id" data="{{...item}}" /></view>
         </view>
       </view>
     </block>

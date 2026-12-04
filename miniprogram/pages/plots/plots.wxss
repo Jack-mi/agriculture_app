@@ -47,9 +47,6 @@ page { --moss: #2E5B34; --moss-dark: #21432A; --moss-soft: #E5ECDF; --wheat: #C8
 .fallow-dot { background: var(--wheat); }
 .plots-section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: -12rpx; }
 .section-title { font-size: 34rpx; font-weight: 600; }
-.view-toggle { display: flex; padding: 4rpx; border: 2rpx solid var(--line); border-radius: 40rpx; background: var(--card-bg); }
-.view-toggle view { height: 56rpx; padding: 0 24rpx; display: flex; align-items: center; border-radius: 32rpx; color: var(--muted); font-size: 26rpx; }
-.view-toggle view.on { color: #fff; background: var(--moss); }
 .group-head { display: flex; align-items: center; gap: 12rpx; padding: 0 8rpx; margin-bottom: 16rpx; }
 .group-title { font-size: 26rpx; font-weight: 500; color: rgba(31,42,32,.8); }
 .group-meta { color: var(--muted); font-size: 26rpx; font-variant-numeric: tabular-nums; }
@@ -76,10 +73,5 @@ page { --moss: #2E5B34; --moss-dark: #21432A; --moss-soft: #E5ECDF; --wheat: #C8
 .empty-title { margin-top: 24rpx; font-size: 30rpx; font-weight: 600; }
 .empty-desc { margin-top: 8rpx; color: var(--muted); font-size: 26rpx; line-height: 1.55; }
 .empty-add { height: 80rpx; margin-top: 32rpx; padding: 0 40rpx; display: flex; align-items: center; border-radius: 40rpx; color: #fff; background: var(--moss); font-size: 28rpx; }
-.plots-map { width: 100%; height: 520rpx; border: 2rpx solid var(--line); border-radius: 32rpx; overflow: hidden; }
-.map-no-location { padding: 48rpx 32rpx; border: 2rpx solid var(--line); border-radius: 32rpx; color: var(--muted); background: var(--card-bg); font-size: 26rpx; text-align: center; }
-.unlocated-row { display: flex; align-items: center; gap: 16rpx; margin-top: 20rpx; padding: 24rpx 28rpx; border: 2rpx solid var(--line); border-radius: 28rpx; background: var(--card-bg); }
-.unlocated-icon { color: var(--wheat-dark); }
-.unlocated-text { min-width: 0; flex: 1; font-size: 26rpx; }
-.unlocated-action { flex-shrink: 0; color: var(--moss); font-size: 26rpx; font-weight: 500; }
+.plot-locate-link { margin-top: 24rpx; flex-shrink: 0; color: var(--moss); font-size: 24rpx; font-weight: 500; }
 @media (max-width: 350px) { .plots-content { padding-left: 24rpx; padding-right: 24rpx; } .capability-card, .stock-entry { padding-left: 18rpx; padding-right: 18rpx; gap: 12rpx; } .capability-icon { width: 68rpx; height: 68rpx; } .capability-title { font-size: 27rpx; } .capability-arrow { display: none; } .stats-grid > view + view { padding-left: 20rpx; } .plot-row { padding: 24rpx 20rpx; gap: 16rpx; } }

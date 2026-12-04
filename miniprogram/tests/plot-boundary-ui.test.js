@@ -108,3 +108,15 @@ test('hand drawing locates with high accuracy and zooms into the first tap befor
   assert.match(boundaryWxml, /<map id="boundary-map"[^>]*show-location/);
   assert.match(js, /else this\.setData\(\{ latitude: value\[1\], longitude: value\[0\], scale: 18 \}, add\)/);
 });
+
+test('edge midpoint editing and the four-step guide are reachable from both drawing flows', () => {
+  const boundaryWxml = fs.readFileSync(require.resolve('../subpackages/plot/boundary.wxml'), 'utf8');
+  const guide = fs.readFileSync(require.resolve('../subpackages/plot/guide.wxml'), 'utf8');
+  const app = JSON.parse(fs.readFileSync(require.resolve('../app.json'), 'utf8'));
+  assert.match(js, /MIDPOINT_ID_BASE = 10000/);
+  assert.match(js, /insertEdgePoint\(edgeIndex, value\)/);
+  assert.match(boundaryWxml, /bindtap="openGuide">第一次画？看四步手绘教学/);
+  assert.match(wxml, /class="draw-guide-link" data-from="edit" bindtap="openGuide">不会画？看四步手绘教学/);
+  assert.ok(app.subpackages.find(item => item.root === 'subpackages/plot').pages.includes('guide'));
+  for (const copy of ['沿边打点', '修边', '核对后继续', '不要交叉', '边上的小圆点']) assert.match(guide, new RegExp(copy));
+});

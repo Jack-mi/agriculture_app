@@ -40,6 +40,18 @@ test('an old query position is ignored; the page always starts from current loca
   assert.equal(f.page.data.canPick, false);
 });
 
+test('the locate map starts on satellite and keeps a layer toggle', () => {
+  const f = harness();
+  assert.equal(f.page.data.satellite, true);
+  f.page.toggleLayer();
+  assert.equal(f.page.data.satellite, false);
+  f.page.toggleLayer();
+  assert.equal(f.page.data.satellite, true);
+  const markup = fs.readFileSync(path.join(__dirname, '../subpackages/plot/locate.wxml'), 'utf8');
+  assert.match(markup, /enable-satellite="\{\{satellite\}\}"/);
+  assert.match(markup, /bindtap="toggleLayer"/);
+});
+
 test('confirming returns the map center with the resolved district', async () => {
   const f = harness();
   assert.equal(f.located[0].isHighAccuracy, true);

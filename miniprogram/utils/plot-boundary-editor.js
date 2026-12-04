@@ -15,11 +15,25 @@ function point(latitude, longitude) {
   return geometry.validPoint(value) ? value : null;
 }
 
-function markers(vertices, selected) {
-  return vertices.map(([longitude, latitude], index) => ({
-    id: index + 1, latitude, longitude, iconPath: '/assets/icons/plot-vertex.png', width: selected === index ? 26 : 20,
-    height: selected === index ? 26 : 20, anchor: { x: 0.5, y: 0.5 }, draggable: true
+const MIDPOINT_ID_BASE = 10000;
+
+function markers(points, selected) {
+  const list = points.map(({ longitude, latitude }, index) => ({
+    id: index + 1, kind: 'vertex', latitude, longitude, iconPath: '/assets/icons/plot-vertex.png',
+    width: selected === index ? 26 : 20, height: selected === index ? 26 : 20,
+    anchor: { x: 0.5, y: 0.5 }, draggable: true, zIndex: 2
   }));
+  const edges = points.length === 2 ? 1 : points.length >= 3 ? points.length : 0;
+  for (let edge = 0; edge < edges; edge++) {
+    const a = points[edge], b = points[(edge + 1) % points.length];
+    list.push({
+      id: MIDPOINT_ID_BASE + edge + 1, kind: 'midpoint', edgeIndex: edge,
+      latitude: (a.latitude + b.latitude) / 2, longitude: (a.longitude + b.longitude) / 2,
+      iconPath: '/assets/icons/plot-vertex.png', width: 14, height: 14, alpha: 0.7,
+      anchor: { x: 0.5, y: 0.5 }, draggable: true, zIndex: 1
+    });
+  }
+  return list;
 }
 
 const geometryErrors = {
@@ -57,6 +71,10 @@ module.exports = {
     this._version = 0;
     this._source = 'manual';
     this._samples = [];
+    if (this._freshBoundary && this._id === boundary.NEW) {
+      try { boundary.write(this._session, boundary.NEW, null); }
+      catch (error) {}
+    }
     const plot = this._id === boundary.NEW ? null : store.plots.get(this._id);
     if (this._id !== boundary.NEW && !plot) {
       this.setData({ loading: false, available: false, notice: '地块不存在或已删除' });
@@ -205,7 +223,7 @@ module.exports = {
       path.length ? { longitude: path[0].longitude, latitude: path[0].latitude, scale: 18 } :
         position ? { ...position, scale: 18 } : { ...DEFAULT_VIEWPORT } : {};
     this.setData({
-      ...viewport, selected, count: vertices.length, markers: filePreview ? [] : markers(path.map(point => [point.longitude, point.latitude]), selected),
+      ...viewport, selected, count: vertices.length, markers: filePreview ? [] : markers(path, selected),
       filePreview, outline: filePreview && !result.error ? imported.outline(vertices) : [],
       estimateLabel: filePreview ? '文件面积' : this._source === 'phone_walk' ? '绕地估算' : ['rtk_file', 'rtk_ble'].includes(this._source) ? 'RTK 估算' : '地图估算',
       sourceKey: this._source, sourceLabel: this._source === 'smart_stroke' ? '智能画地' : this._source === 'rtk_file' ? 'RTK 文件' :
@@ -464,7 +482,9 @@ module.exports = {
   },
 
   selectVertex(event) {
-    const index = Number((event.detail || {}).markerId || event.markerId) - 1;
+    const id = Number((event.detail || {}).markerId || event.markerId);
+    if (id >= MIDPOINT_ID_BASE) return this.insertEdgePoint(id - MIDPOINT_ID_BASE - 1);
+    const index = id - 1;
     if (this.data.canEdit && this._vertices[index] && !this.data.walking && !this._samples.length) {
       this.renderBoundary(this._vertices, index, false);
     }
@@ -472,12 +492,39 @@ module.exports = {
 
   moveVertex(event) {
     const detail = event.detail || {};
-    const index = Number(detail.markerId || event.markerId) - 1;
+    const id = Number(detail.markerId || event.markerId);
     const value = point(detail.latitude, detail.longitude);
+    if (id >= MIDPOINT_ID_BASE) {
+      if (value) this.insertEdgePoint(id - MIDPOINT_ID_BASE - 1, this._rawPoint(value));
+      return;
+    }
+    const index = id - 1;
     if (!this.data.canEdit || index < 0 || !this._vertices[index] || !value) return;
     const next = this._vertices.slice();
     next[index] = this._rawPoint(value);
     this.edit(next, index);
+  },
+
+  insertEdgePoint(edgeIndex, value) {
+    if (!this.data.canEdit || this.data.available === false || this.data.busy || this._boundarySaving ||
+      this.data.importing || this.data.filePreview || this.data.walking || this._samples.length) return;
+    const vertices = this._vertices;
+    if (vertices.length < 2 || edgeIndex < 0 || edgeIndex >= vertices.length) return;
+    if (vertices.length >= geometry.MAX_VERTICES) return U.toast('最多标 200 个边界点');
+    const a = vertices[edgeIndex], b = vertices[(edgeIndex + 1) % vertices.length];
+    const vertex = value || [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    this.edit(vertices.slice(0, edgeIndex + 1).concat([vertex], vertices.slice(edgeIndex + 1)), edgeIndex + 1);
+  },
+
+  openGuide(event) {
+    if (this.data.walking || this._samples.length) return U.toast('请先生成边界或放弃采点');
+    const params = [];
+    if (this._id !== boundary.NEW) params.push('id=' + encodeURIComponent(this._id));
+    const from = event && event.currentTarget && event.currentTarget.dataset.from;
+    if (from) params.push('from=' + from);
+    const url = '/subpackages/plot/guide' + (params.length ? '?' + params.join('&') : '');
+    if (from === 'edit') wx.navigateTo({ url });
+    else wx.redirectTo({ url });
   },
 
   cancelSelection() { this.renderBoundary(this._vertices, -1, false); },
@@ -496,9 +543,7 @@ module.exports = {
   addBetween() {
     const index = this.data.selected;
     if (index < 0 || this._vertices.length < 2) return U.toast('先选中一个角点');
-    if (this._vertices.length >= geometry.MAX_VERTICES) return U.toast('最多标 200 个边界点');
-    const [a, b] = [this._vertices[index], this._vertices[(index + 1) % this._vertices.length]];
-    this.edit(this._vertices.slice(0, index + 1).concat([[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]], this._vertices.slice(index + 1)), index + 1);
+    this.insertEdgePoint(index);
   },
 
   deleteVertex() {

@@ -3,6 +3,7 @@ page { height: 100%; }
 .locate-page { display: flex; flex-direction: column; height: 100vh; background: #F4F1E8; }
 .locate-map { flex: 1; width: 100%; }
 .locate-pin { position: absolute; top: 50%; left: 50%; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: -22px 0 0 -22px; border: 2rpx solid rgba(255,255,255,.85); border-radius: 50%; color: #C89A3D; font-size: 32px; line-height: 1; text-shadow: 0 1rpx 3rpx #000; }
+.locate-layer { position: absolute; top: 20rpx; right: 20rpx; width: 76rpx; height: 76rpx; border-radius: 22rpx; background: #FCFBF5; box-shadow: 0 2rpx 8rpx rgba(0,0,0,.2); color: #23271F; font-size: 22rpx; line-height: 76rpx; text-align: center; }
 .locate-bar { padding: 20rpx 24rpx calc(20rpx + env(safe-area-inset-bottom)); border-top: 1rpx solid #E4DFCF; background: #FCFBF5; }
 .locate-hint { color: #5E6656; font-size: 26rpx; line-height: 1.5; }
 .locate-actions { display: flex; gap: 16rpx; margin-top: 16rpx; }

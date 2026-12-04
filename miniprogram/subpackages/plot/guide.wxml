@@ -1,0 +1,81 @@
+<view class="guide-page">
+  <view class="guide-head">
+    <view class="guide-kicker">手绘地块</view>
+    <view class="guide-title">沿田边点几个拐角，就能围出地块</view>
+    <view class="guide-sub">面积和周长按地图点击位置计算，不依赖手机定位精度，也不会自动保存。</view>
+  </view>
+
+  <view class="guide-steps">
+    <view class="guide-step">
+      <text class="guide-num">1</text>
+      <view class="guide-step-body">
+        <view class="guide-step-title">找到地块</view>
+        <view class="guide-step-copy">搜索地点，或拖动地图把自家田块放到屏幕中间。底图上能看清田边再开始。</view>
+      </view>
+    </view>
+    <view class="guide-step">
+      <text class="guide-num">2</text>
+      <view class="guide-step-body">
+        <view class="guide-step-title">沿边打点</view>
+        <view class="guide-step-copy">沿着田边按顺序点角点，直线边只点拐角，不用加密。</view>
+      </view>
+    </view>
+    <view class="guide-step">
+      <text class="guide-num">3</text>
+      <view class="guide-step-body">
+        <view class="guide-step-title">修边</view>
+        <view class="guide-step-copy">拖动角点可微调；点边上的小圆点会直接插入角点，拖动小圆点则在落点插入。选中角点后还能上一点、下一点、加点、删除此点。</view>
+      </view>
+    </view>
+    <view class="guide-step">
+      <text class="guide-num">4</text>
+      <view class="guide-step-body">
+        <view class="guide-step-title">核对后继续</view>
+        <view class="guide-step-copy">看周长和亩数是否合理。边界相交或面积太小会红字提示，按提示修点；确认后再保存或下一步。</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="guide-example">
+    <view class="demo">
+      <view class="demo-grid"></view>
+      <view class="demo-edge" style="left:30rpx;top:150rpx;width:112.8rpx;transform:rotate(-77.2deg)"></view>
+      <view class="demo-edge" style="left:55rpx;top:40rpx;width:175.3rpx;transform:rotate(3.3deg)"></view>
+      <view class="demo-edge" style="left:230rpx;top:50rpx;width:112.4rpx;transform:rotate(69.1deg)"></view>
+      <view class="demo-edge" style="left:270rpx;top:155rpx;width:240.1rpx;transform:rotate(181.2deg)"></view>
+      <view class="demo-dot" style="left:30rpx;top:150rpx"></view>
+      <view class="demo-dot" style="left:55rpx;top:40rpx"></view>
+      <view class="demo-dot" style="left:230rpx;top:50rpx"></view>
+      <view class="demo-dot" style="left:270rpx;top:155rpx"></view>
+      <view class="demo-mid" style="left:42.5rpx;top:95rpx"></view>
+      <view class="demo-mid" style="left:250rpx;top:102.5rpx"></view>
+    </view>
+    <view class="guide-example-copy">
+      <view class="guide-example-title good">沿边点拐角</view>
+      <view class="guide-example-text">顺序绕一圈，边是直的。边上的小圆点就是加点入口。</view>
+    </view>
+  </view>
+
+  <view class="guide-example">
+    <view class="demo">
+      <view class="demo-grid"></view>
+      <view class="demo-edge bad" style="left:40rpx;top:40rpx;width:240rpx"></view>
+      <view class="demo-edge bad" style="left:280rpx;top:40rpx;width:268.3rpx;transform:rotate(153.43deg)"></view>
+      <view class="demo-edge bad" style="left:40rpx;top:160rpx;width:240rpx"></view>
+      <view class="demo-edge bad" style="left:280rpx;top:160rpx;width:268.3rpx;transform:rotate(206.57deg)"></view>
+      <view class="demo-dot bad" style="left:40rpx;top:40rpx"></view>
+      <view class="demo-dot bad" style="left:280rpx;top:40rpx"></view>
+      <view class="demo-dot bad" style="left:40rpx;top:160rpx"></view>
+      <view class="demo-dot bad" style="left:280rpx;top:160rpx"></view>
+      <view class="demo-cross" style="left:160rpx;top:100rpx"></view>
+    </view>
+    <view class="guide-example-copy">
+      <view class="guide-example-title bad">不要交叉</view>
+      <view class="guide-example-text">点位顺序绕乱会自交，页面会提示“边界相交了”，按提示调整角点即可。</view>
+    </view>
+  </view>
+
+  <view class="guide-tip">提示：边界只用于地图估算和后续农事参考，经营面积仍按你填写的亩数保存。</view>
+
+  <view class="guide-bottom"><button bindtap="start">{{fromEdit ? '知道了，返回编辑' : '开始手绘'}}</button></view>
+</view>

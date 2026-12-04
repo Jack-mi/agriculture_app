@@ -37,7 +37,7 @@ function fixture() {
 }
 
 test('plots overview uses real area, groups, location and scoped routes', () => {
-  const { page, routes, contexts, messages, actionSheets } = fixture();
+  const { page, routes, contexts, actionSheets } = fixture();
   page.onShow();
   assert.equal(page.data.totalArea, 20);
   assert.equal(page.data.activePlots, 1);
@@ -49,34 +49,20 @@ test('plots overview uses real area, groups, location and scoped routes', () => 
   assert.equal(JSON.stringify(contexts[0]), JSON.stringify({ sourcePage: 'plots', plotId: 'east', seasonId: 'season-east' }));
   page.openPlot({ currentTarget: { dataset: { id: 'east' } } });
   assert.equal(routes[0], '/pages/plot-detail/plot-detail?plotId=east');
-  page.setView({ currentTarget: { dataset: { view: 'map' } } });
-  page.markPlot({ detail: { markerId: 1 } });
-  assert.equal(routes[1], '/pages/plot-detail/plot-detail?plotId=east');
   page.locatePlot({ currentTarget: { dataset: { id: 'west' } } });
-  assert.equal(routes[2], '/subpackages/plot/edit?id=west&focus=location');
-  assert.equal(JSON.stringify(page.data.mapPoints), JSON.stringify([{ latitude: 37, longitude: 116 }]));
-  page.mapError();
-  assert.equal(page.data.showMap, false);
-  assert.match(messages[0], /地图暂不可用/);
+  assert.equal(routes[1], '/subpackages/plot/edit?id=west&focus=location');
 });
 
-test('plots map converts WGS84 display copies, preserves GCJ02 and asks to reverify unknown positions', () => {
-  const { page, plots, messages } = fixture();
+test('plots overview treats WGS84 as located and asks to reverify unknown positions', () => {
+  const { page, plots } = fixture();
   plots.push({ id: 'wgs', name: 'WGS地', area: 2, lat: 39.908823, lng: 116.39747, coordinateSystem: 'wgs84' });
   plots.push({ id: 'unknown', name: '旧地', area: 3, lat: 37, lng: 116, coordinateSystem: 'unknown' });
   const before = JSON.stringify(plots);
   plots.forEach(Object.freeze);
   page.onShow();
-  assert.equal(page.data.markers.length, 2);
-  const wgs = page.data.markers.find(marker => marker.plotId === 'wgs');
-  assert.ok(Math.abs(wgs.latitude - 39.91022649807321) < 1e-9);
-  assert.ok(Math.abs(wgs.longitude - 116.4037135824225) < 1e-9);
-  assert.equal(page.data.markers.find(marker => marker.plotId === 'east').latitude, 37);
+  assert.equal(page.data.list.find(plot => plot.id === 'wgs').hasLoc, true);
   assert.equal(page.data.list.find(plot => plot.id === 'unknown').hasLoc, false);
-  assert.equal(page.data.list.find(plot => plot.id === 'unknown').lat, null);
   assert.match(page.data.farmLocation, /坐标基准待核验.*重新选择位置/);
-  page.setView({ currentTarget: { dataset: { view: 'map' } } });
-  assert.match(messages[0], /重新选择位置.*原记录未改动/);
   assert.equal(JSON.stringify(plots), before);
 });
 
@@ -91,8 +77,8 @@ test('plots keeps the redesigned hierarchy and optimized hero asset', () => {
   assert.ok(wxml.indexOf('stats-card') < wxml.indexOf('我的地块'));
   assert.match(wxml, /bindtap="askAdvisor"/);
   assert.match(wxml, /bindtap="openPlot"/);
-  assert.match(wxml, /include-points="\{\{mapPoints\}\}"/);
-  assert.match(wxml, /bindtap="locatePlot"/);
+  assert.match(wxml, /catchtap="locatePlot"/);
+  assert.doesNotMatch(wxml, /class="view-toggle"|<map /);
   assert.match(wxml, /class="capability-sub">库存与出入库</);
   assert.doesNotMatch(wxml, /买农资 · 卖余粮/);
   assert.doesNotMatch(wxml, /advisor-launcher|小王庄村|演示中/);

@@ -21,30 +21,39 @@ Page({
     query = U.recordQuery(query);
     query.id = query.id || query.plotId || '';
     this._creatingBoundary = !query.id;
+    this._freshBoundary = !query.id;
     this.setData({ isExisting: !!query.id, choosing: !query.id && !query.mode });
     editor.onLoad.call(this, query);
     wx.setNavigationBarTitle({ title: query.id ? '编辑地块边界' : '绘制地块' });
     if (query.mode) this.chooseMethod({ currentTarget: { dataset: { mode: query.mode } } });
+    if (!query.id) this.locateCurrent();
   },
 
   onReady() { editor.onReady.call(this); },
 
-  locateMap() {
-    if (this.data.busy || this.data.importing) return;
+  locateMap() { this._locate(false); },
+
+  locateCurrent() { this._locate(true); },
+
+  _locate(auto) {
+    if (this.data.busy || this.data.importing || typeof wx.getLocation !== 'function') return;
     wx.getLocation({ type: 'gcj02', isHighAccuracy: true, highAccuracyExpireTime: 5000, success: result => {
-      if (this._disposed) return;
+      // 自动定位只负责初始居中；用户已开始打点时不抢视野。
+      if (this._disposed || auto && this._vertices.length) return;
       const accuracy = Number.isFinite(result.accuracy) ? Math.round(result.accuracy) : null;
       const poor = accuracy === null || accuracy > 50;
       // 这个精度只决定地图初始居中；边界顶点来自点击地图，不用 GPS 精度计算。
       this.setData({ latitude: result.latitude, longitude: result.longitude, scale: 18 });
-      U.toast(poor ? '当前位置偏差较大，仅影响地图居中；边界按地图点击计算，请拖动地图找到田块' : '已定位，请拖动地图找到田块');
+      if (poor) U.toast('当前位置偏差较大，仅影响地图居中；边界按地图点击计算，请拖动地图找到田块');
+      else U.toast(auto ? '已定位到当前位置，请拖动地图找到田块' : '已定位，请拖动地图找到田块');
     }, fail: error => {
       if (this._disposed) return;
       if (/auth|deny|denied/i.test((error && error.errMsg) || '')) {
+        if (auto) return U.toast('未授权定位，可点地图右侧 ◎ 使用当前位置');
         wx.showModal({ title: '需要定位权限', content: '请在设置中允许使用位置信息后再定位。', confirmText: '去设置', success: result => {
           if (result.confirm && wx.openSetting) wx.openSetting();
         } });
-      } else U.toast('没拿到位置，请检查定位权限后重试');
+      } else U.toast(auto ? '没拿到位置，可点地图右侧 ◎ 重试' : '没拿到位置，请检查定位权限后重试');
     } });
   },
 

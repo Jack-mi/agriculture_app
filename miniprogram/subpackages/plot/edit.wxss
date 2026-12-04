@@ -36,6 +36,7 @@ page { background: #F4F1E8; color: #23271F; font-size: 28rpx; }
 .notice-action { margin-top: 12rpx !important; padding: 8rpx 0 !important; background: transparent; color: #2E5B34; font-size: 25rpx; font-weight: 600; text-align: center; }
 
 .action-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16rpx; }
+.draw-guide-link { margin-top: 14rpx; color: var(--green); font-size: 24rpx; }
 .action-button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10rpx; width: 100%; height: 128rpx; border: 1rpx solid #E4DFD1; border-radius: 24rpx; background: #FCFBF5; color: #23271F; font-size: 24rpx; font-weight: 500; white-space: nowrap; }
 .action-button.primary { border-color: #2E5B34; background: #2E5B34; color: #fff; }
 .action-button.danger { color: #A3432F; }

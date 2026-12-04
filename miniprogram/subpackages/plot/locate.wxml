@@ -1,6 +1,8 @@
 <view class="locate-page">
-  <map id="locate-map" class="locate-map" latitude="{{latitude}}" longitude="{{longitude}}" scale="{{scale}}" show-location bindregionchange="regionChange">
+  <map id="locate-map" class="locate-map" latitude="{{latitude}}" longitude="{{longitude}}" scale="{{scale}}" show-location
+    enable-satellite="{{satellite}}" bindregionchange="regionChange">
     <cover-view class="locate-pin">＋</cover-view>
+    <cover-view class="locate-layer" bindtap="toggleLayer" aria-label="切换图层">图层</cover-view>
   </map>
   <view class="locate-bar">
     <view class="locate-hint">{{address}}</view>
