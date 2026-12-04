@@ -7,7 +7,8 @@ const GAP_MS = 15000;
 function sample(previous, location, now, rejoin) {
   if (!location) return { reason: 'weak' };
   const point = [location.longitude, location.latitude];
-  const accuracy = location.horizontalAccuracy;
+  // Some devices only return the overall accuracy; a missing field is not a zero-accuracy fix.
+  const accuracy = location.horizontalAccuracy === undefined ? location.accuracy : location.horizontalAccuracy;
   if (!validPoint(point) || !Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 12) return { reason: 'weak' };
   if (previous) {
     const elapsed = now - previous.at;

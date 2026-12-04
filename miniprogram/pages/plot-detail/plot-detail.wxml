@@ -5,7 +5,7 @@
       <map wx:if="{{mapAvailable && !mapUnavailable}}" id="plot-map" class="plot-map" latitude="{{latitude}}" longitude="{{longitude}}" markers="{{markers}}" polygons="{{polygons}}" include-points="{{fitBoundary ? boundaryPoints : []}}" scale="{{scale}}" max-scale="{{20}}" enable-satellite binderror="mapError" />
       <view wx:else class="map-fallback"></view>
       <view class="map-fade"></view>
-      <view class="map-controls"><view class="map-control" bindtap="centerMap" aria-label="{{mapAvailable ? '定位到地块' : '补充地块位置'}}">◎</view><view wx:if="{{mapAvailable && !mapUnavailable}}" class="map-zoom"><view bindtap="zoom" data-delta="1" aria-label="放大">＋</view><view bindtap="zoom" data-delta="-1" aria-label="缩小">－</view></view></view>
+      <view class="map-controls"><view wx:if="{{mapAvailable && !mapUnavailable}}" class="map-zoom"><view bindtap="zoom" data-delta="1" aria-label="放大">＋</view><view bindtap="zoom" data-delta="-1" aria-label="缩小">－</view></view></view>
       <view wx:if="{{!mapAvailable || mapUnavailable}}" class="map-message"><view class="map-message-icon">⌖</view><view class="map-message-title">{{mapAvailable ? '地图暂时无法加载' : locationUnverified ? '地块坐标基准待核验' : '还没有地块定位'}}</view><view class="map-message-desc">{{mapAvailable ? '地块信息和账本仍可正常使用，可稍后重试地图。' : locationUnverified ? '请重新选择位置核验坐标基准；不会猜测转换或修改原记录。' : '补充位置后可看地图与天气；农事和账本不受影响。'}}</view><view wx:if="{{mapAvailable}}" class="map-message-button" bindtap="retryMap">重新加载</view><view wx:else class="map-message-button" bindtap="centerMap">{{locationUnverified ? '重新选择位置' : '补充位置'}}</view></view>
     </view>
 

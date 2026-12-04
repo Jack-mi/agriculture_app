@@ -35,6 +35,11 @@ function meteoFixture(relative, body = {}) {
   const calls = [];
   const filename = path.join(__dirname, '../../cloudfunctions', relative);
   const nativeRequire = createRequire(filename);
+  const fixedNow = new Date('2026-12-02T04:00:00Z').getTime();
+  class FixedDate extends Date {
+    constructor(...args) { super(...(args.length ? args : [fixedNow])); }
+    static now() { return fixedNow; }
+  }
   const https = { get(url, callback) {
     urls.push(url);
     const req = new EventEmitter();
@@ -55,7 +60,7 @@ function meteoFixture(relative, body = {}) {
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     module, exports: module.exports,
     require: name => name === './weather-position' ? nativeRequire(name) : name === './qweather' ? qweather : https,
-    Buffer, setTimeout, clearTimeout, Date, Promise,
+    Buffer, setTimeout, clearTimeout, Date: FixedDate, Promise,
   });
   return { meteo: module.exports, urls, calls };
 }

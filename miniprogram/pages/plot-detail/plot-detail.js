@@ -183,7 +183,7 @@ Page({
   mapError() { this.setData({ mapUnavailable: true }); },
   retryMap() { this.setData({ mapUnavailable: false }); },
   centerMap() {
-    if (!this.data.mapAvailable) return this.editPlot();
+    if (!this.data.mapAvailable) return wx.navigateTo({ url: '/subpackages/plot/edit?id=' + encodeURIComponent(this.plotId) + '&focus=location' });
     // Boundary center is a browsing aid only, not a plot/weather location.
     const center = this.data.hasBoundary ? this._boundaryCenter : mapPositionForPlot(store.plots.get(this.plotId));
     if (center) this.setData({ ...center, scale: 18, fitBoundary: this.data.hasBoundary });
@@ -231,7 +231,7 @@ Page({
       const center = points.reduce((sum, point) => ({ latitude: sum.latitude + point.latitude / points.length, longitude: sum.longitude + point.longitude / points.length }), { latitude: 0, longitude: 0 });
       this._boundaryCenter = center;
       // Start close enough to read field edges; the ◎ control offers the whole-boundary fit.
-      this.setData({ hasBoundary: true, mapAvailable: true, boundaryError: false, boundaryNotice: '', boundaryPoints: points, fitBoundary: false, scale: 18, markers: [],
+      this.setData({ hasBoundary: true, mapAvailable: true, boundaryError: false, boundaryNotice: '', boundaryPoints: points, fitBoundary: false, scale: 17, markers: [],
         ...center, mapPurposeHint: this.boundaryPurposeHint(mapPositionForPlot(store.plots.get(this.plotId))),
         polygons: [{ points, strokeColor: '#FFF4BB', strokeWidth: 3, fillColor: '#48825255' }] });
     } catch (error) {

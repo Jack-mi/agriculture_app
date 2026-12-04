@@ -27,7 +27,7 @@
     <view class="draw-heading"><view><view class="draw-title">{{mode === 'smart' ? '智能画地' : mode === 'walk' ? '绕地行走' : mode === 'import' ? '导入地块文件' : mode === 'autoSelect' ? '自动选地' : '手绘地块'}}</view><view class="draw-source">{{mode === 'autoSelect' ? '自动选地' : sourceLabel}} · 不自动保存</view></view><button bindtap="showMethods">换方式</button></view>
 
     <block wx:if="{{mode === 'draw'}}">
-      <view class="draw-help">点击地图沿田边加角点；选中角点可删除，拖动角点可微调。至少标 3 个角点。</view>
+      <view class="draw-help">点击地图沿田边加角点；选中角点可删除，拖动角点可微调。边界按地图点击位置计算，不使用手机定位精度。</view>
       <view wx:if="{{selected >= 0}}" class="draw-actions"><button bindtap="prevVertex">上一点</button><button bindtap="nextVertex">下一点</button><button bindtap="addBetween">加点</button></view>
       <view wx:if="{{selected >= 0}}" class="draw-actions"><button bindtap="cancelSelection">取消选择</button><button bindtap="deleteVertex">删除此点</button></view>
       <view wx:elif="{{count}}" class="draw-actions"><button bindtap="undo">撤销</button></view>

@@ -32,18 +32,19 @@ function harness(options = {}) {
   return { page, located, toasts, picked, backs: () => backs, setCenter: value => { center = value; } };
 }
 
-test('a known plot position opens the map without asking for location again', () => {
+test('an old query position is ignored; the page always starts from current location', () => {
   const f = harness({ query: { lat: '39.9', lng: '116.4' } });
-  assert.equal(f.page.data.latitude, 39.9);
-  assert.equal(f.page.data.longitude, 116.4);
-  assert.equal(f.located.length, 0);
+  assert.equal(f.page.data.latitude, 34.75);
+  assert.equal(f.page.data.longitude, 113.62);
+  assert.equal(f.located.length, 1);
+  assert.equal(f.page.data.canPick, false);
 });
 
 test('confirming returns the map center with the resolved district', async () => {
   const f = harness();
   assert.equal(f.located[0].isHighAccuracy, true);
   assert.equal(f.located[0].highAccuracyExpireTime, 5000);
-  f.located[0].success({ latitude: 36.6, longitude: 117.1 });
+  f.located[0].success({ latitude: 36.6, longitude: 117.1, accuracy: 8 });
   f.setCenter({ latitude: 36.651234567, longitude: 117.123456789 });
   f.page.confirm();
   await new Promise(resolve => setImmediate(resolve));
@@ -53,7 +54,7 @@ test('confirming returns the map center with the resolved district', async () =>
 
 test('district lookup failure still returns the picked point', async () => {
   const f = harness({ publicPlace: () => Promise.reject(new Error('offline')) });
-  f.located[0].success({ latitude: 36.6, longitude: 117.1 });
+  f.located[0].success({ latitude: 36.6, longitude: 117.1, accuracy: 8 });
   f.page.confirm();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(JSON.parse(JSON.stringify(f.picked[0])), { lat: 36.1, lng: 117.2, address: '地图选点' });
@@ -63,11 +64,33 @@ test('a failed locate keeps the page usable and tells the user how to continue',
   const f = harness();
   f.located[0].fail({ errMsg: 'getLocation:fail auth deny' });
   assert.equal(f.page.data.locating, false);
-  assert.match(f.toasts[0], /拖动地图/);
+  assert.equal(f.page.data.locateFailed, true);
+  assert.match(f.page.data.address, /定位失败/);
+  assert.match(f.toasts[0], /重试/);
   f.page.locate();
   f.located[1].success({ latitude: 35.2, longitude: 116.1, accuracy: 8 });
   assert.equal(f.page.data.latitude, 35.2);
   assert.match(f.page.data.address, /已定位.*±8 米/);
+  assert.equal(f.page.data.canPick, true);
+});
+
+test('an unlocated, untouched map cannot be confirmed as the plot position', () => {
+  const f = harness();
+  f.located[0].fail({ errMsg: 'getLocation:fail auth deny' });
+  f.page.confirm();
+  assert.equal(f.picked.length, 0);
+  assert.match(f.toasts[f.toasts.length - 1], /定位|拖动/);
+});
+
+test('dragging the map enables confirming the crosshair center', async () => {
+  const f = harness();
+  f.located[0].fail({ errMsg: 'getLocation:fail auth deny' });
+  f.page.regionChange({ type: 'end', causedBy: 'drag' });
+  assert.equal(f.page.data.canPick, true);
+  f.setCenter({ latitude: 36.65, longitude: 117.12 });
+  f.page.confirm();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(JSON.parse(JSON.stringify(f.picked[0])), { lat: 36.65, lng: 117.12, address: '济南市 · 历城区' });
 });
 
 test('poor GPS accuracy is disclosed and zoomed in for manual calibration', () => {
@@ -76,5 +99,6 @@ test('poor GPS accuracy is disclosed and zoomed in for manual calibration', () =
   f.page.locate();
   f.located[1].success({ latitude: 35.2, longitude: 116.1, accuracy: 80 });
   assert.match(f.page.data.address, /±80 米.*校准/);
-  assert.equal(f.page.data.scale, 18);
+  assert.equal(f.page.data.scale, 16);
+  assert.equal(f.page.data.canPick, false);
 });

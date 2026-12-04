@@ -73,7 +73,7 @@ test('five entries stay in plot scope, plot editing keeps its id and recording o
   assert.match(routes.at(-1), /log-edit\?seasonId=current&date=2026-11-17$/);
 });
 
-test('saved boundary replaces the location marker and keeps the sharp viewport until the user asks for the outline', async () => {
+test('saved boundary replaces the location marker and shows the field outline at field scale', async () => {
   const { page, plot } = fixture({ crs: 'gcj02', ring: [[116, 37], [116.002, 37], [116.002, 37.002], [116, 37.002], [116, 37]] });
   page.onLoad({ plotId: 'east' });
   page.render();
@@ -82,7 +82,7 @@ test('saved boundary replaces the location marker and keeps the sharp viewport u
   assert.equal(page.data.mapAvailable, true);
   assert.equal(page.data.polygons[0].points.length, 4);
   assert.equal(page.data.fitBoundary, false);
-  assert.equal(page.data.scale, 18);
+  assert.equal(page.data.scale, 17);
   assert.equal(page.data.markers.length, 0);
   assert.ok(Math.abs(page.data.latitude - 37.001) < 1e-9);
   assert.equal(page.data.weatherLatitude, plot.lat);
@@ -118,7 +118,7 @@ test('a plot without a saved boundary keeps its own location marker and map afte
 });
 
 test('a plot without a saved boundary or its own location still shows no map after the boundary read returns', async () => {
-  const { page, plot } = fixture();
+  const { page, plot, routes } = fixture();
   plot.lat = '';
   plot.lng = '';
   page.onLoad({ plotId: 'east' });
@@ -129,6 +129,8 @@ test('a plot without a saved boundary or its own location still shows no map aft
   assert.equal(page.data.mapAvailable, false);
   assert.equal(page.data.markers.length, 0);
   assert.equal(page.data.polygons.length, 0);
+  page.centerMap();
+  assert.equal(routes.at(-1), '/subpackages/plot/edit?id=east&focus=location');
 });
 
 test('WGS84 point and boundary align on GCJ02 map while weather keeps the frozen raw representative point', async () => {

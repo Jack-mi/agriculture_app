@@ -9,8 +9,7 @@ page { --paper: #F4F1E8; --card-bg: #FCFBF5; --moss: #2E5B34; --moss-dark: #244A
 .map-label-name { max-width: 280rpx; overflow: hidden; text-overflow: ellipsis; font-size: 26rpx; font-weight: 600; }
 .map-label-area { color: var(--ink-muted); font-size: 24rpx; font-variant-numeric: tabular-nums; }
 .map-controls { position: absolute; z-index: 3; top: 32rpx; right: 32rpx; display: flex; flex-direction: column; gap: 16rpx; }
-.map-control, .map-zoom { overflow: hidden; border: 2rpx solid var(--line); border-radius: 24rpx; background: rgba(252,251,245,.95); }
-.map-control { width: 80rpx; height: 80rpx; display: flex; align-items: center; justify-content: center; font-size: 38rpx; }
+.map-zoom { overflow: hidden; border: 2rpx solid var(--line); border-radius: 24rpx; background: rgba(252,251,245,.95); }
 .map-zoom view { width: 80rpx; height: 80rpx; display: flex; align-items: center; justify-content: center; font-size: 34rpx; }
 .map-zoom view + view { border-top: 2rpx solid var(--line); }
 .map-message { position: absolute; z-index: 2; top: 96rpx; left: 40rpx; right: 40rpx; padding: 28rpx 32rpx; border: 2rpx solid var(--line); border-radius: 32rpx; background: rgba(252,251,245,.96); text-align: center; }

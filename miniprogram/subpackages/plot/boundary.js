@@ -33,9 +33,11 @@ Page({
     if (this.data.busy || this.data.importing) return;
     wx.getLocation({ type: 'gcj02', isHighAccuracy: true, highAccuracyExpireTime: 5000, success: result => {
       if (this._disposed) return;
+      const accuracy = Number.isFinite(result.accuracy) ? Math.round(result.accuracy) : null;
+      const poor = accuracy === null || accuracy > 50;
+      // 这个精度只决定地图初始居中；边界顶点来自点击地图，不用 GPS 精度计算。
       this.setData({ latitude: result.latitude, longitude: result.longitude, scale: 18 });
-      if (this._map && this._map.moveToLocation) this._map.moveToLocation({ latitude: result.latitude, longitude: result.longitude });
-      if (typeof result.accuracy === 'number' && result.accuracy > 50) U.toast('定位精度约 ±' + Math.round(result.accuracy) + ' 米，请放大地图核对');
+      U.toast(poor ? '当前位置偏差较大，仅影响地图居中；边界按地图点击计算，请拖动地图找到田块' : '已定位，请拖动地图找到田块');
     }, fail: error => {
       if (this._disposed) return;
       if (/auth|deny|denied/i.test((error && error.errMsg) || '')) {

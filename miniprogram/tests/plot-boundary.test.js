@@ -270,6 +270,10 @@ test('walking filter does not bridge long gaps or accept a missing accuracy', ()
   const start = track.sample(null, location(field[0]), 1000, false);
   assert.deepEqual(start.point, field[0]);
   assert.equal(track.sample(start, { ...location(field[1]), horizontalAccuracy: undefined }, 1400, false).reason, 'weak');
+  assert.equal(track.sample(start, { longitude: field[1][0], latitude: field[1][1] }, 1400, false).reason, 'weak');
+  const fallback = track.sample(start, { longitude: field[0][0] + 0.00002, latitude: field[0][1], accuracy: 4 }, 3000, false);
+  assert.equal(fallback.reason, undefined);
+  assert.equal(fallback.accuracy, 4);
   assert.equal(track.sample(start, location(field[1]), 2200, false).reason, 'jump');
   assert.equal(track.sample(start, location(field[1]), 22000, false).reason, 'gap');
   assert.equal(track.sample(start, location(field[0]), 22000, true).reason, 'anchor');
