@@ -74,13 +74,27 @@ test('全部在种季冻结时不包括往季，无在种季是空范围不是�
   assert.equal(scope.matches({ date: '2026-11-05', allocations: [{ seasonId: 'past', amount: 80 }] }, empty, [], []), false);
 });
 
-test('气象源保留负温与逐字段缺测，不把雨量缺测变成无雨', () => {
-  const meteo = require('../../cloudfunctions/weatherBackfill/meteo');
-  const values = meteo.toMap({ time: ['2026-11-01', '2026-11-02'], temperature_2m_mean: [-5, null], precipitation_sum: [null, 2], wind_speed_10m_max: [1, null] });
-  assert.equal(values['2026-11-01'].t, -5);
-  assert.equal(values['2026-11-01'].p, null);
-  assert.equal(values['2026-11-02'].t, null);
-  assert.equal(values['2026-11-02'].p, 2);
+test('气象源保留负温与缺测，不把雨量缺测变成无雨', () => {
+  const qweather = require('../../cloudfunctions/weatherForecast/qweather');
+  const mapped = qweather.mapDay({
+    forecastStartTime: '2026-11-01T00:00+08:00',
+    temperatureAvg: { value: -5 },
+    temperatureMax: { value: 1 },
+    temperatureMin: { value: -8 },
+    daytime: { condition: { code: '100' } },
+    nighttime: { condition: { code: '100' } }
+  });
+  assert.equal(mapped.t, -5);
+  assert.equal(mapped.p, null);
+  assert.equal(mapped.wind, null);
+  const dry = qweather.mapDay({
+    forecastStartTime: '2026-11-02T00:00+08:00',
+    temperatureAvg: null,
+    daytime: { precipitation: { amount: { value: 0 } } },
+    nighttime: { precipitation: { amount: { value: 0 } } }
+  });
+  assert.equal(dry.t, null);
+  assert.equal(dry.p, 0);
 });
 
 test('删季后的新账本云范围与本机原总额、分摊剩款和未知结款一致', () => {

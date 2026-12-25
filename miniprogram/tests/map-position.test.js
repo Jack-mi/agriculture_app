@@ -77,11 +77,11 @@ async function editorFixture(plot, query = {}) {
     'auth.js': { requireSession: () => session, check() {}, subscribe: () => () => {} },
     'store.js': { plots: { get: () => plot } }, 'util.js': { recordQuery: value => value },
     'plot-boundary.js': { NEW: '@new', draft: () => null, read: async () => ({ version: 0, boundary: null }) },
-    'plot-geometry.js': require('../utils/plot-geometry'), 'plot-import.js': require('../utils/plot-import'),
-    'plot-geodesic.js': require('../utils/plot-geodesic'), 'plot-rtk-file.js': require('../utils/plot-rtk-file'),
+    'plot-geometry.js': require('../subpackages/plot/lib/plot-geometry'), 'plot-import.js': require('../subpackages/plot/lib/plot-import'),
+    'plot-geodesic.js': require('../subpackages/plot/lib/plot-geodesic'), 'plot-rtk-file.js': require('../subpackages/plot/lib/plot-rtk-file'),
     'plot-track.js': {}, 'plot-walk.js': null, 'map-position.js': require('../utils/map-position')
   };
-  vm.runInNewContext(fs.readFileSync(require.resolve('../utils/plot-boundary-editor'), 'utf8'), {
+  vm.runInNewContext(fs.readFileSync(require.resolve('../subpackages/plot/lib/plot-boundary-editor'), 'utf8'), {
     module, wx: {}, require: name => modules[name.split('/').at(-1)]
   });
   const editor = module.exports;

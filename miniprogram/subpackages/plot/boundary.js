@@ -1,11 +1,11 @@
 const U = require('../../utils/util.js');
-const editor = require('../../utils/plot-boundary-editor.js');
+const editor = require('./lib/plot-boundary-editor.js');
 const boundary = require('../../utils/plot-boundary.js');
-const geometry = require('../../utils/plot-geometry.js');
-const recognition = require('../../utils/plot-recognition.js');
-const { StrokeController } = require('../../utils/plot-stroke.js');
-const { BleRtkConnection } = require('../../utils/plot-rtk-ble.js');
-const rtk = require('../../utils/plot-rtk.js');
+const geometry = require('./lib/plot-geometry.js');
+const recognition = require('./lib/plot-recognition.js');
+const { StrokeController } = require('./lib/plot-stroke.js');
+const { BleRtkConnection } = require('./lib/plot-rtk-ble.js');
+const rtk = require('./lib/plot-rtk.js');
 const vector = require('./plot-vector.js');
 const { rawPosition, mapPosition } = require('../../utils/map-position.js');
 

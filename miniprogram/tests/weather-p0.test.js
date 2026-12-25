@@ -144,11 +144,23 @@ test('subscription weather distinguishes missing, invalid, zero and known light 
 });
 
 test('history weather keeps nullable high and low temperatures without inventing values', () => {
-  const { toMap } = require('../../cloudfunctions/weatherBackfill/meteo');
-  const rows = toMap({ time: ['2026-11-22', '2026-11-23'], temperature_2m_mean: [10, 11], temperature_2m_max: [15], temperature_2m_min: [5], precipitation_sum: [0, null] });
-  assert.equal(rows['2026-11-22'].tmax, 15);
-  assert.equal(rows['2026-11-22'].tmin, 5);
-  assert.equal(rows['2026-11-23'].tmax, undefined);
-  assert.equal(rows['2026-11-23'].tmin, undefined);
-  assert.equal(rows['2026-11-23'].p, null);
+  const qweather = require('../../cloudfunctions/weatherForecast/qweather');
+  const full = qweather.mapDay({
+    forecastStartTime: '2026-11-22T00:00+08:00',
+    temperatureAvg: { value: 10 },
+    temperatureMax: { value: 15 },
+    temperatureMin: { value: 5 },
+    daytime: { precipitation: { amount: { value: 0 } } },
+    nighttime: { precipitation: { amount: { value: 0 } } }
+  });
+  assert.equal(full.tmax, 15);
+  assert.equal(full.tmin, 5);
+  assert.equal(full.p, 0);
+  const sparse = qweather.mapDay({
+    forecastStartTime: '2026-11-23T00:00+08:00',
+    temperatureAvg: { value: 11 }
+  });
+  assert.equal(sparse.tmax, null);
+  assert.equal(sparse.tmin, null);
+  assert.equal(sparse.p, null);
 });

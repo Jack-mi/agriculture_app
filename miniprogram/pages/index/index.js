@@ -88,7 +88,6 @@ Page(tutorial.decorate({
       return { tpls, ms, money, stock, dueCount: stats.recurringDue(t).length, budget, briefs };
     });
     const { tpls, ms, money, stock, dueCount, budget, briefs } = summary;
-    const pendingRecords = store.outbox();
     const recent = startupTrace.measure('home.recent', () => store.db().costs.filter(record => !record.deletedAt).map(record => ({ kind: 'cost', key: 'cost_' + record.id, id: record.id, date: record.date, title: record.sub || C.catOf(record.cat).name, amount: (store.dirOf(record) === 'in' ? '＋' : '−') + '¥' + store.allocTotal(record), updatedAt: record.updatedAt || record.createdAt || 0 }))
       .concat(store.db().logs.filter(record => !record.deletedAt).map(record => ({ kind: 'log', key: 'log_' + record.id, id: record.id, date: record.date, title: record.text || (record.ops || []).join('、') || '农事记录', amount: '', updatedAt: record.updatedAt || record.createdAt || 0 })))
       .sort((first, second) => String(second.date).localeCompare(String(first.date)) || second.updatedAt - first.updatedAt).slice(0, 5)
@@ -187,11 +186,11 @@ Page(tutorial.decorate({
     if (!g.length) return U.toast('先开一季再记账');
     wx.navigateTo({ url: '/pages/cost-edit/cost-edit?seasonId=' + g[0].id + '&tpl=' + e.currentTarget.dataset.id });
   },
-  goStock() { wx.navigateTo({ url: '/pages/stock/stock' }); },
-  goReport() { wx.navigateTo({ url: '/pages/report/report' }); },
-  goBudget() { wx.navigateTo({ url: '/pages/budget/budget' }); },
-  goDue() { wx.navigateTo({ url: '/pages/recurring/recurring?due=1' }); },
-  openGuide() { wx.navigateTo({ url: '/pages/guide/guide' }); },
+  goStock() { wx.navigateTo({ url: '/subpackages/finance/stock/stock' }); },
+  goReport() { wx.navigateTo({ url: '/subpackages/finance/report/report' }); },
+  goBudget() { wx.navigateTo({ url: '/subpackages/finance/budget/budget' }); },
+  goDue() { wx.navigateTo({ url: '/subpackages/finance/recurring/recurring?due=1' }); },
+  openGuide() { wx.navigateTo({ url: '/subpackages/guide/guide' }); },
   addPlot() { wx.navigateTo({ url: '/subpackages/plot/boundary' }); },
   peekSample() { this.setData({ sampleOpen: !this.data.sampleOpen }); },
   startMine() { auth.requestLogin('subpackages/plot/boundary'); },

@@ -17,7 +17,7 @@ function harness() {
   };
   const auth = { requireSession: () => ({ ...session }), check: original => assert.deepEqual(original, session) };
   let definition;
-  const filename = path.join(__dirname, '../pages/trash/trash.js');
+  const filename = path.join(__dirname, '../subpackages/finance/trash/trash.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     Page: value => { definition = value; },
     require: request => request.endsWith('/store.js') ? store : request.endsWith('/auth.js') ? auth : request.endsWith('/util.js') ? { toast() {} } : {},

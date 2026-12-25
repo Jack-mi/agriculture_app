@@ -1041,23 +1041,81 @@ function takeReason(msg, reasons) {
   const t = String((msg && (msg.reasoning_content || msg.reasoning)) || '').trim();
   if (t) reasons.push(t);
 }
+const CLOUDBASE_AI_MODELS = {
+  hy3: 'hy4-flash',
+  'deepseek-flash': 'deepseek-v4.1-flash',
+  'deepseek-chat': 'deepseek-v4.1-flash'
+};
+
+function useCloudBaseAI(cfg) {
+  if (!cfg || typeof cloud.createNewInstance !== 'function') return false;
+  if (cfg.provider === 'cloudbase') return true;
+  return typeof cfg.baseUrl === 'string' && /\.tcloudbasegateway\.com(?:\/|$)/i.test(cfg.baseUrl);
+}
+
+function resolveCloudBaseModel(model) {
+  const raw = String(model || '').trim();
+  if (!raw) return 'deepseek-v4.1-flash';
+  return CLOUDBASE_AI_MODELS[raw] || raw;
+}
+
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('timeout')), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 async function callDS(cfg, messages, tools) {
   const remaining = cfg.deadlineAt - Date.now();
   if (remaining <= 0) throw new Error('timeout');
   const session = sessionContext.getStore();
   const started = Date.now();
-  const base = (cfg.baseUrl || 'https://api.deepseek.com').replace(/\/+$/, '');
-  const body = {
-    model: cfg.model || 'deepseek-flash',
-    messages: prepMessages(messages),
-    tools: tools,
-    tool_choice: 'auto',
-    stream: false,
-    thinking: { type: 'enabled' },
-    reasoning_effort: cfg.reasoningEffort || 'high'
-  };
+  const timeoutMs = Math.min(remaining, cfg.modelCallTimeoutMs || 20000);
   try {
-    const r = await postJSON(base + '/chat/completions', { authorization: 'Bearer ' + cfg.apiKey }, JSON.stringify(body), Math.min(remaining, cfg.modelCallTimeoutMs || 20000));
+    if (useCloudBaseAI(cfg)) {
+      const targetModel = resolveCloudBaseModel(cfg.model);
+      const userCloud = cloud.createNewInstance({
+        env: cloud.DYNAMIC_CURRENT_ENV,
+        user: { event: session && session.rawEvent || {}, context: session && session.context || {} }
+      });
+      const aiModel = userCloud.ai().createModel('cloudbase');
+      const input = {
+        model: targetModel,
+        messages: prepMessages(messages),
+        maxSteps: 1
+      };
+      if (tools && tools.length) {
+        input.tools = tools;
+        input.tool_choice = 'auto';
+      }
+      if (cfg.reasoningEffort) input.reasoning_effort = cfg.reasoningEffort;
+      const res = await withTimeout(aiModel.generateText(input), timeoutMs);
+      if (res && res.error) {
+        const err = res.error instanceof Error ? res.error : new Error(String(res.error.message || res.error));
+        if (res.error.status || res.error.statusCode) err.httpStatus = res.error.status || res.error.statusCode;
+        throw err;
+      }
+      const raw = res && Array.isArray(res.rawResponses) && res.rawResponses.length ? res.rawResponses[0] : null;
+      const response = raw && Array.isArray(raw.choices) ? raw : {
+        model: targetModel,
+        choices: [{ message: { role: 'assistant', content: (res && res.text) || '' } }]
+      };
+      cfg.actualModel = String(response.model || targetModel);
+      return response;
+    }
+    const base = (cfg.baseUrl || 'https://api.deepseek.com').replace(/\/+$/, '');
+    const body = {
+      model: cfg.model || 'deepseek-flash',
+      messages: prepMessages(messages),
+      tools: tools,
+      tool_choice: 'auto',
+      stream: false,
+      thinking: { type: 'enabled' },
+      reasoning_effort: cfg.reasoningEffort || 'high'
+    };
+    const r = await postJSON(base + '/chat/completions', { authorization: 'Bearer ' + cfg.apiKey }, JSON.stringify(body), timeoutMs);
     if (r.status !== 200) { const error = new Error('upstream'); error.httpStatus = r.status; throw error; }
     const response = JSON.parse(r.body);
     cfg.actualModel = String(response.model || cfg.model || 'deepseek-flash');
@@ -1327,7 +1385,7 @@ async function runAgent(event, openid, cfg) {
     const diagnostic = logError('ai.tool', error, reqId);
     diagnostics.push(diagnostic);
   }
-  if (!cfg || !cfg.apiKey) return finalizeAgentResult({ ok: false, reason: 'nokey', toolTrace, diagnostics }, route);
+  if (!cfg || (!cfg.apiKey && !useCloudBaseAI(cfg))) return finalizeAgentResult({ ok: false, reason: 'nokey', toolTrace, diagnostics }, route);
   if (route !== 'orchestrator') {
     cfg.modelCallTimeoutMs = route === 'agronomist' ? 30000 : 20000;
     const spec = EXPERTS['ask_' + route];
@@ -1395,12 +1453,12 @@ async function main(event) {
   try { return await records.finish(openid, admission.reqId, result, result.route === 'deterministic' ? 'deterministic' : cfg && (cfg.actualModel || cfg.model) || 'deepseek-flash', cfg && [cfg.apiKey], event.executionGeneration); }
   catch (error) { return { ok: false, reqId: admission.reqId, reason: error.code || 'storage', status: 'running', diagnostic: logError('ai.finish', error, admission.reqId) }; }
 }
-exports.main = async event => {
+exports.main = async (event, context) => {
   const openid = (cloud.getWXContext() || {}).OPENID;
   try {
     await auth.verify(db, openid, event);
     if (event.action === 'capabilities') return { ok: true, homeScopeVersion: 1 };
-    const result = await sessionContext.run({ openid, event, references: new Map(), metrics: { modelCalls: 0, modelMs: 0, toolCalls: 0, toolMs: 0 } }, () => main(event));
+    const result = await sessionContext.run({ openid, event, rawEvent: event, context: context || {}, references: new Map(), metrics: { modelCalls: 0, modelMs: 0, toolCalls: 0, toolMs: 0 } }, () => main(event));
     await auth.verify(db, openid, event);
     return result;
   } catch (error) { return { ok: false, reason: error.code || 'storage' }; }

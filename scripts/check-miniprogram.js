@@ -86,9 +86,10 @@ pages.forEach(rel => {
   const wxmlPath = path.join(ROOT, rel + '.wxml');
   if (!fs.existsSync(jsPath) || !fs.existsSync(wxmlPath)) return;
   let js = read(jsPath);
+  const rawPageJs = js;
   let wxml = read(wxmlPath);
   if (js.includes('advisor-runtime.js')) js += '\n' + read(path.join(ROOT, 'utils/advisor-runtime.js'));
-  if (js.includes('...editor') && js.includes('plot-boundary-editor.js')) js += '\n' + read(path.join(ROOT, 'utils/plot-boundary-editor.js'));
+  if (js.includes('...editor') && js.includes('plot-boundary-editor.js')) js += '\n' + read(path.join(ROOT, 'subpackages/plot/lib/plot-boundary-editor.js'));
   if (js.includes('tutorial.decorate(')) js += '\n' + read(path.join(ROOT, 'utils/tutorial.js'));
   if (wxml.includes('advisor-template.wxml')) wxml += '\n' + read(path.join(ROOT, 'utils/advisor-template.wxml'));
   // 去掉注释和 require('...') 里的路径，避免把注释里的 store.js 当成方法调用
@@ -116,6 +117,21 @@ pages.forEach(rel => {
       if (!TABLES[mod].has(name)) errors.push(`${rel}.js 用了 ${mod}.${name}，但该方法不存在`);
     }
   });
+
+  // 相对 require 存在性与导航字面量路由校验（只检查本文件源码，不含上方拼接的混入文件）
+  const rawNoComments = rawPageJs.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+  for (const match of rawNoComments.matchAll(/require\(\s*(['"])(\.[^'"]+)\1\s*\)/g)) {
+    const resolved = path.resolve(path.dirname(jsPath), match[2]);
+    if (!fs.existsSync(resolved) && !fs.existsSync(resolved + '.js')) {
+      errors.push(`${rel}.js 引用了不存在的模块：${match[2]}`);
+    }
+  }
+  for (const match of rawNoComments.matchAll(/\bwx\.(?:navigateTo|redirectTo|switchTab|reLaunch)\(\s*\{\s*url\s*:\s*(['"])\/?((?:pages|subpackages)\/[a-zA-Z0-9_/-]+)(?:\?[^'"]*)?\1/g)) {
+    const targetRoute = match[2];
+    if (!pages.includes(targetRoute)) {
+      errors.push(`${rel}.js 跳转到未注册页面：${targetRoute}`);
+    }
+  }
 });
 
 // 组件清单由引用关系推导，不写死：页面 usingComponents 引用的每个组件 + components/ 下的每个目录。
@@ -157,7 +173,46 @@ components.forEach(rel => {
   });
 });
 
-console.log(`检查 ${pages.length} 个页面 + ${components.length} 个组件（${components.join('、')}）及共用模板`);
+// 主包原始字节预算守卫（排除 tests / node_modules / subpackages / packOptions.ignore）
+function checkAllRequires(dir, rel = '') {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const childRel = rel ? rel + '/' + entry.name : entry.name;
+    if (childRel === 'tests' || childRel === 'node_modules' || childRel === 'miniprogram_npm') continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) checkAllRequires(full, childRel);
+    else if (entry.name.endsWith('.js')) {
+      const stripped = read(full).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+      for (const match of stripped.matchAll(/require\(\s*(['"])(\.[^'"]+)\1\s*\)/g)) {
+        const resolved = path.resolve(path.dirname(full), match[2]);
+        if (!fs.existsSync(resolved) && !fs.existsSync(resolved + '.js')) {
+          errors.push(`${childRel} 引用了不存在的模块：${match[2]}`);
+        }
+      }
+    }
+  }
+}
+checkAllRequires(ROOT);
+const subRoots = new Set(subpackages.map(pkg => String(pkg.root || '').replace(/^\/+|\/+$/g, '').split('/')[0] + '/' + (String(pkg.root || '').replace(/^\/+|\/+$/g, '').split('/')[1] || '')));
+function mainPackageBytes(dir, rel = '') {
+  let total = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const childRel = rel ? rel + '/' + entry.name : entry.name;
+    if (childRel === 'tests' || childRel === 'node_modules' || childRel === 'subpackages') continue;
+    if (['README.md', 'package.json', 'package-lock.json', 'project.config.json'].includes(childRel)) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) total += mainPackageBytes(full, childRel);
+    else if (!entry.name.startsWith('.') && !entry.name.endsWith('.map')) total += fs.statSync(full).size;
+  }
+  return total;
+}
+const mainBytes = mainPackageBytes(ROOT);
+const MAIN_WARN_BYTES = 1800 * 1024;
+const MAIN_MAX_BYTES = 1950 * 1024;
+if (mainBytes > MAIN_MAX_BYTES) errors.push(`主包原始体积超预算：${mainBytes} B（上限 ${MAIN_MAX_BYTES} B）`);
+else if (mainBytes > MAIN_WARN_BYTES) warns.push(`主包原始体积接近上限：${mainBytes} B（告警线 ${MAIN_WARN_BYTES} B）`);
+void subRoots;
+
+console.log(`检查 ${pages.length} 个页面 + ${components.length} 个组件（${components.join('、')}）及共用模板 | 主包原始体积 ${(mainBytes / 1024).toFixed(1)} KB`);
 if (warns.length) console.log('警告：\n  ' + warns.join('\n  '));
 if (errors.length) {
   console.log(`\n✖ 发现 ${errors.length} 个问题：`);
@@ -168,3 +223,11 @@ console.log('✔ 全部通过');
 
 // kb 双份拷贝一致性（miniprogram/kb vs cloudfunctions/advisorAgent/kb）
 require('./check-kb-sync.js');
+// 跨端 / 跨云共享模块与云函数 config.json 一致性
+const sharedSync = require('./check-shared-sync.js');
+const sharedProblems = sharedSync.compareShared().problems.concat(sharedSync.checkCloudConfigs());
+if (sharedProblems.length) {
+  console.error('✖ 共享模块或云函数配置不一致：\n  ' + sharedProblems.join('\n  '));
+  process.exit(1);
+}
+console.log(`✔ 共享模块与云函数 config.json 一致`);

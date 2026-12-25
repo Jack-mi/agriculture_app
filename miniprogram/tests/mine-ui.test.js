@@ -84,7 +84,7 @@ test('mine takes signed-in users straight to deleted records without exposing bo
   assert.doesNotMatch(wxml, /记账设置|类型 \/ 键盘|goLedgerSettings/);
   const { page, navigations } = stateFixture();
   page.goTrash();
-  assert.deepEqual(navigations, ['/pages/trash/trash']);
+  assert.deepEqual(navigations, ['/subpackages/finance/trash/trash']);
 });
 
 test('mine local images and event bindings all resolve', () => {

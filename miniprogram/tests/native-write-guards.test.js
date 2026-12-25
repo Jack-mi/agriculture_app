@@ -35,7 +35,9 @@ function harness(name) {
     check(original) { assert.deepEqual(original, session, 'account_changed'); }
   };
   let definition;
-  const filename = path.join(__dirname, '../pages', name, name + '.js');
+  const filename = name === 'stock'
+    ? path.join(__dirname, '../subpackages/finance/stock/stock.js')
+    : path.join(__dirname, '../pages', name, name + '.js');
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     Page: value => { definition = value; },
     require: request => request.endsWith('/store.js') ? store : request.endsWith('/auth.js') ? auth : request.endsWith('/business-domain.js') ? domain : request.endsWith('/stats.js') ? { calcText: () => '', seasonYearLabel: () => '' } : request.endsWith('/util.js') ? { toast: text => messages.push(text), uid: () => 'command-test', today: () => '2026-11-11', money: value => String(value), cnDate: value => String(value) } : {},

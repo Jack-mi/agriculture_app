@@ -60,7 +60,7 @@ test('部署工具锁定项目环境且保留现有超时，逐文件核验包�
   const sandbox = { module, exports: module.exports, process, console, Buffer, URL, require: name => name === './cloud-admin' ? { ROOT: root, createAdmin: () => ({ appid: 'wxd63b1265355b0538', env: environment, cloud }), request: () => Buffer.from('verified-fixture') } : name === 'child_process' ? { execFileSync: (command, args) => {
     if (command === 'zip') return fs.writeFileSync(args[2], 'fixture-zip');
     // 云端 zip 清单（-Z1）与 login 的仓库清单一致；逐文件内容（-p）除 mismatch 外都取仓库文件
-    if (command === 'unzip') return args[0] === '-Z1' ? Buffer.from('auth.js\nindex.js\npackage-lock.json\npackage.json\n') : args[2] === mismatch ? Buffer.from('wrong-code') : fs.readFileSync(path.join(root, 'cloudfunctions/login', args[2]));
+    if (command === 'unzip') return args[0] === '-Z1' ? Buffer.from('auth.js\nconfig.json\nindex.js\npackage-lock.json\npackage.json\n') : args[2] === mismatch ? Buffer.from('wrong-code') : fs.readFileSync(path.join(root, 'cloudfunctions/login', args[2]));
     throw new Error('unexpected_command');
   } } : nativeRequire(name) };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename });

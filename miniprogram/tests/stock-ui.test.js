@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const dir = path.join(__dirname, '../pages/stock');
+const dir = path.join(__dirname, '../subpackages/finance/stock');
 const markup = fs.readFileSync(path.join(dir, 'stock.wxml'), 'utf8');
 const styles = fs.readFileSync(path.join(dir, 'stock.wxss'), 'utf8');
 const config = JSON.parse(fs.readFileSync(path.join(dir, 'stock.json'), 'utf8'));

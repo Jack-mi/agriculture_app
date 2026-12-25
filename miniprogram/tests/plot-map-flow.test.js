@@ -25,9 +25,9 @@ function loadPage(existing) {
   const modules = {
     'util.js': { recordQuery: value => value, toast: text => messages.push(text), uid: () => 'id' },
     'plot-boundary-editor.js': editor, 'plot-boundary.js': boundary,
-    'plot-geometry.js': require('../utils/plot-geometry'),
+    'plot-geometry.js': require('../subpackages/plot/lib/plot-geometry'),
     'plot-recognition.js': { recognize: () => assert.fail('disabled recognition must not call the cloud') },
-    'plot-stroke.js': require('../utils/plot-stroke'), 'plot-rtk-ble.js': require('../utils/plot-rtk-ble'), 'plot-rtk.js': require('../utils/plot-rtk'),
+    'plot-stroke.js': require('../subpackages/plot/lib/plot-stroke'), 'plot-rtk-ble.js': require('../subpackages/plot/lib/plot-rtk-ble'), 'plot-rtk.js': require('../subpackages/plot/lib/plot-rtk'),
     'plot-vector.js': require('../subpackages/plot/plot-vector'), 'map-position.js': require('../utils/map-position')
   };
   let definition;
@@ -126,7 +126,7 @@ test('hand drawing uses direct map taps and draggable vertices instead of a cros
     assert.match(markup, /bindtap="toggleLayer"/);
     assert.doesNotMatch(markup, /map-crosshair|准星/);
   }
-  const editor = fs.readFileSync(require.resolve('../utils/plot-boundary-editor.js'), 'utf8');
+  const editor = fs.readFileSync(require.resolve('../subpackages/plot/lib/plot-boundary-editor.js'), 'utf8');
   assert.match(editor, /draggable: true/);
   assert.doesNotMatch(editor, /useCenter|centering/);
 });
@@ -173,7 +173,7 @@ test('method buttons outrank the native button intrinsic width', () => {
 
 test('internal supplier and acceptance wording never appears in user-facing plot copy', () => {
   for (const path of ['../subpackages/plot/boundary.js', '../subpackages/plot/boundary.wxml',
-    '../subpackages/plot/edit.wxml', '../utils/plot-boundary-editor.js']) {
+    '../subpackages/plot/edit.wxml', '../subpackages/plot/lib/plot-boundary-editor.js']) {
     assert.doesNotMatch(fs.readFileSync(require.resolve(path), 'utf8'), /供应商|真田验收|待设备验收|待数据接入|已验收/, path);
   }
 });
@@ -194,6 +194,6 @@ test('every map surface defaults to satellite', () => {
   for (const file of ['../subpackages/plot/boundary.wxml', '../subpackages/plot/edit.wxml']) {
     assert.match(fs.readFileSync(require.resolve(file), 'utf8'), /enable-satellite="\{\{satellite\}\}"/);
   }
-  assert.match(fs.readFileSync(require.resolve('../utils/plot-boundary-editor.js'), 'utf8'), /satellite: true/);
+  assert.match(fs.readFileSync(require.resolve('../subpackages/plot/lib/plot-boundary-editor.js'), 'utf8'), /satellite: true/);
   assert.match(fs.readFileSync(require.resolve('../pages/plot-detail/plot-detail.wxml'), 'utf8'), /<map[^>]*enable-satellite/);
 });

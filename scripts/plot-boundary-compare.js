@@ -4,8 +4,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { createRequire } = require('node:module');
-const importer = require('../miniprogram/utils/plot-import');
-const geodesic = require('../miniprogram/utils/plot-geodesic');
+const importer = require('../miniprogram/subpackages/plot/lib/plot-import');
+const geodesic = require('../miniprogram/subpackages/plot/lib/plot-geodesic');
 
 const { Geodesic } = createRequire(path.join(__dirname, '../miniprogram/package.json'))('geographiclib-geodesic');
 const WGS84 = Geodesic.WGS84;

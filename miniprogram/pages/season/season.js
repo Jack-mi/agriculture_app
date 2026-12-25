@@ -192,8 +192,8 @@ Page({
   weekPrev() { this.setData({ wkStart: U.addDays(this.data.wkStart, -7) }); this.render(); },
   weekNext() { this.setData({ wkStart: U.addDays(this.data.wkStart, 7) }); this.render(); },
   goCatchup() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?batch=1&seasonId=' + this.data.id }); },
-  goDebt() { wx.navigateTo({ url: '/pages/report/report?view=debt&seasonId=' + encodeURIComponent(this.data.id) }); },
-  goBudget() { wx.navigateTo({ url: '/pages/budget/budget?seasonId=' + this.data.id }); },
+  goDebt() { wx.navigateTo({ url: '/subpackages/finance/report/report?view=debt&seasonId=' + encodeURIComponent(this.data.id) }); },
+  goBudget() { wx.navigateTo({ url: '/subpackages/finance/budget/budget?seasonId=' + this.data.id }); },
   // 点日历某天：弹出当天记事 + 账目，可按该日期补记
   openDay(e) {
     const src = this.data.costView === 'week' ? this.data.wk : this.data.cal;
@@ -219,7 +219,7 @@ Page({
   editLogFromDay(e) { this.setData({ daySheet: null }); this.editLog(e); },
   setCostFilter(e) { const k = e.currentTarget.dataset.k || ''; this.setData({ costFilter: this.data.costFilter === k ? '' : k }); this.render(); },
   setLogFilter(e) { const k = e.currentTarget.dataset.k || ''; this.setData({ logFilter: this.data.logFilter === k ? '' : k }); this.render(); },
-  goTags() { wx.navigateTo({ url: '/pages/tags/tags?tab=log' }); },
+  goTags() { wx.navigateTo({ url: '/subpackages/finance/tags/tags?tab=log' }); },
   goTask(e) { wx.navigateTo({ url: '/pages/task/task?id=' + encodeURIComponent(e.currentTarget.dataset.id) }); },
   addTask() { wx.navigateTo({ url: '/pages/task/task?create=1&seasonId=' + encodeURIComponent(this.data.id) }); },
   goAlert() { const alert = this.data.adv && this.data.adv.alert; wx.navigateTo({ url: '/pages/alert/alert?seasonId=' + encodeURIComponent(this.data.id) + (alert ? '&key=' + encodeURIComponent(alert.type + alert.start) : '') }); },

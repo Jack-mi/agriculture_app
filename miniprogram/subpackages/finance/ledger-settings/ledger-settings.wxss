@@ -1,0 +1,12 @@
+@import "../../../utils/home-alignment.wxss";
+
+.wrap.home-aligned { padding: 32rpx 24rpx; }
+page .card.list { padding: 4rpx 28rpx; box-shadow: 0 2rpx 4rpx rgba(38,61,44,.04); }
+.list .item { display: flex; align-items: center; gap: 24rpx; min-height: 112rpx; padding: 24rpx 0; box-sizing: border-box; border-bottom: 2rpx solid var(--line); }
+.list .item:last-child { border-bottom: none; }
+.list .flex1 { min-width: 0; }
+.it { font-size: 28rpx; font-weight: 500; line-height: 1.5; }
+page .list .muted { font-size: 24rpx; line-height: 1.5; }
+.it-ic { width: 64rpx; height: 64rpx; border-radius: 20rpx; background: var(--green-l); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.it-img { width: 34rpx; height: 34rpx; }
+.list .chevron { flex-shrink: 0; font-size: 34rpx; line-height: 1; }

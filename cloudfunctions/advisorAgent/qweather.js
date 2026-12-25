@@ -44,13 +44,14 @@ function request(cfg, path, timeout) {
       res.on('data', chunk => chunks.push(chunk));
       res.on('end', () => {
         clearTimeout(timer);
+        // 先判状态码：错误响应不需要解压解析
+        if (res.statusCode !== 200) return reject(Object.assign(new Error('http_' + res.statusCode), { code: 'upstream' }));
         let body = Buffer.concat(chunks);
         if (res.headers['content-encoding'] === 'gzip') {
           try { body = zlib.gunzipSync(body); } catch (error) { return reject(Object.assign(new Error('bad_gzip'), { code: 'upstream' })); }
         }
         let parsed;
         try { parsed = JSON.parse(body.toString('utf8')); } catch (error) { return reject(Object.assign(new Error('bad_json'), { code: 'upstream' })); }
-        if (res.statusCode !== 200) return reject(Object.assign(new Error('http_' + res.statusCode), { code: 'upstream' }));
         resolve(parsed);
       });
     });
@@ -160,4 +161,44 @@ async function hourly(lat, lng, hours) {
   return (body.hours || []).map(mapHour);
 }
 
-module.exports = { available, daily, current, hourly, beijingDate, mapDay, mapCurrent, mapHour };
+// 时光机只接受 LocationID，且不含今天；同一坐标的 LocationID 进程内缓存，避免每块地都查一次 GeoAPI。
+const locationCache = new Map();
+
+async function locationId(cfg, lat, lng) {
+  const key = Number(lat).toFixed(4) + ',' + Number(lng).toFixed(4);
+  if (locationCache.has(key)) return locationCache.get(key);
+  const body = await request(cfg, '/geo/v2/city/lookup?location=' + Number(lng).toFixed(4) + ',' + Number(lat).toFixed(4) + '&lang=zh');
+  const id = body && body.location && body.location[0] && body.location[0].id;
+  if (!id) throw Object.assign(new Error('geo_empty'), { code: 'upstream' });
+  if (locationCache.size >= 500) locationCache.delete(locationCache.keys().next().value);
+  locationCache.set(key, id);
+  return id;
+}
+
+// 逐日历史：和风日值没有风速和日均温，日均温取逐小时均值、风取逐小时最大风速（km/h → m/s）。
+async function history(lat, lng, dates) {
+  const cfg = config();
+  if (!cfg) throw Object.assign(new Error('qweather_not_configured'), { code: 'not_configured' });
+  const id = await locationId(cfg, lat, lng);
+  const out = {};
+  for (const date of dates) {
+    const body = await request(cfg, '/v7/historical/weather?location=' + id + '&date=' + String(date).replace(/-/g, '') + '&unit=m');
+    const daily = body && body.weatherDaily;
+    if (!daily) continue;
+    const hourly = body.weatherHourly || [];
+    const temps = hourly.map(hour => Number(hour.temp)).filter(Number.isFinite);
+    const winds = hourly.map(hour => Number(hour.windSpeed)).filter(Number.isFinite);
+    const tmax = Number(daily.tempMax), tmin = Number(daily.tempMin);
+    out[date] = {
+      t: round1(temps.length ? temps.reduce((sum, value) => sum + value, 0) / temps.length : (tmax + tmin) / 2),
+      tmax: round1(tmax),
+      tmin: round1(tmin),
+      p: round1(Number(daily.precip)),
+      wind: winds.length ? round1(Math.max(...winds) / 3.6) : null,
+      provider: 'qweather'
+    };
+  }
+  return out;
+}
+
+module.exports = { available, daily, current, hourly, history, beijingDate, mapDay, mapCurrent, mapHour };

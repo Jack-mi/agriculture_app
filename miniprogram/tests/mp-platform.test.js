@@ -567,8 +567,8 @@ test('navigation: every page path literal in live code names a registered page',
   const problems = [];
   for (const [file, text] of masked) {
     // 不带开头 / 的 'pages/x/x' 是页面 route 字符串（app.json pages 的写法），同样必须已注册
-    for (const match of text.matchAll(/['"`](\/?)(?:pages|subpackages)\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+/g)) {
-      const page = match[0].slice(1).replace(/^\//, '');       if (!pages.has(page)) problems.push(`${mpRel(file)}:${lineOf(text, match.index)} 页面路径字面量未注册：${page}`);
+    for (const match of text.matchAll(/['"`](\/?)((?:pages|subpackages)\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+){1,2})(?=[\s'"`?#]|$)/g)) {
+      const page = match[2]; if (!pages.has(page)) problems.push(`${mpRel(file)}:${lineOf(text, match.index)} 页面路径字面量未注册：${page}`);
     }
   }
   assert.deepEqual(problems, [], '代码里写死的页面路径必须在 app.json pages 里：\n  ' + problems.join('\n  '));
@@ -724,7 +724,25 @@ function scaffold(t) {
   t.after(() => { assert.ok(root.startsWith(path.join(os.tmpdir(), 'mp-platform-'))); fs.rmSync(root, { recursive: true, force: true }); });
   copyTree(MP, path.join(root, 'miniprogram'), file => slash(path.relative(MP, file)).startsWith('tests/'));
   copyTree(path.join(REPO, 'cloudfunctions/advisorAgent/kb'), path.join(root, 'cloudfunctions/advisorAgent/kb'));
-  for (const script of ['scripts/check-miniprogram.js', 'scripts/check-kb-sync.js']) {
+  copyTree(path.join(REPO, 'docs/cloud'), path.join(root, 'docs/cloud'));
+  const sharedSync = require('../../scripts/check-shared-sync.js');
+  for (const group of sharedSync.SHARED_GROUPS) {
+    for (const rel of group.files) {
+      if (rel.startsWith('miniprogram/')) continue;
+      const dst = path.join(root, rel);
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.copyFileSync(path.join(REPO, rel), dst);
+    }
+  }
+  for (const fn of fs.readdirSync(path.join(REPO, 'cloudfunctions'))) {
+    const cfg = path.join(REPO, 'cloudfunctions', fn, 'config.json');
+    if (fs.existsSync(cfg)) {
+      const dst = path.join(root, 'cloudfunctions', fn, 'config.json');
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.copyFileSync(cfg, dst);
+    }
+  }
+  for (const script of ['scripts/check-miniprogram.js', 'scripts/check-kb-sync.js', 'scripts/check-shared-sync.js']) {
     fs.mkdirSync(path.dirname(path.join(root, script)), { recursive: true });
     fs.copyFileSync(path.join(REPO, script), path.join(root, script));
   }
@@ -732,7 +750,7 @@ function scaffold(t) {
 }
 
 test('check-miniprogram derives its component list from usingComponents and the components directory', t => {
-  const expected = new Set(fs.readdirSync(path.join(MP, 'components')).map(name => 'components/' + name + '/' + name));
+  const expected = new Set(fs.readdirSync(path.join(MP, 'components')).filter(name => fs.statSync(path.join(MP, 'components', name)).isDirectory()).map(name => 'components/' + name + '/' + name));
   for (const page of app.pages) for (const target of Object.values(readJson(path.join(MP, page + '.json')).usingComponents || {})) if (!target.startsWith('plugin://')) expected.add(target.replace(/^\//, '').replace(/\.js$/, ''));
   const result = runScript(REPO, 'scripts/check-miniprogram.js');
   assert.equal(result.status, 0, 'check-miniprogram.js 应通过：\n' + result.output);

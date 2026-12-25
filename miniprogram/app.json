@@ -2,14 +2,6 @@
   "pages": [
     "pages/index/index",
     "pages/ledger/ledger",
-    "pages/report/report",
-    "pages/stock/stock",
-    "pages/trash/trash",
-    "pages/recurring/recurring",
-    "pages/keypanel/keypanel",
-    "pages/budget/budget",
-    "pages/funds/funds",
-    "pages/balance/balance",
     "pages/plots/plots",
     "pages/mine/mine",
     "pages/plot-detail/plot-detail",
@@ -18,27 +10,55 @@
     "pages/cost-edit/cost-edit",
     "pages/log-edit/log-edit",
     "pages/harvest/harvest",
-    "pages/ledger-settings/ledger-settings",
-    "pages/tags/tags",
     "pages/task/task",
     "pages/alert/alert",
     "pages/advisor-settings/advisor-settings",
     "pages/chat/chat",
-    "pages/profile-setup/profile-setup",
-    "pages/guide/guide"
+    "pages/profile-setup/profile-setup"
   ],
   "subpackages": [
     {
       "root": "subpackages/feedback",
-      "pages": ["feedback"]
+      "pages": [
+        "feedback"
+      ]
     },
     {
       "root": "subpackages/legal",
-      "pages": ["terms", "privacy"]
+      "pages": [
+        "terms",
+        "privacy"
+      ]
     },
     {
       "root": "subpackages/plot",
-      "pages": ["boundary", "edit", "locate", "guide"]
+      "pages": [
+        "boundary",
+        "edit",
+        "locate",
+        "guide"
+      ]
+    },
+    {
+      "root": "subpackages/guide",
+      "pages": [
+        "guide"
+      ]
+    },
+    {
+      "root": "subpackages/finance",
+      "pages": [
+        "report/report",
+        "stock/stock",
+        "recurring/recurring",
+        "tags/tags",
+        "trash/trash",
+        "funds/funds",
+        "budget/budget",
+        "keypanel/keypanel",
+        "balance/balance",
+        "ledger-settings/ledger-settings"
+      ]
     }
   ],
   "window": {
@@ -101,4 +121,3 @@
   "sitemapLocation": "sitemap.json",
   "lazyCodeLoading": "requiredComponents"
 }
-

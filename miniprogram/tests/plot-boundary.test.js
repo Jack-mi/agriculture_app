@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const domain = require('../utils/business-domain');
-const geometry = require('../utils/plot-geometry');
-const importer = require('../utils/plot-import');
+const geometry = require('../subpackages/plot/lib/plot-geometry');
+const importer = require('../subpackages/plot/lib/plot-import');
 const { createDatabase, createAuthenticatedService } = require('./ai-records-db');
 
 const field = [[117, 34], [117.001, 34], [117.001, 34.001], [117, 34.001]];
@@ -40,7 +40,7 @@ test('geometry matches across runtimes, including reversed orientation; rejects 
   for (const invalid of [field.slice(0, 2), [...field, field[0]], [...field, [NaN, 0]], [...field, [0, 91]], [[0, 1], [0.001, 1], [0.002, 1]]]) {
     assert.ok(geometry.measure(invalid).error);
   }
-  assert.equal(fs.readFileSync(require.resolve('../utils/plot-geometry'), 'utf8'),
+  assert.equal(fs.readFileSync(require.resolve('../subpackages/plot/lib/plot-geometry'), 'utf8'),
     fs.readFileSync(require.resolve('../../cloudfunctions/userRecords/plot-geometry'), 'utf8'));
 });
 
@@ -84,10 +84,10 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
       for (const [id, plot] of records) await db.collection('plots').doc(id).set({ data: { ...plot, _openid: 'owner' } });
     } },
     'util.js': util, 'plot-boundary.js': client, 'plot-geometry.js': geometry, 'plot-walk.js': null, 'business-domain.js': domain,
-    'plot-track.js': require('../utils/plot-track'), 'plot-import.js': importer, 'map-position.js': require('../utils/map-position'),
-    'plot-geodesic.js': require('../utils/plot-geodesic'), 'plot-rtk-file.js': require('../utils/plot-rtk-file'),
-    'plot-stroke.js': require('../utils/plot-stroke'), 'plot-recognition.js': require('../utils/plot-recognition'),
-    'plot-rtk-ble.js': require('../utils/plot-rtk-ble'), 'plot-rtk.js': require('../utils/plot-rtk'),
+    'plot-track.js': require('../subpackages/plot/lib/plot-track'), 'plot-import.js': importer, 'map-position.js': require('../utils/map-position'),
+    'plot-geodesic.js': require('../subpackages/plot/lib/plot-geodesic'), 'plot-rtk-file.js': require('../subpackages/plot/lib/plot-rtk-file'),
+    'plot-stroke.js': require('../subpackages/plot/lib/plot-stroke'), 'plot-recognition.js': require('../subpackages/plot/lib/plot-recognition'),
+    'plot-rtk-ble.js': require('../subpackages/plot/lib/plot-rtk-ble'), 'plot-rtk.js': require('../subpackages/plot/lib/plot-rtk'),
     'plot-vector.js': require('../subpackages/plot/plot-vector')
   };
   const modal = [];
@@ -105,7 +105,7 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
     getFileSystemManager: () => ({ readFile: args => args.success({ data: fileData }) })
   };
   const resolve = name => modules[name.split('/').at(-1)];
-  modules['plot-boundary-editor.js'] = load(require.resolve('../utils/plot-boundary-editor'), { wx }, resolve);
+  modules['plot-boundary-editor.js'] = load(require.resolve('../subpackages/plot/lib/plot-boundary-editor'), { wx }, resolve);
   let definition;
   load(require.resolve('../subpackages/plot/edit'), { wx, setTimeout: () => {}, Page: value => { definition = value; } }, resolve);
   const makePage = async (query = { id: 'p1' }) => {
@@ -246,7 +246,7 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
   const saved = db.dump('plotBoundaries')[0];
   assert.equal(saved.crs, 'wgs84');
   assert.equal(saved.quality.fieldVerified, false);
-  assert.equal(saved.areaM2, require('../utils/plot-geodesic').measureWgs84(field).areaM2);
+  assert.equal(saved.areaM2, require('../subpackages/plot/lib/plot-geodesic').measureWgs84(field).areaM2);
   const importedAgain = await makePage();
   assert.equal(importedAgain.data.filePreview, true);
   assert.equal(importedAgain.data.polygons.length, 0);
@@ -305,7 +305,7 @@ test('draw, refine, undo, retry with the same command, reopen and remove through
 });
 
 test('walking filter does not bridge long gaps or accept a missing accuracy', () => {
-  const track = require('../utils/plot-track');
+  const track = require('../subpackages/plot/lib/plot-track');
   const location = ([longitude, latitude]) => ({ longitude, latitude, horizontalAccuracy: 4 });
   const start = track.sample(null, location(field[0]), 1000, false);
   assert.deepEqual(start.point, field[0]);
@@ -331,7 +331,7 @@ test('walk adapter detaches immediately when hidden before native start complete
     stopLocationUpdate: options => { stopped.push(true); options.complete(); }
   };
   const module = { exports: {} };
-  vm.runInNewContext(fs.readFileSync(require.resolve('../utils/plot-walk'), 'utf8'), { module, wx });
+  vm.runInNewContext(fs.readFileSync(require.resolve('../subpackages/plot/lib/plot-walk'), 'utf8'), { module, wx });
   const adapter = module.exports;
   const stop = adapter.start(value => points.push(value), () => assert.fail());
   const listener = [...active][0];

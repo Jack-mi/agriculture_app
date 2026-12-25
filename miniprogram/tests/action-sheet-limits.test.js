@@ -6,8 +6,11 @@ const vm = require('node:vm');
 
 const COUNTS = [1, 6, 7, 13];
 
+const FINANCE_PAGES = new Set(['report', 'stock', 'recurring', 'tags', 'trash', 'funds', 'budget', 'keypanel', 'balance', 'ledger-settings']);
 function loadPage(name, stubs, wx) {
-  const filename = path.join(__dirname, '../pages', name, name + '.js');
+  const filename = FINANCE_PAGES.has(name)
+    ? path.join(__dirname, '../subpackages/finance', name, name + '.js')
+    : path.join(__dirname, '../pages', name, name + '.js');
   let definition;
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     Page: value => { definition = value; },
@@ -55,10 +58,10 @@ function recurringFixture(count) {
   const sheets = [];
   const releases = [];
   const page = loadPage('recurring', {
-    '../../utils/store.js': { recurring: { get: () => rule }, costs: { get: () => null } },
-    '../../utils/const.js': { DUE_TAGS: [], COST_CATS: [], INCOME_CATS: [] },
-    '../../utils/util.js': { money: String },
-    '../../utils/rec.js': { FREQS: [], WEEK_DAYS: [], MONTH_OPTS: [], DAY_OPTS: [] }
+    '../../../utils/store.js': { recurring: { get: () => rule }, costs: { get: () => null } },
+    '../../../utils/const.js': { DUE_TAGS: [], COST_CATS: [], INCOME_CATS: [] },
+    '../../../utils/util.js': { money: String },
+    '../../../utils/rec.js': { FREQS: [], WEEK_DAYS: [], MONTH_OPTS: [], DAY_OPTS: [] }
   }, { showActionSheet: options => sheets.push(options) });
   page.confirmRelease = (actualRule, occurrence) => releases.push({ actualRule, occurrence });
   return { page, occurrences, rule, sheets, releases };

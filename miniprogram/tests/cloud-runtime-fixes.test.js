@@ -260,7 +260,12 @@ test('QWeather adapter cancels hung requests and surfaces HTTP failures', async 
 test('partial upstream failure cannot mark a whole weather range successful', async () => {
   const qweather = { history: async () => { throw new Error('time machine unavailable'); } };
   const meteo = load('weatherBackfill/meteo.js', name => name === './qweather' ? qweather : {}, {});
-  await assert.rejects(meteo.fetchRange(30, 120, '2026-11-20', '2026-11-28', 'wgs84'), /time machine unavailable/);
+  await assert.rejects(meteo.fetchRange(30, 120, '2026-11-20', '2026-11-28', 'wgs84', { today: '2026-11-29' }), /time machine unavailable/);
+});
+
+test('weatherDaily postJSON attaches a timeout so hung WeChat API calls fail fast', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../../cloudfunctions/weatherDaily/index.js'), 'utf8');
+  assert.match(source, /req\.setTimeout\(\s*10000/);
 });
 
 test('boot weather failures retry, incomplete maps stay retryable and success is account-scoped', async () => {
@@ -306,6 +311,34 @@ test('boot weather failures retry, incomplete maps stay retryable and success is
   await weather.bootFill();
   assert.equal(storage.guyuji_wx_bootdate, 'two:2026-10-30');
   assert.equal(calls, 5);
+});
+
+test('fillSeason returns noauth cleanly when cold-start auth session is not ready yet', async () => {
+  let reported = 0, called = 0;
+  const storage = { guyuji_openid: 'one' };
+  const deps = {
+    './util.js': { today: () => '2026-10-30', range: () => ['2026-10-29'], addDays: () => '2026-10-29' },
+    './store.js': {
+      plots: { get: () => ({ id: 'p1', lat: 30, lng: 120 }) },
+      seasons: { endDate: () => '2026-10-30', growing: () => [{ plotId: 'p1', sowDate: '2026-10-29' }] },
+      weather: { ofPlot: () => ({}) },
+      db: () => ({ _owner: 'one', _sync: { dead: [] } }),
+      outbox: () => []
+    },
+    './sync.js': { status: () => ({ enabled: true }), manuallyLoggedOut: () => false, flush: async () => { called++; } },
+    './auth.js': { isAuthenticated: () => false, requireSession: () => { throw new Error('noauth'); }, check() {} },
+    './diagnostics.js': { report: () => { reported++; } }
+  };
+  const mod = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../utils/weather.js'), 'utf8'), {
+    module: mod, require: name => deps[name],
+    wx: { getStorageSync: k => storage[k], setStorageSync: (k, v) => { storage[k] = v; }, cloud: { callFunction: async () => { called++; } } }
+  });
+  const res = await mod.exports.fillSeason({ plotId: 'p1', sowDate: '2026-10-29' });
+  assert.equal(res.ok, false);
+  assert.equal(res.reason, 'noauth');
+  assert.equal(reported, 0);
+  assert.equal(called, 0);
 });
 
 test('weatherBackfill logs structured outcome without leaking sensitive fields', async () => {

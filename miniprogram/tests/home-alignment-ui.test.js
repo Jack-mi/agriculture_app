@@ -7,13 +7,18 @@ const read = relative => fs.readFileSync(path.join(__dirname, '..', relative), '
 const pages = ['harvest', 'plot-edit', 'report'];
 const pageFile = (name, extension) => name === 'plot-edit'
   ? `subpackages/plot/edit.${extension}`
-  : `pages/${name}/${name}.${extension}`;
+  : name === 'report'
+    ? `subpackages/finance/report/report.${extension}`
+    : `pages/${name}/${name}.${extension}`;
 
 test('three secondary pages share the exact current-home visual tokens', () => {
   const shared = read('utils/home-alignment.wxss');
   for (const token of ['#F4F1E8', '#FCFBF5', '#2E5B34', '#6C7062', '#E4DFCF']) assert.ok(shared.includes(token), token);
   for (const name of pages) {
-    assert.match(read(pageFile(name, 'wxss')), /@import "\.\.\/\.\.\/utils\/home-alignment\.wxss"/);
+    const expectedImport = name === 'report'
+      ? /@import "\.\.\/\.\.\/\.\.\/utils\/home-alignment\.wxss"/
+      : /@import "\.\.\/\.\.\/utils\/home-alignment\.wxss"/;
+    assert.match(read(pageFile(name, 'wxss')), expectedImport);
     assert.match(read(pageFile(name, 'wxml')), /home-aligned/);
   }
   assert.doesNotMatch(read('pages/index/index.wxss'), /home-alignment\.wxss/);
@@ -35,12 +40,12 @@ test('visual alignment keeps every existing business binding and field marker', 
   const harvest = read('pages/harvest/harvest.wxml');
   for (const key of ['saleDate', 'soldQty', 'saleAmount', 'paidAmount', 'paymentDate']) assert.ok(harvest.includes(`data-k="${key}"`), key);
   assert.match(read('subpackages/plot/edit.wxml'), /maxlength="60"/);
-  assert.match(read('pages/report/report.wxml'), /不是现金余额，也不是最终经营利润/);
+  assert.match(read('subpackages/finance/report/report.wxml'), /不是现金余额，也不是最终经营利润/);
 });
 
 test('report starts with one primary action, compact scope and outstanding balances', () => {
-  const source = read('pages/report/report.wxml');
-  const styles = read('pages/report/report.wxss');
+  const source = read('subpackages/finance/report/report.wxml');
+  const styles = read('subpackages/finance/report/report.wxss');
   const ordered = ['report-summary', 'debt-shortcuts', 'season-overview', 'finance-entry', 'breakdown-head'];
   assert.ok(ordered.every((token, index) => source.indexOf(token) >= 0 && (!index || source.indexOf(token) > source.indexOf(ordered[index - 1]))));
   assert.ok(source.indexOf('breakdown-head') < source.indexOf('支出结构'));
@@ -53,8 +58,8 @@ test('report starts with one primary action, compact scope and outstanding balan
 });
 
 test('debt ledger lives inside the report page as a segment instead of its own page', () => {
-  const source = read('pages/report/report.wxml');
-  const script = read('pages/report/report.js');
+  const source = read('subpackages/finance/report/report.wxml');
+  const script = read('subpackages/finance/report/report.js');
   // 页面已不存在，欠款内容在报表页里由 view 切换
   assert.equal(fs.existsSync(path.join(__dirname, '..', 'pages/debt')), false);
   assert.ok(!JSON.parse(read('app.json')).pages.includes('pages/debt/debt'));
@@ -87,7 +92,7 @@ test('every secondary advisor entry resolves to the same standalone page and run
   const entry = read('utils/advisor-entry.js');
   assert.match(entry, /wx\.navigateTo\(\{ url: '\/pages\/chat\/chat\?context='/);
   assert.match(read('pages/chat/chat.js'), /Page\(tutorial\.decorate\(Object\.assign\(\{\}, runtime/);
-  for (const source of ['pages/plots/plots.js', 'pages/plot-detail/plot-detail.js', 'pages/season/season.js', 'pages/task/task.js', 'pages/ledger/ledger.js', 'components/advisor-launcher/advisor-launcher.js']) {
+  for (const source of ['pages/plots/plots.js', 'pages/plot-detail/plot-detail.js', 'pages/season/season.js', 'pages/task/task.js', 'pages/ledger/ledger.js']) {
     assert.match(read(source), /advisorEntry\.open|entry\.open|advisor-entry\.js['"]\)\.open/, source);
   }
   for (const source of ['pages/index/index.js', 'pages/advisor-settings/advisor-settings.js', 'utils/tutorial.js']) assert.ok(read(source).includes('/pages/chat/chat'), source);

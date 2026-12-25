@@ -43,8 +43,11 @@ function seed({ owner = 'one', installment = false, sub } = {}) {
   modals.length = 0; routes.length = 0; messages.length = 0; writes.length = 0;
 }
 
+const FINANCE_PAGES = new Set(['report', 'stock', 'recurring', 'tags', 'trash', 'funds', 'budget', 'keypanel', 'balance', 'ledger-settings']);
 function page(name, query = {}) {
-  const filename = path.join(__dirname, '../pages', name, name + '.js');
+  const filename = FINANCE_PAGES.has(name)
+    ? path.join(__dirname, '../subpackages/finance', name, name + '.js')
+    : path.join(__dirname, '../pages', name, name + '.js');
   let definition;
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { require: Module.createRequire(filename), Page: value => { definition = value; }, wx: global.wx, getApp: global.getApp, setTimeout: () => 0, clearTimeout }, { filename });
   const instance = Object.assign({}, definition, {

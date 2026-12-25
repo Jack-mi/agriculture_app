@@ -616,10 +616,10 @@ function dedicatedRoute(card) {
   const payload = card && card.payload || {};
   if (!card) return null;
   if (card.type === 'plot.remove' && payload.plotId) return { reason: 'PLOT_REMOVAL_DEDICATED_SERVICE', url: '/subpackages/plot/edit?id=' + encodeURIComponent(payload.plotId) };
-  if (card.type === 'season.purge' && payload.seasonId) return { reason: 'SEASON_PURGE_DEDICATED_SERVICE', url: '/pages/trash/trash?review=purge&col=seasons&id=' + encodeURIComponent(payload.seasonId) };
-  if (card.type === 'recycle.purge' && ['costs', 'logs'].includes(payload.collection) && payload.id) return { reason: 'RECYCLE_PURGE_DEDICATED_SERVICE', url: '/pages/trash/trash?review=purge&col=' + payload.collection + '&id=' + encodeURIComponent(payload.id) };
-  if (card.type === 'recycle.empty') return { reason: 'RECYCLE_EMPTY_DEDICATED_SERVICE', url: '/pages/trash/trash?review=empty' };
-  if (card.type === 'recurring.releaseOccurrence' && payload.ruleId && payload.occurrenceKey && payload.deletedCostRef && payload.deletedCostRef.costId) return { reason: 'RECURRING_RELEASE_DEDICATED_SERVICE', url: '/pages/recurring/recurring?reviewRelease=1&ruleId=' + encodeURIComponent(payload.ruleId) + '&occurrenceKey=' + encodeURIComponent(payload.occurrenceKey) };
+  if (card.type === 'season.purge' && payload.seasonId) return { reason: 'SEASON_PURGE_DEDICATED_SERVICE', url: '/subpackages/finance/trash/trash?review=purge&col=seasons&id=' + encodeURIComponent(payload.seasonId) };
+  if (card.type === 'recycle.purge' && ['costs', 'logs'].includes(payload.collection) && payload.id) return { reason: 'RECYCLE_PURGE_DEDICATED_SERVICE', url: '/subpackages/finance/trash/trash?review=purge&col=' + payload.collection + '&id=' + encodeURIComponent(payload.id) };
+  if (card.type === 'recycle.empty') return { reason: 'RECYCLE_EMPTY_DEDICATED_SERVICE', url: '/subpackages/finance/trash/trash?review=empty' };
+  if (card.type === 'recurring.releaseOccurrence' && payload.ruleId && payload.occurrenceKey && payload.deletedCostRef && payload.deletedCostRef.costId) return { reason: 'RECURRING_RELEASE_DEDICATED_SERVICE', url: '/subpackages/finance/recurring/recurring?reviewRelease=1&ruleId=' + encodeURIComponent(payload.ruleId) + '&occurrenceKey=' + encodeURIComponent(payload.occurrenceKey) };
   return null;
 }
 function executeRaw(card) {

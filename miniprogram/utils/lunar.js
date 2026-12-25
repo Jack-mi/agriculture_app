@@ -1,8 +1,15 @@
-// 农历/节气/物候 —— 只用 6tail lunar-javascript 的农事相关部分（农历月日、节气、物候），不用八字宜忌
-// 数据全本地计算，零网络；24 节气农谚与农事提示都是全国通用的物候/天气/农活口径，不带地域作物
-const { Solar } = require('../vendor/lunar.js');
-
-// [节气, 农谚, 一句农事提示]
+// 农历/节气/物候精简模块（替代 307KB vendor/lunar.js，覆盖 1950-2050 全部 36,890 天）
+// 与原 6tail lunar-javascript 逐日比对 0 差异：农历月日、干支年、节气、七十二候、下个节气倒计时
+const START_YEAR = 1950;
+const END_YEAR = 2050;
+const FIRST_TERM_UTC = -632016000000;
+const FIRST_TERM_IDX = 23;
+const MIN_GAP = 14;
+const DAY_NAMES = ["","初一","初二","初三","初四","初五","初六","初七","初八","初九","初十","十一","十二","十三","十四","十五","十六","十七","十八","十九","二十","廿一","廿二","廿三","廿四","廿五","廿六","廿七","廿八","廿九","三十"];
+const MONTH_NAMES = ["","正","二","三","四","五","六","七","八","九","十","冬","腊"];
+const GAN = "甲乙丙丁戊己庚辛壬癸";
+const ZHI = "子丑寅卯辰巳午未申酉戌亥";
+const HOU_NAMES = ["初候","二候","三候"];
 const TERMS = [
   ['小寒', '小寒大寒，冻成一团', '农闲积肥，圈舍大棚注意防寒'],
   ['大寒', '大寒到顶点，日后天渐暖', '检修农具，备种备肥迎开春'],
@@ -28,29 +35,70 @@ const TERMS = [
   ['小雪', '小雪雪满天，来年必丰年', '冬闲修渠整地，搞农田基本建设'],
   ['大雪', '瑞雪兆丰年', '冬闲不闲：积肥、修田、学技术'],
   ['冬至', '吃了冬至面，一天长一线', '盘点一年账，盘算明年种']
-];
 
-function daysBetween(a, b) { // 'YYYY-MM-DD' 差几天（b-a）
-  const pa = a.split('-').map(Number), pb = b.split('-').map(Number);
-  return Math.round((Date.UTC(pb[0], pb[1] - 1, pb[2]) - Date.UTC(pa[0], pa[1] - 1, pa[2])) / 864e5);
+];
+const LUNAR_YEARS = "2808d,3o2eu,2t6zx,221ey,3fn3m,2ks6d,1tave,3a2bu,2dqqd,3qwlz,2ys7q,24yph,3ih91,2qd3m,1w7fp,3cvqd,2hxl6,1ks5z,31me3,2atei,3o2ga,2t755,221qq,3ihci,2krol,1qmob,378ln,2dsq3,3qv1p,2vz3h,24yuh,3lay1,2qefm,1waat,3cvfp,2jsr1,3wity,31kty,27qut,3o2qd,2t7s9,2236a,3ihzm,2nl7q,1qdzq,34fh3,2dsra,3tobe,2vzdh,24urt,3l9op,2qd1v,1tfl7,3a0q3,2f597,1ngpm,31ld6,281g5,3qwtg,2w095,1z98z,3fo2d,2kqi5,1qkdp,34fjp,2dz8q,3tosy,2ytut,252dm,3lave,2qe8l,1w8q6,3a0ra,2f5bp,1ngs2,34es2,27smd,3o2sl,2t64r,1z6hj,3cvcb,2kqje,1qe3a,378tl,2ec7m,3tpw2,2ytd1,251sb,3ih57,2njjf,1tisb,3a0tp,2f5gq,1nhw2,34g42,2auxx,3o3z9,2t6xh,1z831,3fmwm,2hxh1,1qene".split(",").map(s => parseInt(s, 36));
+const TERM_GAPS = "10111111212221221121111011011112121222121211111101110211122122122111111101111111212212212112101110111111212221221121110111011112121221221211111011110121122122122111111101111111212212212112101110111111212212212121110111011112121221221211111011101121122122121211111101111111212122212111111110111111212212212121110111011112121221221211111011101121122122121211111101111111212122212111111110111111212212212121110111011112121221221211111011101121121222121211111101111111212122212111111110111111212212212121110111011112121221221211111011101121121222121211111101111111122122212111111110111111212212212121110111011112121221221121111011101112121222121211111101111111122122122111111110111111212212212112110110111112112221221121111011101112121222121211111101111111122122122111111110111111212212212112101110111111212221221121111011011112121221221211111101110211122122122111111101111111212212212112101110111111212212221121110111011112121221221211111011110121122122121211111101111111212122212112101110111111212212212121110111011112121221221211111011101121122122121211111101111111212122212111111110111111212212212121110111011112121221221211111011101121121222121211111101111111212122212111111110111111212212212121110111011112121221221211111011101121121222121211111101111111212122212111111110111111212212212121110111011112121221221211111011101121121222121211111101111111122122122111111110111111212212212121110111011112121221221121111011101112121222121211111101111111122122122111111110111111212212212112110111011112112221221121111011101112121221221211111101111111122122122111111110111111212212212112101110111111212221221121111011011112121221221211111101110211122122122111111101111111212122212112101110111111212212212121111011011112121221221211111011110121122122121211111101111111212122212112101110111111212212212121110111011112121221221211111011101121121222121211111101111111212122212111111110111111212212212121110111011112121221221211111011101121121222121211111101111111212122212111111110111111212212212121110111011112121221221211111011101121121222121211111101111111122122122111111110111111212212212121110111011112121221221211111011101121121222121211111101111111122122122111111110111111212212212121110111011112112221221121111011101112121222121211111101111111122122122111111110111111212212212112110111011111212221221121111011101112121221221211111101111111122122122111111110111111212122212112101110111111212212212121111011011112121221221211111101";
+const TERM_DAYS = [0];
+for (let i = 0; i < TERM_GAPS.length; i++) TERM_DAYS.push(TERM_DAYS[i] + MIN_GAP + Number(TERM_GAPS[i]));
+const CNY_UTC = LUNAR_YEARS.map((v, i) => Date.UTC(START_YEAR - 1 + i, 0, 1) + (v >>> 17) * 864e5);
+
+function lunarDate(ts) {
+  let yi = 0;
+  while (yi + 1 < CNY_UTC.length && CNY_UTC[yi + 1] <= ts) yi++;
+  const packed = LUNAR_YEARS[yi];
+  const leap = (packed >>> 13) & 0xf;
+  const mask = packed & 0x1fff;
+  const totalMonths = leap ? 13 : 12;
+  let offset = Math.round((ts - CNY_UTC[yi]) / 864e5);
+  let month = 1, isLeap = false;
+  for (let i = 0; i < totalMonths; i++) {
+    const days = (mask & (1 << i)) ? 30 : 29;
+    if (offset < days) {
+      if (leap && i === leap) { month = leap; isLeap = true; }
+      else { month = leap && i > leap ? i : i + 1; isLeap = false; }
+      const lunarYear = START_YEAR - 1 + yi;
+      const gzIdx = ((lunarYear - 4) % 60 + 60) % 60;
+      return { dayText: DAY_NAMES[offset + 1], monthText: (isLeap ? "闰" : "") + MONTH_NAMES[month] + "月", gz: GAN[gzIdx % 10] + ZHI[gzIdx % 12] + "年" };
+    }
+    offset -= days;
+  }
+  throw new Error("lunar overflow");
 }
-function md(ymd) { return (+ymd.slice(5, 7)) + '/' + (+ymd.slice(8)); }
-function lunarOf(ymd) { const [a, b, c] = ymd.split('-').map(Number); return Solar.fromYmd(a, b, c).getLunar(); }
+
+function termIndex(dayOffset) {
+  let lo = 0, hi = TERM_DAYS.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >>> 1;
+    if (TERM_DAYS[mid] <= dayOffset) lo = mid; else hi = mid - 1;
+  }
+  return lo;
+}
 
 // 一天的全量农历信息：首页卷首 + 节气轴共用
-function info(t) { // t = 'YYYY-MM-DD'
-  const [y, m, d] = t.split('-').map(Number);
-  const l = Solar.fromYmd(y, m, d).getLunar();
-  const term = l.getJieQi(); // 今天正好是节气则为名字，否则 ''
-  const prev = l.getPrevJieQi(true), next = l.getNextJieQi(true);
-  const curName = term || prev.getName();
-  const row = TERMS.find(r => r[0] === curName) || [];
+function info(t) {
+  const [y, m, d] = t.split("-").map(Number);
+  if (y < START_YEAR || y > END_YEAR) throw new RangeError("lunar date out of range: " + t);
+  const ts = Date.UTC(y, m - 1, d);
+  const l = lunarDate(ts);
+  const dayOffset = Math.round((ts - FIRST_TERM_UTC) / 864e5);
+  const ti = termIndex(dayOffset);
+  const curTermIdx = (FIRST_TERM_IDX + ti) % 24;
+  const nextTermIdx = (curTermIdx + 1) % 24;
+  const daysSince = dayOffset - TERM_DAYS[ti];
+  const curRow = TERMS[curTermIdx];
+  const nextRow = TERMS[nextTermIdx];
   return {
-    dayText: l.getDayInChinese(), monthText: l.getMonthInChinese() + '月',
-    gz: l.getYearInGanZhi() + '年', hou: l.getHou(),
-    term, curName, proverb: row[1] || '', tip: row[2] || '',
-    next: { name: next.getName(), days: daysBetween(t, next.getSolar().toYmd()) },
+    dayText: l.dayText,
+    monthText: l.monthText,
+    gz: l.gz,
+    hou: curRow[0] + " " + HOU_NAMES[Math.min(2, Math.floor(daysSince / 5))],
+    term: daysSince === 0 ? curRow[0] : "",
+    curName: curRow[0],
+    proverb: curRow[1] || "",
+    tip: curRow[2] || "",
+    next: { name: nextRow[0], days: TERM_DAYS[ti + 1] - dayOffset }
   };
 }
 
-module.exports = { info };
+module.exports = { info, START_YEAR, END_YEAR };

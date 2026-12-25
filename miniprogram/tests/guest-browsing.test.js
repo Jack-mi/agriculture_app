@@ -71,8 +71,15 @@ function setup(saved = {}) {
     execute(localRequire, module, module.exports);
     return module.exports;
   }
+  const FINANCE_PAGES = new Set(['report', 'stock', 'recurring', 'tags', 'trash', 'funds', 'budget', 'keypanel', 'balance', 'ledger-settings']);
   function page(name, query = {}) {
-    const route = name === 'plot-edit' ? 'subpackages/plot/edit' : 'pages/' + name + '/' + name;
+    const route = name === 'plot-edit'
+      ? 'subpackages/plot/edit'
+      : name === 'guide'
+        ? 'subpackages/guide/guide'
+        : FINANCE_PAGES.has(name)
+          ? 'subpackages/finance/' + name + '/' + name
+          : 'pages/' + name + '/' + name;
     load(route + '.js');
     const definition = state.definitions.at(-1);
     const instance = Object.assign({}, definition, {
@@ -246,7 +253,7 @@ test('guest can open the shared inventory from plots without logging in', () => 
   const harness = setup();
   const plots = harness.page('plots');
   plots.goStock();
-  assert.equal(harness.state.routes.at(-1).url, '/pages/stock/stock');
+  assert.equal(harness.state.routes.at(-1).url, '/subpackages/finance/stock/stock');
   assert.equal(harness.state.cloudCalls.length, 0);
 });
 
@@ -275,7 +282,7 @@ test('guest opens the guide from home and returns without a login redirect', () 
   const harness = setup();
   const home = harness.page('index');
   home.openGuide();
-  assert.deepEqual(harness.state.routes.at(-1), { method: 'navigateTo', url: '/pages/guide/guide' });
+  assert.deepEqual(harness.state.routes.at(-1), { method: 'navigateTo', url: '/subpackages/guide/guide' });
   const guide = harness.page('guide');
   assert.equal(guide.data.steps.length, 4);
   const destinations = [

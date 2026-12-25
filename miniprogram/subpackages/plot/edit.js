@@ -3,7 +3,7 @@ const U = require('../../utils/util.js');
 const domain = require('../../utils/business-domain.js');
 const auth = require('../../utils/auth.js');
 const boundaries = require('../../utils/plot-boundary.js');
-const editor = require('../../utils/plot-boundary-editor.js');
+const editor = require('./lib/plot-boundary-editor.js');
 
 function selectionGuard(page) {
   const session = auth.requireSession(), id = page.data.id, version = page._plotVersion;
@@ -145,7 +145,7 @@ Page({
       if (!d.isEdit || this._newPlotId) {
         newBoundary = boundaries.draft(this._plotSession, boundaries.NEW);
         if (newBoundary && (d.isEdit && newBoundary.plotId !== d.id ||
-          require('../../utils/plot-geometry.js').measure(newBoundary.vertices).error)) {
+          require('./lib/plot-geometry.js').measure(newBoundary.vertices).error)) {
           newBoundary = null;
         }
         if (newBoundary) {

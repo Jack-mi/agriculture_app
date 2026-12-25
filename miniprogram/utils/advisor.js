@@ -9,6 +9,7 @@ const kb = require('./kb.js');
 const C = require('./const.js');
 const auth = require('./auth.js');
 const { coordinateSystemForPlot } = require('./weather-position.js');
+const { evaluateAlerts } = require('./weather-alerts.js');
 
 const FC_KEY = 'guyuji_fc_';
 const LEVEL = { now: 0, week: 1, later: 2, soft: 3 };
@@ -41,48 +42,14 @@ function fetchForecast(plot, force) {
     .catch(() => { auth.check(snapshot); return validDays; });
 }
 
-// ---------- 天气预警（只做天气类） ----------
+// ---------- 天气预警（只做天气类，规则与云端 weatherDaily 共享） ----------
 // 返回 [{ type, level:'注意'|'警惕'|'紧急', start, end, text, rule, days:[] }]
 function alertsOf(fc) {
-  const out = [];
-  const f = (fc || []).filter(x => x.date > U.today()).slice(0, 10);
-  const validRain = day => day && day.p !== null && day.p !== undefined && day.p !== '' && Number.isFinite(Number(day.p)) && Number(day.p) >= 0;
-  const nextDay = date => {
-    const time = Date.parse(date + 'T00:00:00Z');
-    return Number.isFinite(time) ? new Date(time + 86400000).toISOString().slice(0, 10) : '';
-  };
-  // 连阴雨：连续 ≥3 天日雨量 ≥5mm 且累计 ≥30mm
-  for (let i = 0; i < f.length; i++) {
-    let j = i, sum = 0;
-    while (j < f.length && validRain(f[j]) && Number(f[j].p) >= 5 && (j === i || nextDay(f[j - 1].date) === f[j].date)) { sum += Number(f[j].p); j++; }
-    if (j - i >= 3 && sum >= 30) {
-      out.push({ type: 'rain', level: sum >= 60 ? '紧急' : '警惕', start: f[i].date, end: f[j - 1].date, sum: Math.round(sum),
-        text: md(f[i].date) + '–' + md(f[j - 1].date) + ' 连阴雨约 ' + Math.round(sum) + 'mm', rule: '连续 ≥3 天日降雨 ≥5mm，且累计 ≥30mm', days: f.slice(i, j) });
-      break;
-    }
-  }
-  // 暴雨：单日 ≥50mm
-  const storm = f.find(x => x.p >= 50);
-  if (storm && !out.some(a => a.type === 'rain')) out.push({ type: 'rain', level: '紧急', start: storm.date, end: storm.date, sum: storm.p, text: md(storm.date) + ' 暴雨约 ' + storm.p + 'mm', rule: '单日降雨 ≥50mm', days: [storm] });
-  // 降温霜冻：最低温 ≤0℃，或 48 小时内日均温降 ≥8℃
-  const frost = f.find(x => x.tmin !== null && x.tmin !== undefined && x.tmin <= 0);
-  let drop = null;
-  for (let i = 2; i < f.length; i++) if (f[i - 2].t - f[i].t >= 8) { drop = f[i]; break; }
-  if (frost || drop) {
-    const d = frost || drop;
-    out.push({ type: 'frost', level: frost && frost.tmin <= -3 ? '警惕' : '注意', start: d.date, end: d.date,
-      text: frost ? md(d.date) + ' 最低 ' + frost.tmin + '℃，有霜冻' : md(d.date) + ' 前后降温 8℃ 以上', rule: '最低气温 ≤0℃，或 48 小时降温 ≥8℃', days: [d] });
-  }
-  // 大风：日最大风速 ≥10.8 m/s（6 级）
-  const wind = f.find(x => x.wind >= 10.8);
-  if (wind) out.push({ type: 'wind', level: wind.wind >= 13.9 ? '警惕' : '注意', start: wind.date, end: wind.date, text: md(wind.date) + ' 大风 ' + wind.wind + 'm/s', rule: '日最大风速 ≥10.8m/s（6 级）', days: [wind] });
-  // 干热风：最高温 ≥32℃ 且风速 ≥3m/s（5–6 月）
-  const m = +U.today().slice(5, 7);
-  if (m >= 5 && m <= 6) {
-    const dh = f.find(x => x.tmax >= 32 && x.wind >= 3);
-    if (dh) out.push({ type: 'dryHotWind', level: dh.tmax >= 35 ? '警惕' : '注意', start: dh.date, end: dh.date, text: md(dh.date) + ' 干热风（最高 ' + dh.tmax + '℃）', rule: '最高气温 ≥32℃ 且风速 ≥3m/s', days: [dh] });
-  }
-  return out;
+  return evaluateAlerts(fc, U.today()).map(item => {
+    const out = { type: item.type, level: item.level, start: item.start, end: item.end, text: item.text, rule: item.rule, days: item.days };
+    if (item.sum !== undefined) out.sum = item.sum;
+    return out;
+  });
 }
 function md(d) { return (+d.slice(5, 7)) + '月' + (+d.slice(8)) + '日'; }
 

@@ -47,8 +47,11 @@ function seed() {
   store.seasons.save({ id: 's1', plotId: 'p1', crop: 'corn', sowDate: '2026-06-01' });
   store.seasons.save({ id: 's2', plotId: 'p2', crop: 'corn', sowDate: '2026-06-01' });
 }
+const FINANCE_PAGES = new Set(['report', 'stock', 'recurring', 'tags', 'trash', 'funds', 'budget', 'keypanel', 'balance', 'ledger-settings']);
 function page(name, query = {}) {
-  const filename = path.join(__dirname, '..', 'pages', name, name + '.js');
+  const filename = FINANCE_PAGES.has(name)
+    ? path.join(__dirname, '../subpackages/finance', name, name + '.js')
+    : path.join(__dirname, '../pages', name, name + '.js');
   let definition;
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { require: Module.createRequire(filename), wx: global.wx, getApp: global.getApp, Page: value => { definition = value; }, setTimeout: () => 0, clearTimeout, Date, Promise }, { filename });
   const instance = Object.assign({}, definition, { data: JSON.parse(JSON.stringify(definition.data || {})), setData(patch, callback) {
@@ -74,9 +77,11 @@ test('v5 keeps finance routes while the ledger exposes only core farmer tasks', 
   const app = require('../app.json');
   assert.ok(app.pages.includes('pages/plot-detail/plot-detail'));
   assert.ok(app.subpackages.some(pkg => pkg.root === 'subpackages/plot' && pkg.pages.includes('boundary')));
-  assert.ok(app.pages.includes('pages/guide/guide'));
+  assert.ok(app.subpackages.some(pkg => pkg.root === 'subpackages/guide' && pkg.pages.includes('guide')));
   assert.deepEqual(app.tabBar.list.map(item => item.text), ['参谋', '地块', '账本', '我的']);
-  for (const name of ['report', 'stock', 'budget', 'funds', 'balance', 'recurring']) assert.ok(app.pages.includes(`pages/${name}/${name}`));
+  const financePkg = app.subpackages.find(pkg => pkg.root === 'subpackages/finance');
+  assert.ok(financePkg);
+  for (const name of ['report', 'stock', 'budget', 'funds', 'balance', 'recurring']) assert.ok(financePkg.pages.includes(`${name}/${name}`));
   // 欠款并入收支报表，不再是独立页面
   assert.ok(!app.pages.includes('pages/debt/debt'));
   const source = fs.readFileSync(path.join(__dirname, '../pages/ledger/ledger.wxml'), 'utf8');
@@ -98,7 +103,7 @@ test('plots opens the shared inventory while the ledger keeps only money tools',
   assert.match(plotsSource, /查看全部库存和出入库记录/);
   const plots = page('plots');
   plots.goStock();
-  assert.equal(state.routes.at(-1).url, '/pages/stock/stock');
+  assert.equal(state.routes.at(-1).url, '/subpackages/finance/stock/stock');
 });
 
 test('ledger search runs only on confirmation and simple filters stay relevant', () => {
@@ -953,8 +958,8 @@ test('暂停周期账保留真实期次，不误称已经完成', () => {
 });
 
 test('周期账操作独占一行，不与长标题和说明争抢宽度', () => {
-  const markup = fs.readFileSync(path.join(__dirname, '../pages/recurring/recurring.wxml'), 'utf8');
-  const styles = fs.readFileSync(path.join(__dirname, '../pages/recurring/recurring.wxss'), 'utf8');
+  const markup = fs.readFileSync(path.join(__dirname, '../subpackages/finance/recurring/recurring.wxml'), 'utf8');
+  const styles = fs.readFileSync(path.join(__dirname, '../subpackages/finance/recurring/recurring.wxss'), 'utf8');
   assert.match(markup, /class="card recurring-card"/);
   assert.match(markup, /class="recurring-heading"/);
   assert.match(markup, /class="recurring-meta"/);
@@ -967,18 +972,18 @@ test('周期账操作独占一行，不与长标题和说明争抢宽度', () =>
 
 test('粮食库存与回收站将操作独立放在说明下方，长文本不挤成窄列', () => {
   for (const [name, prefix] of [['stock', 'grain'], ['trash', 'trash']]) {
-    const markup = fs.readFileSync(path.join(__dirname, '../pages', name, name + '.wxml'), 'utf8');
-    const styles = fs.readFileSync(path.join(__dirname, '../pages', name, name + '.wxss'), 'utf8');
+    const markup = fs.readFileSync(path.join(__dirname, '../subpackages/finance', name, name + '.wxml'), 'utf8');
+    const styles = fs.readFileSync(path.join(__dirname, '../subpackages/finance', name, name + '.wxss'), 'utf8');
     assert.match(markup, new RegExp('class="' + prefix + '-heading"'));
     assert.match(markup, new RegExp('class="' + prefix + '-details"'));
     assert.match(markup, new RegExp('class="' + prefix + '-actions"'));
     assert.match(styles, new RegExp('\\.' + prefix + '-actions\\s*\\{[^}]*flex-wrap:\\s*wrap'));
     assert.match(styles, new RegExp('\\.' + prefix + '-details\\s*\\{[^}]*overflow-wrap:\\s*anywhere'));
   }
-  const stock = fs.readFileSync(path.join(__dirname, '../pages/stock/stock.wxml'), 'utf8');
+  const stock = fs.readFileSync(path.join(__dirname, '../subpackages/finance/stock/stock.wxml'), 'utf8');
   assert.match(stock, /bindtap="sellGrain" data-id="{{item.id}}"/);
   assert.match(stock, /bindtap="openHarvest" data-id="{{item.id}}"/);
-  const trash = fs.readFileSync(path.join(__dirname, '../pages/trash/trash.wxml'), 'utf8');
+  const trash = fs.readFileSync(path.join(__dirname, '../subpackages/finance/trash/trash.wxml'), 'utf8');
   assert.match(trash, /catchtap="restore" data-col="{{item.col}}" data-id="{{item.id}}"/);
   assert.match(trash, /catchtap="purge" data-col="{{item.col}}" data-id="{{item.id}}"/);
 });

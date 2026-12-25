@@ -1,3 +1,10 @@
 {
-  "triggers": []
+  "timeout": 120,
+  "triggers": [
+    {
+      "name": "daily0830",
+      "type": "timer",
+      "config": "0 30 8 * * * *"
+    }
+  ]
 }

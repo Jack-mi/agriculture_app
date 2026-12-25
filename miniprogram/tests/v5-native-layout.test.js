@@ -132,27 +132,13 @@ test('native tabs avoid duplicate launchers and advisor stays accessible from pl
     assert.doesNotMatch(read(`pages/${page}/${page}.wxml`), /advisor-launcher/);
     assert.equal(JSON.parse(read(`pages/${page}/${page}.json`)).usingComponents['advisor-launcher'], undefined);
   }
+  assert.equal(fs.existsSync(path.join(root, 'components/advisor-launcher')), false);
   assert.match(read('pages/plots/plots.wxml'), /class="capability-card ai-card" bindtap="askAdvisor"/);
   assert.doesNotMatch(read('pages/plots/plots.wxml'), /advisor-launcher/);
-  assert.match(read('components/advisor-launcher/advisor-launcher.wxml'), /advisor-ai-fab\.png/);
-  assert.match(read('components/advisor-launcher/advisor-launcher.wxss'), /border-radius:\s*50%/);
   assert.match(read('pages/ledger/ledger.wxml'), /class="overview-action ai-action" bindtap="askLedger"/);
   assert.match(read('pages/plot-detail/plot-detail.js'), /if \(view === 'advisor'\)/);
   assert.doesNotMatch(read('pages/ledger/ledger.wxml'), /advisor-panel/);
   assert.doesNotMatch(read('pages/plots/plots.wxml'), /advisor-panel/);
-});
-
-test('launcher passes entry-specific context without inventing a plot', () => {
-  const filename = path.join(root, 'components/advisor-launcher/advisor-launcher.js');
-  let definition, opened;
-  const entry = { open: context => { opened = context; } };
-  vm.runInNewContext(fs.readFileSync(filename, 'utf8'), { Component: value => { definition = value; }, require: name => name.includes('advisor-entry') ? entry : { seasons: { growing: () => [] } } }, { filename });
-  definition.methods.open.call({ data: { source: 'ledger', plotId: '', seasonId: '' } });
-  assert.deepEqual(JSON.parse(JSON.stringify(opened)), { sourcePage: 'ledger', scopeType: 'ledger' });
-  definition.methods.open.call({ data: { source: 'plots', plotId: 'south', seasonId: 'winter' } });
-  assert.deepEqual(JSON.parse(JSON.stringify(opened)), { sourcePage: 'plots', plotId: 'south', seasonId: 'winter' });
-  definition.methods.open.call({ data: { source: 'index', plotId: '', seasonId: '' } });
-  assert.deepEqual(JSON.parse(JSON.stringify(opened)), { sourcePage: 'index' });
 });
 
 test('bookkeeping reserves keypad space and scrolls the complete form on small screens', () => {

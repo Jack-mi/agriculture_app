@@ -52,6 +52,7 @@ async function fillSeason(season, opts) {
 
   const owner = wx.getStorageSync('guyuji_openid') || '';
   if (!owner || sync.manuallyLoggedOut() || store.db()._owner !== owner) return { ok: false, reason: 'noauth' };
+  if (typeof auth.isAuthenticated === 'function' && !auth.isAuthenticated()) return { ok: false, reason: 'noauth' };
   const session = auth.requireSession();
   try {
     await sync.flush();

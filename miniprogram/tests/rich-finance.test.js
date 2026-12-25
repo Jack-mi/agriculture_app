@@ -42,10 +42,13 @@ function seed() {
   store.costs.save({ id: 'old', date: '2025-11-01', cat: 'mach', allocations: [{ seasonId: 's1', amount: 90 }] });
 }
 
+const FINANCE_PAGES = new Set(['report', 'stock', 'recurring', 'tags', 'trash', 'funds', 'budget', 'keypanel', 'balance', 'ledger-settings']);
 function page(name, query = {}, events = {}) {
   const filename = name === 'plot-edit'
     ? path.join(__dirname, '../subpackages/plot/edit.js')
-    : path.join(__dirname, '../pages', name, name + '.js');
+    : FINANCE_PAGES.has(name)
+      ? path.join(__dirname, '../subpackages/finance', name, name + '.js')
+      : path.join(__dirname, '../pages', name, name + '.js');
   let definition;
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
     require: Module.createRequire(filename), wx: global.wx, getApp: global.getApp,
@@ -322,7 +325,7 @@ test('stock removal has a real page entry and cannot consume a replaced item aft
   store.executeBusiness('stock.item.update', { itemId: 'fert', patch: { warnAt: 3 } });
   confirmation.success({ confirm: true });
   assert.ok(store.stock.find('尿素'));
-  assert.match(fs.readFileSync(path.join(__dirname, '../pages/stock/stock.wxml'), 'utf8'), /bindtap="removeItem"/);
+  assert.match(fs.readFileSync(path.join(__dirname, '../subpackages/finance/stock/stock.wxml'), 'utf8'), /bindtap="removeItem"/);
 });
 test('手工新建待办和明确记忆都进入统一命令', () => {
   seed();
@@ -674,8 +677,8 @@ test('地图选点进入自带定位页且不传旧位置，地块拒绝非有�
 
 test('账面口径与回收季文案不误报利润、现金或首页提醒', () => {
   const season = fs.readFileSync(path.join(__dirname, '../pages/season/season.wxml'), 'utf8');
-  const report = fs.readFileSync(path.join(__dirname, '../pages/report/report.wxml'), 'utf8');
-  const trash = fs.readFileSync(path.join(__dirname, '../pages/trash/trash.wxml'), 'utf8');
+  const report = fs.readFileSync(path.join(__dirname, '../subpackages/finance/report/report.wxml'), 'utf8');
+  const trash = fs.readFileSync(path.join(__dirname, '../subpackages/finance/trash/trash.wxml'), 'utf8');
   assert.doesNotMatch(season, /净收益|首页和账本都会提醒/);
   assert.match(season, /本季收获/);
   assert.match(report, /不是最终经营利润/);
@@ -761,10 +764,10 @@ test('every former debt entry reaches the report debt segment with its original 
   // 调用方的目标地址
   const ledger = page('ledger');
   ledger.goDebt();
-  assert.match(state.routes.at(-1).url, /^\/pages\/report\/report\?view=debt&range=/);
+  assert.match(state.routes.at(-1).url, /^\/subpackages\/finance\/report\/report\?view=debt&range=/);
   ledger.goReport();
-  assert.match(state.routes.at(-1).url, /^\/pages\/report\/report\?range=/);
-  for (const [name, method, pattern] of [['balance', 'go', /^\/pages\/report\/report\?view=debt&dir=out$/], ['recurring', 'goDebt', /^\/pages\/report\/report\?view=debt$/], ['season', 'goDebt', /^\/pages\/report\/report\?view=debt&seasonId=/]]) {
+  assert.match(state.routes.at(-1).url, /^\/subpackages\/finance\/report\/report\?range=/);
+  for (const [name, method, pattern] of [['balance', 'go', /^\/subpackages\/finance\/report\/report\?view=debt&dir=out$/], ['recurring', 'goDebt', /^\/subpackages\/finance\/report\/report\?view=debt$/], ['season', 'goDebt', /^\/subpackages\/finance\/report\/report\?view=debt&seasonId=/]]) {
     const target = page(name);
     target[method]({ currentTarget: { dataset: name === 'balance' ? { go: 'payable' } : {} } });
     assert.match(state.routes.at(-1).url, pattern, name);
@@ -772,11 +775,11 @@ test('every former debt entry reaches the report debt segment with its original 
   // 资产负债页的「应收」落到「还没收到」
   const balance = page('balance');
   balance.go({ currentTarget: { dataset: { go: 'receivable' } } });
-  assert.match(state.routes.at(-1).url, /^\/pages\/report\/report\?view=debt&dir=in$/);
+  assert.match(state.routes.at(-1).url, /^\/subpackages\/finance\/report\/report\?view=debt&dir=in$/);
   const detail = page('cost-edit', { id: 'split' });
   detail.range = { filter: { seasonId: 's1' } };
   detail.goDebt();
-  assert.match(state.routes.at(-1).url, /^\/pages\/report\/report\?view=debt&dir=out&range=/);
+  assert.match(state.routes.at(-1).url, /^\/subpackages\/finance\/report\/report\?view=debt&dir=out&range=/);
 });
 
 test('report exposes four meaningful scopes and has no CSV export, preview, copy or share path', () => {
@@ -791,7 +794,7 @@ test('report exposes four meaningful scopes and has no CSV export, preview, copy
   for (const method of ['exportCSV', 'copyCSV', 'shareCSV', 'closeExport']) assert.equal(report[method], undefined);
   report.setScope(event({ k: 'current' }));
   assert.equal(report.data.scope, 'year');
-  const markup = fs.readFileSync(path.join(__dirname, '../pages/report/report.wxml'), 'utf8');
+  const markup = fs.readFileSync(path.join(__dirname, '../subpackages/finance/report/report.wxml'), 'utf8');
   assert.doesNotMatch(markup, /CSV|exportCSV|shareCSV|copyCSV|exportOpen|当前筛选/);
   state.actionSheet.success({ tapIndex: 2 });
   assert.equal(report.data.scopeName, '2026 年 11 月');
@@ -818,7 +821,7 @@ test('T26报表只累计已知产量，缺产季不补零也不显示确定每�
   assert.equal(report.data.ov.yieldJin, 100);
   assert.equal(report.data.ov.yieldMissing, 1);
   assert.equal(report.data.ov.costPerJin, null);
-  const markup = fs.readFileSync(path.join(__dirname, '../pages/report/report.wxml'), 'utf8');
+  const markup = fs.readFileSync(path.join(__dirname, '../subpackages/finance/report/report.wxml'), 'utf8');
   assert.match(markup, /已知产量不等于总产量/);
 });
 

@@ -39,7 +39,7 @@ Page(tutorial.decorate({
   },
 
   addPlot() { wx.navigateTo({ url: '/subpackages/plot/boundary' }); },
-  goStock() { wx.navigateTo({ url: '/pages/stock/stock' }); },
+  goStock() { wx.navigateTo({ url: '/subpackages/finance/stock/stock' }); },
   askAdvisor() {
     const plots = auth.isAuthenticated() ? this.data.list : [];
     if (!plots.length) return advisorEntry.open({ sourcePage: 'plots', scopeType: 'allPlots' });

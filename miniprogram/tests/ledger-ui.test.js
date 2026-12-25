@@ -92,7 +92,7 @@ test('账本页面顺序、头图和真实动作与设计契约一致', () => {
   for (const icon of ['map_pinned_green.svg', 'trending_up_green.svg', 'sparkles_green.svg', 'bell_ring_wheat.svg', 'search_sub.svg', 'sliders_ink.svg', 'list_plus_green.svg']) {
     assert.ok(wxml.includes('/assets/icons/' + icon), icon);
   }
-  assert.ok(fs.readFileSync(path.join(root, 'pages/report/report.wxml'), 'utf8').includes('/assets/icons/hand_coins_green.svg'));
+  assert.ok(fs.readFileSync(path.join(root, 'subpackages/finance/report/report.wxml'), 'utf8').includes('/assets/icons/hand_coins_green.svg'));
   assert.doesNotMatch(wxml, /<button[^>]*class="overview-action/);
   assert.match(wxml, /<view class="record-button" bindtap="addCost"/);
   assert.match(wxml, /<view class="filter-button/);
@@ -162,6 +162,6 @@ test('范围清空不丢地块，固定记账和连续补账仍进入原页面',
   const carried = 'range=' + encodeURIComponent(JSON.stringify(page.range()));
   assert.deepEqual(routes, [
     '/pages/cost-edit/cost-edit', '/pages/cost-edit/cost-edit?batch=1',
-    '/pages/report/report?' + carried, '/pages/report/report?view=debt&' + carried
+    '/subpackages/finance/report/report?' + carried, '/subpackages/finance/report/report?view=debt&' + carried
   ]);
 });

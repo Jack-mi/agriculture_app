@@ -238,16 +238,16 @@ Page(tutorial.decorate({
   openCost(e) { this.rememberPosition(); wx.navigateTo({ url: '/pages/cost-edit/cost-edit?id=' + e.currentTarget.dataset.id + '&range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
   addCost() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit' }); },
   // 收支报表与欠款现在是同一页的两个分段；把账本当前范围完整带过去，金额才对得上
-  goReport() { wx.navigateTo({ url: '/pages/report/report?range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
-  goDebt() { wx.navigateTo({ url: '/pages/report/report?view=debt&range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
-  goStock() { wx.navigateTo({ url: '/pages/stock/stock' }); },
-  goBudget() { wx.navigateTo({ url: '/pages/budget/budget' }); },
-  goFunds() { wx.navigateTo({ url: '/pages/funds/funds' }); },
-  goBalance() { wx.navigateTo({ url: '/pages/balance/balance' }); },
-  goRecurring() { wx.navigateTo({ url: '/pages/recurring/recurring' }); },
+  goReport() { wx.navigateTo({ url: '/subpackages/finance/report/report?range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
+  goDebt() { wx.navigateTo({ url: '/subpackages/finance/report/report?view=debt&range=' + encodeURIComponent(JSON.stringify(this.range())) }); },
+  goStock() { wx.navigateTo({ url: '/subpackages/finance/stock/stock' }); },
+  goBudget() { wx.navigateTo({ url: '/subpackages/finance/budget/budget' }); },
+  goFunds() { wx.navigateTo({ url: '/subpackages/finance/funds/funds' }); },
+  goBalance() { wx.navigateTo({ url: '/subpackages/finance/balance/balance' }); },
+  goRecurring() { wx.navigateTo({ url: '/subpackages/finance/recurring/recurring' }); },
   // 连续补账 = 记一笔的「补账模式」：同一套录入能力，日期跟着进度条走
   goCatchup() { wx.navigateTo({ url: '/pages/cost-edit/cost-edit?batch=1' + (this.data.seasonId ? '&seasonId=' + encodeURIComponent(this.data.seasonId) : '') }); },
-  goDue() { wx.navigateTo({ url: '/pages/recurring/recurring?due=1' }); },
+  goDue() { wx.navigateTo({ url: '/subpackages/finance/recurring/recurring?due=1' }); },
   goAll() { this.data.seasonId = ''; this.setData({ q: '', searchText: '', f: Object.assign({}, EMPTY), timeKey: 'all' }); this.render(); },
 
   pickScope() {

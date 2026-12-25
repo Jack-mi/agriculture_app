@@ -969,7 +969,7 @@ Page({
   },
 
   goLog() { if (this.data.log) wx.navigateTo({ url: '/pages/log-edit/log-edit?id=' + this.data.log.id }); },
-  goDebt() { wx.navigateTo({ url: '/pages/report/report?view=debt&dir=' + (this.data.dir === 'in' ? 'in' : 'out') + '&range=' + encodeURIComponent(JSON.stringify(this.range || {})) }); },
+  goDebt() { wx.navigateTo({ url: '/subpackages/finance/report/report?view=debt&dir=' + (this.data.dir === 'in' ? 'in' : 'out') + '&range=' + encodeURIComponent(JSON.stringify(this.range || {})) }); },
   // 删除走确认 + 账号/版本校验，和原详情页一致；del 本身保留给直接调用
   askDelete() {
     if (!this.data.id) return;

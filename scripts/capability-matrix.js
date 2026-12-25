@@ -90,6 +90,7 @@ function defaultSources(root) {
     adapter: read('miniprogram/utils/business-domain.js'),
     pages: {
       ...Object.fromEntries(fs.readdirSync(path.join(root, 'miniprogram/pages')).map(name => [name, read(`miniprogram/pages/${name}/${name}.js`)])),
+      ...Object.fromEntries(fs.readdirSync(path.join(root, 'miniprogram/subpackages/finance')).filter(name => fs.existsSync(path.join(root, 'miniprogram/subpackages/finance', name, name + '.js'))).map(name => [name, read(`miniprogram/subpackages/finance/${name}/${name}.js`)])),
       'plot-edit': read('miniprogram/subpackages/plot/edit.js')
     },
     cloud: read('cloudfunctions/userRecords/business-command.js') + read('cloudfunctions/userRecords/business-domain.js') + read('cloudfunctions/userRecords/service.js'),

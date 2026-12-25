@@ -73,9 +73,9 @@ test('one current catalog drives guide and all registered real page anchors', ()
     assert.ok(step.image.endsWith('/step-' + step.id + '.jpg'));
     assert.ok(step.marker && step.caption);
   }
-  assert.match(source('pages/guide/guide.js'), /steps: tutorial\.steps\(\)/);
-  assert.match(source('pages/guide/guide.wxml'), /class="guide-image" src="\{\{item\.image\}\}"/);
-  assert.doesNotMatch(source('pages/guide/guide.wxml'), /item\.details|item\.desc/);
+  assert.match(source('subpackages/guide/guide.js'), /steps: tutorial\.steps\(\)/);
+  assert.match(source('subpackages/guide/guide.wxml'), /class="guide-image" src="\{\{item\.image\}\}"/);
+  assert.doesNotMatch(source('subpackages/guide/guide.wxml'), /item\.details|item\.desc/);
   assert.doesNotMatch(source('pages/index/index.js') + source('pages/index/index.wxml'), /tutorialPreview/);
   const buttons = [...source('components/coach-guide/coach-guide.wxml').matchAll(/<button\b([^>]*)>([^<]*)<\/button>/g)];
   assert.deepEqual(buttons.map(match => match[2]), ['跳过', '下一步']);
@@ -295,7 +295,7 @@ test('guest page auth keeps tour and guide browsing public but retains private w
   vm.runInNewContext(source('utils/auth.js'), globals);
   const auth = module.exports;
   auth.installPages();
-  for (const route of ['pages/index/index', 'pages/plots/plots', 'pages/chat/chat', 'pages/ledger/ledger', 'pages/guide/guide']) {
+  for (const route of ['pages/index/index', 'pages/plots/plots', 'pages/chat/chat', 'pages/ledger/ledger', 'subpackages/guide/guide']) {
     for (const method of ['onLoad', 'onShow', 'onReady'].concat(route.includes('/guide/') ? ['go'] : ['maybeStartTutorial', 'onTutorialNext', 'onTutorialSkip'])) {
       assert.equal(auth.canBrowse(route, method), true, route + ':' + method);
       let called = 0;

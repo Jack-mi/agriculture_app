@@ -179,7 +179,7 @@ Page({
       }
     });
   },
-  manageTags() { wx.navigateTo({ url: '/pages/tags/tags?tab=log' }); },
+  manageTags() { wx.navigateTo({ url: '/subpackages/finance/tags/tags?tab=log' }); },
   onText(e) { this.setData({ text: e.detail.value }); },
   pickStockChoice(e) { this.setData({ stockChoice: e.currentTarget.dataset.k }); },
   pickPhase(e) { this.setData({ phase: e.currentTarget.dataset.k }); },

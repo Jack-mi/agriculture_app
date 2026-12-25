@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { createService } = require('../../cloudfunctions/feedback/service');
+const { createService, beijingDayStart } = require('../../cloudfunctions/feedback/service');
 const { createAccountDatabase } = require('./account-test-db');
 
 function base(extra) {
@@ -65,10 +65,18 @@ test('rate limits one submission per 30 seconds and 20 per day', async () => {
   await assert.rejects(() => service.submit('owner-1', base({ submissionId: 'abcdef012345678a' })), /too_fast/);
 
   const busy = createAccountDatabase();
-  const dayStart = new Date();
-  dayStart.setHours(0, 0, 0, 0);
+  const dayStart = beijingDayStart(Date.now());
   for (let i = 0; i < 20; i++) {
-    await busy.collection('feedback').add({ data: { _openid: 'owner-2', submissionId: 'feed' + i, createdAt: Math.max(dayStart.getTime() + 1000, Date.now() - 3600000), status: 'new' } });
+    await busy.collection('feedback').add({ data: { _openid: 'owner-2', submissionId: 'feed' + i, createdAt: Math.max(dayStart + 1000, Date.now() - 3600000), status: 'new' } });
   }
   await assert.rejects(() => createService(busy).submit('owner-2', base()), /too_many/);
+});
+
+test('accepts subpackage source pages and uses Asia/Shanghai day boundaries', async () => {
+  const db = createAccountDatabase();
+  const service = createService(db);
+  const res = await service.submit('owner-3', base({ page: 'subpackages/plot/boundary' }));
+  assert.equal(res.ok, true);
+  assert.equal(beijingDayStart(Date.parse('2026-12-24T15:59:59Z')), Date.parse('2026-12-23T16:00:00Z'));
+  assert.equal(beijingDayStart(Date.parse('2026-12-24T16:00:00Z')), Date.parse('2026-12-24T16:00:00Z'));
 });

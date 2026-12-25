@@ -1,11 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { StrokeController } = require('../utils/plot-stroke');
-const { NmeaParser, checksum } = require('../utils/rtk-nmea');
-const rtk = require('../utils/plot-rtk');
-const { BleRtkConnection, decode } = require('../utils/plot-rtk-ble');
-const rtkFile = require('../utils/plot-rtk-file');
-const geodesic = require('../utils/plot-geodesic');
+const { StrokeController } = require('../subpackages/plot/lib/plot-stroke');
+const { NmeaParser, checksum } = require('../subpackages/plot/lib/rtk-nmea');
+const rtk = require('../subpackages/plot/lib/plot-rtk');
+const { BleRtkConnection, decode } = require('../subpackages/plot/lib/plot-rtk-ble');
+const rtkFile = require('../subpackages/plot/lib/plot-rtk-file');
+const geodesic = require('../subpackages/plot/lib/plot-geodesic');
 
 const origin = [117, 34];
 const point = index => [117 + index * 0.00001, 34];

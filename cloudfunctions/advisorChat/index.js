@@ -21,6 +21,29 @@ const DEFAULT_BASE = 'https://api.deepseek.com';
 const DEFAULT_MODEL = 'deepseek-chat';
 const LEGACY_DOC = 'advisor_ai';
 const RL_CAP = 100; // 每用户每天 chat 上限
+const CLOUDBASE_AI_MODELS = {
+  hy3: 'hy4-flash',
+  'deepseek-flash': 'deepseek-v4.1-flash',
+  'deepseek-chat': 'deepseek-v4.1-flash'
+};
+
+function useCloudBaseAI(cfg) {
+  if (!cfg || typeof cloud.createNewInstance !== 'function') return false;
+  if (cfg.provider === 'cloudbase') return true;
+  return typeof cfg.baseUrl === 'string' && /\.tcloudbasegateway\.com(?:\/|$)/i.test(cfg.baseUrl);
+}
+
+function resolveCloudBaseModel(model) {
+  const raw = String(model || '').trim();
+  if (!raw) return 'deepseek-v4.1-flash';
+  return CLOUDBASE_AI_MODELS[raw] || raw;
+}
+
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 function cfgDocId(openid) { return 'advisor_ai_' + openid; }
 
@@ -64,7 +87,7 @@ function postJSON(url, headers, body) {
   });
 }
 
-async function handle(event) {
+async function handle(event, context) {
   const action = event.action || 'chat';
   const openid = (cloud.getWXContext() || {}).OPENID || '';
   if (!openid) return { ok: false, reason: 'noauth' };
@@ -116,12 +139,36 @@ async function handle(event) {
   // chat：messages 原样转发（系统提示由客户端组装），返回纯文本
   if (!(await rateLimit(openid, 'chat', RL_CAP, event))) return { ok: false, reason: 'ratelimit' };
   const c = await cfgDoc(openid);
-  if (!c || !c.apiKey) return { ok: false, reason: 'nokey' };
+  if (!c || (!c.apiKey && !useCloudBaseAI(c))) return { ok: false, reason: 'nokey' };
   if (!Array.isArray(event.messages) || !event.messages.length) return { ok: false, reason: 'badargs' };
   // 只保留最近 20 条、每条截断 4000 字，防超大 payload 烧额度
   const messages = event.messages.slice(-20).map(m => ({
     role: m && m.role, content: String((m && m.content) || '').slice(0, 4000)
   }));
+  if (useCloudBaseAI(c)) {
+    try {
+      const userCloud = cloud.createNewInstance({
+        env: cloud.DYNAMIC_CURRENT_ENV,
+        user: { event, context: context || {} }
+      });
+      const res = await withTimeout(
+        userCloud.ai().createModel('cloudbase').generateText({
+          model: resolveCloudBaseModel(c.model),
+          messages,
+          maxSteps: 1
+        }),
+        30000
+      );
+      if (res && res.error) throw res.error instanceof Error ? res.error : new Error(String(res.error.message || res.error));
+      const raw = res && Array.isArray(res.rawResponses) && res.rawResponses[0];
+      const text = (raw && raw.choices && raw.choices[0] && raw.choices[0].message && raw.choices[0].message.content) || (res && res.text) || '';
+      return { ok: true, text };
+    } catch (e) {
+      const diagnostic = errorInfo.build(e, 'ai.model');
+      console.error(JSON.stringify(Object.assign({ event: 'agriculture.error' }, diagnostic)));
+      return { ok: false, reason: 'network', diagnostic };
+    }
+  }
   const base = (c.baseUrl || DEFAULT_BASE).replace(/\/+$/, '');
   let r;
   try {
@@ -149,12 +196,19 @@ async function handle(event) {
   }
 }
 
-exports.main = async (event = {}) => {
+exports.main = async (event = {}, context = {}) => {
   const openid = (cloud.getWXContext() || {}).OPENID;
   try {
     await auth.verify(db, openid, event);
-    const result = await handle(event);
+    const result = await handle(event, context);
     await auth.verify(db, openid, event);
     return result;
-  } catch (error) { return { ok: false, reason: error.code || 'storage' }; }
+  } catch (error) {
+    const code = (error && error.code) || 'storage';
+    if (!['noauth', 'session_expired', 'session_revoked', 'account_changed', 'account_closing', 'account_deleted'].includes(code)) {
+      const diagnostic = errorInfo.build(error, 'ai.model');
+      console.error(JSON.stringify(Object.assign({ event: 'agriculture.error', fn: 'advisorChat' }, diagnostic)));
+    }
+    return { ok: false, reason: code };
+  }
 };

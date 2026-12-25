@@ -39,5 +39,5 @@ app.requiredPrivateInfos = [...new Set([...app.requiredPrivateInfos, 'startLocat
 app.permission['scope.userLocation'].desc = '用于当前位置天气、地块选点和你主动开始的前台绕地';
 fs.writeFileSync(appPath, JSON.stringify(app, null, 2) + '\n');
 fs.writeFileSync(path.join(target, 'miniprogram/app.js'), appSource.replace(envLine, "const CLOUD_ENV = '" + env + "';"));
-fs.copyFileSync(path.join(__dirname, 'plot-walk-pilot.js'), path.join(target, 'miniprogram/utils/plot-walk.js'));
+fs.copyFileSync(path.join(__dirname, 'plot-walk-pilot.js'), path.join(target, 'miniprogram/subpackages/plot/lib/plot-walk.js'));
 console.log(target);

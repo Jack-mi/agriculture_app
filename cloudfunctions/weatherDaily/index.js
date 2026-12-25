@@ -10,6 +10,7 @@
 const cloud = require('wx-server-sdk');
 const meteo = require('./meteo.js');
 const { coordinateSystemForPlot } = require('./weather-position');
+const { evalPushAlerts } = require('./weather-alerts');
 const https = require('https');
 const auth = require('./auth');
 
@@ -53,6 +54,7 @@ function postJSON(url, body) {
       res.on('end', () => { try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch (e) { reject(e); } });
     });
     req.on('error', reject);
+    req.setTimeout(10000, () => req.destroy(Object.assign(new Error('timeout'), { code: 'upstream_timeout' })));
     req.write(data);
     req.end();
   });
@@ -73,43 +75,9 @@ function md(d) { return (+d.slice(5, 7)) + '月' + (+d.slice(8)) + '日'; }
 // time 类型字段：微信文档口径是「15:01」或「2019年10月1日 15:01」，ISO 横杠格式可能 47003
 function cnDate(d) { return (+d.slice(0, 4)) + '年' + (+d.slice(5, 7)) + '月' + (+d.slice(8, 10)) + '日'; }
 
-// 灾害预警规则：与客户端 utils/advisor.js alertsOf 保持一致（那边首页展示，这边推送）
+// 灾害预警规则：与客户端 utils/advisor.js alertsOf 共享单一真源（weather-alerts.js）
 function evalAlerts(days, today) {
-  const out = [];
-  const f = (days || []).filter(x => x.date > today).slice(0, 10);
-  const validRain = day => day && day.p !== null && day.p !== undefined && day.p !== '' && Number.isFinite(Number(day.p)) && Number(day.p) >= 0;
-  const nextDay = date => {
-    const time = Date.parse(date + 'T00:00:00Z');
-    return Number.isFinite(time) ? new Date(time + 86400000).toISOString().slice(0, 10) : '';
-  };
-  for (let i = 0; i < f.length; i++) {
-    let j = i, sum = 0;
-    while (j < f.length && validRain(f[j]) && Number(f[j].p) >= 5 && (j === i || nextDay(f[j - 1].date) === f[j].date)) { sum += Number(f[j].p); j++; }
-    if (j - i >= 3 && sum >= 30) {
-      out.push({ type: 'rain', name: '连阴雨', level: sum >= 60 ? '紧急' : '警惕', start: f[i].date,
-        text: md(f[i].date) + '起连阴雨约' + Math.round(sum) + 'mm' });
-      break;
-    }
-  }
-  const storm = f.find(x => x.p >= 50);
-  if (storm && !out.some(a => a.type === 'rain'))
-    out.push({ type: 'rain', name: '暴雨', level: '紧急', start: storm.date, text: md(storm.date) + '暴雨约' + storm.p + 'mm' });
-  const frost = f.find(x => x.tmin !== null && x.tmin !== undefined && x.tmin <= 0);
-  let drop = null;
-  for (let i = 2; i < f.length; i++) if (f[i - 2].t - f[i].t >= 8) { drop = f[i]; break; }
-  if (frost || drop) {
-    const d = frost || drop;
-    out.push({ type: 'frost', name: '霜冻', level: frost && frost.tmin <= -3 ? '警惕' : '注意', start: d.date,
-      text: frost ? md(d.date) + '最低' + frost.tmin + '℃有霜冻' : md(d.date) + '前后降温8℃以上' });
-  }
-  const wind = f.find(x => x.wind >= 10.8);
-  if (wind) out.push({ type: 'wind', name: '大风', level: wind.wind >= 13.9 ? '警惕' : '注意', start: wind.date, text: md(wind.date) + '大风' + wind.wind + 'm/s' });
-  const m = +today.slice(5, 7);
-  if (m >= 5 && m <= 6) {
-    const dh = f.find(x => x.tmax >= 32 && x.wind >= 3);
-    if (dh) out.push({ type: 'dryHotWind', name: '干热风', level: dh.tmax >= 35 ? '警惕' : '注意', start: dh.date, text: md(dh.date) + '干热风最高' + dh.tmax + '℃' });
-  }
-  return out;
+  return evalPushAlerts(days, today);
 }
 
 const ALERT_LEVEL = { '注意': '蓝色', '警惕': '黄色', '紧急': '橙色' };

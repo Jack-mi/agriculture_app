@@ -5,7 +5,11 @@
   "packOptions": {
     "ignore": [
       { "type": "folder", "value": "tests" },
-      { "type": "suffix", "value": ".map" }
+      { "type": "suffix", "value": ".map" },
+      { "type": "file", "value": "README.md" },
+      { "type": "file", "value": "package.json" },
+      { "type": "file", "value": "package-lock.json" },
+      { "type": "file", "value": "project.config.json" }
     ],
     "include": []
   },

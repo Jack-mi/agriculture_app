@@ -192,15 +192,15 @@ async function main({ only = '' } = {}) {
         const target = id === 'season.restore' ? snapshot.seasons.find(row => eligible(row) && row.deletedAt) : ['costs', 'logs'].flatMap(name => snapshot[name].map(row => ({ ...row, collection: name }))).find(row => eligible(row) && row.deletedAt && !row.deletedWithSeason);
         assert.ok(target, 'EXISTING_SOFT_DELETED_RUN_FIXTURE_REQUIRED:' + id);
         const col = collection || target.collection, before = await local(), commands = await journal();
-        await navigate('/pages/trash/trash'); await navigate('/pages/index/index'); await unchanged(before, commands);
-        await navigate('/pages/trash/trash'); await issue(id, commands, `.restore-record[data-col="${col}"][data-id="${target.id}"]`);
-        await finish(id, commands, id, '/pages/trash/trash', (local, cloud) => { for (const item of [local, cloud]) assert.ok(!item[col].find(row => row.id === target.id).deletedAt); });
+        await navigate('/subpackages/finance/trash/trash'); await navigate('/pages/index/index'); await unchanged(before, commands);
+        await navigate('/subpackages/finance/trash/trash'); await issue(id, commands, `.restore-record[data-col="${col}"][data-id="${target.id}"]`);
+        await finish(id, commands, id, '/subpackages/finance/trash/trash', (local, cloud) => { for (const item of [local, cloud]) assert.ok(!item[col].find(row => row.id === target.id).deletedAt); });
       }
       if (id === 'configuration.apply') {
         const before = await local(), commands = await journal(), original = before.tags.logStock !== false;
-        await navigate('/pages/tags/tags?tab=log'); await tap('.trow[data-n="施肥"]'); await input('.sheet input.input', '取消修改'); await tap('.sheet .sh-close'); await unchanged(before, commands);
+        await navigate('/subpackages/finance/tags/tags?tab=log'); await tap('.trow[data-n="施肥"]'); await input('.sheet input.input', '取消修改'); await tap('.sheet .sh-close'); await unchanged(before, commands);
         await issue(id, commands, '.toggle-log-stock');
-        await finish(id, commands, id, '/pages/tags/tags?tab=log', (local, cloud) => { for (const snapshot of [local, cloud]) assert.equal(snapshot.tags.logStock, !original); });
+        await finish(id, commands, id, '/subpackages/finance/tags/tags?tab=log', (local, cloud) => { for (const snapshot of [local, cloud]) assert.equal(snapshot.tags.logStock, !original); });
         const revertCommands = await journal();
         await issue(id, revertCommands, '.toggle-log-stock', true);
         const revert = await applied(revertCommands, id, id, true);

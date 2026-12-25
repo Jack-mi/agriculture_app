@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const page = name => fs.readFileSync(require.resolve(`../subpackages/plot/edit.${name}`), 'utf8');
 const wxml = page('wxml');
 const wxss = page('wxss');
-const js = fs.readFileSync(require.resolve('../utils/plot-boundary-editor.js'), 'utf8');
+const js = fs.readFileSync(require.resolve('../subpackages/plot/lib/plot-boundary-editor.js'), 'utf8');
 
 test('native map zoom text centers without flex and undo keeps its original event and guard', () => {
   const zoom = wxss.match(/\.map-zoom > cover-view \{([^}]+)\}/)[1];

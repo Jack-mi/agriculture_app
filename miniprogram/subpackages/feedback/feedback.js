@@ -34,7 +34,7 @@ Page({
     const from = query && typeof query.from === 'string' ? query.from : '';
     const stack = getCurrentPages();
     const previous = stack.length > 1 ? stack[stack.length - 2].route : '';
-    const page = SOURCES[from] || (/^pages\//.test(previous) && previous !== 'subpackages/feedback/feedback' ? previous : '');
+    const page = SOURCES[from] || (/^(?:pages|subpackages)\//.test(previous) && previous !== 'subpackages/feedback/feedback' ? previous : '');
     // submissionId 让重试复用同一条，不产生重复反馈。
     this._submissionId = Date.now().toString(16) + hex(8);
     this.setData({ from: page });

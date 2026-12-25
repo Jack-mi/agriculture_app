@@ -48,11 +48,11 @@ module.exports = {
   families: [
     { id: 'home', match: /miniprogram\/pages\/index\//, scenarios: ['home-workspace'] },
     { id: 'ledger', match: /miniprogram\/pages\/ledger\//, scenarios: ['ledger-range'] },
-    { id: 'bookkeeping', match: /miniprogram\/(?:pages\/(?:cost-edit|keypanel|tags)|components\/keypad|utils\/(?:keypad|pref))/, scenarios: ['bookkeeping'] },
-    { id: 'reports', match: /miniprogram\/pages\/report/, scenarios: ['finance', 'ledger-range'] },
-    { id: 'finance', match: /miniprogram\/pages\/(?:report|budget|funds|balance|recurring)/, scenarios: ['finance'] },
-    { id: 'inventory', match: /miniprogram\/(?:pages\/stock|utils\/stock)/, scenarios: ['inventory', 'finance'] },
-    { id: 'plots', match: /miniprogram\/(?:pages\/(?:plots|season|harvest|trash)\/|subpackages\/plot\/)/, scenarios: ['plots-seasons', 'inventory', 'finance'] },
+    { id: 'bookkeeping', match: /miniprogram\/(?:pages\/cost-edit|subpackages\/finance\/(?:keypanel|tags)|components\/keypad|utils\/(?:keypad|pref))/, scenarios: ['bookkeeping'] },
+    { id: 'reports', match: /miniprogram\/subpackages\/finance\/report/, scenarios: ['finance', 'ledger-range'] },
+    { id: 'finance', match: /miniprogram\/subpackages\/finance\/(?:report|budget|funds|balance|recurring)/, scenarios: ['finance'] },
+    { id: 'inventory', match: /miniprogram\/(?:subpackages\/finance\/stock|utils\/stock)/, scenarios: ['inventory', 'finance'] },
+    { id: 'plots', match: /miniprogram\/(?:pages\/(?:plots|season|harvest)\/|subpackages\/finance\/trash\/|subpackages\/plot\/)/, scenarios: ['plots-seasons', 'inventory', 'finance'] },
     { id: 'tasks', match: /miniprogram\/(?:pages\/(?:log-edit|task|alert)|utils\/(?:advisor|submsg))/, scenarios: ['farm-tasks', 'home-workspace'] },
     { id: 'weather', match: /(?:miniprogram\/utils\/(?:weather|home-weather|growth)|cloudfunctions\/(?:weather|[^/]+\/meteo)|(?:miniprogram|cloudfunctions\/advisorAgent)\/kb\/stages)/, scenarios: ['weather'], cloud: ['real-weather'] },
     { id: 'location', match: /^miniprogram\/(?:utils\/(?:home-weather|weather|auth)\.js|pages\/(?:index|season-new)\/[^/]+\.js|subpackages\/plot\/(?:boundary|edit|locate)\.js)$/, scenarios: [], conditional: { patterns: /\b(?:getLocation|getFuzzyLocation|chooseLocation|userLocation)\b/, scenarios: ['native-location'] } },
@@ -70,7 +70,7 @@ module.exports = {
   ],
   // 静态守卫：这些输入一变，即使没有 require 依赖也必须重跑对应测试（regression.js 在 dev 选测时读取）
   staticGuards: [
-    { test: 'miniprogram/tests/mp-platform.test.js', match: /^(?:miniprogram\/|cloudfunctions\/|docs\/platform\/|project\.config\.json$|scripts\/(?:regression-config|check-miniprogram|check-kb-sync)\.js$)/ },
+    { test: 'miniprogram/tests/mp-platform.test.js', match: /^(?:miniprogram\/|cloudfunctions\/|docs\/platform\/|project\.config\.json$|scripts\/(?:regression-config|check-miniprogram|check-kb-sync|check-shared-sync)\.js$)/ },
     // agri factory 的契约（沙箱、禁止 commit/上传/部署）在 workflow 和包装脚本改动时重跑
     { test: 'miniprogram/tests/agri-factory.test.js', match: /^(?:\.archon\/|tooling\/factory\/)/ },
     { test: 'miniprogram/tests/agri-factory-select.test.js', match: /^\.archon\/workflows\/agri\/\.shared\/scripts\// },

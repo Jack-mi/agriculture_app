@@ -68,8 +68,8 @@ Page({
   onAvatarError(e) { if (e.currentTarget.dataset.src === this.data.avatarSrc) this.setData({ avatarSrc: '', avatarState: '头像加载失败，点此重试' }); },
   retryAvatar() { if (this._profileDraft && this._profileDraft.avatarUrl && this._profileTarget) return this.saveProfile(this._profileDraft, '头像'); this.onShow(); },
   goProfile() { wx.navigateTo({ url: '/pages/profile-setup/profile-setup' }); },
-  goTrash() { wx.navigateTo({ url: '/pages/trash/trash' }); },
-  goGuide() { wx.navigateTo({ url: '/pages/guide/guide' }); },
+  goTrash() { wx.navigateTo({ url: '/subpackages/finance/trash/trash' }); },
+  goGuide() { wx.navigateTo({ url: '/subpackages/guide/guide' }); },
   showTutorial() {
     tutorial.replay();
   },

@@ -44,10 +44,10 @@ test('compact and map-select buttons center labels with flex instead of line-hei
 });
 
 test('the legacy ledger settings route only offers record recovery', () => {
-  const styles = read('pages/ledger-settings/ledger-settings.wxss');
-  const markup = read('pages/ledger-settings/ledger-settings.wxml');
-  const source = read('pages/ledger-settings/ledger-settings.js');
-  assert.ok(styles.includes('@import "../../utils/home-alignment.wxss";'));
+  const styles = read('subpackages/finance/ledger-settings/ledger-settings.wxss');
+  const markup = read('subpackages/finance/ledger-settings/ledger-settings.wxml');
+  const source = read('subpackages/finance/ledger-settings/ledger-settings.js');
+  assert.ok(styles.includes('@import "../../../utils/home-alignment.wxss";'));
   assert.doesNotMatch(styles, /page\s*\{|#FFFDF7|#F5F0E4|\.textarea|\.input/);
   assert.match(styles, /page \.card\.list \{ padding: 4rpx 28rpx/);
   assert.match(styles, /\.list \.item \{[^}]*gap: 24rpx[^}]*padding: 24rpx 0/);
@@ -55,7 +55,7 @@ test('the legacy ledger settings route only offers record recovery', () => {
   assert.match(styles, /\.it-ic \{ width: 64rpx; height: 64rpx; border-radius: 20rpx/);
   assert.deepEqual(Array.from(markup.matchAll(/bindtap="([^"]+)"/g), match => match[1]), ['goTrash']);
   assert.match(markup, /trash_green\.svg/);
-  assert.match(source, /goTrash\(\).*pages\/trash\/trash/);
+  assert.match(source, /goTrash\(\).*subpackages\/finance\/trash\/trash/);
 });
 
 test('the shared ledger editor offers selections, not configuration, and farm log settings do not link back', () => {
@@ -66,10 +66,10 @@ test('the shared ledger editor offers selections, not configuration, and farm lo
   assert.doesNotMatch(editor, /addSub|goTplManage|saveAsTpl|goAcctManage|自定义/);
   assert.match(editor, /wx:if="{{templateDirs\[dir\] && kpPref.fnKey !== 'tpl'}}" class="sec-side link" bindtap="openTpl"/);
   assert.match(editor, /preferences="{{kpPref}}"/);
-  const tags = read('pages/tags/tags.wxml');
+  const tags = read('subpackages/finance/tags/tags.wxml');
   assert.doesNotMatch(tags, /bindtap="setTab"|bindtap="reset"/);
   for (const page of ['log-edit', 'season']) {
-    assert.match(read('pages/' + page + '/' + page + '.js'), /pages\/tags\/tags\?tab=log/);
+    assert.match(read('pages/' + page + '/' + page + '.js'), /subpackages\/finance\/tags\/tags\?tab=log/);
   }
 });
 

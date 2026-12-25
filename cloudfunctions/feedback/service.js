@@ -22,13 +22,20 @@ function imageId(value) {
   return value;
 }
 
+const PAGE_PATTERN = /^(?:pages|subpackages)\/[a-z0-9-]+\/[a-z0-9-]+$/i;
+
+function beijingDayStart(nowMs) {
+  const day = new Date(nowMs + 8 * 3600e3).toISOString().slice(0, 10);
+  return Date.parse(day + 'T00:00:00+08:00');
+}
+
 function validation(event) {
   const content = text(event.content, MAX_CONTENT);
   if (content.length < MIN_CONTENT) fail('badargs');
   const images = event.images === undefined ? [] : event.images;
   if (!Array.isArray(images) || images.length > MAX_IMAGES) fail('badargs');
   const page = text(event.page, 64);
-  if (page && !/^pages\/[a-z0-9-]+\/[a-z0-9-]+$/i.test(page)) fail('badargs');
+  if (page && !PAGE_PATTERN.test(page)) fail('badargs');
   const submissionId = text(event.submissionId, 32);
   if (!/^[a-f0-9]{16,32}$/.test(submissionId)) fail('badargs');
   return {
@@ -56,9 +63,8 @@ function createService(db) {
     const recent = await db.collection('feedback').where({ _openid: openid }).orderBy('createdAt', 'desc').limit(5).get();
     const last = recent.data.reduce((latest, item) => Math.max(latest, item.createdAt || 0), 0);
     if (last && now - last < MIN_GAP_MS) fail('too_fast');
-    const dayStart = new Date();
-    dayStart.setHours(0, 0, 0, 0);
-    const today = await db.collection('feedback').where({ _openid: openid, createdAt: db.command.gt(dayStart.getTime()) }).count();
+    const dayStart = beijingDayStart(now);
+    const today = await db.collection('feedback').where({ _openid: openid, createdAt: db.command.gt(dayStart) }).count();
     if (today.total >= DAILY_LIMIT) fail('too_many');
     const added = await db.collection('feedback').add({
       data: Object.assign({ _openid: openid, status: 'new', createdAt: now }, record)
@@ -68,4 +74,4 @@ function createService(db) {
   return { submit };
 }
 
-module.exports = { createService, validation, CATEGORIES, MAX_CONTENT, MAX_IMAGES };
+module.exports = { createService, validation, beijingDayStart, CATEGORIES, MAX_CONTENT, MAX_IMAGES };

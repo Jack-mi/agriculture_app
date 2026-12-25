@@ -307,7 +307,11 @@ function canBrowse(route, method) {
   if (route === 'pages/index/index' && ['onHomeScroll', 'onHomeKeyboard', 'homeCapability', 'toggleHomeInsight', 'homeInsightPrimary', 'homeInsightFollow'].includes(method)) return true;
   if (route === 'pages/chat/chat' && ['chooseScope', 'saveDraft', 'onKeyboardHeight', 'toggleExpanded', 'onAdvisorTouchStart', 'onAdvisorTouchMove', 'onAdvisorTouchEnd', 'onAdvisorTouchCancel', 'closePanel', 'holdEnd', 'stopThinkTimer', 'stopProgressPoll', 'onMessageScroll', 'returnToday'].includes(method)) return true;
   if (route === 'pages/ledger/ledger' && ['range', 'predicate', 'row', 'calOpt', 'rememberPosition', 'onScroll', 'askLedger', 'closeAdvisor'].includes(method)) return true;
-  const page = route && route.match(/^pages\/([^/]+)\/\1$/);
+  if (route === 'subpackages/guide/guide') {
+    const methods = BROWSE_METHODS.guide;
+    return ['onLoad', 'onShow', 'onReady', 'render', 'onPullDownRefresh', 'onShareAppMessage', 'onShareTimeline', 'noop'].includes(method) || methods.includes(method);
+  }
+  const page = route && (route.match(/^pages\/([^/]+)\/\1$/) || route.match(/^subpackages\/finance\/([^/]+)\/\1$/));
   const methods = page && BROWSE_METHODS[page[1]];
   return !!methods && (['onLoad', 'onShow', 'onReady', 'render', 'onPullDownRefresh', 'onShareAppMessage', 'onShareTimeline', 'noop'].includes(method) || methods.includes(method));
 }

@@ -19,8 +19,8 @@
       "why": "参谋多轮模型工具调用循环：模型阶段内部截止为 45 秒，编排任务为 100 秒（index.js 的 deadlineAt），函数超时必须高于内部截止；120 秒为 2026-11-24 读回的线上生效值（docs/releases.md 0.16.0 节）。config.json 已同步为 120，旧脚本的 60 已过时，不要改回。"
     },
     "advisorChat": {
-      "timeoutSeconds": 30,
-      "why": "自带 Key 的大模型代理：鉴权、按用户限流后转发一次请求。代码里的请求截止是 30 秒（index.js 的 req.setTimeout），与这里的 SCF 30 秒相等，没有余量：上游挂起不回包时，socket 超时和平台杀进程同时到点，客户端可能拿到平台超时而不是函数本该返回的 network 失败。30 秒沿用现有脚本取值，未验证是否足够；要留余量应调大 SCF 值或调小内部截止。"
+      "timeoutSeconds": 40,
+      "why": "自带 Key 的大模型代理：鉴权、按用户限流后转发一次请求。代码里的请求截止是 30 秒（index.js 的 req.setTimeout），SCF 设为 40 秒留出 10 秒余量，确保上游挂起时函数可正常返回受控 network 失败与诊断日志而非被平台强杀。"
     },
     "feedback": {
       "timeoutSeconds": 10,
@@ -32,7 +32,7 @@
     },
     "weatherDaily": {
       "timeoutSeconds": 120,
-      "why": "设计上每日 08:30 定时触发，扫描全部在种季、逐地块拉取昨日天气（上游内部 8 秒超时）并顺带发送三类订阅消息，耗时随在种季数量增长。但仓库里的 config.json 目前 triggers 为空，docs/releases.md 也记录未重新创建定时任务，所以当前并没有在每日自动运行；120 秒是沿用现有脚本取值，未在实际触发下验证是否足够。"
+      "why": "每日 08:30 定时触发（线上触发器 daily0830），扫描全部在种季、逐地块拉取昨日天气（上游内部 8 秒超时）并顺带发送三类订阅消息（微信 API 已补 10 秒超时），耗时随在种季数量增长。config.json 已同步 timeout=120 与 daily0830 触发器声明。"
     },
     "weatherForecast": {
       "timeoutSeconds": 10,

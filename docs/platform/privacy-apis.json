@@ -18,7 +18,7 @@
       "files": [
         "utils/advisor-runtime.js",
         "utils/home-weather.js",
-        "utils/plot-boundary-editor.js"
+        "subpackages/plot/lib/plot-boundary-editor.js"
       ]
     },
     {
@@ -36,13 +36,13 @@
       "api": "wx.startLocationUpdate",
       "purpose": "用户明确点击开始手机绕地后，在当前页面前台连续采集定位点，用于生成估算边界；暂停、结束、退出或切后台即停止",
       "guide": "用户隐私保护指引 → 位置信息",
-      "files": ["utils/plot-walk.js"]
+      "files": ["subpackages/plot/lib/plot-walk.js"]
     },
     {
       "api": "wx.onLocationChange",
       "purpose": "手机绕地过程中接收前台定位变化并仅在本机暂存采样点，生成或放弃边界后清除原始采样",
       "guide": "用户隐私保护指引 → 位置信息",
-      "files": ["utils/plot-walk.js"]
+      "files": ["subpackages/plot/lib/plot-walk.js"]
     },
     {
       "api": "wx.authorize",
@@ -83,7 +83,7 @@
       "purpose": "欠款明细里把催款文案复制到剪切板，方便粘贴到微信发送",
       "guide": "用户隐私保护指引 → 剪切板",
       "files": [
-        "pages/report/report.js"
+        "subpackages/finance/report/report.js"
       ]
     },
     {
@@ -115,13 +115,13 @@
       "api": "wx.openBluetoothAdapter",
       "purpose": "用户主动开始 RTK 采集时初始化蓝牙，用于连接 BLE-NMEA 参考设备",
       "guide": "用户隐私保护指引 → 蓝牙与位置信息",
-      "files": ["subpackages/plot/boundary.js", "utils/plot-rtk-ble.js"]
+      "files": ["subpackages/plot/boundary.js", "subpackages/plot/lib/plot-rtk-ble.js"]
     },
     {
       "api": "wx.closeBluetoothAdapter",
       "purpose": "结束或中断 RTK 采集后释放蓝牙资源",
       "guide": "用户隐私保护指引 → 蓝牙与位置信息",
-      "files": ["utils/plot-rtk-ble.js"]
+      "files": ["subpackages/plot/lib/plot-rtk-ble.js"]
     },
     {
       "api": "wx.startBluetoothDevicesDiscovery",
@@ -151,55 +151,55 @@
       "api": "wx.createBLEConnection",
       "purpose": "连接用户选择的 RTK 参考设备",
       "guide": "用户隐私保护指引 → 蓝牙与位置信息",
-      "files": ["utils/plot-rtk-ble.js"]
+      "files": ["subpackages/plot/lib/plot-rtk-ble.js"]
     },
     {
       "api": "wx.closeBLEConnection",
       "purpose": "停止采集后断开 RTK 设备",
       "guide": "用户隐私保护指引 → 蓝牙与位置信息",
-      "files": ["utils/plot-rtk-ble.js"]
+      "files": ["subpackages/plot/lib/plot-rtk-ble.js"]
     },
     {
       "api": "wx.getBLEDeviceServices",
       "purpose": "核验 RTK 设备是否提供约定的 BLE-NMEA 服务",
       "guide": "用户隐私保护指引 → 蓝牙与位置信息",
-      "files": ["utils/plot-rtk-ble.js"]
+      "files": ["subpackages/plot/lib/plot-rtk-ble.js"]
     },
     {
       "api": "wx.getBLEDeviceCharacteristics",
       "purpose": "核验 RTK 设备的通知特征，不读取无关数据",
       "guide": "用户隐私保护指引 → 蓝牙与位置信息",
-      "files": ["utils/plot-rtk-ble.js"]
+      "files": ["subpackages/plot/lib/plot-rtk-ble.js"]
     },
     {
       "api": "wx.notifyBLECharacteristicValueChange",
       "purpose": "开始或停止接收 RTK 设备的 NMEA 定位数据",
       "guide": "用户隐私保护指引 → 蓝牙与位置信息",
-      "files": ["utils/plot-rtk-ble.js"]
+      "files": ["subpackages/plot/lib/plot-rtk-ble.js"]
     },
     {
       "api": "wx.onBLECharacteristicValueChange",
       "purpose": "接收 RTK 设备的位置与固定解质量数据，用于用户主动发起画地",
       "guide": "用户隐私保护指引 → 蓝牙与位置信息",
-      "files": ["utils/plot-rtk-ble.js"]
+      "files": ["subpackages/plot/lib/plot-rtk-ble.js"]
     },
     {
       "api": "wx.offBLECharacteristicValueChange",
       "purpose": "结束采集后取消位置数据监听",
       "guide": "用户隐私保护指引 → 蓝牙与位置信息",
-      "files": ["utils/plot-rtk-ble.js"]
+      "files": ["subpackages/plot/lib/plot-rtk-ble.js"]
     },
     {
       "api": "wx.onBLEConnectionStateChange",
       "purpose": "设备断开时立即停止 RTK 采集，避免误显示仍在记录",
       "guide": "用户隐私保护指引 → 蓝牙与位置信息",
-      "files": ["utils/plot-rtk-ble.js"]
+      "files": ["subpackages/plot/lib/plot-rtk-ble.js"]
     },
     {
       "api": "wx.offBLEConnectionStateChange",
       "purpose": "结束采集后移除设备状态监听",
       "guide": "用户隐私保护指引 → 蓝牙与位置信息",
-      "files": ["utils/plot-rtk-ble.js"]
+      "files": ["subpackages/plot/lib/plot-rtk-ble.js"]
     }
   ]
 }

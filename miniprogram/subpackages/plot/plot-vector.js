@@ -1,4 +1,4 @@
-const importer = require('../../utils/plot-import.js');
+const importer = require('./lib/plot-import.js');
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_FEATURES = 100;

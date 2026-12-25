@@ -47,7 +47,7 @@ test('首页 JS 改待办只选首页和编译，不误扩大到云 / AI / 真�
 
 test('dev selects transitive dependent tests while frozen candidate retains the full suite', () => fixture(({ root, put }) => {
   put('miniprogram/tests/home-only.test.js', "require('../pages/index/index'); require('node:test')('home',()=>{});");
-  put('miniprogram/tests/report-only.test.js', "require('../pages/report/report'); require('node:test')('report',()=>{});");
+  put('miniprogram/tests/report-only.test.js', "require('../subpackages/finance/report/report'); require('node:test')('report',()=>{});");
   const baseline = captureManifest(root).manifest;
   put('miniprogram/pages/index/index.js', 'Page({ todos: [1] });');
   const current = captureManifest(root);
@@ -537,7 +537,7 @@ test('IDE pending 持久化并立即停止，恢复只查原任务再使用其�
     if (tool === 'compile_wxss') return { totalCodeLength: 100 };
     throw new Error(tool);
   };
-  const plan = { scenarios: [{ scenarioId: 'compile:pages/index/index', required: true }, { scenarioId: 'compile:pages/report/report', required: true }] };
+  const plan = { scenarios: [{ scenarioId: 'compile:pages/index/index', required: true }, { scenarioId: 'compile:subpackages/finance/report/report', required: true }] };
   let results = await executeIde({ root, plan, manifest: baseline, directory, client, pendingPath });
   assert.equal(results.length, 1);assert.equal(results[0].status, 'blocked');
   assert.equal(results[0].pendingTask.taskId, 'same-task');assert.equal(calls.includes('compile_wxss'), false);
@@ -612,7 +612,7 @@ test('IDE 取消在每次调用前生效，不继续 WXSS 或下一个页面', (
     if (tool === 'compile_wxml') { await new Promise(resolve => setTimeout(resolve, 10));controller.abort();return { codeLength: 100 }; }
     throw new Error('取消后继续执行: ' + tool);
   };
-  const plan = { scenarios: [{ scenarioId: 'compile:pages/index/index', required: true }, { scenarioId: 'compile:pages/report/report', required: true }, { scenarioId: 'startup-tabs', required: true }] };
+  const plan = { scenarios: [{ scenarioId: 'compile:pages/index/index', required: true }, { scenarioId: 'compile:subpackages/finance/report/report', required: true }, { scenarioId: 'startup-tabs', required: true }] };
   const results = await executeIde({ root, plan, manifest: baseline, directory, client, signal: controller.signal });
   assert.equal(results.length, 1);assert.equal(calls.filter(tool => tool === 'compile_wxml').length, 1);
   assert.equal(calls.includes('compile_wxss'), false);assert.equal(calls.includes('automation_navigate'), false);
@@ -642,7 +642,7 @@ test('只改可解析账本测试选择相关场景，不把未知夹具默默�
 test('不同页面输入独立，相关依赖和相关测试失效，不绑无关报表页面', () => fixture(({ root, put }) => {
   const first = buildPlan({ ...captureManifest(root), mode: 'full' });
   const homeHash = first.scenarios.find(item => item.id === 'home-workspace').inputHash;
-  put('miniprogram/pages/report/report.wxml', '<view>新的报表</view>');
+  put('miniprogram/subpackages/finance/report/report.wxml', '<view>新的报表</view>');
   const second = buildPlan({ ...captureManifest(root), mode: 'full' });
   assert.equal(second.scenarios.find(item => item.id === 'home-workspace').inputHash, homeHash);
   assert.notEqual(second.scenarios.find(item => item.id === 'finance').inputHash, first.scenarios.find(item => item.id === 'finance').inputHash);

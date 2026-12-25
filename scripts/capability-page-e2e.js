@@ -14,7 +14,13 @@ const STORE = path.join(os.homedir(), '.local/share/agriculture/capability-page-
 const STATE = path.join(STORE, process.argv.includes('--ai-full') ? 'ai-full-workflow.json' : 'workflow.json');
 const COLLECTIONS = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'weather', 'tags'];
 function acceptanceToday(now = Date.now()) { return new Date(now + 8 * 3600000).toISOString().slice(0, 10); }
-function routeFor(page) { return page === 'plot-edit' ? 'subpackages/plot/edit' : 'pages/' + page + '/' + page; }
+const FINANCE_SUBPACKAGE = new Set(['report', 'stock', 'recurring', 'tags', 'trash', 'funds', 'budget', 'keypanel', 'balance', 'ledger-settings']);
+function routeFor(page) {
+  if (page === 'plot-edit') return 'subpackages/plot/edit';
+  if (page === 'guide') return 'subpackages/guide/guide';
+  if (FINANCE_SUBPACKAGE.has(page)) return 'subpackages/finance/' + page + '/' + page;
+  return 'pages/' + page + '/' + page;
+}
 function naturalFixtureName(before) {
   const serialized = JSON.stringify(before);
   const name = ['南洼', '东岗', '西坡', '北甸', '河湾', '柳林'].find(candidate => !serialized.includes(candidate));
@@ -545,14 +551,14 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     }
     if (!run.pageEvidence['stock.item.create']) {
       // 「新增品项」并入入库弹层：先打开入库，再打开「只建品项」开关（保留 new-stock-item 作为验收选择器）
-      await begin('stock.item.create', '/pages/stock/stock');
+      await begin('stock.item.create', '/subpackages/finance/stock/stock');
       await tap('.stock-fixed-bar .primary'); await tap('.new-stock-item'); await input('input[data-k="name"]', run.name + '农资');
       await tap('.sh-close'); await unchanged();
       await tap('.stock-fixed-bar .primary'); await tap('.new-stock-item'); await input('input[data-k="name"]', run.name + '农资'); await tap('.save-stock-move');
       await finish('stock.item.create', 'tags', row => row.stock.some(item => item.name === run.name + '农资') && !row.stockMoves.some(item => item.name === run.name + '农资'));
     }
     if (!run.pageEvidence['stock.initialize']) {
-      await begin('stock.initialize', '/pages/stock/stock');
+      await begin('stock.initialize', '/subpackages/finance/stock/stock');
       const open = '.flow[data-n="' + run.name + '农资"]';
       await tap(open); await tap('.initialize-stock-item'); await input('input[data-k="qty"]', '5'); await tap('.sh-close'); await unchanged();
       await tap(open); await tap('.initialize-stock-item'); await input('input[data-k="qty"]', '5'); await tap('.save-stock-move');
@@ -637,9 +643,9 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     await finish('cost.update', 'costs', row => row.note === run.name + '账目更正');
   }
   if (!run.pageEvidence['budget.set']) {
-    await begin('budget.set', '/pages/budget/budget?seasonId=' + encodeURIComponent(season));
+    await begin('budget.set', '/subpackages/finance/budget/budget?seasonId=' + encodeURIComponent(season));
     await tap('.chip[data-k="total"]'); await input('input[data-k="total"]', '1200'); await navigate('/pages/index/index'); await unchanged();
-    await navigate('/pages/budget/budget?seasonId=' + encodeURIComponent(season)); await tap('.chip[data-k="total"]'); await input('input[data-k="total"]', '1200'); await tap('.save-budget');
+    await navigate('/subpackages/finance/budget/budget?seasonId=' + encodeURIComponent(season)); await tap('.chip[data-k="total"]'); await input('input[data-k="total"]', '1200'); await tap('.save-budget');
     await finish('budget.set', 'seasons', row => row.budget.total === 1200);
   }
   if (!run.pageEvidence['log.update']) {
@@ -649,7 +655,7 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     await finish('log.update', 'logs', row => row.text === run.name + '巡田更正');
   }
   if (!run.pageEvidence['stock.item.update']) {
-    await begin('stock.item.update', '/pages/stock/stock');
+    await begin('stock.item.update', '/subpackages/finance/stock/stock');
     const name = run.name + '尿素';
     await tap('.flow[data-n="' + name + '"]'); await input('input', '4'); await tap('.close-stock-item'); await unchanged();
     await tap('.flow[data-n="' + name + '"]'); await input('input', '4');
@@ -659,7 +665,7 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     await finish('stock.item.update', 'tags', row => row.stock.some(item => item.name === name && item.warnAt === 4));
   }
   if (!run.pageEvidence['stock.move']) {
-    await begin('stock.move', '/pages/stock/stock');
+    await begin('stock.move', '/subpackages/finance/stock/stock');
     await tap('.fixed-bar .btn[data-dir="out"]'); await tap('.chip[data-n="' + run.name + '尿素"]'); await input('input[data-k="qty"]', '1');
     await tap('.sh-close'); await unchanged();
     await tap('.fixed-bar .btn[data-dir="out"]'); await tap('.chip[data-n="' + run.name + '尿素"]'); await input('input[data-k="qty"]', '1'); await tap('.save-stock-move');
@@ -667,7 +673,7 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     await finish('stock.move', 'tags', row => row.stock.find(item => item.name === run.name + '尿素').onHand === prior - 1);
   }
   if (!run.pageEvidence['stock.movement.update']) {
-    await begin('stock.movement.update', '/pages/stock/stock');
+    await begin('stock.movement.update', '/subpackages/finance/stock/stock');
     const movement = await runtime('const item=s.stock.find(' + JSON.stringify(run.name + '尿素') + ');return s.stock.movements(item.id).find(row=>!row.deletedAt);');
     assert.ok(movement, 'test_stock_movement_missing');
     const selector = '.kv[data-id="' + movement.id + '"]';
@@ -684,24 +690,24 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     await finish('task.create', 'tasks', row => row.title === run.name + '待办');
   }
   if (!run.pageEvidence['accounts.update']) {
-    await begin('accounts.update', '/pages/funds/funds');
+    await begin('accounts.update', '/subpackages/finance/funds/funds');
     await tap('.add-account');
     let index = await runtime('return p.data.edit.length-1;');
     await input('input[data-i="' + index + '"][data-k="name"]', run.name + '钱包'); await navigate('/pages/index/index'); await unchanged();
-    await navigate('/pages/funds/funds'); await tap('.add-account'); index = await runtime('return p.data.edit.length-1;');
+    await navigate('/subpackages/finance/funds/funds'); await tap('.add-account'); index = await runtime('return p.data.edit.length-1;');
     await input('input[data-i="' + index + '"][data-k="name"]', run.name + '钱包'); await tap('.save-accounts');
     await finish('accounts.update', 'tags', row => row.accounts.some(item => item.name === run.name + '钱包' && item.openingKnown === false));
   }
   if (!run.pageEvidence['recurring.create']) {
-    await begin('recurring.create', '/pages/recurring/recurring');
+    await begin('recurring.create', '/subpackages/finance/recurring/recurring');
     const open = await client('automation_page_action', ['--action', 'querySelectorAll', '--selector', '.btn']);
     assert.ok(open.elements?.length, 'recurring_create_entry_missing');
     await tap('.btn.wheat'); await input('input[data-k="name"]', run.name + '周期'); await input('input[data-k="amount"]', '50'); await navigate('/pages/index/index'); await unchanged();
-    await navigate('/pages/recurring/recurring'); await tap('.btn.wheat'); await input('input[data-k="name"]', run.name + '周期'); await input('input[data-k="amount"]', '50'); await tap('.save-recurring');
+    await navigate('/subpackages/finance/recurring/recurring'); await tap('.btn.wheat'); await input('input[data-k="name"]', run.name + '周期'); await input('input[data-k="amount"]', '50'); await tap('.save-recurring');
     await finish('recurring.create', 'tags', row => row.recurring.some(item => item.name === run.name + '周期' && item.amount === 50));
   }
   if (!run.pageEvidence['configuration.apply']) {
-    await begin('configuration.apply', '/pages/tags/tags?tab=log');
+    await begin('configuration.apply', '/subpackages/finance/tags/tags?tab=log');
     const prior = await runtime('return p.data.logStock;');
     await tap('.toggle-log-stock');
     await finish('configuration.apply', 'tags', row => row.logStock === !prior);
@@ -710,20 +716,20 @@ async function pageChecks(run, client, admin, save, { only } = {}) {
     save();
   }
   if (!run.pageEvidence['recurring.update']) {
-    await begin('recurring.update', '/pages/recurring/recurring');
+    await begin('recurring.update', '/subpackages/finance/recurring/recurring');
     const rule = await runtime('return s.recurring.items().find(row=>row.name===' + JSON.stringify(run.name + '周期') + ');');
     await tap('.recurring-card[data-id="' + rule.id + '"]'); await input('input[data-k="name"]', run.name + '取消周期修改'); await navigate('/pages/index/index'); await unchanged();
-    await navigate('/pages/recurring/recurring'); await tap('.recurring-card[data-id="' + rule.id + '"]'); await input('input[data-k="name"]', run.name + '周期更正'); await tap('.save-recurring');
+    await navigate('/subpackages/finance/recurring/recurring'); await tap('.recurring-card[data-id="' + rule.id + '"]'); await input('input[data-k="name"]', run.name + '周期更正'); await tap('.save-recurring');
     await finish('recurring.update', 'tags', row => row.recurring.some(item => item.id === rule.id && item.name === run.name + '周期更正'));
   }
   if (!run.pageEvidence['debt.settle']) {
-    await begin('debt.settle', '/pages/report/report?view=debt&dir=out');
+    await begin('debt.settle', '/subpackages/finance/report/report?view=debt&dir=out');
     await tap('.flow[data-id="' + cost + '"]'); await input('input', '10'); await tap('.sh-close'); await unchanged();
     await tap('.flow[data-id="' + cost + '"]'); await input('input', '10'); await tap('.save-settlement');
     await finish('debt.settle', 'costs', row => domain.paidCents(row) === 5000 && domain.remainingCents(row) === 5000);
   }
   if (!run.pageEvidence['recurring.toggle']) {
-    await begin('recurring.toggle', '/pages/recurring/recurring');
+    await begin('recurring.toggle', '/subpackages/finance/recurring/recurring');
     const rule = await runtime('return s.recurring.items().find(row=>row.name===' + JSON.stringify(run.name + '周期更正') + ');');
     assert.ok(rule, 'test_recurring_rule_missing');
     const open = '.recurring-card[data-id="' + rule.id + '"]';

@@ -240,8 +240,8 @@ test('native confirmation callbacks cannot apply old intents after account or ge
     auth = context.module.exports;
     function login(owner) { auth.acceptFixture({ ok: true, openid: owner, accountStatus: 'active', sessionToken: 'a'.repeat(64), expiresAt: Date.now() + 86400000, serverTime: Date.now() }, auth.state().generation); }
     login('A'); auth.installPages();
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '../pages/trash/trash.js'), 'utf8'), context);
-    const page = Object.assign({}, definition, { route: 'pages/trash/trash', data: { count: 1 }, setData() {} });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../subpackages/finance/trash/trash.js'), 'utf8'), context);
+    const page = Object.assign({}, definition, { route: 'subpackages/finance/trash/trash', data: { count: 1 }, setData() {} });
     page.empty();
     auth.invalidateFixture('checking'); login(nextOwner);
     modals[0].success({ confirm: true });
