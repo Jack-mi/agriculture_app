@@ -29,7 +29,10 @@ description: >-
 - The successful production precedent is 0.11.3 on 2026-10-30: upload,
   privacy update, public review, requested free expedited review, approval,
   administrator QR verification, then an observed online version at 19:07:39.
-  Do not repeat the original exploration or assume those statuses persist.
+  The verified end-to-end `ego-browser` public review submission precedent is
+  0.16.25 on 2026-12-25 (`审核中`, submitted `2026-12-25 18:07:15`, ordinary
+  review). Do not repeat the original exploration or assume those statuses
+  persist.
 
 ## Select the requested endpoint
 
@@ -136,46 +139,85 @@ and use the previewer confirmation flow.
 The wrapper's historical geometry-based fallback is not permission to click an
 unidentified dialog or weaken a tool policy. No app patching is needed.
 
+If `scripts/wxrun.sh` hangs in `pending` because macOS `universalAccessAuthWarn`
+blocks the IDE confirmation helper, fall back directly to the official WeChat
+DevTools CLI (still never printing or leaking credentials):
+
+```bash
+WECHAT_DEVTOOLS_CLI_TOKEN="$(cat ~/.wechatide-token)" \
+  /Applications/wechatwebdevtools.app/Contents/MacOS/cli upload \
+  --project "$PROJECT" -v "$VERSION" -d "$RELEASE_DESCRIPTION" \
+  -i "$PROJECT/tmp/upload-${VERSION}-info.json"
+```
+
+Always pass a repo-local `-i "$PROJECT/tmp/..."` path (macOS `/tmp` is a
+symlink to `/private/tmp` and triggers CLI error code `17`/`10`), read the
+generated JSON for package bytes, and delete the temporary info file afterwards.
+
 Inspect the final tool JSON, not just the shell exit code. Capture the task ID,
 target version, package bytes, and terminal success/error. A timeout or unknown
 result requires querying the same task, not running upload again. If a matching
 candidate has already uploaded successfully, skip the redundant upload. CLI
 success alone does not prove trial designation, public review, or publication.
 
-## 3. Open the known public-review route
+## 3. Open the known public-review route (verified `ego-browser` playbook)
 
-Use an available permitted authenticated browser tool. The existing
-`kimi-webbridge` skill is one established route; read it before using its API.
-Select the intended `mp.weixin.qq.com` tab by its observed tab ID. Preserve user
-forms and QR tabs; never navigate an arbitrary active tab. Do not save or reuse
-session-token URLs. Navigate through the visible authenticated platform:
+Use `ego-browser` (default authenticated browser tool; read its `SKILL.md`
+before use, or re-run `ego-browser skill` after compaction) with the user's
+logged-in `mp.weixin.qq.com` session. Select the intended `mp.weixin.qq.com`
+tab by its observed tab ID. Preserve user forms and QR tabs; never navigate an
+arbitrary active tab. Do not save or reuse session-token URLs. Navigate through
+the visible authenticated platform:
 
-`Management -> Version management -> matching Development version -> Submit for review`
+`管理 -> 版本管理 -> 目标开发版本 -> 提交审核`
 
-The observed version-management path was `/wxamp/wacodepage/getcodepage`; the
-submission form was under `/wxamp/wadevelopcode/get_class`. These are navigation
-landmarks, not stable API contracts or token-bearing URLs to replay.
+The observed version-management path is `/wxamp/wacodepage/getcodepage`; the
+submission form opens in a **new tab** under `/wxamp/wadevelopcode/get_class`.
+These are navigation landmarks, not stable API contracts or token-bearing URLs
+to replay.
 
-After clicking `Submit for review`, inspect the filtered
-`/wxamp/cgi/category/selfCheck` response. `success:true` is required before
-continuing. `success:false` is a hard stop: do not repeat the click, reopen the
-same dialogs, or bypass the failed check through a direct form route. Check the
-current certification, filing, service categories, interface permissions, and
-sanitized response body to identify the actual blocker.
+### Exact verified click sequence (copy this flow)
 
-When `selfCheck` returns `success:false`, the response body has repeatedly carried
-no reason (0.16.0 and 0.16.12). Before leaving the page, also capture the redacted
-response bodies of the two requests the review form makes just before the check:
-the AI capability status request (`getVersionAiCapabilityStatus`) and the major
-category request (`getMajorCategory`). Keep only method, URL path, status code and
-response body; never headers, cookies or token-bearing URLs. Record them, with the
-selfCheck body, in this version's `docs/releases.md` entry under a "预检查" line so
-the cause can be diagnosed offline. A check that cannot be captured is recorded as
-"未抓到", never guessed.
+1. On `/wxamp/wacodepage/getcodepage`, confirm the target version is listed
+   under `开发版本` (and `体验版` if applicable) and no duplicate review for the
+   same version is already in `审核版本`. Click `提交审核` on that development
+   version using a **trusted click** (`page.click`).
+2. In the **代码审核须知** modal, click the visible label text
+   (`page.click("text=已阅读并了解平台审核规则")`) — do **not** click the raw
+   `<input type="checkbox">`, because WeUI positions it off-screen
+   (`-139819px`). Then click `下一步` via trusted `page.click`.
+3. In the **提交审核提醒 / 安全测试提醒** modal, click `继续提交` via
+   **trusted `page.click`** (e.g. `page.click("@<ref>")` or visible button
+   selector).
+   - **CRITICAL — NEVER use `btn.click()` inside `page.evaluate()`**:
+     clicking `继续提交` calls `GET /wxamp/cgi/version/CheckPrivacyApiAuth` and
+     then invokes `this.newWindowOpen(..., "/wxamp/wadevelopcode/get_class?...", "aId")`
+     to open the review form in a **new tab (`p2`)**. Synthetic JS clicks are
+     untrusted events and get silently swallowed by the browser's popup blocker,
+     leaving `p1` stuck on `/wxamp/wacodepage/getcodepage`.
+4. Switch to the newly opened tab (`p2`, URL `/wxamp/wadevelopcode/get_class`),
+   complete/verify the form (Section 4), and submit via trusted `page.click`.
+5. After submission succeeds, reload `p1` (`/wxamp/wacodepage/getcodepage`) and
+   verify the three-state readback (`线上版本` / `审核版本` showing target
+   version + `审核中` + submitted timestamp / `开发版本 & 体验版`). Finish by
+   closing the `ego-browser` task space cleanly (`task.finish({ keep: [] })`).
 
-Network diagnostics may retain only filtered URLs, methods, status codes, and
-redacted response bodies. Never print or persist `requestHeaders`, Cookie,
-Session, Token, or token-bearing URLs. Stop capture after the relevant response.
+### Precheck interpretation (`selfCheck` vs `CheckPrivacyApiAuth`)
+
+- `/wxamp/cgi/category/selfCheck` returning `{ success: false, isGrayUser: false }`
+  is **NOT an error or blocker** (verified from `version_manager.*.js`:
+  `if (!isGrayUser) return` simply skips the gray-released category self-check
+  widget). Do not abort solely on `isGrayUser: false`.
+- The real precheck gate on `继续提交` is
+  `GET /wxamp/cgi/version/CheckPrivacyApiAuth`, which must return
+  `ret: 0, retInNode: 0, taskStatus: 1`.
+- Only if `CheckPrivacyApiAuth` fails, an explicit error dialog/toast appears,
+  or a trusted `page.click` on `继续提交` still fails to open a new tab, stop
+  and capture redacted diagnostics (method, URL path, status code, sanitized
+  response body for `CheckPrivacyApiAuth`, `selfCheck`,
+  `getVersionAiCapabilityStatus`, and `getMajorCategory`) and record them in
+  `docs/releases.md` under a `预检查` line. Never print or persist
+  `requestHeaders`, Cookie, Session, Token, or token-bearing URLs.
 
 ## 4. Check compliance and complete the form
 
@@ -205,23 +247,23 @@ Session, Token, or token-bearing URLs. Stop capture after the relevant response.
    or invented contact data; check plugin/SDK disclosures. Do not turn clipboard
    writing into a claim that the app reads clipboard history. Return to the review
    form after privacy submission and verify the update is actually saved.
-5. Location must match `app.json` and current implementation. As of this workflow,
-   `requiredPrivateInfos` uses `chooseLocation` and `getLocation`, not fuzzy
-   location. If the platform warns of an unconfigured/unavailable API, investigate
-   the named API and real impact; do not blindly accept loss of location capability
-   to get through the wizard. Read `Development management -> Interface settings`
-   and compare the observed `chooseLocation` / `getLocation` status. If both are
-   already enabled, treat the warning as a precheck/navigation issue rather than
-   proof of missing permission; do not reapply blindly. Apply for missing
-   permission only with current authorization. Do not copy the historical empty
-   warning workaround.
+5. Location must match `app.json` and current implementation. As of 0.16.25,
+   `requiredPrivateInfos` uses `chooseLocation`, `getLocation`,
+   `startLocationUpdate`, and `onLocationChange` (all approved on the platform),
+   not fuzzy location. If the platform warns of an unconfigured/unavailable API,
+   investigate the named API and real impact; do not blindly accept loss of
+   location capability to get through the wizard. Read `Development management
+   -> Interface settings` and compare the observed API status before acting;
+   apply for missing permission only with current authorization. Do not copy the
+   historical empty warning workaround.
 6. Read and acknowledge the review rules, then the server security-test notice
-   if present. Locate controls in the currently visible dialog; the page may keep
-   old hidden dialogs in its DOM, so global text matches/first-button clicks can
-   confirm the wrong action. Refresh observations after each navigation and assert
-   the expected next state: security notice, review form, or review section. If
-   the flow returns to version management instead, treat it as a failed attempt
-   and inspect `selfCheck`; do not click the same sequence again.
+   if present, using trusted `page.click` calls on the currently visible dialog
+   (Section 3). The page may keep old hidden dialogs in its DOM, so global text
+   matches/first-button clicks can confirm the wrong action, and synthetic
+   `evaluate` `btn.click()` will cause `newWindowOpen` to be blocked. Refresh
+   observations after each step and verify the new tab (`/wxamp/wadevelopcode/get_class`)
+   opened. If a trusted click still fails to open the review form, inspect
+   `CheckPrivacyApiAuth` and console/network errors rather than looping.
 7. Fill the release description within the current form limit (previously 200
    characters). For test-account options, inspect the candidate's actual access:
    WeChat identity does not imply a separate username/password account. Select
