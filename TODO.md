@@ -1,12 +1,12 @@
 # 项目 TODO
 
-## 工程体检与治理迭代（2026-12-25，`0.16.25` 云端部署与体验包上传已完成，待用户确认公众平台提审）
+## 工程体检与治理迭代（2026-12-25，`0.16.25` 云端部署、体验包上传与公众平台提审已完成）
 
 - [x] **小程序成长计划 AI 公告适配（2026-12-24 生效）**：实测线上 `config/advisor_ai` 指向 `tcloudbasegateway.com/v1/ai/cloudbase`（模型 `hy3`）。`advisorAgent` / `advisorChat` 已升级 `wx-server-sdk@^4.0.3` 并接入 `cloud.createNewInstance({ env, user: { event, context } }).ai().createModel('cloudbase')` 用户态通道（`hy3` 自动映射 `hy4-flash`），已部署并逐文件回读通过。
 - [x] **P0 修复与门禁治理**：修复日期漂移测试红灯、同步 `advisorAgent/qweather.js`、`feedback` 兼容 `subpackages/*` + 北京零点限频 + `auth.verify`、`weatherDaily` `postJSON` 10s 超时 + 共享 `weather-alerts.js`、`advisorChat` 40s 超时与诊断日志；补齐全部 10 个云函数 `config.json` 与 `scripts/check-shared-sync.js`。
 - [x] **主包瘦身落地（实测上传主包 2,059,806 B → 1,309,211 B，−36.4%）**：精简替代 `vendor/lunar.js`（307 KB → 8.4 KB，1950–2050 逐日 0 差异）、新建 `subpackages/guide` 与 `subpackages/finance`、12 个圈地模块下沉 `subpackages/plot/lib/`、清理死组件与无用 SVG、`packOptions.ignore` 排除杂物、`check-miniprogram.js` 补齐 require/路由/体积守卫。
 - [x] **云端部署与 `0.16.25` 体验版上传**：5 个变更云函数部署 + 逐文件 sha256 回读通过，10/10 函数 `timeout-verify` 通过，`weatherDaily` `daily0830` 触发器完好；全量 1523/1523 单测与模拟器四 Tab + 分包页无报错通过；`0.16.25` 已上传成为开发/体验版（总包 1,860,012 B，主包 1,309,211 B）。详见 [发布记录](docs/releases.md)。
-- [ ] **公众平台提审**：点击提审向导「继续提交」后返回版本管理页（已首次抓齐 `getMajorCategory` / `selfCheck(isGrayUser:false)` / `getVersionAiCapabilityStatus` 三条响应留证），待用户在已登录的公众平台确认提审与后续正式发布。
+- [x] **公众平台提审已提交（2026-12-25 18:07:15，普通审核，状态「审核中」）**：查明历史 `selfCheck` 返回 `isGrayUser:false` 实为类目自检灰度开关（非报错），且「继续提交」通过真实点击在新标签页打开审核表单；已核对版本描述与隐私选项提交并回读确认 `0.16.25` 审核中。待审核通过后由用户扫码发布正式版。
 - [ ] **可选后续（Wave 3 / Wave 4 剩余项）**：`store.js` / `cost-edit.js` / `advisor-runtime.js` 局部拆分、`scripts/` 中 11 个无引用历史探针脚本归档清理。
 
 ## 0.16.20–0.16.24 圈地与定位迭代（2026-12-02 ~ 12-04，开发包已上传）

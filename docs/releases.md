@@ -6,7 +6,7 @@
 
 当前包内版本的唯一入口是 `miniprogram/utils/build-version.js`，每次从实际文件读取，不使用本文的历史编号。日志使用该值；后续上传统一走本项目 `scripts/wxrun.sh`，上传前检查工程路径和版本一致，拒绝再次用0.9.5旧编号上传当前源码。
 
-## 2026-12-25 工程治理、成长计划 AI 适配与主包分包瘦身 0.16.25（开发包/体验版上传成功，提审预检查停留）
+## 2026-12-25 工程治理、成长计划 AI 适配与主包分包瘦身 0.16.25（开发包上传并已提交普通审核）
 
 - 候选提交 `ba5a2ef`（`准备0.16.25正式候选：工程治理、成长计划AI适配与主包分包瘦身`）。
 - **小程序成长计划 AI 合规适配（2026-12-24 公告）**：实测生产 `config/advisor_ai` 指向 `cloud1-d5gzevmwkdff99eb5.api.tcloudbasegateway.com/v1/ai/cloudbase`、模型 `hy3`。`advisorAgent` 与 `advisorChat` 升级至 `wx-server-sdk@^4.0.3`，对 CloudBase 网关配置改走官方 `cloud.createNewInstance({ env, user: { event, context } }).ai().createModel('cloudbase').generateText({ ..., maxSteps: 1 })` 用户态调用（自动将旧 `hy3` 映射为成长计划可抵扣模型 `hy4-flash`，保留第三方 BYOK 直连兼容）。
@@ -16,8 +16,8 @@
 - **本地门禁与模拟器验证**：全量 **1523/1523** Node 测试、`check-miniprogram`、`check-shared-sync`、`check-kb-sync`、`git diff --check` 全部通过；IDE 编译器 `compile_wxml` 验证 `subpackages/guide/guide.wxml` 成功（`codeLength: 109271`）；模拟器实测打开四大 Tab 及 `subpackages/guide/guide`、`subpackages/finance/report/report`、`subpackages/finance/stock/stock`、`subpackages/plot/boundary` 均成功且控制台 0 运行时报错。未重跑 59 项全业务 AI/写入矩阵，未做真机验收。
 - **门禁说明**：仅 `acceptance-receipt` 因候选哈希变化失效；按本次授权使用 scoped `AGRICULTURE_UPLOAD_GATE=0`，原因：`0.16.25 工程治理、主包分包瘦身（lunar轻量化+guide/finance分包+plot/lib下沉）与成长计划AI通道适配；1523/1523测试、静态/KB/共享守卫、5云函数逐文件回读、模拟器四Tab与分包导航零报错通过；未重跑59项全量AI写入矩阵与真机验收`。
 - **上传记录**：先通过 `wechatide` 发起 `confirmation_upload_17112ae8-c4ff-4e21-8b88-eb211e2e2d50`（因本机系统辅助功能弹窗阻塞自动确认保持 `pending`），随后通过微信开发者工具官方 CLI（`cli upload`，环境变量 `WECHAT_DEVTOOLS_CLI_TOKEN` 鉴权）上传 `0.16.25` 成功（2026-12-25 17:30:26）。官方打包体积：总计 **1,860,012 字节**（较 0.16.24 减少 303,608 字节）；**主包 1,309,211 字节**（较 0.16.24 的 2,059,806 字节直降 **750,595 字节 / −36.4%**）；`feedback` 分包 **10,098**，`finance` 分包 **170,764**，`guide` 分包 **233,819**，`legal` 分包 **12,181**，`plot` 分包 **123,939**。
-- **公众平台三态读回（2026-12-25 17:31 北京时间）**：线上版本 **0.16.24**（发布者下一块巧克力，发布时间 `2026-12-05 10:19:49`）；审核版本**无**；开发版本 / 体验版 **0.16.25**（提交时间 `2026-12-25 17:30:26`）。
-- **预检查（未形成审核版本，按协议停止）**：点击 `0.16.25`「提交审核」→ 勾选须知「下一步」→ 安全测试提醒「继续提交」后页面返回版本管理页，未进入审核表单；按协议未重复点击。首次完整捕获三条脱敏预检查响应：`GET /wxamp/cgi/category/getMajorCategory` HTTP 200 `{"ownMajorCategory":true,"majorCategory":{"first":287,"isComprehensive":1,"majorCateDesc":"工具_综合"},"ret":0}`；`GET /wxamp/cgi/category/selfCheck` HTTP 200 `{"ret":0,"success":false,"isGrayUser":false}`；`POST /wxamp/cgi/aiability/evaluation/getVersionAiCapabilityStatus` HTTP 200 `{"has_ai":false,"relative_original_md5":"1aa0f28841261334f63dba511f4d8a93","ret":0}`。已登录的版本管理页（`ego-browser` 空间 `agriculture-release-01625`）保留为交接页，供用户确认提审。
+- **公众平台三态读回（2026-12-25 18:07 北京时间）**：线上版本 **0.16.24**（发布者下一块巧克力，发布时间 `2026-12-05 10:19:49`）；**审核版本 0.16.25（审核中，普通审核，提交审核时间 `2026-12-25 18:07:15`）**；开发版本 / 体验版 **0.16.25**。
+- **预检查与悬案定位（已解决历史 `selfCheck` 误判）**：首次完整捕获三条脱敏预检查响应：`GET /wxamp/cgi/category/getMajorCategory` HTTP 200 `{"ownMajorCategory":true,"majorCategory":{"first":287,"isComprehensive":1,"majorCateDesc":"工具_综合"},"ret":0}`；`GET /wxamp/cgi/category/selfCheck` HTTP 200 `{"ret":0,"success":false,"isGrayUser":false}`；`POST /wxamp/cgi/aiability/evaluation/getVersionAiCapabilityStatus` HTTP 200 `{"has_ai":false,"relative_original_md5":"1aa0f28841261334f63dba511f4d8a93","ret":0}`。读取公众平台前端 `version_manager.*.js` 确认：`selfCheck` 的 `isGrayUser:false` 是类目自检灰度开关（非灰度用户直接 `return` 跳过，不是拦截报错）；点「继续提交」后会调用 `GET /wxamp/cgi/version/CheckPrivacyApiAuth`（返回 `ret:0, taskStatus:1`）并通过 `newWindowOpen` 在**新标签页**打开 `/wxamp/wadevelopcode/get_class`。此前通过脚本 `btn.click()` 触发非可信点击会被弹窗拦截，改用 `ego-browser` 真实鼠标点击后成功弹出审核表单页，核对版本描述（104/200 字）、无需独立测试账号、仅企微运行=否、采集用户隐私、普通审核（免费加急额度已用完，未购付费加急）后一次提交成功并回读确认 `0.16.25 审核中`。待微信团队审核通过后由用户扫码发布上线。
 
 ## 2026-12-04 手绘边中点、教学页与地块总览简化 0.16.24（开发包上传成功，用户自行提审）
 
