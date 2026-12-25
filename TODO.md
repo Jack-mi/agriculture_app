@@ -1,13 +1,13 @@
 # 项目 TODO
 
-## 工程体检与治理迭代（2026-12-24，本地完成，未部署/未上传）
+## 工程体检与治理迭代（2026-12-25，`0.16.25` 云端部署与体验包上传已完成，待用户确认公众平台提审）
 
-- [x] **P0 修复**：修复 `cloud-runtime-fixes.test.js` 日期漂移红灯（`meteo.fetchRange` 支持注入 `options.today`）；同步 `advisorAgent/qweather.js` 消除与天气云函数的漂移；清理 `meteo.js` 废弃 Open-Meteo `toMap()` 死代码；`feedback` 兼容 `subpackages/*` 来源页、改用 `Asia/Shanghai` 自然日限频并接入 `auth.verify`；`weatherDaily` `postJSON` 补 10s 超时；`advisorChat` SCF 超时升至 40s 留出余量并补非鉴权异常诊断日志。
-- [x] **门禁与配置治理**：新增 `scripts/check-shared-sync.js` 与 `shared-and-config-sync.test.js`，覆盖 8 组 34 个跨端/跨云共享副本及全部 10 个云函数 `config.json` ↔ `docs/cloud/timeouts.json`；补齐 5 个缺失 `config.json` 并同步 `weatherDaily/config.json` 触发器声明（`daily0830`）。
-- [x] **主包瘦身（原始体积 2,328.8 KB → 1,544.8 KB）**：精简替代 `vendor/lunar.js`（307 KB → 8.4 KB，1950–2050 全部 36,890 天逐日 0 差异）；新建 `subpackages/guide`（含 4 张教学图，229 KB）、`subpackages/finance`（10 个财务二级页，192 KB）；12 个圈地专用 utils 下沉 `subpackages/plot/lib/`；清理 0 引用组件 `advisor-launcher`、9 个未引用 SVG 及 `index.js` 无效计算；`packOptions.ignore` 排除 `README.md`/`package*.json`/`project.config.json`；`check-miniprogram.js` 接入相对 `require`、字面量路由、主包字节预算守卫。
-- [x] **权限口径刷新**：确认 `wx.startLocationUpdate` / `wx.onLocationChange` 公众平台接口权限已开通，已同步更新 `docs/plot-boundary-plan.md`。
-- [ ] **待你授权后推进**：Wave 1 涉及的云函数（`advisorAgent/qweather.js`、`feedback`、`weatherDaily`、`advisorChat`、`weatherBackfill`）尚待增量部署上线；本轮分包瘦身候选包尚待真机/开发者工具编译核验并决定是否发版。
-- [ ] **可选后续（Wave 3 / Wave 4 剩余项）**：`store.js` / `cost-edit.js` / `advisor-runtime.js` 局部拆分、预警规则前后端单一真源、冷启动 `-404006` 时序收敛、`scripts/` 中 11 个无引用历史探针脚本归档/清理。
+- [x] **小程序成长计划 AI 公告适配（2026-12-24 生效）**：实测线上 `config/advisor_ai` 指向 `tcloudbasegateway.com/v1/ai/cloudbase`（模型 `hy3`）。`advisorAgent` / `advisorChat` 已升级 `wx-server-sdk@^4.0.3` 并接入 `cloud.createNewInstance({ env, user: { event, context } }).ai().createModel('cloudbase')` 用户态通道（`hy3` 自动映射 `hy4-flash`），已部署并逐文件回读通过。
+- [x] **P0 修复与门禁治理**：修复日期漂移测试红灯、同步 `advisorAgent/qweather.js`、`feedback` 兼容 `subpackages/*` + 北京零点限频 + `auth.verify`、`weatherDaily` `postJSON` 10s 超时 + 共享 `weather-alerts.js`、`advisorChat` 40s 超时与诊断日志；补齐全部 10 个云函数 `config.json` 与 `scripts/check-shared-sync.js`。
+- [x] **主包瘦身落地（实测上传主包 2,059,806 B → 1,309,211 B，−36.4%）**：精简替代 `vendor/lunar.js`（307 KB → 8.4 KB，1950–2050 逐日 0 差异）、新建 `subpackages/guide` 与 `subpackages/finance`、12 个圈地模块下沉 `subpackages/plot/lib/`、清理死组件与无用 SVG、`packOptions.ignore` 排除杂物、`check-miniprogram.js` 补齐 require/路由/体积守卫。
+- [x] **云端部署与 `0.16.25` 体验版上传**：5 个变更云函数部署 + 逐文件 sha256 回读通过，10/10 函数 `timeout-verify` 通过，`weatherDaily` `daily0830` 触发器完好；全量 1523/1523 单测与模拟器四 Tab + 分包页无报错通过；`0.16.25` 已上传成为开发/体验版（总包 1,860,012 B，主包 1,309,211 B）。详见 [发布记录](docs/releases.md)。
+- [ ] **公众平台提审**：点击提审向导「继续提交」后返回版本管理页（已首次抓齐 `getMajorCategory` / `selfCheck(isGrayUser:false)` / `getVersionAiCapabilityStatus` 三条响应留证），待用户在已登录的公众平台确认提审与后续正式发布。
+- [ ] **可选后续（Wave 3 / Wave 4 剩余项）**：`store.js` / `cost-edit.js` / `advisor-runtime.js` 局部拆分、`scripts/` 中 11 个无引用历史探针脚本归档清理。
 
 ## 0.16.20–0.16.24 圈地与定位迭代（2026-12-02 ~ 12-04，开发包已上传）
 
