@@ -9,6 +9,7 @@ const C = require('./const.js');
 const md = require('./md.js');
 const chatlog = require('./chatlog.js');
 const { parseTrace } = require('./trace.js');
+const voiceCorrect = require('./voice-correct.js');
 const activity = require('./activity.js');
 const auth = require('./auth.js');
 const entry = require('./advisor-entry.js');
@@ -384,7 +385,9 @@ const definition = {
       if (generation !== this._sessionGeneration || chatlog.threadKey(this.ctx) !== thread || this._closed || !auth.isAuthenticated() || wx.getStorageSync('guyuji_openid') !== this._account) return;
       this.setData({ recording: false });
       if (r && r.result) {
-        this.setData({ text: r.result.replace(/[。]$/, ''), typing: true, voiceReview: true });
+        const raw = String(r.result).replace(/[。]$/, '');
+        const fixed = voiceCorrect.correctVoiceText(raw);
+        this.setData({ text: fixed.text, typing: true, voiceReview: true });
         this.saveDraft();
       }
     };
@@ -722,24 +725,59 @@ const definition = {
       if (!file || !file.tempFilePath || !(file.size > 0) || file.size > 5 * 1024 * 1024 || !/\.(jpe?g|png|webp)$/i.test(file.tempFilePath)) return wx.showToast({ title: '请选择5MB以内的JPG、PNG或WebP图片', icon: 'none' });
       const path = file.tempFilePath;
       if (this._closed || !this._account || this.data.sending || wx.getStorageSync('guyuji_openid') !== this._account) return;
+      const caption = String(this.data.text || '').trim();
+      const promptText = caption || '查看图片';
       this.setData({ sending: true });
       this._sent = true;
       const reqId = this.newRequest();
       this._activeReqId = reqId;
       if (this.ctx.homeConversation) { this._latestHomeRequest = reqId; this.setData({ latestHomeRequest: reqId, homeSuggestions: [] }); }
-      this.push({ id: 'user:' + reqId, role: 'me', img: path, kind: 'image', text: '查看图片', reqId, source: 'ai' });
+      this.push({ id: 'user:' + reqId, role: 'me', img: path, kind: 'image', text: promptText, reqId, source: 'ai' });
       const thinking = this.push({ role: 'ai', thinking: true, thinkOpen: true });
       this.startThinkTimer(thinking);
-      if (!this.persist()) { this.setData({ sending: false }); return; }
-      try { chatlog.trackRequest(this.ctx, reqId, 'ai'); } catch (error) { this.setData({ sending: false, syncError: '暂时无法保存，请保留当前页面并重试' }); return; }
-      let b64 = '';
-      try { b64 = wx.getFileSystemManager().readFileSync(path, 'base64'); } catch (e) {}
-      if (!b64) return this.reply({ reply: '照片读不出来，再拍一次？', cards: [], status: 'failed' }, thinking, reqId);
+      const prior = this.history.slice();
+      if (!this.ctx.homeConversation) this.history.push({ role: 'user', content: promptText });
+      if (this.history.length > 12) this.history = this.history.slice(-12);
+      if (!this.persist()) { this.stopThinkTimer(); this.setData({ sending: false }); return; }
+      try { chatlog.trackRequest(this.ctx, reqId, 'ai'); } catch (error) { this.stopThinkTimer(); this.setData({ sending: false, syncError: '暂时无法保存，请保留当前页面并重试' }); return; }
+      if (caption) {
+        this.setData({ text: '', voiceReview: false, homeFocus: false });
+        this.saveDraft();
+      }
       const requestThread = chatlog.threadKey(this.ctx), generation = this._sessionGeneration;
-      this.startProgressPoll(thinking, reqId);
-      activity.record('ai_requested', { source: 'ai', reqId, status: 'requested' });
-      chat.askImage('查看图片', b64, this.ctx, reqId).then(res => { if (generation === this._sessionGeneration && chatlog.threadKey(this.ctx) === requestThread) this.reply(res, thinking, reqId); })
-        .catch(() => { if (generation === this._sessionGeneration && chatlog.threadKey(this.ctx) === requestThread) this.reply({ reply: '连接中断，请查询结果。', cards: [], status: 'running' }, thinking, reqId); });
+      const sendWithPath = finalPath => {
+        if (this._closed || generation !== this._sessionGeneration || chatlog.threadKey(this.ctx) !== requestThread || wx.getStorageSync('guyuji_openid') !== this._account) return;
+        let b64 = '';
+        try { b64 = wx.getFileSystemManager().readFileSync(finalPath, 'base64'); } catch (e) {}
+        if (!b64 && finalPath !== path) {
+          try { b64 = wx.getFileSystemManager().readFileSync(path, 'base64'); } catch (e) {}
+        }
+        if (!b64) return this.reply({ reply: '照片读不出来，再拍一次？', cards: [], status: 'failed' }, thinking, reqId);
+        this.startProgressPoll(thinking, reqId);
+        activity.record('ai_requested', { source: 'ai', reqId, status: 'requested' });
+        chat.askImage(promptText, b64, this.ctx, reqId, prior).then(res => {
+          if (generation !== this._sessionGeneration || chatlog.threadKey(this.ctx) !== requestThread) return;
+          if (!this.ctx.homeConversation && !this._closed && res && res.reply && res.status === 'succeeded') {
+            this.history.push({ role: 'assistant', content: res.reply });
+            if (this.history.length > 12) this.history = this.history.slice(-12);
+          }
+          this.reply(res, thinking, reqId);
+        }).catch(() => { if (generation === this._sessionGeneration && chatlog.threadKey(this.ctx) === requestThread) this.reply({ reply: '连接中断，请查询结果。', cards: [], status: 'running' }, thinking, reqId); });
+      };
+      if (file.size > 500 * 1024 && typeof wx.compressImage === 'function') {
+        let settled = false;
+        const done = target => { if (settled) return; settled = true; sendWithPath(target || path); };
+        try {
+          wx.compressImage({
+            src: path,
+            quality: 72,
+            success: res => done(res && res.tempFilePath),
+            fail: () => done(path)
+          });
+        } catch (e) { done(path); }
+      } else {
+        sendWithPath(path);
+      }
     }, fail: error => {
       if (/cancel/i.test(error && (error.errMsg || error.message) || '')) return;
       this.setData({ typing: true });

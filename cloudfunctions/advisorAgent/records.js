@@ -91,7 +91,8 @@ function createRecords(db, clock, guard) {
         if (existing.deletedAt) return { ok: false, reason: 'deleted', reqId };
         const status = existing.status === 'running' && existing.deadlineAt < now() ? 'timed_out' : existing.status;
         if (event.resume === true) {
-          const readOnly = existing.mas && existing.mas.readOnly === true || require('./harness/mvp').eligible({ message: existing.input }, 'orchestrator');
+          const mvp = require('./harness/mvp');
+          const readOnly = existing.mas && existing.mas.readOnly === true || mvp.eligible({ message: existing.input }, 'orchestrator') || mvp.isImplicitReadOnly({ message: existing.input }, 'orchestrator');
           if (status !== 'timed_out' || !readOnly || existing.effectiveScope && (!home || existing.homeClarification !== home.clarification || existing.scopeDigest !== require('./business-domain').fingerprint(home.range)) || (existing.result && (existing.result.actions || []).length)) return { ok: false, reason: 'resume_not_allowed', reqId, status };
           const generation = (existing.executionGeneration || 1) + 1;
           if (generation > 4) return { ok: false, reason: 'resume_limit', reqId, status };
@@ -187,6 +188,7 @@ function createRecords(db, clock, guard) {
         final.stageDurations = {};
         ['admitMs', 'runMs', 'modelMs', 'toolMs'].forEach(field => { if (Number.isFinite(result.stageDurations[field]) && result.stageDurations[field] >= 0) final.stageDurations[field] = Math.round(result.stageDurations[field]); });
         ['modelCalls', 'toolCalls'].forEach(field => { if (Number.isSafeInteger(result.stageDurations[field]) && result.stageDurations[field] >= 0) final.stageDurations[field] = Math.min(1000, result.stageDurations[field]); });
+        ['promptTokens', 'completionTokens', 'totalTokens'].forEach(field => { if (Number.isSafeInteger(result.stageDurations[field]) && result.stageDurations[field] >= 0) final.stageDurations[field] = Math.min(10000000, result.stageDurations[field]); });
       }
       const normalizedInteraction = require('./task-flow').interaction(result.interaction);
       if (normalizedInteraction) final.interaction = normalizedInteraction;

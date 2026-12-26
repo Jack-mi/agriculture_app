@@ -8,7 +8,7 @@ function plotOption(plot, plots) {
 }
 
 async function resolveHomeScope(db, owner, input, context, pending) {
-  const [plotRows, seasonRows] = await Promise.all(['plots', 'seasons'].map(collection => scope.readAll(db, collection, owner)));
+  const [plotRows, seasonRows, memoryRows] = await Promise.all(['plots', 'seasons', 'memory'].map(collection => scope.readAll(db, collection, owner)));
   const plots = plotRows.filter(plot => !plot.deletedAt);
   const seasons = seasonRows.filter(season => !season.deletedAt);
   const text = String(input || '').trim();
@@ -34,11 +34,18 @@ async function resolveHomeScope(db, owner, input, context, pending) {
   const ownedPlotIds = plots.map(idOf);
   const allowedPlots = new Set(chosen ? [plotId] : ownedPlotIds);
   const allowedSeasons = seasons.filter(season => allowedPlots.has(season.plotId));
+  const allowedSeasonIds = new Set(allowedSeasons.map(idOf));
+  const allowedMemory = (Array.isArray(memoryRows) ? memoryRows : [])
+    .filter(memory => !memory.deletedAt && (!memory.seasonId && !memory.plotId || memory.seasonId && allowedSeasonIds.has(memory.seasonId) || !memory.seasonId && memory.plotId && allowedPlots.has(memory.plotId)))
+    .map(memory => ({ id: idOf(memory), text: String(memory.userText || memory.text || '').trim().slice(0, 200) }))
+    .filter(memory => memory.text)
+    .slice(0, 10);
   const effectiveScope = { scopeType: chosen ? 'plot' : 'allPlots', plotId, label: chosen ? chosen.name : '全部地块' };
   const next = {
     sourcePage: 'index', homeConversation: true, scopeType: effectiveScope.scopeType, plotId, today: new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10), localPending: context.localPending === true,
     plots: plots.filter(plot => allowedPlots.has(idOf(plot))).map(plot => ({ plotId: idOf(plot), name: plot.name, area: plot.area, growingSeasonId: idOf(allowedSeasons.find(season => season.plotId === idOf(plot) && season.status === 'growing') || {}) || '' })),
-    seasons: allowedSeasons.map(season => ({ id: idOf(season), seasonId: idOf(season), plotId: season.plotId, crop: season.crop, status: season.status, sowDate: season.sowDate, harvestDate: season.harvestDate })),
+    seasons: allowedSeasons.map(season => ({ id: idOf(season), seasonId: idOf(season), plotId: season.plotId, crop: season.crop, variety: season.variety || '', seedRate: season.seedRate || '', stageCalib: season.stageCalib || null, status: season.status, sowDate: season.sowDate, harvestDate: season.harvestDate })),
+    memory: allowedMemory,
   };
   const range = { filter: { ...(plotId ? { plotId } : {}), seasonIds: allowedSeasons.map(idOf).sort(), plotIds: [...allowedPlots].sort() }, q: '', version: 1 };
   const resetOnly = reset && /^[\s。！!]*$/.test(text.slice(resetPrefix[0].length));

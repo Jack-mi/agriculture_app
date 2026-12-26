@@ -17,22 +17,46 @@ function stagesOf(season) {
   return { list: list.map(s => Object.assign({}, s, { gdd: Math.round(s.gdd * factor) })), known: !!f || !season.variety };
 }
 
-// 实况累计：播种日 → min(今天, 季末)；缺天气的日子用前后均值近似并计数
+// 实况累计：播种日 → min(今天, 季末)；连续缺测 ≤ 3 天且前后均有实测温度时线性插值估算，否则不外推
 function actual(season) {
   const w = store.weather.ofPlot(season.plotId);
   const today = U.today();
   let end = store.seasons.endDate(season); if (end > today) end = today;
   const days = U.range(season.sowDate, end);
-  let g = 0, missing = 0, last = null;
-  const series = [];
-  days.forEach(d => {
+  const temps = days.map(d => {
     const v = w[d];
-    let t = v ? v.t : null;
-    if (t === null || t === undefined || t === '' || !Number.isFinite(+t)) { missing++; t = null; }
-    if (t !== null && t !== undefined && t !== '' && Number.isFinite(+t)) { g += dayGdd(season.crop, +t); last = +t; }
-    series.push({ date: d, gdd: Math.round(g) });
+    const t = v ? v.t : null;
+    return (t === null || t === undefined || t === '' || !Number.isFinite(+t)) ? null : +t;
   });
-  return { gdd: g, series, missing, days: days.length, end };
+
+  const effective = temps.slice();
+  let missing = 0, interpolated = 0, unfilled = 0;
+  let i = 0;
+  while (i < temps.length) {
+    if (temps[i] !== null) { i++; continue; }
+    let j = i;
+    while (j < temps.length && temps[j] === null) j++;
+    const gapLen = j - i;
+    missing += gapLen;
+    if (gapLen <= 3 && i > 0 && j < temps.length) {
+      const tPrev = temps[i - 1], tNext = temps[j];
+      for (let k = 0; k < gapLen; k++) {
+        effective[i + k] = tPrev + (tNext - tPrev) * ((k + 1) / (gapLen + 1));
+      }
+      interpolated += gapLen;
+    } else {
+      unfilled += gapLen;
+    }
+    i = j;
+  }
+
+  let g = 0;
+  const series = [];
+  for (let idx = 0; idx < days.length; idx++) {
+    if (effective[idx] !== null) g += dayGdd(season.crop, effective[idx]);
+    series.push({ date: days[idx], gdd: Math.round(g) });
+  }
+  return { gdd: g, series, missing, interpolated, unfilled, days: days.length, end };
 }
 
 // 校准：农户说"现在是 X 阶段"，记录偏移量 = 该阶段阈值 - 当日实况累计
@@ -44,7 +68,7 @@ function offsetOf(season) {
   return st.gdd - (+c.gddAt || 0);
 }
 
-// 当前生育期：{ stage, next, idx, gdd, pct, eta, etaSpan, missing, calibrated, varietyKnown }
+// 当前生育期：{ stage, next, idx, gdd, pct, eta, etaSpan, missing, interpolated, unfilled, calibrated, varietyKnown }
 // forecast: [{date, t}]（可选），用于预测下一阶段日期；超出预报用近 7 日均值外推
 function current(season, forecast) {
   const a = actual(season);
@@ -64,7 +88,9 @@ function current(season, forecast) {
   }
   return {
     stage, next, idx, list, gdd: Math.round(g), pct, overall: Math.min(100, Math.round(g / total * 100)),
-    eta: eta ? eta.date : '', etaSpan, missing: a.missing, calibrated: !!off, varietyKnown: known
+    eta: eta ? eta.date : '', etaSpan,
+    missing: a.missing, interpolated: a.interpolated, unfilled: a.unfilled,
+    calibrated: !!off, varietyKnown: known
   };
 }
 

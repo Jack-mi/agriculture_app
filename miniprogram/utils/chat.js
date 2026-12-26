@@ -9,6 +9,7 @@ const advisor = require('./advisor.js');
 const pesticide = require('./pesticide.js');
 const weather = require('./weather.js');
 const { parseTrace } = require('./trace.js');
+const offlineAdvisor = require('./offline-advisor.js');
 const chatlog = require('./chatlog.js');
 const activity = require('./activity.js');
 const auth = require('./auth.js');
@@ -540,13 +541,17 @@ async function checkHomeScope(cf) {
 function sendRequest(input, ctx) {
   const cf = typeof wx !== 'undefined' && wx.cloud && wx.cloud.callFunction;
   if (input.expectedOpenid !== (wx.getStorageSync('guyuji_openid') || '')) return Promise.reject(new Error('account_changed'));
-  if (!cf) return Promise.resolve({ reply: '暂时无法联网，问题已保留，可查询结果。', reqId: input.reqId, status: 'running', cards: [], chips: [] });
+  if (!cf) {
+    const hint = offlineAdvisor.assist(input.message, ctx);
+    const base = '暂时无法联网，问题已保留，可查询结果。';
+    return Promise.resolve({ reply: hint ? base + '\n\n' + hint : base, offlineHint: hint || '', reqId: input.reqId, status: 'running', cards: [], chips: [] });
+  }
   const auth = require('./auth.js');
   const generation = auth.state().generation;
   const ready = input.context?.homeConversation ? checkHomeScope(cf) : Promise.resolve(true);
   return ready.then(supported => {
     if (input.expectedOpenid !== (wx.getStorageSync('guyuji_openid') || '') || auth.state().generation !== generation) throw auth.error('account_changed');
-    return supported ? cf({ name: 'advisorAgent', data: input, config: { timeout: 70000 } }) : null;
+    return supported ? cf({ name: 'advisorAgent', data: input, config: { timeout: 115000 } }) : null;
   }).then(response => {
     if (input.context?.homeConversation && !response) {
       const result = homeScopeUnavailable(input.reqId);
@@ -558,7 +563,9 @@ function sendRequest(input, ctx) {
     return responseResult(result, ctx);
   }).catch(error => {
     require('./diagnostics.js').report('ai.request', error, { owner: input.expectedOpenid, reqId: input.reqId });
-    return { reply: '网络连接中断，问题已保留，请先查询结果。', reqId: input.reqId, status: 'running', cards: [], chips: [] };
+    const hint = offlineAdvisor.assist(input.message, ctx);
+    const base = '网络连接中断，问题已保留，请先查询结果。';
+    return { reply: hint ? base + '\n\n' + hint : base, offlineHint: hint || '', reqId: input.reqId, status: 'running', cards: [], chips: [] };
   });
 }
 function askAgent(text, ctx, imageBase64, history, reqId, source, pendingInteraction) {
@@ -609,7 +616,8 @@ function resumeRequest(reqId, ctx) {
   return retryingRequests[key];
 }
 function ask(text, ctx, pending, history, reqId, source) { return askAgent(text, ctx, null, history, reqId, source, pending); }
-function askImage(text, imageBase64, ctx, reqId) { return askAgent(text || '', ctx, imageBase64, null, reqId); }
+function askImage(text, imageBase64, ctx, reqId, history) { return askAgent(text || '', ctx, imageBase64, Array.isArray(history) ? history : [], reqId); }
+function offlineAssist(text, ctx) { return offlineAdvisor.assist(text, ctx); }
 
 // ---------- 执行（唯一的写入口） ----------
 function dedicatedRoute(card) {
@@ -1144,4 +1152,4 @@ function chipsFor(ctx) {
     task ? name + '的待办「' + task.title + '」执行前要准备什么' : scope + '投入主要花在哪些类型'];
 }
 
-module.exports = { confirmationError, dedicatedRoute, ask, askImage, retryRequest, resumeRequest, execute, executeConfirmed, executeReviewed, cancelConfirmed, responseResult, businessSnapshot, prepareCard, cardOperations, fillCard, chipsFor, resolveCtx, fromLLM, ACTIONS, AI_MODELS, AI_MODEL_KEY, modelChoice };
+module.exports = { confirmationError, dedicatedRoute, ask, askImage, offlineAssist, retryRequest, resumeRequest, execute, executeConfirmed, executeReviewed, cancelConfirmed, responseResult, businessSnapshot, prepareCard, cardOperations, fillCard, chipsFor, resolveCtx, fromLLM, ACTIONS, AI_MODELS, AI_MODEL_KEY, modelChoice };

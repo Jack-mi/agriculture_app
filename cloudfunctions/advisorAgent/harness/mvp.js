@@ -3,8 +3,10 @@ const skills = require('./skills');
 
 const VERSION = 'mas-harness-mvp/1';
 const DRAFT_VERSION = 'mas-harness-draft/1';
-const READ_ONLY_TOOL = /^(?:query_|read_record$|kb_search$|pesticide_check$|weather_forecast$|memory_search$)/;
+const READ_ONLY_TOOL = /^(?:query_|read_record$|kb_search$|pesticide_check$|weather_forecast$|memory_search$|agro_calc$)/;
 const READ_ONLY_INTENT = /只读|仅查询|只查询|不修改|不要修改|不要写入/;
+const QUERY_INTENT = /查|看|多少|汇总|对比|分析|复盘|能不能|适不适合|怎么样|情况|天气|生育期|余额|欠款/;
+const DRAFT_INTENT = /拟|起草|草稿|帮我记|记一下|记下|提醒我|设提醒/;
 const WRITE_INTENT = /记一笔|记账|入账|新增|创建|修改|更正|改成|删除|删掉|移除|恢复|永久|彻底|清空|完成待办|标记完成|安排.{0,8}待办|开季|收获|售粮|卖粮|结款|付款|预付|入库|出库|校准|定位|保存|记住|忘掉/;
 
 function crossDomain(event) {
@@ -17,6 +19,13 @@ function eligible(event, route) {
   const message = String(event && event.message || '');
   const affirmative = message.replace(/(?:不|不要|禁止|无需)(?:修改|新增|创建|删除|删掉|写入|记账|入账|保存|执行|处理|更改|变更|清空|移除)(?:任何|所有|业务|相关|原始|原有|数据|记录|操作|内容|信息)*/g, '');
   return route === 'orchestrator' && crossDomain(event) && !(event && event.image) && READ_ONLY_INTENT.test(message) && !WRITE_INTENT.test(affirmative);
+}
+function isImplicitReadOnly(event, route) {
+  const message = String(event && event.message || '');
+  if (!message || (event && event.image)) return false;
+  if (route !== 'orchestrator' || !crossDomain(event)) return false;
+  const affirmative = message.replace(/(?:不|不要|禁止|无需)(?:修改|新增|创建|删除|删掉|写入|记账|入账|保存|执行|处理|更改|变更|清空|移除)(?:任何|所有|业务|相关|原始|原有|数据|记录|操作|内容|信息)*/g, '');
+  return QUERY_INTENT.test(message) && !WRITE_INTENT.test(affirmative) && !DRAFT_INTENT.test(affirmative);
 }
 function publicSkill(skill) { return { name: skill.name, version: skill.version, sha256: skill.sha256 }; }
 async function schedule(packets, execute, { maxParallel = 2, transition = async () => {}, readOnly = true } = {}) {
@@ -83,4 +92,4 @@ function createRun({ reqId, openid, records, experts, budget, readOnly = true, e
     }
   };
 }
-module.exports = { VERSION, DRAFT_VERSION, eligible, crossDomain, shouldOrchestrate, schedule, createRun, READ_ONLY_TOOL };
+module.exports = { VERSION, DRAFT_VERSION, eligible, isImplicitReadOnly, crossDomain, shouldOrchestrate, schedule, createRun, READ_ONLY_TOOL };

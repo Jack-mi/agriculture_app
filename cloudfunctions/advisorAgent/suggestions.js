@@ -21,14 +21,21 @@ function fallback(context) {
   return ['接着刚才的建议细化下一步', '当前范围内哪件事最着急', '把刚才的内容整理成待办'];
 }
 
+function isConfigured(cfg) {
+  return !!(cfg && (cfg.apiKey || cfg.provider === 'cloudbase' || (typeof cfg.baseUrl === 'string' && /\.tcloudbasegateway\.com(?:\/|$)/i.test(cfg.baseUrl))));
+}
+
 async function generate(event, result, cfg, callDS) {
   const context = event.context || {};
   const backup = fallback(context);
-  if (!result.ok || !result.reply || !cfg || !cfg.apiKey || cfg.deadlineAt - Date.now() < 1200) return backup;
+  if (!result || !result.ok || !result.reply || result.route === 'deterministic' || !isConfigured(cfg) || typeof callDS !== 'function') return backup;
+  const remaining = (cfg.deadlineAt || 0) - Date.now();
+  if (remaining < 4000) return backup;
   const question = String(event.message || '看图继续追问').slice(0, 1200);
   const reply = String(result.reply).slice(0, 4000);
+  const subCfg = Object.assign({}, cfg, { modelCallTimeoutMs: Math.min(4000, remaining - 500) });
   try {
-    const response = await callDS(cfg, [
+    const response = await callDS(subCfg, [
       { role: 'system', content: '你负责为农事参谋生成追问。只输出JSON对象{"suggestions":["...","...","..."]}，恰好3条。每条4-30个汉字，必须紧扣用户本轮问题和参谋回答，能延伸细节、核对依据或推进下一步，不重复问题，不泛泛打招呼，不编造新事实，不输出其他文字。' },
       { role: 'user', content: '用户问题：' + question + '\n参谋回答：' + reply + '\n当前范围：' + JSON.stringify({ scopeType: context.scopeType || '', plotId: context.plotId || '', currentSeasonId: context.currentSeasonId || '' }) }
     ], []);
@@ -38,4 +45,4 @@ async function generate(event, result, cfg, callDS) {
   } catch (error) { return backup; }
 }
 
-module.exports = { generate, parse, fallback };
+module.exports = { generate, parse, fallback, isConfigured };

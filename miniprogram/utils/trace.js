@@ -14,6 +14,9 @@ const TOOL_TEXT = {
   query_logs: '翻了农事记录', query_tasks: '看了待办',
   query_plots: '看了地块和种植季', query_seasons: '看了地块和种植季',
   query_weather: '看了天气', weather_forecast: '看了天气',
+  query_growth_stage: '算了生育期和积温',
+  agro_calc: '算了农资用量',
+  query_season_analytics: '对比了各季投入和产量',
   kb_search: '查了农技资料', pesticide_check: '核对了打药安全',
   memory_search: '翻了记住的事', memory_save: '拟好一条待确认的记忆', memory_forget: '拟好待确认的删除'
 };
