@@ -162,7 +162,15 @@ Page(tutorial.decorate({
   homeCapability(e) {
     const intent = e.currentTarget.dataset.intent;
     if (!['photo', 'log', 'cost', 'ask', 'plotAdd', 'advisor'].includes(intent)) return;
-    if (!auth.isAuthenticated()) return auth.requestLogin('pages/index/index');
+    if (!auth.isAuthenticated()) {
+      // 游客先浏览体验首页 4 大能力卡片与示例预览，不强制跳转登录；仅「新增地块」等写操作引导登录
+      if (intent === 'plotAdd' || intent === 'advisor') return auth.requestLogin('pages/index/index');
+      this.setData({ activeHomeIntent: intent });
+      const panel = this.selectComponent('#home-advisor');
+      if (panel && typeof panel.openHomeIntent === 'function') panel.openHomeIntent(intent);
+      this.onAdvisorScrollAnchor();
+      return;
+    }
     const sessionIntent = intent === 'plotAdd' ? 'plot' : intent === 'advisor' ? 'ask' : intent;
     const nextContext = homeSessions.createSessionContext(sessionIntent);
     this.setData({ advisorContext: nextContext, activeSessionKey: nextContext.threadKey, activeHomeIntent: sessionIntent });
@@ -194,7 +202,18 @@ Page(tutorial.decorate({
     if (e && e.detail && e.detail.action === 'reset') this.startFreshHomeSession();
   },
   openHomeHistory() {
-    if (!auth.isAuthenticated()) return auth.requestLogin('pages/index/index');
+    if (!auth.isAuthenticated()) {
+      const demoGroups = [{
+        label: '示例记录（登录后保存你的记录）',
+        items: [
+          { key: 'guest-sample-ask', icon: '/assets/icons/message_green.svg', title: '示例 · 东地小麦浇水建议', timeLabel: '示例', badge: '预览' },
+          { key: 'guest-sample-cost', icon: '/assets/icons/home_cost.svg', title: '示例 · 买种子 ¥1,280', timeLabel: '示例', badge: '预览' }
+        ]
+      }];
+      this._homeHistoryList = demoGroups[0].items;
+      this.setData({ homeHistoryOpen: true, homeHistoryGroups: demoGroups });
+      return;
+    }
     const local = chatlog.listLocalThreads();
     const initial = homeSessions.mergeAndGroupThreads(local, []);
     this.setData({ homeHistoryOpen: true, homeHistoryGroups: initial.groups });
@@ -210,6 +229,13 @@ Page(tutorial.decorate({
   noopTap() {},
   selectHomeHistorySession(e) {
     const key = e.currentTarget.dataset.key;
+    if (!auth.isAuthenticated()) {
+      this.setData({ homeHistoryOpen: false, activeSessionKey: key });
+      const panel = this.selectComponent('#home-advisor');
+      if (panel && typeof panel.showGuestPreview === 'function') panel.showGuestPreview(key);
+      this.onAdvisorScrollAnchor();
+      return;
+    }
     const item = (this._homeHistoryList || []).find(row => row.key === key);
     if (!item) return;
     const nextContext = Object.assign({ sourcePage: 'index', scopeType: 'allPlots', homeConversation: true }, item.context || {}, { threadKey: item.key, sessionIntent: item.intent, sessionTitle: item.title });
@@ -217,11 +243,16 @@ Page(tutorial.decorate({
     this.onAdvisorScrollAnchor();
   },
   startFreshHomeSession() {
+    if (!auth.isAuthenticated()) {
+      this.setData({ homeHistoryOpen: false, activeHomeIntent: '', homeContextScrollTop: 0 });
+      return;
+    }
     const nextContext = initialHomeContext();
     this.setData({ homeHistoryOpen: false, advisorContext: nextContext, activeSessionKey: nextContext.threadKey, activeHomeIntent: '', homeContextScrollTop: 0 });
   },
   goAdvisorMemory() {
     this.setData({ homeHistoryOpen: false });
+    if (!auth.isAuthenticated()) return auth.requestLogin('pages/advisor-settings/advisor-settings');
     wx.navigateTo({ url: '/pages/advisor-settings/advisor-settings' });
   },
   toggleHomeInsight() { this.setData({ homeInsightEvidenceOpen: !this.data.homeInsightEvidenceOpen }); },

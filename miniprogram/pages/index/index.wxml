@@ -47,6 +47,7 @@
   <view class="home-insight-detail">{{homeInsight.detail}}</view>
   <view class="home-insight-actions">
     <view wx:if="{{homeInsight.followUp}}" class="home-insight-action" bindtap="homeInsightFollow" role="button"><image class="home-insight-action-icon" src="/assets/icons/message_green.svg" mode="aspectFit" /><text>问问怎么处理</text></view>
+    <view wx:elif="{{guest}}" class="home-insight-action" bindtap="openGuide" role="button"><image class="home-insight-action-icon" src="/assets/icons/book_green.svg" mode="aspectFit" /><text>先看功能介绍</text></view>
     <view class="home-insight-action primary" bindtap="homeInsightPrimary" role="button"><text>{{homeInsight.primaryText}} ›</text></view>
   </view>
 </view>

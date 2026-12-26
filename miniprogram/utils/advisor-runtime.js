@@ -60,8 +60,9 @@ const definition = {
       const text = guestDrafts[chatlog.threadKey(this.ctx)] || '';
       this.setData({
         guest: true, text, typing: !!text, chips: chat.chipsFor(this.ctx),
-        homeWorkspaceActive: false,
-        msgs: this.embedded && this.ctx.homeConversation ? [] : [{ id: 'sample-q', role: 'me', text: sample.ask, sample: true }, { id: 'sample-a', role: 'ai', text: sample.answer, sample: true }]
+        homeWorkspaceActive: true,
+        homeSessionTitle: sample.badge,
+        msgs: [{ id: 'sample-q', role: 'me', text: sample.ask, sample: true }, { id: 'sample-a', role: 'ai', text: sample.answer, sample: true }]
       });
       return;
     }
@@ -545,8 +546,25 @@ const definition = {
     this.setData({ homeCollect: '', collect: null, collectError: '', collectNeedMaterial: false, collectPulse: false, homeWorkspaceActive: false, homeSessionTitle: '' });
     if (this.triggerEvent) this.triggerEvent('sessionchange', { action: 'reset' });
   },
+  showGuestPreview(key) {
+    if (auth.isAuthenticated()) return;
+    const isCost = key === 'guest-sample-cost';
+    const q = isCost ? '买种子花了 1,280 元，帮我记在东地' : sample.ask;
+    const a = isCost
+      ? '【示例预览】已按东地（12亩小麦）示范拟好「农资投入 · 种子 ¥1,280.00」。需要记你自己的真实账本时，可在「我的」页自行登录。'
+      : sample.answer;
+    this.setData({
+      homeCollect: '',
+      collectPulse: false,
+      homeWorkspaceActive: true,
+      homeSessionTitle: sample.badge,
+      msgs: [{ id: 'sample-q', role: 'me', text: q, sample: true }, { id: 'sample-a', role: 'ai', text: a, sample: true }]
+    });
+    this.emitScrollAnchor('work');
+  },
   openHomeIntent(intent, options) {
-    if (!this.requireLogin() || this.data.sending) return;
+    if (this.data.sending) return;
+    const isGuest = !auth.isAuthenticated();
     if (intent === 'photo') {
       const copy = COLLECT_COPY.photo;
       this.pending = null;
@@ -555,13 +573,13 @@ const definition = {
         collect: null,
         collectError: '',
         collectTitle: copy.title,
-        collectDesc: copy.desc,
+        collectDesc: isGuest ? '示例预览：选一项可先看识别效果，登录后再拍你的真实票据或叶片。' : copy.desc,
         collectFrom: copy.from,
         collectCta: '',
         collectPulse: true,
         photoScenes: homeSessions.PHOTO_SCENES,
         homeWorkspaceActive: true,
-        homeSessionTitle: copy.from,
+        homeSessionTitle: isGuest ? copy.from + '（示例）' : copy.from,
         typing: false,
         homeFocus: false
       });
@@ -570,21 +588,21 @@ const definition = {
     }
     if (intent === 'ask') {
       const copy = COLLECT_COPY.ask;
-      const plots = store.plots.all().filter(plot => !plot.deletedAt);
-      const growing = store.seasons.growing();
+      const plots = isGuest ? [{ id: 'sample-plot', name: sample.plot }] : store.plots.all().filter(plot => !plot.deletedAt);
+      const growing = isGuest ? [{ id: 'sample-season', plotId: 'sample-plot', crop: 'wheat' }] : store.seasons.growing();
       this.pending = null;
       this.setData({
         homeCollect: 'ask',
         collect: null,
         collectError: '',
         collectTitle: copy.title,
-        collectDesc: copy.desc,
+        collectDesc: isGuest ? '示例预览：点一条可直接看参谋怎么回答，不强制登录。' : copy.desc,
         collectFrom: copy.from,
         collectCta: '',
         collectPulse: true,
         askOptions: homeSessions.buildAskSuggestions(plots, growing, crop => C.cropOf(crop).name),
         homeWorkspaceActive: true,
-        homeSessionTitle: copy.from,
+        homeSessionTitle: isGuest ? copy.from + '（示例）' : copy.from,
         typing: false,
         homeFocus: false
       });
@@ -592,10 +610,12 @@ const definition = {
       return;
     }
     if (['plotAdd', 'log', 'cost'].includes(intent)) {
+      if (intent === 'plotAdd' && !this.requireLogin()) return;
       this.openCollect(intent === 'plotAdd' ? 'plot' : intent);
       this.emitScrollAnchor('collect');
       return;
     }
+    if (!this.requireLogin()) return;
     const prompt = options && typeof options.prompt === 'string' ? options.prompt.trim() : '';
     if (prompt && options && options.sendNow) {
       this.pending = null;
@@ -618,6 +638,22 @@ const definition = {
     const id = e.currentTarget.dataset.id;
     const scene = (this.data.photoScenes || homeSessions.PHOTO_SCENES).find(item => item.id === id);
     if (!scene) return;
+    if (!auth.isAuthenticated()) {
+      const replyMap = {
+        receipt: '【示例预览】拍农资小票后，参谋会自动识别品名、斤数和总额，生成待确认记账卡（如：种子 ¥1,280.00），核对点头后才保存。需要拍你自己的单据时再登录即可。',
+        disease: '【示例预览】拍作物病叶后，参谋会结合症状特征给出可能病害和常规防治建议，并提醒按药瓶说明书施药。需要识别你地里的照片时再登录即可。',
+        bottle: '【示例预览】拍药瓶或化肥袋后，参谋会帮你整理适用作物、常见亩用量和注意事项。需要识别实物包装时再登录即可。'
+      };
+      this.setData({
+        homeCollect: '',
+        collectPulse: false,
+        homeWorkspaceActive: true,
+        homeSessionTitle: sample.badge,
+        msgs: [{ id: 'sample-q', role: 'me', text: scene.title, sample: true }, { id: 'sample-a', role: 'ai', text: replyMap[scene.id] || sample.answer, sample: true }]
+      });
+      this.emitScrollAnchor('work');
+      return;
+    }
     this.setData({ homeCollect: '', collectPulse: false, homeSessionTitle: scene.title });
     this.photo({ promptOverride: scene.prompt, titleOverride: scene.title });
   },
@@ -625,19 +661,36 @@ const definition = {
     const id = e.currentTarget.dataset.id;
     const item = (this.data.askOptions || []).find(opt => opt.id === id);
     if (!item || !item.prompt) return;
+    if (!auth.isAuthenticated()) {
+      const replyMap = {
+        cost: '【示例预览】示例地块「东地（12亩小麦）」本季已记种子 ¥1,280.00，折合 ¥106.7/亩。登录并记入你自己的账本后，这里会按真实地块统计花销和欠款。',
+        weather: '【示例预览】按本地天气窗口：无雨、风力较小时上午 10 点后适合下地打药；大风或降雨前建议错开。登录后可结合你地块位置自动查询逐日预报。',
+        crop: '【示例预览】小麦苗发黄常见原因包括缺氮、低温冻害或田间积水，建议先巡田看叶片有没有斑点或霉层，再决定追肥或喷防。登录后可拍照直接帮你诊断。'
+      };
+      this.setData({
+        homeCollect: '',
+        collectPulse: false,
+        homeWorkspaceActive: true,
+        homeSessionTitle: sample.badge,
+        msgs: [{ id: 'sample-q', role: 'me', text: item.title, sample: true }, { id: 'sample-a', role: 'ai', text: replyMap[item.id] || sample.answer, sample: true }]
+      });
+      this.emitScrollAnchor('work');
+      return;
+    }
     this.setData({ homeCollect: '', collectPulse: false, homeSessionTitle: homeSessions.cleanTitle(item.title, 'ask') });
     this.send(item.prompt, 'manual');
   },
   collectDateLabel(date, today) { return date === today ? '今天 · ' + String(today).slice(5).replace('-', '/') : date; },
   openCollect(kind) {
     let mode = ['plot', 'log', 'cost'].includes(kind) ? kind : 'plot';
+    const isGuest = !auth.isAuthenticated();
     const today = U.today();
-    const plots = store.plots.all().filter(plot => !plot.deletedAt);
-    if (!plots.length && mode !== 'plot') {
+    const plots = isGuest ? [{ id: 'sample-plot', name: sample.plot + '（示例）' }] : store.plots.all().filter(plot => !plot.deletedAt);
+    if (!isGuest && !plots.length && mode !== 'plot') {
       wx.showToast({ title: '先添加一块地', icon: 'none' });
       mode = 'plot';
     }
-    const growing = store.seasons.growing();
+    const growing = isGuest ? [] : store.seasons.growing();
     const defaultPlot = (growing[0] && growing[0].plotId) || (plots[0] && plots[0].id) || '';
     const rows = plots.map(plot => ({ id: plot.id, name: plot.name, on: false }));
     if (mode === 'cost') rows.push({ id: 'none', name: '不归地块', on: false });

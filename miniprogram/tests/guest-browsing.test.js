@@ -321,15 +321,51 @@ test('guest can expand real setup guidance and start plot creation through the i
   assert.equal(harness.state.routes.at(-1).url, '/subpackages/plot/boundary');
 });
 
-test('home cards only request login for plot creation, logging, bookkeeping and AI decisions', () => {
-  for (const intent of ['plotAdd', 'log', 'cost', 'advisor']) {
-    const harness = setup();
-    const home = harness.page('index');
-    home.selectComponent = () => assert.fail('guest must not touch the authenticated composer');
+test('guest can scroll homepage, open history drawer, and browse all four capability cards without login', () => {
+  const harness = setup();
+  const home = harness.page('index');
+  const openedIntents = [];
+  const previewKeys = [];
+  home.selectComponent = () => ({
+    openHomeIntent: intent => openedIntents.push(intent),
+    showGuestPreview: key => previewKeys.push(key)
+  });
+
+  // Scrolling the homepage context must NEVER trigger a login redirect or modal
+  home.onHomeContextScroll({ detail: { scrollTop: 180 } });
+  home.onAdvisorScrollAnchor({ detail: { target: 'work' } });
+  assert.deepEqual(harness.state.routes, []);
+  assert.equal(harness.state.modals.length, 0);
+
+  // Opening and browsing sample history drawer stays guest-safe
+  home.openHomeHistory();
+  assert.equal(home.data.homeHistoryOpen, true);
+  assert.equal(home.data.homeHistoryGroups.length, 1);
+  home.selectHomeHistorySession({ currentTarget: { dataset: { key: 'guest-sample-cost' } } });
+  assert.equal(home.data.homeHistoryOpen, false);
+  assert.deepEqual(previewKeys, ['guest-sample-cost']);
+
+  // Browsing all 4 homepage capability cards opens preview cards with 0 login redirects
+  for (const intent of ['photo', 'log', 'cost', 'ask']) {
     home.homeCapability({ currentTarget: { dataset: { intent } } });
-    assert.deepEqual(harness.state.routes, [{ method: 'switchTab', url: '/pages/mine/mine' }]);
-    assert.equal(harness.state.cloudCalls.length, 0);
   }
+  assert.deepEqual(openedIntents, ['photo', 'log', 'cost', 'ask']);
+  assert.deepEqual(harness.state.routes, []);
+  assert.equal(harness.state.modals.length, 0);
+  assert.equal(harness.state.cloudCalls.length, 0);
+  assert.deepEqual(harness.memory, {});
+
+  // Plot creation and advisor memory settings still explicitly request login
+  for (const intent of ['plotAdd', 'advisor']) {
+    const gated = setup();
+    const gatedHome = gated.page('index');
+    gatedHome.selectComponent = () => assert.fail('guest must not touch the authenticated composer for ' + intent);
+    gatedHome.homeCapability({ currentTarget: { dataset: { intent } } });
+    assert.deepEqual(gated.state.routes, [{ method: 'switchTab', url: '/pages/mine/mine' }]);
+    assert.equal(gated.state.cloudCalls.length, 0);
+  }
+  home.goAdvisorMemory();
+  assert.deepEqual(harness.state.routes, [{ method: 'switchTab', url: '/pages/mine/mine' }]);
 });
 
 test('authenticated home routes the first three cards into the inline collect surface', async () => {

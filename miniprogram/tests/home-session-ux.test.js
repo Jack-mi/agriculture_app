@@ -205,3 +205,59 @@ test('homepage template omits redundant chip rows and includes left slide-in his
   assert.match(advisorWxml, /wx:if="\{\{!embedded && conversationScope && !keyboardHeight && !sending && homeSuggestions\.length\}\}"/);
   assert.match(advisorWxml, /embedded-cam-label">拍照</);
 });
+
+test('guest embedded homepage shows labeled sample Q&A and previews photo/ask/log/cost without login or writes', () => {
+  memory = {};
+  global.wx = {
+    getStorageSync: key => (memory[key] === undefined ? '' : JSON.parse(JSON.stringify(memory[key]))),
+    setStorageSync: (key, value) => { memory[key] = JSON.parse(JSON.stringify(value)); },
+    removeStorageSync: key => { delete memory[key]; },
+    showToast() {},
+    showModal() { throw new Error('guest preview must not open modal'); },
+    switchTab() { throw new Error('guest preview must not switchTab'); },
+    navigateTo() {},
+    chooseMedia() { throw new Error('guest preview must not open camera'); }
+  };
+  const auth = require('../utils/auth');
+  auth.logout();
+  memory = {};
+
+  const panel = makeEmbeddedPanel(homeSessions.createSessionContext('ask', { blankHome: true }));
+  panel._account = '';
+  let loginCalls = 0;
+  panel.requireLogin = () => { loginCalls += 1; return false; };
+
+  // Initial load shows visible labeled sample Q&A on embedded homepage
+  panel.onLoad(panel.ctx);
+  assert.equal(panel.data.homeWorkspaceActive, true);
+  assert.equal(panel.data.msgs.length, 2);
+  assert.equal(panel.data.msgs.every(m => m.sample === true), true);
+
+  // Photo card & scene tap produce labeled sample reply with 0 login prompts
+  panel.openHomeIntent('photo');
+  assert.equal(panel.data.homeCollect, 'photo');
+  panel.tapPhotoScene({ currentTarget: { dataset: { id: 'receipt' } } });
+  assert.equal(panel.data.homeCollect, '');
+  assert.match(panel.data.msgs[1].text, /示例预览/);
+
+  // Ask card & option tap produce labeled sample reply with 0 login prompts
+  panel.openHomeIntent('ask');
+  assert.equal(panel.data.homeCollect, 'ask');
+  panel.tapAskOption({ currentTarget: { dataset: { id: 'cost' } } });
+  assert.match(panel.data.msgs[1].text, /示例预览/);
+
+  // Cost & log cards open in-memory sample form without login; only submitCollect requires login
+  panel.openHomeIntent('cost');
+  assert.equal(panel.data.homeCollect, 'cost');
+  assert.equal(panel.data.collectPlots[0].id, 'sample-plot');
+  assert.equal(loginCalls, 0);
+  panel.onCollectInput({ currentTarget: { dataset: { field: 'amount' } }, detail: { value: '120' } });
+  panel.submitCollect();
+  assert.equal(loginCalls, 1);
+
+  // Guest history preview switches displayed sample Q&A with 0 login prompts
+  panel.showGuestPreview('guest-sample-cost');
+  assert.match(panel.data.msgs[1].text, /示例预览/);
+  assert.equal(loginCalls, 1);
+  assert.equal(Object.keys(memory).filter(k => !k.includes('logout')).length, 0);
+});
