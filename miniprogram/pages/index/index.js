@@ -43,8 +43,10 @@ Page(tutorial.decorate({
   onShow() {
     if (wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: '田祖记' });
     const win = wx.getWindowInfo ? wx.getWindowInfo() : typeof wx.getSystemInfoSync === 'function' ? wx.getSystemInfoSync() : { statusBarHeight: 20 };
-    if (win && win.statusBarHeight && this.data.historyTopInset !== win.statusBarHeight + 8) {
-      this.setData({ historyTopInset: win.statusBarHeight + 8 });
+    const menu = wx.getMenuButtonBoundingClientRect ? wx.getMenuButtonBoundingClientRect() : null;
+    const topInset = menu && menu.bottom ? menu.bottom + 8 : ((win && win.statusBarHeight) || 20) + 48;
+    if (this.data.historyTopInset !== topInset) {
+      this.setData({ historyTopInset: topInset });
     }
     this.render();
     homeWeather.start();
