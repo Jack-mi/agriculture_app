@@ -549,7 +549,7 @@ body.clean-mode { background: #e8e5d8; }
     <div class="panel-kicker">点击演练核心流程</div>
     <button class="demo-btn" id="actCost">💰 点「记账」→ 弹出大字记账卡</button>
     <button class="demo-btn" id="actPhoto">📷 点「拍照识别」→ 拍农资小票自动记账</button>
-    <button class="demo-btn" id="actCalc">🧮 点「问农事 / 算药」→ 算 28 亩打几桶水</button>
+    <button class="demo-btn" id="actCalc">💬 点「问参谋」→ 查花销 / 问明天能不能打药</button>
     <button class="demo-btn" id="actVoice">🎤 点「按住说话」→ 演示方言自动纠错</button>
     <button class="demo-btn" id="actHistory">☰ 点左上角「历史」→ 查看单列历史记录</button>
   </aside>
@@ -629,11 +629,11 @@ body.clean-mode { background: #e8e5d8; }
                   <div class="tile-s">花钱 · 卖粮 · 赊账</div>
                 </div>
               </button>
-              <button class="big-tile" data-cap="calc">
-                <div class="tile-ic blue">🧮</div>
+              <button class="big-tile" data-cap="ask">
+                <div class="tile-ic blue">💬</div>
                 <div class="tile-copy">
-                  <div class="tile-h">算药问事</div>
-                  <div class="tile-s">算几桶水 · 查禁药</div>
+                  <div class="tile-h">问参谋</div>
+                  <div class="tile-s">查花销 · 问天气 · 问病虫</div>
                 </div>
               </button>
             </div>
@@ -710,7 +710,7 @@ body.clean-mode { background: #e8e5d8; }
     <ul class="spec-list">
       <li>
         <strong><span class="spec-tag">首屏只剩 3 块</span> 一眼看完、不迷路</strong>
-        ① 极简天气条 → ② 一句大字今日提醒 → ③ 4 个大按钮（拍照识别 / 记农活 / 记账 / 算药问事），整屏干净清爽，没有多余文字和嵌套边框。
+        ① 极简天气条 → ② 一句大字今日提醒 → ③ 4 个大按钮（拍照识别 / 记农活 / 记账 / 问参谋），整屏干净清爽，没有多余文字和嵌套边框。配药算量、用药安全提醒等能力留在后端默默兜底，不堆上首页吓人。
       </li>
       <li>
         <strong><span class="spec-tag">一卡一会话</span> 按需出现、不占位</strong>
@@ -733,7 +733,7 @@ const CAP_INFO = {
   photo: { icon: '📷', title: '拍照识别' },
   log:   { icon: '🌱', title: '记农活' },
   cost:  { icon: '💰', title: '记账' },
-  calc:  { icon: '🧮', title: '算药问事' },
+  ask:   { icon: '💬', title: '问参谋' },
   voice: { icon: '🎤', title: '语音提问' }
 };
 
@@ -770,19 +770,11 @@ function makeSeedSessions() {
       ]
     },
     {
-      id: 's-1224-calc', icon: '🧮', group: '以前', time: '12月24日',
-      title: '算 28 亩打戊唑醇要几桶水', badge: '56 桶',
+      id: 's-1224-weather', icon: '💬', group: '以前', time: '12月24日',
+      title: '问：这周哪天适合打除草剂', badge: '已解答',
       msgs: [
-        { role: 'me', text: '28 亩小麦打戊唑醇要买多少药、兑几桶水？' },
-        {
-          role: 'ai', text: '按 15 升喷雾器算好了（具体再核对下药瓶说明书）：',
-          calc: [
-            { k: '28 亩总药量', v: '420 – 560 ml' },
-            { k: '总兑水量', v: '840 升' },
-            { k: '15L 喷雾桶数', v: '56 桶' },
-            { k: '每桶加药 / 间隔期', v: '7.5–10 ml · 28天' }
-          ]
-        }
+        { role: 'me', text: '这周哪天适合给东大块打除草剂？' },
+        { role: 'ai', text: '看未来几天天气，**周六（26日）和周日（27日）**都没雨、风也小，上午 10 点以后气温上来最适合打；下周一起降温，尽量这两天打完。' }
       ]
     },
     {
@@ -969,7 +961,7 @@ function renderInlineCard(pulse) {
           </button>
           <button class="scene-opt" id="optPhotoBottle">
             <div class="scene-ic">🧪</div>
-            <div><strong>拍药瓶 / 化肥袋</strong><small>查查能不能用、一亩用多少</small></div>
+            <div><strong>拍药瓶 / 化肥袋</strong><small>帮你看说明书、记农资用量</small></div>
             <span class="scene-arrow">›</span>
           </button>
         </div>
@@ -991,24 +983,24 @@ function renderInlineCard(pulse) {
           <button class="btn-pri-big" id="btnSubmitLog">记下今天农活</button>
         </div>
       </div>`;
-  } else if (state.activeCard === 'calc') {
+  } else if (state.activeCard === 'ask') {
     html = `
       <div class="inline-card ${pulse ? 'pulse' : ''}" id="activeInlineCard">
-        <div class="ic-head"><strong>🧮 常见农事，点一下就答</strong><button class="ic-close" id="btnCloseCard">✕</button></div>
+        <div class="ic-head"><strong>💬 想问点啥？点一下就行</strong><button class="ic-close" id="btnCloseCard">✕</button></div>
         <div class="ic-body">
-          <button class="scene-opt" id="optCalcSpray">
-            <div class="scene-ic">🧮</div>
-            <div><strong>算 28 亩打戊唑醇要几桶水</strong><small>直接算出总药量、总兑水和桶数</small></div>
+          <button class="scene-opt" id="optAskCost">
+            <div class="scene-ic">💰</div>
+            <div><strong>今年一共花了多少钱、还欠谁？</strong><small>直接翻账本，按地块给你算清楚</small></div>
             <span class="scene-arrow">›</span>
           </button>
-          <button class="scene-opt" id="optWeatherSpray">
+          <button class="scene-opt" id="optAskWeather">
             <div class="scene-ic">🌤️</div>
-            <div><strong>明天能不能打除草剂？</strong><small>看明天风大小和会不会下雨</small></div>
+            <div><strong>明天能不能下地打药？</strong><small>看明天风大小、温度和会不会下雨</small></div>
             <span class="scene-arrow">›</span>
           </button>
-          <button class="scene-opt" id="optCheckBan">
-            <div class="scene-ic">🚫</div>
-            <div><strong>查查这药是不是禁限用药</strong><small>防止买错不能用的药</small></div>
+          <button class="scene-opt" id="optAskDisease">
+            <div class="scene-ic">🌾</div>
+            <div><strong>麦苗发黄、有白粉怎么办？</strong><small>直接告诉你原因和怎么治</small></div>
             <span class="scene-arrow">›</span>
           </button>
         </div>
@@ -1101,38 +1093,38 @@ function bindInlineEvents() {
     );
   };
 
-  if ($('optCalcSpray')) $('optCalcSpray').onclick = () => {
+  if ($('optAskCost')) $('optAskCost').onclick = () => {
     state.activeCard = null;
     pushToActiveSession(
-      '算一下 28 亩小麦打戊唑醇要多少药、几桶水',
+      '今年一共花了多少钱、还欠谁？',
       {
-        text: '按 15 升喷雾器、每亩兑水 30 升算好了（具体再核对下药瓶说明书）：',
+        text: '两块地这季一共花了 **4,680 元**，还欠老王农资店 **1,200 元**没结清：',
         calc: [
-          { k: '28 亩总药量', v: '420 – 560 ml' },
-          { k: '总兑水量', v: '840 升' },
-          { k: '15L 喷雾桶数', v: '56 桶' },
-          { k: '每桶加药 / 间隔期', v: '7.5–10 ml · 28天' }
+          { k: '东大块（28亩）', v: '¥2,860（¥102/亩）' },
+          { k: '西地（16亩）', v: '¥1,820（¥114/亩）' },
+          { k: '已付清', v: '¥3,480' },
+          { k: '未结赊账', v: '¥1,200（老王）' }
         ]
       },
-      { title: '算 28 亩打戊唑醇 · 56 桶', badge: '56 桶' }
+      { title: '今年花销与欠账汇总', badge: '¥4,680' }
     );
   };
 
-  if ($('optWeatherSpray')) $('optWeatherSpray').onclick = () => {
+  if ($('optAskWeather')) $('optAskWeather').onclick = () => {
     state.activeCard = null;
     pushToActiveSession(
-      '明天东大块能不能打除草剂？',
+      '明天东大块能不能下地打药？',
       { text: '明天晴天、无雨、微风，**上午 10 点以后气温上来时适合打除草剂**。弱苗地块先缓两天。' },
-      { title: '明天能不能打除草剂', badge: '适合' }
+      { title: '明天能不能下地打药', badge: '适合' }
     );
   };
 
-  if ($('optCheckBan')) $('optCheckBan').onclick = () => {
+  if ($('optAskDisease')) $('optAskDisease').onclick = () => {
     state.activeCard = null;
     pushToActiveSession(
-      '百草枯和 2,4-D 丁酯现在能买吗？',
-      { text: '🚫 **百草枯**全国禁止使用；**2,4-D 丁酯**多地限用、容易飘移伤邻地作物，都不要买。麦田防阔叶草选双氟磺草胺就行。' },
-      { title: '查禁限用药 · 百草枯', badge: '禁限用' }
+      '麦苗发黄、叶片有点白粉怎么办？',
+      { text: '有能抹掉的白粉多半是**小麦白粉病早期**。如果只是零星几棵先勤巡田；成片发生就挑无风晴天打登记的**戊唑醇**（具体按药瓶说明配药，也可以直接拍张叶片照片给我看）。' },
+      { title: '麦苗发黄带白粉怎么办', badge: '已解答' }
     );
   };
 }
@@ -1259,8 +1251,8 @@ $('btnNewSession').onclick = () => { backToCleanHome(); showToast('已回到首�
 $('btnToTyping').onclick = () => setInputMode(true);
 $('btnToVoice').onclick = () => setInputMode(false);
 $('btnAskRemind').onclick = () => {
-  startNewCardSession('calc');
-  $('optWeatherSpray').click();
+  startNewCardSession('ask');
+  $('optAskWeather').click();
 };
 $('btnDoRemind').onclick = () => showToast('进入待办：今天冬前化学除草');
 
@@ -1291,7 +1283,7 @@ $('btnSend').onclick = () => {
 $('btnToggleClean').onclick = () => document.body.classList.toggle('clean-mode');
 $('actCost').onclick = () => startNewCardSession('cost');
 $('actPhoto').onclick = () => startNewCardSession('photo');
-$('actCalc').onclick = () => startNewCardSession('calc');
+$('actCalc').onclick = () => startNewCardSession('ask');
 $('actVoice').onclick = () => $('btnHoldVoice').click();
 $('actHistory').onclick = () => { renderSidebar(); $('historyDrawer').hidden = false; };
 
