@@ -265,7 +265,20 @@ button { cursor: pointer; border: 0; background: transparent; padding: 0; }
   padding-bottom: 10px; border-bottom: 1px solid rgba(212,206,188,.7);
 }
 .adv-title-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.adv-title { font-size: 14.5px; font-weight: 700; color: var(--ink); flex-shrink: 0; }
+.sidebar-trigger {
+  height: 28px; padding: 0 8px; border-radius: 8px;
+  background: var(--card); border: 1px solid var(--line-strong);
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 12px; font-weight: 700; color: var(--green-d); flex-shrink: 0;
+  transition: all .15s;
+}
+.sidebar-trigger:hover { background: var(--green-l); border-color: var(--green); }
+.sidebar-count {
+  min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
+  background: var(--green-l); color: var(--green-d);
+  font-size: 10px; font-weight: 700; display: inline-grid; place-items: center;
+}
+.adv-title { font-size: 14px; font-weight: 700; color: var(--ink); flex-shrink: 0; }
 .scope-pill {
   display: inline-flex; align-items: center; gap: 3px;
   padding: 3px 8px; border-radius: 999px;
@@ -275,14 +288,27 @@ button { cursor: pointer; border: 0; background: transparent; padding: 0; }
 }
 .adv-head-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .adv-mini-btn {
-  padding: 4px 8px; border-radius: 8px; font-size: 11px; font-weight: 600;
+  padding: 4px 9px; border-radius: 8px; font-size: 11px; font-weight: 600;
   background: var(--card); border: 1px solid var(--line); color: var(--green-d);
 }
 .adv-mini-btn:hover { background: var(--green-l); border-color: var(--green); }
 
-/* 安全承诺小条 */
+/* 当前 Session 标识行 */
+.session-bar {
+  margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 11px; color: var(--sub);
+}
+.session-badge {
+  display: inline-flex; align-items: center; gap: 5px; min-width: 0;
+  padding: 3px 8px; border-radius: 999px;
+  background: rgba(255,253,247,.88); border: 1px solid var(--line);
+  font-size: 11px; font-weight: 600; color: var(--green-d);
+}
+.session-badge span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 175px; }
+.session-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+.session-dot.hist { background: var(--wheat-dot); }
 .safety-note {
-  margin-top: 8px; font-size: 11px; color: var(--sub);
+  margin-top: 6px; font-size: 11px; color: var(--sub);
   display: flex; align-items: center; gap: 5px;
 }
 
@@ -376,22 +402,7 @@ button { cursor: pointer; border: 0; background: transparent; padding: 0; }
 .scene-opt small { display: block; font-size: 11px; color: var(--sub); margin-top: 2px; }
 .scene-arrow { margin-left: auto; color: var(--green); font-size: 16px; font-weight: 700; }
 
-/* 消息流 & 历史折叠条 */
-.history-toggle {
-  width: 100%; margin-top: 10px; padding: 9px 12px; border-radius: 12px;
-  background: rgba(255,253,247,.88); border: 1px dashed var(--line-strong);
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  font-size: 12px; color: var(--green-d); font-weight: 600;
-}
-.history-toggle:hover { background: var(--card); border-color: var(--green); }
-.history-block {
-  margin-top: 8px; padding: 10px; border-radius: 12px;
-  background: rgba(244,241,232,.75); border: 1px solid var(--line);
-}
-.history-date-tag {
-  text-align: center; font-size: 10.5px; color: var(--muted); margin: 4px 0 8px;
-}
-
+/* 消息流（仅展示当前 Session，不混入旧历史） */
 .msg-list { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
 .msg { display: flex; }
 .msg.me { justify-content: flex-end; }
@@ -492,21 +503,87 @@ button { cursor: pointer; border: 0; background: transparent; padding: 0; }
 .tab-item.on { color: var(--green); font-weight: 700; }
 .tab-ic { font-size: 16px; line-height: 1; }
 
-/* 历史抽屉 */
+/* 左侧滑出历史 Session 侧边栏（ChatGPT / Gemini 同款） */
 .drawer-mask {
   position: absolute; inset: 0; z-index: 40;
-  background: rgba(31,42,31,.35); display: flex; align-items: flex-end;
+  background: rgba(31,42,31,.38); display: flex; align-items: stretch; justify-content: flex-start;
+  animation: fadeMask .18s ease-out;
 }
-.drawer {
-  width: 100%; max-height: 70%; overflow-y: auto;
-  background: var(--card); border-radius: 20px 20px 0 0; padding: 16px;
+@keyframes fadeMask { from { opacity: 0; } to { opacity: 1; } }
+.sidebar-drawer {
+  width: 82%; max-width: 312px; height: 100%;
+  background: var(--card); border-right: 1px solid var(--line);
+  box-shadow: 12px 0 36px rgba(31,42,31,.22);
+  display: flex; flex-direction: column;
+  animation: slideLeftIn .22s cubic-bezier(.22,.8,.32,1);
 }
-.drawer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-.drawer-item {
-  padding: 10px 0; border-bottom: 1px solid var(--line);
-  display: flex; justify-content: space-between; gap: 10px; font-size: 13px;
+@keyframes slideLeftIn { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+.sb-top {
+  padding: 44px 14px 12px; border-bottom: 1px solid var(--line);
+  background: var(--bg);
 }
-.drawer-item small { color: var(--sub); display: block; font-size: 11px; margin-top: 2px; }
+.sb-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.sb-head strong { font-size: 15px; color: var(--ink); }
+.sb-new-btn {
+  width: 100%; padding: 9px 12px; border-radius: 11px;
+  background: var(--green); color: #fff; font-size: 13px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+}
+.sb-new-btn:hover { background: var(--green-d); }
+.sb-search {
+  margin-top: 8px; width: 100%; padding: 7px 11px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: var(--card); font-size: 12px; color: var(--ink);
+}
+.sb-list { flex: 1; overflow-y: auto; padding: 8px 10px 12px; }
+.sb-list::-webkit-scrollbar { width: 0; }
+.sb-group-lbl {
+  font-size: 10.5px; font-weight: 700; color: var(--muted);
+  padding: 10px 6px 5px; letter-spacing: .4px;
+}
+.sb-item {
+  width: 100%; text-align: left; padding: 9px 10px; border-radius: 11px;
+  display: flex; align-items: flex-start; gap: 9px;
+  border: 1px solid transparent; position: relative; transition: background .14s;
+}
+.sb-item + .sb-item { margin-top: 3px; }
+.sb-item:hover { background: var(--green-tint); }
+.sb-item.active {
+  background: var(--green-l); border-color: #c2d4b8;
+}
+.sb-item.active::before {
+  content: ""; position: absolute; left: 0; top: 8px; bottom: 8px;
+  width: 3px; border-radius: 2px; background: var(--green);
+}
+.sb-ic {
+  width: 28px; height: 28px; border-radius: 8px; background: var(--bg);
+  display: grid; place-items: center; font-size: 14px; flex-shrink: 0; margin-top: 1px;
+}
+.sb-item.active .sb-ic { background: #fffdf7; }
+.sb-copy { flex: 1; min-width: 0; }
+.sb-title {
+  font-size: 12.5px; font-weight: 600; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sb-meta {
+  margin-top: 2px; font-size: 10.5px; color: var(--sub);
+  display: flex; align-items: center; gap: 5px; flex-wrap: wrap;
+}
+.sb-tag {
+  padding: 1px 5px; border-radius: 5px; background: var(--wheat-l); color: var(--wheat);
+  font-size: 9.5px; font-weight: 700;
+}
+.sb-tag.ok { background: var(--green-l); color: var(--green-d); }
+.sb-foot {
+  padding: 10px 12px 14px; border-top: 1px solid var(--line); background: var(--bg);
+}
+.sb-mem-btn {
+  width: 100%; text-align: left; padding: 9px 10px; border-radius: 11px;
+  background: var(--card); border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 12px; color: var(--ink);
+}
+.sb-mem-btn small { display: block; font-size: 10.5px; color: var(--sub); margin-top: 2px; }
+.sb-mem-btn:hover { border-color: var(--green); }
 
 /* 模拟指针提示 */
 .toast {
@@ -547,8 +624,8 @@ body.clean-mode { background: #e8e5d8; }
   <div class="brand">
     <div class="brand-logo">田</div>
     <div>
-      <h1>田祖记 · 首页动线重构设计稿 v6（选项二）</h1>
-      <p>清晰 AI 能力地图 + 历史记录默认收起 + 置顶内嵌工作卡 &amp; 外层精准自动定位</p>
+      <h1>田祖记 · 首页动线重构设计稿 v6（选项二 · 一卡一 Session）</h1>
+      <p>清晰 AI 能力地图 + 每次点卡片即开新 Session + ChatGPT/Gemini 同款左侧历史 Session 侧边栏</p>
     </div>
   </div>
   <div class="top-actions">
@@ -562,31 +639,32 @@ body.clean-mode { background: #e8e5d8; }
   <aside class="panel-card left-col">
     <div class="panel-kicker">首页状态预设</div>
     <div class="state-list">
-      <button class="state-btn active" data-preset="historyCollapsed">
-        <strong>有 8 条历史（默认收起）</strong>
-        <small>老用户日常打开首页：只看今日 1 轮，旧历史收拢在折叠条</small>
+      <button class="state-btn active" data-preset="cleanSession">
+        <strong>默认首屏（干净当前会话）</strong>
+        <small>首页只展示当前这 1 个 Session，不堆叠旧聊天、不挂内联历史条</small>
       </button>
-      <button class="state-btn" data-preset="historyExpanded">
-        <strong>压测态：8 条历史全展开</strong>
-        <small>验证即便历史全展开，点顶部功能仍秒跳置顶卡片不迷路</small>
+      <button class="state-btn" data-preset="sidebarOpen">
+        <strong>展开左侧历史 Session 栏</strong>
+        <small>类 ChatGPT / Gemini 单列会话列表，按今天/昨天/更早随时切换</small>
+      </button>
+      <button class="state-btn" data-preset="reviewPastSession">
+        <strong>回看历史 Session（尿素对账）</strong>
+        <small>从左侧栏点进昨天已完成的会话，无缝查看确认卡或继续追问</small>
       </button>
       <button class="state-btn" data-preset="emptyNewUser">
         <strong>新用户首屏（无地块）</strong>
         <small>首次打开一眼看清 4 大 AI 能力与「先核对再保存」心智</small>
       </button>
-      <button class="state-btn" data-preset="singlePlot">
-        <strong>单地块聚焦（东大块）</strong>
-        <small>参谋范围锁定单块地，建议与草稿自动继承当前地块</small>
-      </button>
     </div>
 
     <div class="divider"></div>
     <div class="panel-kicker">一键演练动线</div>
-    <button class="demo-btn" id="actFlowCost">💰 展开历史 → 点「记一笔账」秒跳置顶卡</button>
-    <button class="demo-btn" id="actFlowPhoto">📷 点「拍照识病 / 拍单」→ 拍农资小票出卡</button>
-    <button class="demo-btn" id="actFlowCalc">✨ 点「决策 / 算量」→ 28 亩配药桶数计算</button>
+    <button class="demo-btn" id="actFlowCost">💰 点「记一笔账」→ 自动开新 Session 置顶展开</button>
+    <button class="demo-btn" id="actFlowPhoto">📷 点「拍照识病 / 拍单」→ 开新 Session 拍小票</button>
+    <button class="demo-btn" id="actFlowCalc">✨ 点「决策 / 算量」→ 开新 Session 算 28 亩桶数</button>
+    <button class="demo-btn" id="actFlowSidebar">☰ 滑出左侧历史 Session 栏 → 切回旧会话</button>
     <button class="demo-btn" id="actFlowVoice">🎙️ 演练方言语音纠错（吃霉病 → 赤霉病）</button>
-    <button class="demo-btn" id="actFlowNewChat">🧹 点「＋ 新对话」清空当前桌面归档旧聊</button>
+    <button class="demo-btn" id="actFlowNewChat">🧹 点「＋ 新对话」归档当前并清空工作台</button>
   </aside>
 
   <!-- 中央：390x844 微信真机高保真交互屏 -->
@@ -701,34 +779,35 @@ body.clean-mode { background: #e8e5d8; }
             </div>
           </div>
 
-          <!-- 4. 嵌入式参谋工作区（选项二核心） -->
+          <!-- 4. 嵌入式参谋工作区（一卡一 Session + 左侧历史栏） -->
           <div class="advisor-zone" id="advisorZone">
             <div class="adv-head">
               <div class="adv-title-group">
+                <button class="sidebar-trigger" id="btnOpenHistory" title="查看所有历史会话">
+                  <span>☰</span>
+                  <span class="sidebar-count" id="sidebarCount">5</span>
+                </button>
                 <span class="adv-title">参谋</span>
                 <button class="scope-pill" id="btnScope">全部地块 ▾</button>
               </div>
               <div class="adv-head-acts">
                 <button class="adv-mini-btn" id="btnNewChat">＋ 新对话</button>
-                <button class="adv-mini-btn" id="btnOpenHistory">历史(8)</button>
               </div>
+            </div>
+            <div class="session-bar">
+              <div class="session-badge" id="sessionBadge">
+                <i class="session-dot" id="sessionDot"></i>
+                <span id="sessionLabel">当前新对话</span>
+              </div>
+              <span id="sessionHint">点能力卡即开新会话</span>
             </div>
             <div class="safety-note">🛡️ 所有记账、农活和待办都先出草稿，你核对点头后才保存</div>
 
-            <!-- 置顶内嵌工作卡锚点：无论历史是否展开，点能力入口永远在这里立刻出现并精准滚到此处！ -->
+            <!-- 置顶内嵌工作卡锚点：点任意能力卡立即新建 Session 并在此展开、精准滚到位 -->
             <div class="inline-anchor" id="inlineAnchor"></div>
 
-            <!-- 今日当前对话区（只放本轮/今天最新对话） -->
+            <!-- 当前 Session 对话区（干净单一会话，不混入旧历史折叠条） -->
             <div class="msg-list" id="todayMsgs"></div>
-
-            <!-- 历史记录折叠条：默认收起，不干扰首屏与当前操作 -->
-            <div id="historyWrap">
-              <button class="history-toggle" id="btnHistoryToggle">
-                <span id="historyToggleLabel">🕒 已收起更早的 8 条历史对话（12月24日–25日）</span>
-                <span id="historyToggleArrow">展开查看 ▾</span>
-              </button>
-              <div class="history-block" id="historyBlock" hidden></div>
-            </div>
           </div>
         </div>
 
@@ -755,30 +834,28 @@ body.clean-mode { background: #e8e5d8; }
           <div class="tab-item"><span class="tab-ic">👤</span><span>我的</span></div>
         </nav>
 
-        <!-- 历史抽屉 -->
+        <!-- ChatGPT / Gemini 同款：左侧滑出历史 Session 侧边栏 -->
         <div class="drawer-mask" id="historyDrawer" hidden>
-          <div class="drawer">
-            <div class="drawer-head">
-              <strong style="font-size:15px">历史会话归档</strong>
-              <button class="ic-close" id="btnCloseDrawer">✕</button>
+          <aside class="sidebar-drawer" id="sidebarDrawer">
+            <div class="sb-top">
+              <div class="sb-head">
+                <strong>全部会话（Session）</strong>
+                <button class="ic-close" id="btnCloseDrawer">✕</button>
+              </div>
+              <button class="sb-new-btn" id="btnSidebarNewChat">＋ 开启新对话</button>
+              <input class="sb-search" id="sbSearch" placeholder="搜索历史会话（如 尿素、戊唑醇、除草）" />
             </div>
-            <div class="drawer-item">
-              <div><strong>今天 · 东大块除草与算量</strong><small>当前首页对话 · 11:32</small></div>
-              <span style="color:var(--green);font-weight:700;font-size:12px">当前</span>
+            <div class="sb-list" id="sbList"></div>
+            <div class="sb-foot">
+              <button class="sb-mem-btn" id="btnOpenMemory">
+                <div>
+                  <strong>🧠 参谋记住的事（3 条）</strong>
+                  <small>河边地不用甲磺隆 · 机手老张电话 · …</small>
+                </div>
+                <span style="color:var(--green);font-weight:700">管理 ›</span>
+              </button>
             </div>
-            <div class="drawer-item">
-              <div><strong>12月25日 · 尿素入库与农资对账</strong><small>4 条对话 · 已保存 1 笔账</small></div>
-              <span style="color:var(--sub);font-size:12px">查看 ›</span>
-            </div>
-            <div class="drawer-item">
-              <div><strong>12月24日 · 小麦分蘖期苗情巡田</strong><small>4 条对话 · 已校准生育期</small></div>
-              <span style="color:var(--sub);font-size:12px">查看 ›</span>
-            </div>
-            <div class="drawer-item" style="border-bottom:0">
-              <div><strong>参谋记住的事（3 条）</strong><small>如：河边地不用甲磺隆、机手老张电话</small></div>
-              <span style="color:var(--green);font-size:12px">管理 ›</span>
-            </div>
-          </div>
+          </aside>
         </div>
 
         <div class="toast" id="toast" hidden></div>
@@ -788,59 +865,185 @@ body.clean-mode { background: #e8e5d8; }
 
   <!-- 右侧：选项二设计规范标注 -->
   <aside class="panel-card right-col">
-    <div class="panel-kicker">选项二设计核心规范</div>
-    <h2 style="margin:0;font-size:16px;line-height:1.45">内嵌卡片置顶锚点 + 历史默认收起 + 精准自动定位</h2>
+    <div class="panel-kicker">选项二设计核心规范（Session 版）</div>
+    <h2 style="margin:0;font-size:16px;line-height:1.45">一卡一 Session + 左侧单列历史栏 + 置顶工作卡</h2>
     <ul class="spec-list">
       <li>
+        <strong><span class="spec-tag">核心升级</span> 去掉内联历史条，彻底改用「一卡一 Session」</strong>
+        首页参谋区不再在对话末尾堆叠旧历史或虚线折叠条，永远只专注当前这 1 个 Session。每次点击顶部任意能力卡（拍照/巡田/记账/算量），自动归档上一轮并立刻新建干净 Session。
+      </li>
+      <li>
+        <strong><span class="spec-tag">同款心智</span> ChatGPT / Gemini 左侧单列 Session 侧边栏</strong>
+        点参谋头部左侧 <code>☰</code>（带会话数），从屏幕左侧滑出 82% 宽度的单列历史侧边栏：顶部「＋ 开启新对话」+ 搜索，中部按「今天 / 昨天 / 更早」分组展示全部 Session 与已保存微标，点任一条秒切回该会话继续聊。
+      </li>
+      <li>
         <strong><span class="spec-tag">痛点1解决</span> 首屏三层清晰动线</strong>
-        天气头图高度由 336rpx 压缩至 236rpx，首屏一次性露出「今日参谋解读 → 2×2 AI 能力地图（含拍照/算量前置）→ 参谋工作区」，不再让用户面对空白输入栏发呆。
+        天气头图压缩至 236rpx，首屏一眼露出「今日参谋解读 → 2×2 AI 能力地图（拍照/算量前置）→ 清爽单会话工作区」，不再面对空白输入框或冗长聊天流发呆。
       </li>
       <li>
-        <strong><span class="spec-tag">痛点2解决</span> 内嵌卡永远置顶在历史上方</strong>
-        打破原模板把 <code>#advisor-collect-card</code> 塞在 <code>msgs</code> 末尾的结构：所有内嵌工作卡（记账/记活/拍照引导/决策算量/新增地块）固定渲染在参谋区最顶部 <code>#inlineAnchor</code>，并附 1.2s 麦金高亮脉冲。
+        <strong><span class="spec-tag">痛点2解决</span> 内嵌卡置顶锚点 + 外层精准自动定位</strong>
+        每次点能力卡，内嵌工作卡直接渲染在当前新 Session 的最顶部 <code>#inlineAnchor</code> 并附麦金高亮脉冲，同步驱动外层 <code>home-context-scroll</code> 精准滚到位，绝不被历史记录埋在下方。
       </li>
       <li>
-        <strong><span class="spec-tag">精准定位</span> 外层滚动容器双向联动</strong>
-        点击任意功能、发送消息或收到确认卡时，通过 <code>SelectorQuery</code> 计算锚点相对外层 <code>home-context-scroll</code> 的偏移并平滑滚动，底部预留输入栏安全高度，彻底解决“点了卡片看不到”的 Bug。
-      </li>
-      <li>
-        <strong><span class="spec-tag">历史减噪</span> 历史默认折叠 + 一键新对话</strong>
-        首页仅默认露出当天最近 1 轮，更早记录收拢到「已收起 N 条历史」折叠条；头部补齐范围胶囊、<code>＋ 新对话</code>（清空当前桌面、归档旧聊不删库）与 <code>历史</code> 抽屉。
-      </li>
-      <li>
-        <strong><span class="spec-tag">新AI能力显性化</span> 拍照 + 算量 + 语音纠错</strong>
-        把刚升级的拍照识病/拍单、确定性配药兑水计算、跨季成本复盘、禁限药速查与方言语音纠错全部变成首屏可见、可点的真实入口。
+        <strong><span class="spec-tag">长期记忆入口</span> 统一收口到侧边栏底部</strong>
+        「参谋记住的事」固定在左侧 Session 栏底部，既不占用首页对话流空间，又与历史会话天然同属「参谋记忆与上下文」。
       </li>
     </ul>
   </aside>
 </main>
 
 <script>
-const HISTORY_MESSAGES = [
-  { date: '12月25日 16:40', role: 'me', text: '昨天拉了 10 袋尿素，每袋 120 元，记在东大块，先挂老王赊账' },
-  { role: 'ai', steps: ['看了地块和种植季', '拟好了 1 张确认卡'], text: '已按东大块 12月24日拟好 1200 元化肥支出（未付老王），你核对后点头才保存。', doneCard: '记账 · 农资投入 化肥 · ¥1,200.00（挂欠老王）' },
-  { date: '12月25日 09:15', role: 'me', text: '西地小麦现在啥生育期？' },
-  { role: 'ai', steps: ['算了生育期和积温'], text: '西地冬小麦播种第 75 天，累计有效积温 416℃·d，推算处于分蘖期，距越冬期还差约 144℃·d。' },
-  { date: '12月24日 18:05', role: 'me', text: '东大块和西地今年一共花了多少钱？' },
-  { role: 'ai', steps: ['翻了账本'], text: '两块地本季共记支出 4,680.00 元（东大块 2,860 元、西地 1,820 元），其中未结款 1,200 元。' },
-  { date: '12月24日 08:20', role: 'me', text: '记住以后河边地不要推荐甲磺隆' },
-  { role: 'ai', steps: ['拟好一条待确认的记忆'], text: '已记住并在后续用药建议里自动避开甲磺隆（该药在多地亦属限用药剂）。' }
-];
+const CAP_META = {
+  photo:    { icon: '📷', label: '拍照识病 / 拍单', defaultTitle: '拍照识病 / 拍单' },
+  log:      { icon: '🌱', label: '巡田记一笔',     defaultTitle: '巡田记一笔' },
+  cost:     { icon: '💰', label: '记一笔账',       defaultTitle: '记一笔账' },
+  decision: { icon: '✨', label: '决策 / 配药算量', defaultTitle: '决策 / 配药算量' },
+  plot:     { icon: '🗺️', label: '新增地块',       defaultTitle: '新增地块' },
+  chat:     { icon: '💬', label: '自由对话',       defaultTitle: '新对话' }
+};
+
+function makeInitialSessions() {
+  return [
+    {
+      id: 'sess-current',
+      icon: '🌾',
+      cap: 'chat',
+      title: '当前新对话',
+      group: '今天',
+      time: '刚刚',
+      scope: '全部地块',
+      badge: '',
+      badgeOk: false,
+      isDraftNew: true,
+      msgs: []
+    },
+    {
+      id: 'sess-log-1226',
+      icon: '🌱',
+      cap: 'log',
+      title: '东大块打药、浇水 · 冬前除草',
+      group: '今天',
+      time: '11:20',
+      scope: '东大块 · 28亩',
+      badge: '已记农活',
+      badgeOk: true,
+      msgs: [
+        { role: 'me', text: '今天在东大块打药、浇水，冬前化学除草，麦苗长势齐，无明显冻害' },
+        {
+          role: 'ai',
+          steps: ['看了地块和种植季', '拟好了 1 张确认卡'],
+          text: '农事记录草稿已按东大块冬小麦季拟好，确认后保存。',
+          card: {
+            tag: '记事', tagCls: 'blu',
+            title: '12月26日 · 打药 · 浇水',
+            rows: ['东大块 · 28亩 · 冬小麦', '「冬前化学除草，麦苗长势齐，无明显冻害」'],
+            ok: '确认记上', done: true
+          }
+        }
+      ]
+    },
+    {
+      id: 'sess-urea-1225',
+      icon: '💰',
+      cap: 'cost',
+      title: '拉 10 袋尿素 · 挂欠老王 ¥1,200',
+      group: '昨天',
+      time: '12/25 16:40',
+      scope: '东大块 · 28亩',
+      badge: '已记账 ¥1,200',
+      badgeOk: true,
+      msgs: [
+        { role: 'me', text: '昨天拉了 10 袋尿素，每袋 120 元，记在东大块，先挂老王赊账' },
+        {
+          role: 'ai',
+          steps: ['看了地块和种植季', '拟好了 1 张确认卡'],
+          text: '已按东大块 12月24日拟好 **1,200 元**化肥支出（未付老王），你核对后点头才保存。',
+          doneCard: '记账 · 农资投入 化肥 · ¥1,200.00（挂欠老王）'
+        }
+      ]
+    },
+    {
+      id: 'sess-stage-1225',
+      icon: '✨',
+      cap: 'decision',
+      title: '西地冬小麦生育期与积温估算',
+      group: '昨天',
+      time: '12/25 09:15',
+      scope: '西地 · 16亩',
+      badge: '分蘖期',
+      badgeOk: false,
+      msgs: [
+        { role: 'me', text: '西地小麦现在啥生育期？' },
+        {
+          role: 'ai',
+          steps: ['算了生育期和积温'],
+          text: '西地冬小麦播种第 75 天，累计有效积温 **416℃·d**，推算处于**分蘖期**，距越冬期还差约 144℃·d。'
+        }
+      ]
+    },
+    {
+      id: 'sess-ledger-1224',
+      icon: '📊',
+      cap: 'decision',
+      title: '东大块与西地本季花销盘点',
+      group: '更早',
+      time: '12/24 18:05',
+      scope: '全部地块',
+      badge: '共 ¥4,680',
+      badgeOk: false,
+      msgs: [
+        { role: 'me', text: '东大块和西地今年一共花了多少钱？' },
+        {
+          role: 'ai',
+          steps: ['翻了账本'],
+          text: '两块地本季共记支出 **4,680.00 元**（东大块 2,860 元、西地 1,820 元），其中未结款 **1,200 元**。'
+        }
+      ]
+    },
+    {
+      id: 'sess-mem-1224',
+      icon: '🧠',
+      cap: 'chat',
+      title: '长期记忆：河边地避开甲磺隆',
+      group: '更早',
+      time: '12/24 08:20',
+      scope: '全部地块',
+      badge: '已记住',
+      badgeOk: true,
+      msgs: [
+        { role: 'me', text: '记住以后河边地不要推荐甲磺隆' },
+        {
+          role: 'ai',
+          steps: ['拟好一条待确认的记忆'],
+          text: '已记住并在后续用药建议里自动避开**甲磺隆**（该药在多地亦属限用药剂）。'
+        }
+      ]
+    }
+  ];
+}
 
 const state = {
-  preset: 'historyCollapsed',
+  preset: 'cleanSession',
   scope: '全部地块',
-  historyExpanded: false,
-  historyCount: 8,
+  sessions: makeInitialSessions(),
+  activeSessionId: 'sess-current',
   activeCard: null, // 'photo' | 'log' | 'cost' | 'decision' | 'plot'
-  todayMsgs: [],
   costDir: 'out',
   costCat: '农资',
   logActs: ['打药'],
-  evidenceOpen: false
+  evidenceOpen: false,
+  searchQuery: ''
 };
 
 const $ = id => document.getElementById(id);
+
+function getActiveSession() {
+  return state.sessions.find(s => s.id === state.activeSessionId) || state.sessions[0];
+}
+
+function getArchivedCount() {
+  return state.sessions.filter(s => s.msgs.length > 0).length;
+}
 
 function showToast(msg) {
   const el = $('toast');
@@ -906,50 +1109,126 @@ function renderMsgHtml(m, idx) {
   return `<div class="msg ${isMe ? 'me' : 'ai'}"><div class="bub ${isMe ? 'me' : 'ai'} ${m.card || m.calc ? 'wide' : ''}">${inner}</div></div>`;
 }
 
+function renderSessionHeader() {
+  const sess = getActiveSession();
+  const count = getArchivedCount();
+  $('sidebarCount').textContent = count;
+  const isHistorical = !sess.isDraftNew && sess.group !== '今天';
+  $('sessionDot').className = 'session-dot' + (isHistorical ? ' hist' : '');
+  $('sessionLabel').textContent = sess.isDraftNew && !state.activeCard
+    ? '当前新对话'
+    : `${sess.icon} ${sess.title}`;
+  $('sessionHint').textContent = isHistorical
+    ? `${sess.time} · 历史会话`
+    : '一卡一会话 · 互不干扰';
+}
+
 function renderToday() {
+  renderSessionHeader();
+  const sess = getActiveSession();
   const box = $('todayMsgs');
-  if (!state.todayMsgs.length) {
-    box.innerHTML = `<div class="msg ai"><div class="bub ai">你好！已接入<strong>${state.scope}</strong>。可以直接点上面任意能力，或对着下面说一句、拍一张照。</div></div>`;
+  if (!sess.msgs.length) {
+    if (state.activeCard) {
+      box.innerHTML = '';
+      return;
+    }
+    box.innerHTML = `<div class="msg ai"><div class="bub ai">你好！已接入<strong>${state.scope}</strong>。点上面任意能力卡会自动开启专属新会话，或点左上角 <strong>☰</strong> 从左侧查看全部历史会话。</div></div>`;
     return;
   }
-  box.innerHTML = state.todayMsgs.map((m, i) => renderMsgHtml(m, i)).join('');
+  box.innerHTML = sess.msgs.map((m, i) => renderMsgHtml(m, i)).join('');
   box.querySelectorAll('[data-confirm]').forEach(btn => {
     btn.onclick = () => {
       const i = Number(btn.dataset.confirm);
-      state.todayMsgs[i].card.done = true;
+      sess.msgs[i].card.done = true;
+      sess.badge = sess.msgs[i].card.tag === '记事' ? '已记农活' : '已确认保存';
+      sess.badgeOk = true;
       renderToday();
+      renderSidebar();
       showToast('✓ 已核对保存');
     };
   });
   box.querySelectorAll('[data-reject]').forEach(btn => {
     btn.onclick = () => {
       const i = Number(btn.dataset.reject);
-      state.todayMsgs.splice(i, 1);
+      sess.msgs.splice(i, 1);
       renderToday();
+      renderSidebar();
       showToast('已取消草稿，未保存');
     };
   });
 }
 
-function renderHistory() {
-  const wrap = $('historyWrap');
-  const block = $('historyBlock');
-  $('btnOpenHistory').textContent = state.historyCount ? `历史(${state.historyCount})` : '历史';
-  if (!state.historyCount) {
-    wrap.hidden = true;
-    return;
+function renderSidebar() {
+  const listEl = $('sbList');
+  const q = (state.searchQuery || '').trim().toLowerCase();
+  const groups = ['今天', '昨天', '更早'];
+  const visible = state.sessions.filter(s => {
+    if (s.isDraftNew && !s.msgs.length && s.id !== state.activeSessionId) return false;
+    if (!q) return true;
+    return (s.title + ' ' + s.scope + ' ' + s.badge).toLowerCase().includes(q);
+  });
+  let html = '';
+  for (const g of groups) {
+    const items = visible.filter(s => s.group === g);
+    if (!items.length) continue;
+    html += `<div class="sb-group-lbl">${g}</div>`;
+    html += items.map(s => `
+      <button class="sb-item ${s.id === state.activeSessionId ? 'active' : ''}" data-sid="${s.id}">
+        <div class="sb-ic">${s.icon}</div>
+        <div class="sb-copy">
+          <div class="sb-title">${s.title}</div>
+          <div class="sb-meta">
+            <span>${s.time}</span>
+            <span>· ${s.scope}</span>
+            ${s.badge ? `<span class="sb-tag ${s.badgeOk ? 'ok' : ''}">${s.badge}</span>` : ''}
+          </div>
+        </div>
+      </button>
+    `).join('');
   }
-  wrap.hidden = false;
-  $('historyToggleLabel').textContent = state.historyExpanded
-    ? `🕒 正在显示更早的 ${state.historyCount} 条历史对话（12月24日–25日）`
-    : `🕒 已收起更早的 ${state.historyCount} 条历史对话（12月24日–25日）`;
-  $('historyToggleArrow').textContent = state.historyExpanded ? '收起 ▲' : '展开查看 ▾';
-  block.hidden = !state.historyExpanded;
-  if (state.historyExpanded) {
-    block.innerHTML = HISTORY_MESSAGES.map(m =>
-      (m.date ? `<div class="history-date-tag">${m.date}</div>` : '') + renderMsgHtml(m, -1)
-    ).join('');
+  if (!html) {
+    html = `<div style="padding:28px 12px;text-align:center;font-size:12px;color:var(--muted)">没有匹配的历史会话</div>`;
   }
+  listEl.innerHTML = html;
+  listEl.querySelectorAll('[data-sid]').forEach(btn => {
+    btn.onclick = () => switchSession(btn.dataset.sid);
+  });
+}
+
+function createFreshSession(cap = 'chat', customTitle = '') {
+  // 清理之前空置的草稿新会话，保留所有有真实消息的历史会话
+  state.sessions = state.sessions.filter(s => !(s.isDraftNew && s.msgs.length === 0));
+  const meta = CAP_META[cap] || CAP_META.chat;
+  const id = 'sess-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+  const sess = {
+    id,
+    icon: meta.icon,
+    cap,
+    title: customTitle || (cap === 'chat' ? '当前新对话' : `${meta.defaultTitle} · 新会话`),
+    group: '今天',
+    time: '刚刚',
+    scope: state.scope,
+    badge: cap === 'chat' ? '' : '进行中',
+    badgeOk: false,
+    isDraftNew: true,
+    msgs: []
+  };
+  state.sessions.unshift(sess);
+  state.activeSessionId = id;
+  return sess;
+}
+
+function switchSession(sid) {
+  const target = state.sessions.find(s => s.id === sid);
+  if (!target) return;
+  state.activeSessionId = sid;
+  state.activeCard = null;
+  $('historyDrawer').hidden = true;
+  renderInlineCard(false);
+  renderToday();
+  renderSidebar();
+  scrollToTarget($('advisorZone'));
+  showToast(`已切换会话：${target.title}`);
 }
 
 function renderInlineCard(pulse = true) {
@@ -1241,58 +1520,89 @@ function triggerCalcSpray() {
   });
 }
 
-function pushExchange(userText, aiReply, photoTag) {
-  state.todayMsgs.unshift(aiReply);
-  state.todayMsgs.unshift({ role: 'me', text: userText, photoTag });
+function pushExchange(userText, aiReply, photoTag, metaOverride) {
+  const sess = getActiveSession();
+  const isFirst = sess.msgs.length === 0;
+  sess.msgs.push({ role: 'me', text: userText, photoTag });
+  sess.msgs.push(aiReply);
+  sess.isDraftNew = false;
+  sess.time = '刚刚';
+  sess.group = '今天';
+  if (isFirst) {
+    sess.title = (metaOverride && metaOverride.title) || userText.slice(0, 18) + (userText.length > 18 ? '…' : '');
+  }
+  if (metaOverride && metaOverride.badge) {
+    sess.badge = metaOverride.badge;
+    sess.badgeOk = !!metaOverride.badgeOk;
+  } else if (aiReply.card) {
+    sess.badge = aiReply.card.done ? '已保存' : '待确认';
+    sess.badgeOk = !!aiReply.card.done;
+  } else if (aiReply.calc) {
+    sess.badge = '算量完成';
+    sess.badgeOk = false;
+  }
   renderToday();
+  renderSidebar();
   scrollToTarget($('todayMsgs'));
 }
 
+// 核心动线：每一次点击能力卡 = 开启一个干净的新 Session（旧会话自动归档至左侧历史栏）
 function openCapability(cap) {
+  const cur = getActiveSession();
+  const hadContent = cur && cur.msgs.length > 0;
+  createFreshSession(cap);
   state.activeCard = cap;
   renderInlineCard(true);
+  renderToday();
+  renderSidebar();
+  if (hadContent) {
+    showToast(`已开启「${CAP_META[cap].label}」新会话，上一条已归档到左侧 ☰`);
+  }
 }
 
 function applyPreset(name) {
   state.preset = name;
   state.activeCard = null;
+  state.sessions = makeInitialSessions();
+  state.searchQuery = '';
+  if ($('sbSearch')) $('sbSearch').value = '';
+  $('historyDrawer').hidden = true;
   document.querySelectorAll('.state-btn').forEach(b => b.classList.toggle('active', b.dataset.preset === name));
-  if (name === 'historyCollapsed') {
+
+  if (name === 'cleanSession') {
     state.scope = '全部地块';
-    state.historyCount = 8;
-    state.historyExpanded = false;
-    state.todayMsgs = [];
+    state.activeSessionId = 'sess-current';
     $('insightFocus').textContent = '东大块 · 28亩 · 冬小麦';
     $('insightTitle').textContent = '今天无雨风小，适合处理「冬前化学除草」';
     $('insightDesc').textContent = '2°–10° 无雨、微风，符合除草施药气象窗口；安排前核对田间苗情。';
-    setCaption('首屏总览：今日农情 → AI 能力地图 → 历史默认收起', '1 / 5');
-  } else if (name === 'historyExpanded') {
+    setCaption('首屏总览：干净当前会话，点任意能力卡即开新 Session', '1 / 5');
+  } else if (name === 'sidebarOpen') {
     state.scope = '全部地块';
-    state.historyCount = 8;
-    state.historyExpanded = true;
-    state.todayMsgs = [];
-    setCaption('压测态：8 条历史全部展开，验证点功能仍秒跳置顶卡', '2 / 5');
+    state.activeSessionId = 'sess-log-1226';
+    $('historyDrawer').hidden = false;
+    setCaption('左侧单列历史 Session 栏：按今天 / 昨天 / 更早随时切换旧会话', '历史栏');
+  } else if (name === 'reviewPastSession') {
+    state.scope = '东大块 · 28亩';
+    state.activeSessionId = 'sess-urea-1225';
+    setCaption('回看历史会话：已从左侧栏切入「尿素入库对账」，可继续追问', '回看态');
   } else if (name === 'emptyNewUser') {
     state.scope = '全部地块';
-    state.historyCount = 0;
-    state.historyExpanded = false;
-    state.todayMsgs = [];
+    state.sessions = [state.sessions[0]];
+    state.activeSessionId = 'sess-current';
     $('insightFocus').textContent = '新农田引导';
     $('insightTitle').textContent = '先添加第一块地，参谋就能按天气和生育期帮你看地';
     $('insightDesc').textContent = '点下方「新增地块」或直接对参谋说“新建村东大块 28 亩”，确认后建档。';
     setCaption('新用户首屏：零历史负担，一眼看懂 4 大 AI 能力入口', '空态');
-  } else if (name === 'singlePlot') {
-    state.scope = '东大块 · 28亩';
-    state.historyCount = 8;
-    state.historyExpanded = false;
-    state.todayMsgs = [];
-    setCaption('单地块聚焦：所有提问与草稿默认继承「东大块」', '聚焦态');
   }
   $('btnScope').textContent = state.scope + ' ▾';
   renderInlineCard(false);
   renderToday();
-  renderHistory();
-  $('homeScroll').scrollTo({ top: 0, behavior: 'smooth' });
+  renderSidebar();
+  if (name === 'reviewPastSession') {
+    scrollToTarget($('advisorZone'));
+  } else {
+    $('homeScroll').scrollTo({ top: 0, behavior: 'smooth' });
+  }
 }
 
 // 绑定页面交互
@@ -1354,23 +1664,29 @@ $('btnInsightFollow').onclick = () => {
   showToast('已预填问题，可补充或直接发送');
 };
 $('btnInsightPrimary').onclick = () => showToast('进入待办详情：冬前化学除草');
-$('btnHistoryToggle').onclick = () => {
-  state.historyExpanded = !state.historyExpanded;
-  renderHistory();
+$('btnOpenHistory').onclick = () => {
+  renderSidebar();
+  $('historyDrawer').hidden = false;
 };
-$('btnOpenHistory').onclick = () => { $('historyDrawer').hidden = false; };
 $('btnCloseDrawer').onclick = () => { $('historyDrawer').hidden = true; };
-$('btnNewChat').onclick = () => {
-  if (state.todayMsgs.length) state.historyCount += state.todayMsgs.length;
-  state.todayMsgs = [];
+$('historyDrawer').onclick = e => { if (e.target === $('historyDrawer')) $('historyDrawer').hidden = true; };
+$('sbSearch').oninput = e => { state.searchQuery = e.target.value; renderSidebar(); };
+$('btnOpenMemory').onclick = () => {
+  switchSession('sess-mem-1224');
+  showToast('已打开参谋长期记忆会话');
+};
+function startBlankNewChat() {
+  createFreshSession('chat');
   state.activeCard = null;
-  state.historyExpanded = false;
+  $('historyDrawer').hidden = true;
   renderInlineCard(false);
   renderToday();
-  renderHistory();
+  renderSidebar();
   scrollToTarget($('advisorZone'));
-  showToast('已开启新对话，原记录已归档至历史');
-};
+  showToast('已开启新对话，原会话已自动归档至左侧 ☰');
+}
+$('btnNewChat').onclick = startBlankNewChat;
+$('btnSidebarNewChat').onclick = startBlankNewChat;
 $('btnScope').onclick = () => {
   state.scope = state.scope === '全部地块' ? '东大块 · 28亩' : '全部地块';
   $('btnScope').textContent = state.scope + ' ▾';
@@ -1396,72 +1712,64 @@ $('btnToggleClean').onclick = () => document.body.classList.toggle('clean-mode')
 
 // 左侧快捷演练
 $('actFlowCost').onclick = () => {
-  applyPreset('historyExpanded');
-  setTimeout(() => { openCapability('cost'); setCaption('即便 8 条历史全展开，点「记一笔账」依然秒跳置顶卡', '2 / 5'); }, 450);
+  openCapability('cost');
+  setCaption('点「记一笔账」即自动开启新 Session，置顶展开并精准定位', '2 / 5');
 };
 $('actFlowPhoto').onclick = () => {
   openCapability('photo');
-  setCaption('拍照识病/拍单前置成一级入口，点开选场景直出草稿', '3 / 5');
+  setCaption('点「拍照识病/拍单」自动开新 Session，拍小票/病叶一键直达', '3 / 5');
 };
 $('actFlowCalc').onclick = () => {
   openCapability('decision');
-  setCaption('决策/算量一键直达确定性配药计算，不靠模型硬心算', '4 / 5');
+  setCaption('点「决策/算量」自动开新 Session，一键确定性配药计算', '4 / 5');
+};
+$('actFlowSidebar').onclick = () => {
+  renderSidebar();
+  $('historyDrawer').hidden = false;
+  setCaption('左侧单列历史 Session 栏：像 ChatGPT/Gemini 一样随时切换旧会话', '5 / 5');
 };
 $('actFlowVoice').onclick = () => $('btnMic').click();
-$('actFlowNewChat').onclick = () => $('btnNewChat').click();
+$('actFlowNewChat').onclick = startBlankNewChat;
 
-// 自动完整演示脚本（也可供录屏驱动）
+// 自动完整演示脚本
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function runAutoDemo() {
-  applyPreset('historyCollapsed');
-  setCaption('① 首屏清晰动线：紧凑天气 → 参谋解读 → 4大AI能力 → 历史默认收起', '1 / 5');
-  await wait(2400);
-
-  // 2. 展开全部 8 条历史，验证长历史下点「记一笔账」不受干扰
-  setCaption('② 展开 8 条历史记录 → 点击顶部「记一笔账」', '2 / 5');
-  state.historyExpanded = true; renderHistory();
-  await wait(1100);
-  $('homeScroll').scrollTo({ top: 0, behavior: 'smooth' });
-  await wait(900);
-  openCapability('cost');
-  setCaption('② 记账卡置顶在历史上方 + 麦金脉冲高亮 + 自动平滑滚到位', '2 / 5');
-  await wait(1800);
-  $('btnSubmitCost').click();
-  await wait(1500);
-  const confirmBtn = $('todayMsgs').querySelector('[data-confirm]');
-  if (confirmBtn) confirmBtn.click();
-  await wait(1600);
-
-  // 3. 回到顶部体验「拍照识病 / 拍单」
-  $('homeScroll').scrollTo({ top: 100, behavior: 'smooth' });
-  await wait(700);
-  openCapability('photo');
-  setCaption('③ 拍照能力前置：拍农资小票 / 病叶 / 药瓶一键直达', '3 / 5');
-  await wait(1600);
-  $('optPhotoReceipt').click();
-  setCaption('③ 拍农资小票自动识别品名金额 → 直接拟出待确认记账卡', '3 / 5');
-  await wait(2000);
-
-  // 4. 体验「决策 / 配药算量」
-  $('homeScroll').scrollTo({ top: 100, behavior: 'smooth' });
-  await wait(700);
-  openCapability('decision');
-  setCaption('④ 决策/算量引导卡：告别空白输入框，高频场景一键点用', '4 / 5');
-  await wait(1500);
-  $('optCalcSpray').click();
-  setCaption('④ 确定性配药计算：28 亩总药量 / 兑水 / 56 桶 / 安全间隔期', '4 / 5');
+  applyPreset('cleanSession');
+  setCaption('① 首屏清晰动线：干净单会话工作台，告别杂乱内联历史条', '1 / 5');
   await wait(2200);
 
-  // 5. 一键「新对话」清空桌面、历史归档
-  scrollToTarget($('advisorZone'));
-  await wait(800);
-  $('btnNewChat').click();
-  setCaption('⑤ 一键「新对话」清屏开新话题，原记录自动归档至历史', '5 / 5');
-  await wait(1600);
-  $('btnOpenHistory').click();
+  // 2. 点「记一笔账」自动开启新 Session
+  openCapability('cost');
+  setCaption('② 一卡一 Session：点「记一笔账」即开新会话，置顶精准定位', '2 / 5');
+  await wait(1800);
+  $('btnSubmitCost').click();
+  await wait(1400);
+  const confirmBtn = $('todayMsgs').querySelector('[data-confirm]');
+  if (confirmBtn) confirmBtn.click();
   await wait(1500);
-  $('btnCloseDrawer').click();
-  setCaption('演示完成 · 选项二动线：清屏 / 置顶锚点 / 精准滚动 / 零干扰', '完成');
+
+  // 3. 再点「拍照识病 / 拍单」：上一条记账自动归档，立刻切入干净新 Session
+  openCapability('photo');
+  setCaption('③ 再点「拍照/拍单」：上条记账自动归档，立刻切入干净新会话', '3 / 5');
+  await wait(1600);
+  $('optPhotoReceipt').click();
+  setCaption('③ 拍农资小票识别品名金额 → 直接拟出待确认记账卡', '3 / 5');
+  await wait(1900);
+
+  // 4. 点「决策 / 配药算量」开新 Session
+  openCapability('decision');
+  setCaption('④ 点「决策/算量」再开新会话：28 亩戊唑醇确定性算量', '4 / 5');
+  await wait(1400);
+  $('optCalcSpray').click();
+  await wait(2100);
+
+  // 5. 滑出左侧历史 Session 侧边栏，查看刚自动归档的所有会话并切回旧会话
+  renderSidebar();
+  $('historyDrawer').hidden = false;
+  setCaption('⑤ 点左上角 ☰ 滑出左侧历史 Session 栏：每张卡都是独立会话', '5 / 5');
+  await wait(2200);
+  switchSession('sess-urea-1225');
+  setCaption('⑤ 点击任意旧 Session 即可无缝切回查看或继续追问', '完成');
 }
 window.runAutoDemo = runAutoDemo;
 $('btnAutoDemo').onclick = runAutoDemo;
@@ -1470,7 +1778,7 @@ $('btnAutoDemo').onclick = runAutoDemo;
 if (new URLSearchParams(location.search).get('clean') === '1') {
   document.body.classList.add('clean-mode');
 }
-applyPreset('historyCollapsed');
+applyPreset('cleanSession');
 </script>
 </body>
 </html>
