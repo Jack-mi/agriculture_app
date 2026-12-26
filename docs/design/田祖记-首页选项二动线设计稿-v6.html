@@ -1,0 +1,1476 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>田祖记 · 首页选项二动线优化设计稿 v6</title>
+<style>
+:root {
+  --bg: #f4f1e8;
+  --stage: #eae7dc;
+  --card: #fffdf7;
+  --card-soft: #fcfbf5;
+  --green: #2e5b34;
+  --green-d: #1f4024;
+  --green-l: #e4ecdd;
+  --green-tint: #edf1e7;
+  --wheat: #8a6520;
+  --wheat-dot: #c89a3d;
+  --wheat-l: #f6e7c6;
+  --heat: #c4532b;
+  --heat-l: #f8e1d6;
+  --rain: #2f6f9f;
+  --rain-l: #dce8f2;
+  --ink: #1f2a1f;
+  --sub: #6b6a5e;
+  --muted: #858676;
+  --line: #e4dfcf;
+  --line-strong: #d4cebc;
+  --radius-card: 16px;
+  --radius-ctl: 12px;
+  --shadow: 0 18px 48px rgba(31, 42, 31, .12);
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; font-family: var(--font); background: var(--stage); color: var(--ink); -webkit-font-smoothing: antialiased; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: transparent; padding: 0; }
+
+/* ---------- 评审台顶部 ---------- */
+.topbar {
+  position: sticky; top: 0; z-index: 50;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 14px 26px; background: var(--card); border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-logo {
+  width: 38px; height: 38px; border-radius: 11px;
+  background: var(--green); color: #fff;
+  display: grid; place-items: center; font-weight: 700; font-size: 19px;
+}
+.brand h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: .2px; }
+.brand p { margin: 2px 0 0; font-size: 12px; color: var(--sub); }
+.top-actions { display: flex; align-items: center; gap: 10px; }
+.top-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600;
+  border: 1px solid var(--line-strong); background: var(--card-soft); color: var(--ink);
+  transition: background .15s;
+}
+.top-btn:hover { background: var(--green-tint); color: var(--green-d); }
+.top-btn.pri { background: var(--green); border-color: var(--green); color: #fff; }
+.top-btn.pri:hover { background: var(--green-d); }
+
+/* ---------- 三栏布局 ---------- */
+.layout {
+  max-width: 1440px; margin: 0 auto; padding: 24px 26px 40px;
+  display: grid; grid-template-columns: 260px minmax(0, 1fr) 310px; gap: 28px; align-items: start;
+}
+.panel-card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px;
+}
+.panel-kicker { font-size: 11px; font-weight: 700; letter-spacing: .8px; color: var(--sub); margin-bottom: 10px; text-transform: uppercase; }
+.state-list { display: grid; gap: 8px; }
+.state-btn {
+  width: 100%; text-align: left; padding: 11px 12px; border-radius: 11px;
+  border: 1px solid var(--line); background: var(--card-soft);
+  transition: all .15s;
+}
+.state-btn strong { display: block; font-size: 13px; font-weight: 600; color: var(--ink); }
+.state-btn small { display: block; font-size: 11px; color: var(--sub); margin-top: 3px; line-height: 1.4; }
+.state-btn.active { border-color: var(--green); background: var(--green-l); }
+.state-btn.active strong { color: var(--green-d); }
+.divider { height: 1px; background: var(--line); margin: 16px 0; }
+.demo-btn {
+  width: 100%; text-align: left; padding: 10px 12px; border-radius: 10px;
+  background: var(--bg); font-size: 12.5px; font-weight: 500; color: var(--ink);
+  display: flex; align-items: center; gap: 8px; transition: background .15s;
+}
+.demo-btn:hover { background: var(--green-l); color: var(--green-d); }
+.demo-btn + .demo-btn { margin-top: 7px; }
+
+/* ---------- 手机舞台 ---------- */
+.stage { display: flex; flex-direction: column; align-items: center; }
+.demo-caption-bar {
+  width: 390px; margin-bottom: 12px; padding: 9px 14px; border-radius: 12px;
+  background: var(--card); border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 12.5px; color: var(--ink); box-shadow: 0 4px 16px rgba(31,42,31,.05);
+}
+.caption-pill {
+  display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--green-d);
+}
+.caption-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--wheat-dot); flex-shrink: 0; }
+.caption-step { font-size: 11px; color: var(--sub); white-space: nowrap; }
+
+.phone {
+  width: 390px; height: 844px; border-radius: 38px;
+  background: #1b221a; padding: 10px; box-shadow: var(--shadow);
+  position: relative; flex-shrink: 0;
+}
+.screen {
+  width: 100%; height: 100%; border-radius: 30px; overflow: hidden;
+  background: var(--bg); display: flex; flex-direction: column; position: relative;
+}
+
+/* 微信状态栏 & 导航栏 */
+.wx-status {
+  height: 36px; padding: 10px 22px 0; display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; font-weight: 600; color: var(--ink); background: var(--bg); flex-shrink: 0;
+}
+.wx-nav {
+  height: 44px; padding: 0 14px; display: flex; align-items: center; justify-content: space-between;
+  background: var(--bg); border-bottom: 1px solid rgba(228,223,207,.65); flex-shrink: 0;
+}
+.wx-nav-title { font-size: 15px; font-weight: 700; color: var(--ink); }
+.wx-capsule {
+  width: 80px; height: 28px; border-radius: 999px;
+  border: 1px solid rgba(31,42,31,.15); background: rgba(255,255,255,.72);
+  display: flex; align-items: center; justify-content: space-evenly; font-size: 14px; color: #222;
+}
+.wx-capsule-sep { width: 1px; height: 14px; background: rgba(31,42,31,.15); }
+
+/* ---------- 核心单一滚动区（选项二核心） ---------- */
+.home-scroll {
+  flex: 1; min-height: 0; overflow-y: auto; scroll-behavior: smooth;
+  padding-bottom: 128px; /* 为底部固定输入栏留安全余量 */
+  position: relative;
+}
+.home-scroll::-webkit-scrollbar { width: 4px; }
+.home-scroll::-webkit-scrollbar-thumb { background: rgba(133,134,118,.28); border-radius: 4px; }
+
+/* 1. 压缩版天气头图 (236rpx -> 118px) */
+.weather-hero {
+  position: relative; height: 118px; overflow: hidden; color: #fff;
+  text-shadow: 0 1px 4px rgba(0,0,0,.45);
+}
+.weather-hero img.bg {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+}
+.weather-hero .shade {
+  position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,.42) 0%, rgba(0,0,0,.08) 46%, rgba(0,0,0,.58) 100%);
+}
+.weather-hero .fade {
+  position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(244,241,232,0) 68%, rgba(244,241,232,.92) 100%);
+}
+.weather-inner {
+  position: relative; height: 100%; padding: 10px 14px 12px;
+  display: flex; flex-direction: column; justify-content: space-between;
+}
+.weather-top { display: flex; align-items: center; gap: 8px; }
+.place-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 12.5px; font-weight: 700; margin-right: auto;
+}
+.mini-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 9px; border-radius: 999px;
+  background: rgba(0,0,0,.24); backdrop-filter: blur(6px);
+  color: #fff; font-size: 11px;
+}
+.weather-bottom { display: flex; align-items: flex-end; justify-content: space-between; }
+.temp-wrap { display: flex; align-items: flex-end; gap: 8px; }
+.temp-big { font-size: 40px; font-weight: 600; line-height: .95; letter-spacing: -1px; }
+.temp-cond { font-size: 12px; line-height: 1.3; padding-bottom: 2px; }
+.season-meta { text-align: right; font-size: 11px; line-height: 1.45; }
+.season-meta .muted-w { opacity: .82; font-size: 10.5px; }
+
+/* 2. 精炼参谋解读卡 */
+.insight-card {
+  margin: 10px 12px 0; padding: 12px 14px 8px;
+  border-radius: 16px; background: var(--card); border: 1px solid var(--line);
+  box-shadow: 0 2px 6px rgba(46,91,52,.05);
+}
+.insight-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.insight-tag { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: var(--green); }
+.insight-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--wheat-dot); }
+.insight-focus { font-size: 11.5px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.insight-title { margin-top: 6px; font-size: 16px; font-weight: 700; line-height: 1.38; color: var(--ink); }
+.insight-desc { margin-top: 3px; font-size: 12.5px; line-height: 1.5; color: var(--sub); }
+.insight-evidence {
+  margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line);
+  display: grid; gap: 5px; font-size: 12px;
+}
+.ev-row { display: flex; gap: 10px; }
+.ev-row span { width: 52px; color: var(--muted); flex-shrink: 0; }
+.insight-foot {
+  margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--line);
+  display: flex; align-items: center; gap: 10px;
+}
+.ins-act {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 6px 6px; font-size: 12.5px; font-weight: 600; color: var(--green);
+}
+.ins-act.pri { margin-left: auto; color: var(--wheat); }
+
+/* 3. 清晰的 AI 能力地图（2x2 主能力 + 快捷能力条） */
+.cap-section { margin: 10px 12px 0; }
+.cap-sec-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 4px 6px; font-size: 12px; color: var(--sub);
+}
+.cap-sec-head strong { font-size: 12.5px; color: var(--ink); }
+.cap-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.cap-card {
+  position: relative; display: flex; align-items: center; gap: 10px;
+  padding: 11px 11px; border-radius: 16px;
+  background: var(--card-soft); border: 1px solid var(--line);
+  text-align: left; transition: all .16s;
+  box-shadow: 0 2px 8px rgba(46,91,52,.03);
+}
+.cap-card:hover, .cap-card.active {
+  border-color: var(--green); background: #f3f7ef;
+}
+.cap-card.featured {
+  background: linear-gradient(135deg, #f3f7ee 0%, #fffdf7 100%);
+  border-color: #c9d8be;
+}
+.cap-badge {
+  position: absolute; top: 6px; right: 7px;
+  padding: 1px 6px; border-radius: 999px;
+  background: var(--wheat-l); color: var(--wheat); font-size: 9.5px; font-weight: 700;
+}
+.cap-ic {
+  width: 38px; height: 38px; border-radius: 12px; background: var(--green-tint);
+  display: grid; place-items: center; flex-shrink: 0; color: var(--green); font-size: 18px;
+}
+.cap-ic.cam { background: #e2eee5; color: var(--green-d); }
+.cap-ic.gold { background: var(--wheat-l); color: var(--wheat); }
+.cap-copy { min-width: 0; flex: 1; }
+.cap-h { font-size: 13.5px; font-weight: 700; color: var(--ink); line-height: 1.25; }
+.cap-s { font-size: 11px; color: var(--sub); margin-top: 2px; line-height: 1.3; }
+
+.quick-strip {
+  display: flex; gap: 7px; overflow-x: auto; padding: 8px 2px 2px;
+}
+.quick-strip::-webkit-scrollbar { display: none; }
+.q-chip {
+  flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px;
+  padding: 5px 10px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--line);
+  font-size: 11.5px; color: var(--green-d); font-weight: 500;
+}
+.q-chip:hover { background: var(--green-l); border-color: var(--green); }
+
+/* 4. 嵌入式参谋工作区（选项二核心） */
+.advisor-zone {
+  margin: 10px 12px 0; padding: 12px 12px 14px;
+  border-radius: 18px; background: rgba(235, 229, 212, .68);
+  border: 1px solid rgba(228,223,207,.9);
+}
+.adv-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding-bottom: 10px; border-bottom: 1px solid rgba(212,206,188,.7);
+}
+.adv-title-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.adv-title { font-size: 14.5px; font-weight: 700; color: var(--ink); flex-shrink: 0; }
+.scope-pill {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 3px 8px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--line);
+  font-size: 11px; color: var(--green-d); font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.adv-head-acts { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.adv-mini-btn {
+  padding: 4px 8px; border-radius: 8px; font-size: 11px; font-weight: 600;
+  background: var(--card); border: 1px solid var(--line); color: var(--green-d);
+}
+.adv-mini-btn:hover { background: var(--green-l); border-color: var(--green); }
+
+/* 安全承诺小条 */
+.safety-note {
+  margin-top: 8px; font-size: 11px; color: var(--sub);
+  display: flex; align-items: center; gap: 5px;
+}
+
+/* 选项二关键：置顶内嵌卡片锚点（永远在历史消息之上！） */
+.inline-anchor { scroll-margin-top: 10px; }
+.inline-card {
+  margin-top: 10px; border-radius: 16px; overflow: hidden;
+  background: linear-gradient(180deg, #f8f4e7 0%, #fffdf7 110px);
+  border: 2px solid var(--green);
+  box-shadow: 0 8px 24px rgba(46,91,52,.12);
+  animation: cardPop .26s ease-out;
+}
+.inline-card.pulse {
+  animation: cardPop .26s ease-out, goldPulse 1.3s ease-out;
+}
+@keyframes cardPop {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes goldPulse {
+  0% { box-shadow: 0 0 0 0 rgba(200,154,61,.55); border-color: var(--wheat-dot); }
+  55% { box-shadow: 0 0 0 9px rgba(200,154,61,0); border-color: var(--wheat-dot); }
+  100% { box-shadow: 0 8px 24px rgba(46,91,52,.12); border-color: var(--green); }
+}
+.ic-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 11px 13px 8px; border-bottom: 1px dashed var(--line-strong);
+}
+.ic-head-left { display: flex; align-items: center; gap: 6px; }
+.ic-from {
+  padding: 2px 8px; border-radius: 999px; background: var(--green-l);
+  color: var(--green-d); font-size: 11px; font-weight: 700;
+}
+.ic-anchor-tag { font-size: 10.5px; color: var(--wheat); font-weight: 600; }
+.ic-close {
+  width: 26px; height: 26px; border-radius: 50%; background: rgba(31,42,31,.07);
+  color: var(--sub); font-size: 14px; display: grid; place-items: center;
+}
+.ic-body { padding: 11px 13px 13px; }
+.ic-title { font-size: 16px; font-weight: 700; margin-bottom: 3px; }
+.ic-desc { font-size: 12px; color: var(--sub); margin-bottom: 10px; line-height: 1.45; }
+
+/* 表单控件 */
+.f-row { margin-bottom: 9px; }
+.f-lbl { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--sub); margin-bottom: 5px; }
+.f-input {
+  width: 100%; height: 38px; padding: 0 11px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: #fff; font-size: 14px;
+}
+.f-amt-box {
+  display: flex; align-items: center; gap: 6px; padding: 6px 10px;
+  border-radius: 11px; border: 1px solid var(--line-strong); background: #fff;
+}
+.f-yen { font-size: 20px; font-weight: 700; color: var(--heat); white-space: nowrap; flex-shrink: 0; }
+.f-yen.in { color: var(--green); }
+.f-amt-box input { border: 0; outline: 0; width: 100%; font-size: 22px; font-weight: 700; background: transparent; }
+.dir-seg { display: flex; background: var(--bg); padding: 2px; border-radius: 8px; }
+.dir-seg button { padding: 3px 10px; border-radius: 6px; font-size: 11.5px; font-weight: 600; color: var(--sub); }
+.dir-seg button.on-out { background: var(--heat); color: #fff; }
+.dir-seg button.on-in { background: var(--green); color: #fff; }
+.chip-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+.f-chip {
+  padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line-strong);
+  background: #fff; font-size: 12px; color: var(--ink);
+}
+.f-chip.on { border-color: var(--green); background: var(--green-l); color: var(--green-d); font-weight: 700; }
+.ic-actions { display: flex; gap: 8px; margin-top: 11px; }
+.btn-ghost {
+  padding: 9px 13px; border-radius: 10px; border: 1px solid var(--line-strong);
+  background: #fff; font-size: 13px; font-weight: 600; color: var(--sub);
+}
+.btn-pri {
+  flex: 1; padding: 9px 13px; border-radius: 10px;
+  background: var(--green); color: #fff; font-size: 13.5px; font-weight: 700;
+}
+.btn-pri:hover { background: var(--green-d); }
+
+/* 拍照意图 & 决策快捷选项列表 */
+.scene-opt {
+  width: 100%; text-align: left; display: flex; align-items: center; gap: 10px;
+  padding: 10px 11px; border-radius: 12px; background: #fff; border: 1px solid var(--line);
+  transition: all .15s;
+}
+.scene-opt + .scene-opt { margin-top: 7px; }
+.scene-opt:hover { border-color: var(--green); background: var(--green-tint); }
+.scene-ic {
+  width: 34px; height: 34px; border-radius: 10px; background: var(--green-l);
+  display: grid; place-items: center; font-size: 16px; flex-shrink: 0;
+}
+.scene-opt strong { display: block; font-size: 13px; color: var(--ink); }
+.scene-opt small { display: block; font-size: 11px; color: var(--sub); margin-top: 2px; }
+.scene-arrow { margin-left: auto; color: var(--green); font-size: 16px; font-weight: 700; }
+
+/* 消息流 & 历史折叠条 */
+.history-toggle {
+  width: 100%; margin-top: 10px; padding: 9px 12px; border-radius: 12px;
+  background: rgba(255,253,247,.88); border: 1px dashed var(--line-strong);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 12px; color: var(--green-d); font-weight: 600;
+}
+.history-toggle:hover { background: var(--card); border-color: var(--green); }
+.history-block {
+  margin-top: 8px; padding: 10px; border-radius: 12px;
+  background: rgba(244,241,232,.75); border: 1px solid var(--line);
+}
+.history-date-tag {
+  text-align: center; font-size: 10.5px; color: var(--muted); margin: 4px 0 8px;
+}
+
+.msg-list { margin-top: 10px; display: flex; flex-direction: column; gap: 10px; }
+.msg { display: flex; }
+.msg.me { justify-content: flex-end; }
+.bub {
+  max-width: 88%; padding: 10px 13px; border-radius: 16px;
+  font-size: 13.5px; line-height: 1.55;
+}
+.bub.me { background: var(--green); color: #fff; border-top-right-radius: 5px; }
+.bub.ai { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-top-left-radius: 5px; }
+.bub.wide { max-width: 100%; width: 100%; }
+.bub-photo-thumb {
+  margin-bottom: 6px; padding: 8px 10px; border-radius: 10px;
+  background: rgba(255,255,255,.16); font-size: 12px; display: flex; align-items: center; gap: 6px;
+}
+.steps-box {
+  margin-bottom: 7px; padding: 6px 9px; border-radius: 9px;
+  background: #f5f2e8; border-left: 3px solid var(--green);
+  font-size: 11.5px; color: var(--sub); display: grid; gap: 3px;
+}
+.draft-card {
+  margin-top: 9px; padding: 11px 12px; border-radius: 13px;
+  background: #fbf8ef; border: 1.5px solid var(--line-strong);
+}
+.draft-card.done { background: var(--green-l); border-color: #b7cea8; }
+.draft-head { display: flex; align-items: center; gap: 7px; margin-bottom: 6px; }
+.d-tag {
+  padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700;
+  background: var(--wheat-l); color: var(--wheat);
+}
+.d-tag.blu { background: var(--rain-l); color: var(--rain); }
+.d-tag.grn { background: var(--green-l); color: var(--green-d); }
+.draft-title { font-size: 13.5px; font-weight: 700; }
+.draft-row { font-size: 12.5px; color: var(--ink); margin-top: 3px; }
+.draft-warn {
+  margin-top: 6px; padding: 6px 8px; border-radius: 8px;
+  background: #fff4e0; border: 1px solid #ebcb8a; color: #6a4a0c; font-size: 11.5px;
+}
+.draft-acts { display: flex; gap: 8px; margin-top: 9px; }
+.draft-acts button {
+  flex: 1; padding: 7px 10px; border-radius: 9px; font-size: 12.5px; font-weight: 700;
+}
+.d-btn-ghost { background: #fff; border: 1px solid var(--line-strong); color: var(--sub); }
+.d-btn-ok { background: var(--green); color: #fff; }
+.d-done-txt { margin-top: 7px; font-size: 12.5px; font-weight: 700; color: var(--green-d); }
+
+.calc-grid {
+  margin-top: 7px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+}
+.calc-cell {
+  padding: 7px 9px; border-radius: 10px; background: #f6f3e9; border: 1px solid var(--line);
+}
+.calc-cell span { display: block; font-size: 10.5px; color: var(--sub); }
+.calc-cell strong { display: block; font-size: 14px; color: var(--green-d); margin-top: 2px; }
+
+/* ---------- 底部固定输入栏 + TabBar ---------- */
+.composer-dock {
+  position: absolute; left: 0; right: 0; bottom: 54px; z-index: 25;
+  background: var(--bg); border-top: 1px solid var(--line);
+  padding: 7px 10px 8px;
+}
+.sugg-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 7px; }
+.sugg-row::-webkit-scrollbar { display: none; }
+.sugg-pill {
+  flex-shrink: 0; padding: 5px 10px; border-radius: 999px;
+  background: var(--card); border: 1px solid var(--line);
+  font-size: 11.5px; color: var(--green-d);
+}
+.sugg-pill:hover { background: var(--green-l); }
+.comp-row { display: flex; align-items: center; gap: 7px; }
+.comp-cam {
+  height: 38px; padding: 0 9px; border-radius: 19px;
+  background: var(--card); border: 1px solid var(--line-strong);
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11.5px; font-weight: 600; color: var(--green-d); flex-shrink: 0;
+}
+.comp-input {
+  flex: 1; min-width: 0; height: 38px; padding: 0 12px; border-radius: 19px;
+  border: 1px solid var(--line-strong); background: var(--card); font-size: 13px;
+}
+.comp-send {
+  width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
+  background: var(--green); color: #fff; display: grid; place-items: center; font-size: 15px;
+}
+.comp-mic {
+  width: 38px; height: 38px; border-radius: 50%; flex-shrink: 0;
+  background: var(--card); border: 1px solid var(--line-strong);
+  color: var(--green-d); display: grid; place-items: center; font-size: 15px;
+}
+
+.tabbar {
+  height: 54px; flex-shrink: 0; background: var(--card); border-top: 1px solid var(--line);
+  display: grid; grid-template-columns: repeat(4, 1fr); z-index: 30;
+}
+.tab-item {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font-size: 10.5px; color: var(--sub);
+}
+.tab-item.on { color: var(--green); font-weight: 700; }
+.tab-ic { font-size: 16px; line-height: 1; }
+
+/* 历史抽屉 */
+.drawer-mask {
+  position: absolute; inset: 0; z-index: 40;
+  background: rgba(31,42,31,.35); display: flex; align-items: flex-end;
+}
+.drawer {
+  width: 100%; max-height: 70%; overflow-y: auto;
+  background: var(--card); border-radius: 20px 20px 0 0; padding: 16px;
+}
+.drawer-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.drawer-item {
+  padding: 10px 0; border-bottom: 1px solid var(--line);
+  display: flex; justify-content: space-between; gap: 10px; font-size: 13px;
+}
+.drawer-item small { color: var(--sub); display: block; font-size: 11px; margin-top: 2px; }
+
+/* 模拟指针提示 */
+.toast {
+  position: absolute; top: 92px; left: 50%; transform: translateX(-50%); z-index: 45;
+  padding: 7px 14px; border-radius: 999px; background: rgba(31,64,36,.92); color: #fff;
+  font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none;
+  box-shadow: 0 6px 20px rgba(0,0,0,.18);
+}
+
+/* ---------- 右侧设计标注 ---------- */
+.spec-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 12px; }
+.spec-list li {
+  padding-top: 12px; border-top: 1px solid var(--line);
+  font-size: 12.5px; line-height: 1.6; color: var(--sub);
+}
+.spec-list li strong { display: block; font-size: 13.5px; color: var(--ink); margin-bottom: 3px; }
+.spec-tag {
+  display: inline-block; padding: 1px 6px; border-radius: 5px; margin-right: 4px;
+  background: var(--green-l); color: var(--green-d); font-size: 11px; font-weight: 700;
+}
+
+/* 纯净录屏模式 (?clean=1) */
+body.clean-mode .topbar,
+body.clean-mode .left-col,
+body.clean-mode .right-col { display: none !important; }
+body.clean-mode .layout {
+  display: flex; justify-content: center; padding: 14px 16px; max-width: none;
+}
+body.clean-mode .demo-caption-bar { width: 410px; }
+body.clean-mode { background: #e8e5d8; }
+
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-logo">田</div>
+    <div>
+      <h1>田祖记 · 首页动线重构设计稿 v6（选项二）</h1>
+      <p>清晰 AI 能力地图 + 历史记录默认收起 + 置顶内嵌工作卡 &amp; 外层精准自动定位</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button class="top-btn" id="btnToggleClean">切换纯净录屏视图</button>
+    <button class="top-btn pri" id="btnAutoDemo">▶ 自动演示完整动线</button>
+  </div>
+</header>
+
+<main class="layout">
+  <!-- 左侧：场景控制台 -->
+  <aside class="panel-card left-col">
+    <div class="panel-kicker">首页状态预设</div>
+    <div class="state-list">
+      <button class="state-btn active" data-preset="historyCollapsed">
+        <strong>有 8 条历史（默认收起）</strong>
+        <small>老用户日常打开首页：只看今日 1 轮，旧历史收拢在折叠条</small>
+      </button>
+      <button class="state-btn" data-preset="historyExpanded">
+        <strong>压测态：8 条历史全展开</strong>
+        <small>验证即便历史全展开，点顶部功能仍秒跳置顶卡片不迷路</small>
+      </button>
+      <button class="state-btn" data-preset="emptyNewUser">
+        <strong>新用户首屏（无地块）</strong>
+        <small>首次打开一眼看清 4 大 AI 能力与「先核对再保存」心智</small>
+      </button>
+      <button class="state-btn" data-preset="singlePlot">
+        <strong>单地块聚焦（东大块）</strong>
+        <small>参谋范围锁定单块地，建议与草稿自动继承当前地块</small>
+      </button>
+    </div>
+
+    <div class="divider"></div>
+    <div class="panel-kicker">一键演练动线</div>
+    <button class="demo-btn" id="actFlowCost">💰 展开历史 → 点「记一笔账」秒跳置顶卡</button>
+    <button class="demo-btn" id="actFlowPhoto">📷 点「拍照识病 / 拍单」→ 拍农资小票出卡</button>
+    <button class="demo-btn" id="actFlowCalc">✨ 点「决策 / 算量」→ 28 亩配药桶数计算</button>
+    <button class="demo-btn" id="actFlowVoice">🎙️ 演练方言语音纠错（吃霉病 → 赤霉病）</button>
+    <button class="demo-btn" id="actFlowNewChat">🧹 点「＋ 新对话」清空当前桌面归档旧聊</button>
+  </aside>
+
+  <!-- 中央：390x844 微信真机高保真交互屏 -->
+  <section class="stage">
+    <div class="demo-caption-bar">
+      <span class="caption-pill"><span class="caption-dot"></span><span id="captionText">首屏总览：今日农情 → AI 能力地图 → 清爽参谋区</span></span>
+      <span class="caption-step" id="captionStep">1 / 5</span>
+    </div>
+
+    <div class="phone">
+      <div class="screen">
+        <!-- 微信顶部 -->
+        <div class="wx-status">
+          <span>11:36</span>
+          <span>5G ▮▮▮ 96%</span>
+        </div>
+        <div class="wx-nav">
+          <div class="wx-nav-title">田祖记：种粮大户的 AI 参谋</div>
+          <div class="wx-capsule"><span>···</span><span class="wx-capsule-sep"></span><span>◎</span></div>
+        </div>
+
+        <!-- 单一外层滚动容器（选项二核心：与内嵌卡片精准联动） -->
+        <div class="home-scroll" id="homeScroll">
+          <!-- 1. 紧凑天气头图 -->
+          <div class="weather-hero">
+            <img class="bg" src="../../miniprogram/assets/weather/field.jpg" alt="田野天气背景" />
+            <div class="shade"></div>
+            <div class="fade"></div>
+            <div class="weather-inner">
+              <div class="weather-top">
+                <div class="place-chip">📍 山东荣成 ▾</div>
+                <div class="mini-pill">📖 使用教程</div>
+                <div class="mini-pill">💬 反馈</div>
+              </div>
+              <div class="weather-bottom">
+                <div class="temp-wrap">
+                  <div class="temp-big">8°</div>
+                  <div class="temp-cond">
+                    <div>☀ 晴 · 微风 2.4m/s</div>
+                    <div>2° – 10°</div>
+                  </div>
+                </div>
+                <div class="season-meta">
+                  <div>12月26日 周六 · 冬至</div>
+                  <div class="muted-w">11:30 更新 · 和风天气</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. 精炼参谋解读卡 -->
+          <div class="insight-card" id="insightCard">
+            <div class="insight-head">
+              <div class="insight-tag"><span class="insight-dot"></span>参谋解读</div>
+              <div class="insight-focus" id="insightFocus">东大块 · 28亩 · 冬小麦</div>
+            </div>
+            <div class="insight-title" id="insightTitle">今天无雨风小，适合处理「冬前化学除草」</div>
+            <div class="insight-desc" id="insightDesc">2°–10° 无雨、微风，符合除草施药气象窗口；安排前核对田间苗情。</div>
+            <div class="insight-evidence" id="insightEvidence" hidden>
+              <div class="ev-row"><span>生育期</span><div>东大块 · 冬小麦 · 播种第 77 天 · 分蘖期（积温 428℃·d）</div></div>
+              <div class="ev-row"><span>地块天气</span><div>今天 2–10℃，无雨，最大风速 2.4 m/s</div></div>
+              <div class="ev-row"><span>待办</span><div>冬前化学除草（阔叶杂草）· 建议本周内</div></div>
+            </div>
+            <div class="insight-foot">
+              <button class="ins-act" id="btnToggleEvidence">查看依据 ▾</button>
+              <button class="ins-act" id="btnInsightFollow">💬 接着问</button>
+              <button class="ins-act pri" id="btnInsightPrimary">📋 查看待办 ›</button>
+            </div>
+          </div>
+
+          <!-- 3. 清晰的 AI 能力地图 -->
+          <div class="cap-section">
+            <div class="cap-sec-head">
+              <strong>AI 参谋能帮你办这些</strong>
+              <span>点一下直达 · 确认前不落库</span>
+            </div>
+            <div class="cap-grid">
+              <button class="cap-card featured" data-cap="photo">
+                <div class="cap-ic cam">📷</div>
+                <div class="cap-copy">
+                  <div class="cap-h">拍照识病 / 拍单</div>
+                  <div class="cap-s">拍病叶 · 小票记账</div>
+                </div>
+              </button>
+              <button class="cap-card" data-cap="log">
+                <div class="cap-ic">🌱</div>
+                <div class="cap-copy">
+                  <div class="cap-h">巡田记一笔</div>
+                  <div class="cap-s">农活 · 农资用量</div>
+                </div>
+              </button>
+              <button class="cap-card" data-cap="cost">
+                <div class="cap-ic gold">💰</div>
+                <div class="cap-copy">
+                  <div class="cap-h">记一笔账</div>
+                  <div class="cap-s">收支 · 赊账分摊</div>
+                </div>
+              </button>
+              <button class="cap-card" data-cap="decision">
+                <div class="cap-ic">✨</div>
+                <div class="cap-copy">
+                  <div class="cap-h">决策 / 配药算量</div>
+                  <div class="cap-s">打药窗口 · 算桶数</div>
+                </div>
+              </button>
+            </div>
+            <div class="quick-strip">
+              <button class="q-chip" data-cap="plot">＋ 新增地块</button>
+              <button class="q-chip" data-prompt="对比东大块和西地这季亩成本和投入结构">📊 跨季成本复盘</button>
+              <button class="q-chip" data-prompt="查一下百草枯和2,4-D丁酯能不能买来打麦田">🚫 查禁限用药</button>
+              <button class="q-chip" data-prompt="帮我算28亩地追施尿素每亩15公斤要买几袋">🧮 施肥袋数计算</button>
+            </div>
+          </div>
+
+          <!-- 4. 嵌入式参谋工作区（选项二核心） -->
+          <div class="advisor-zone" id="advisorZone">
+            <div class="adv-head">
+              <div class="adv-title-group">
+                <span class="adv-title">参谋</span>
+                <button class="scope-pill" id="btnScope">全部地块 ▾</button>
+              </div>
+              <div class="adv-head-acts">
+                <button class="adv-mini-btn" id="btnNewChat">＋ 新对话</button>
+                <button class="adv-mini-btn" id="btnOpenHistory">历史(8)</button>
+              </div>
+            </div>
+            <div class="safety-note">🛡️ 所有记账、农活和待办都先出草稿，你核对点头后才保存</div>
+
+            <!-- 置顶内嵌工作卡锚点：无论历史是否展开，点能力入口永远在这里立刻出现并精准滚到此处！ -->
+            <div class="inline-anchor" id="inlineAnchor"></div>
+
+            <!-- 今日当前对话区（只放本轮/今天最新对话） -->
+            <div class="msg-list" id="todayMsgs"></div>
+
+            <!-- 历史记录折叠条：默认收起，不干扰首屏与当前操作 -->
+            <div id="historyWrap">
+              <button class="history-toggle" id="btnHistoryToggle">
+                <span id="historyToggleLabel">🕒 已收起更早的 8 条历史对话（12月24日–25日）</span>
+                <span id="historyToggleArrow">展开查看 ▾</span>
+              </button>
+              <div class="history-block" id="historyBlock" hidden></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 底部固定输入栏 -->
+        <div class="composer-dock">
+          <div class="sugg-row" id="suggRow">
+            <button class="sugg-pill" data-prompt="算28亩小麦打戊唑醇要多少药、几桶水">🧮 28亩打戊唑醇算桶数</button>
+            <button class="sugg-pill" data-prompt="东大块这季花了多少，还有未结款吗">💰 东大块这季花销与欠款</button>
+            <button class="sugg-pill" data-prompt="明天东大块能不能打除草剂">🌤️ 明天能打除草剂吗</button>
+          </div>
+          <div class="comp-row">
+            <button class="comp-cam" id="btnComposerPhoto">📷 拍照</button>
+            <input class="comp-input" id="compInput" placeholder="说一句、按住说话，或点左边拍照" />
+            <button class="comp-send" id="btnSend" title="发送">↑</button>
+            <button class="comp-mic" id="btnMic" title="语音输入">🎤</button>
+          </div>
+        </div>
+
+        <!-- 底部原生 4 TabBar -->
+        <nav class="tabbar">
+          <div class="tab-item on"><span class="tab-ic">🌾</span><span>今天</span></div>
+          <div class="tab-item"><span class="tab-ic">📒</span><span>账本</span></div>
+          <div class="tab-item"><span class="tab-ic">🗺️</span><span>地块</span></div>
+          <div class="tab-item"><span class="tab-ic">👤</span><span>我的</span></div>
+        </nav>
+
+        <!-- 历史抽屉 -->
+        <div class="drawer-mask" id="historyDrawer" hidden>
+          <div class="drawer">
+            <div class="drawer-head">
+              <strong style="font-size:15px">历史会话归档</strong>
+              <button class="ic-close" id="btnCloseDrawer">✕</button>
+            </div>
+            <div class="drawer-item">
+              <div><strong>今天 · 东大块除草与算量</strong><small>当前首页对话 · 11:32</small></div>
+              <span style="color:var(--green);font-weight:700;font-size:12px">当前</span>
+            </div>
+            <div class="drawer-item">
+              <div><strong>12月25日 · 尿素入库与农资对账</strong><small>4 条对话 · 已保存 1 笔账</small></div>
+              <span style="color:var(--sub);font-size:12px">查看 ›</span>
+            </div>
+            <div class="drawer-item">
+              <div><strong>12月24日 · 小麦分蘖期苗情巡田</strong><small>4 条对话 · 已校准生育期</small></div>
+              <span style="color:var(--sub);font-size:12px">查看 ›</span>
+            </div>
+            <div class="drawer-item" style="border-bottom:0">
+              <div><strong>参谋记住的事（3 条）</strong><small>如：河边地不用甲磺隆、机手老张电话</small></div>
+              <span style="color:var(--green);font-size:12px">管理 ›</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="toast" id="toast" hidden></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 右侧：选项二设计规范标注 -->
+  <aside class="panel-card right-col">
+    <div class="panel-kicker">选项二设计核心规范</div>
+    <h2 style="margin:0;font-size:16px;line-height:1.45">内嵌卡片置顶锚点 + 历史默认收起 + 精准自动定位</h2>
+    <ul class="spec-list">
+      <li>
+        <strong><span class="spec-tag">痛点1解决</span> 首屏三层清晰动线</strong>
+        天气头图高度由 336rpx 压缩至 236rpx，首屏一次性露出「今日参谋解读 → 2×2 AI 能力地图（含拍照/算量前置）→ 参谋工作区」，不再让用户面对空白输入栏发呆。
+      </li>
+      <li>
+        <strong><span class="spec-tag">痛点2解决</span> 内嵌卡永远置顶在历史上方</strong>
+        打破原模板把 <code>#advisor-collect-card</code> 塞在 <code>msgs</code> 末尾的结构：所有内嵌工作卡（记账/记活/拍照引导/决策算量/新增地块）固定渲染在参谋区最顶部 <code>#inlineAnchor</code>，并附 1.2s 麦金高亮脉冲。
+      </li>
+      <li>
+        <strong><span class="spec-tag">精准定位</span> 外层滚动容器双向联动</strong>
+        点击任意功能、发送消息或收到确认卡时，通过 <code>SelectorQuery</code> 计算锚点相对外层 <code>home-context-scroll</code> 的偏移并平滑滚动，底部预留输入栏安全高度，彻底解决“点了卡片看不到”的 Bug。
+      </li>
+      <li>
+        <strong><span class="spec-tag">历史减噪</span> 历史默认折叠 + 一键新对话</strong>
+        首页仅默认露出当天最近 1 轮，更早记录收拢到「已收起 N 条历史」折叠条；头部补齐范围胶囊、<code>＋ 新对话</code>（清空当前桌面、归档旧聊不删库）与 <code>历史</code> 抽屉。
+      </li>
+      <li>
+        <strong><span class="spec-tag">新AI能力显性化</span> 拍照 + 算量 + 语音纠错</strong>
+        把刚升级的拍照识病/拍单、确定性配药兑水计算、跨季成本复盘、禁限药速查与方言语音纠错全部变成首屏可见、可点的真实入口。
+      </li>
+    </ul>
+  </aside>
+</main>
+
+<script>
+const HISTORY_MESSAGES = [
+  { date: '12月25日 16:40', role: 'me', text: '昨天拉了 10 袋尿素，每袋 120 元，记在东大块，先挂老王赊账' },
+  { role: 'ai', steps: ['看了地块和种植季', '拟好了 1 张确认卡'], text: '已按东大块 12月24日拟好 1200 元化肥支出（未付老王），你核对后点头才保存。', doneCard: '记账 · 农资投入 化肥 · ¥1,200.00（挂欠老王）' },
+  { date: '12月25日 09:15', role: 'me', text: '西地小麦现在啥生育期？' },
+  { role: 'ai', steps: ['算了生育期和积温'], text: '西地冬小麦播种第 75 天，累计有效积温 416℃·d，推算处于分蘖期，距越冬期还差约 144℃·d。' },
+  { date: '12月24日 18:05', role: 'me', text: '东大块和西地今年一共花了多少钱？' },
+  { role: 'ai', steps: ['翻了账本'], text: '两块地本季共记支出 4,680.00 元（东大块 2,860 元、西地 1,820 元），其中未结款 1,200 元。' },
+  { date: '12月24日 08:20', role: 'me', text: '记住以后河边地不要推荐甲磺隆' },
+  { role: 'ai', steps: ['拟好一条待确认的记忆'], text: '已记住并在后续用药建议里自动避开甲磺隆（该药在多地亦属限用药剂）。' }
+];
+
+const state = {
+  preset: 'historyCollapsed',
+  scope: '全部地块',
+  historyExpanded: false,
+  historyCount: 8,
+  activeCard: null, // 'photo' | 'log' | 'cost' | 'decision' | 'plot'
+  todayMsgs: [],
+  costDir: 'out',
+  costCat: '农资',
+  logActs: ['打药'],
+  evidenceOpen: false
+};
+
+const $ = id => document.getElementById(id);
+
+function showToast(msg) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => { el.hidden = true; }, 2200);
+}
+
+function setCaption(text, step) {
+  $('captionText').textContent = text;
+  if (step) $('captionStep').textContent = step;
+}
+
+// 选项二核心：外层 home-scroll 精准滚动到目标元素（留出顶部 12px 呼吸空间）
+function scrollToTarget(el) {
+  if (!el) return;
+  const container = $('homeScroll');
+  requestAnimationFrame(() => {
+    const cRect = container.getBoundingClientRect();
+    const eRect = el.getBoundingClientRect();
+    const nextTop = Math.max(0, container.scrollTop + (eRect.top - cRect.top) - 12);
+    container.scrollTo({ top: nextTop, behavior: 'smooth' });
+  });
+}
+
+function renderMsgHtml(m, idx) {
+  const isMe = m.role === 'me';
+  let inner = '';
+  if (m.photoTag) {
+    inner += `<div class="bub-photo-thumb">🖼️ ${m.photoTag}</div>`;
+  }
+  if (m.steps && m.steps.length) {
+    inner += `<div class="steps-box">${m.steps.map(s => `<div>● ${s}</div>`).join('')}</div>`;
+  }
+  const formattedText = String(m.text || '').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  inner += `<div>${formattedText}</div>`;
+  if (m.calc) {
+    inner += `<div class="calc-grid">${m.calc.map(c => `<div class="calc-cell"><span>${c.k}</span><strong>${c.v}</strong></div>`).join('')}</div>`;
+  }
+  if (m.card) {
+    const c = m.card;
+    inner += `
+      <div class="draft-card ${c.done ? 'done' : ''}">
+        <div class="draft-head">
+          <span class="d-tag ${c.tagCls || ''}">${c.tag}</span>
+          <span class="draft-title">${c.title}</span>
+        </div>
+        ${c.rows.map(r => `<div class="draft-row">${r}</div>`).join('')}
+        ${c.warn ? `<div class="draft-warn">⚠️ ${c.warn}</div>` : ''}
+        ${c.done
+          ? `<div class="d-done-txt">✓ 已确认保存（已写入本机并同步云端）</div>`
+          : `<div class="draft-acts">
+               <button class="d-btn-ghost" data-reject="${idx}">不采用</button>
+               <button class="d-btn-ok" data-confirm="${idx}">${c.ok || '确认保存'}</button>
+             </div>`
+        }
+      </div>`;
+  }
+  if (m.doneCard) {
+    inner += `<div class="draft-card done" style="margin-top:6px;padding:7px 10px"><div class="d-done-txt" style="margin:0">✓ ${m.doneCard}</div></div>`;
+  }
+  return `<div class="msg ${isMe ? 'me' : 'ai'}"><div class="bub ${isMe ? 'me' : 'ai'} ${m.card || m.calc ? 'wide' : ''}">${inner}</div></div>`;
+}
+
+function renderToday() {
+  const box = $('todayMsgs');
+  if (!state.todayMsgs.length) {
+    box.innerHTML = `<div class="msg ai"><div class="bub ai">你好！已接入<strong>${state.scope}</strong>。可以直接点上面任意能力，或对着下面说一句、拍一张照。</div></div>`;
+    return;
+  }
+  box.innerHTML = state.todayMsgs.map((m, i) => renderMsgHtml(m, i)).join('');
+  box.querySelectorAll('[data-confirm]').forEach(btn => {
+    btn.onclick = () => {
+      const i = Number(btn.dataset.confirm);
+      state.todayMsgs[i].card.done = true;
+      renderToday();
+      showToast('✓ 已核对保存');
+    };
+  });
+  box.querySelectorAll('[data-reject]').forEach(btn => {
+    btn.onclick = () => {
+      const i = Number(btn.dataset.reject);
+      state.todayMsgs.splice(i, 1);
+      renderToday();
+      showToast('已取消草稿，未保存');
+    };
+  });
+}
+
+function renderHistory() {
+  const wrap = $('historyWrap');
+  const block = $('historyBlock');
+  $('btnOpenHistory').textContent = state.historyCount ? `历史(${state.historyCount})` : '历史';
+  if (!state.historyCount) {
+    wrap.hidden = true;
+    return;
+  }
+  wrap.hidden = false;
+  $('historyToggleLabel').textContent = state.historyExpanded
+    ? `🕒 正在显示更早的 ${state.historyCount} 条历史对话（12月24日–25日）`
+    : `🕒 已收起更早的 ${state.historyCount} 条历史对话（12月24日–25日）`;
+  $('historyToggleArrow').textContent = state.historyExpanded ? '收起 ▲' : '展开查看 ▾';
+  block.hidden = !state.historyExpanded;
+  if (state.historyExpanded) {
+    block.innerHTML = HISTORY_MESSAGES.map(m =>
+      (m.date ? `<div class="history-date-tag">${m.date}</div>` : '') + renderMsgHtml(m, -1)
+    ).join('');
+  }
+}
+
+function renderInlineCard(pulse = true) {
+  const anchor = $('inlineAnchor');
+  document.querySelectorAll('.cap-card').forEach(b => b.classList.toggle('active', b.dataset.cap === state.activeCard));
+  if (!state.activeCard) {
+    anchor.innerHTML = '';
+    return;
+  }
+  let html = '';
+  if (state.activeCard === 'cost') {
+    html = `
+      <div class="inline-card ${pulse ? 'pulse' : ''}" id="activeInlineCard">
+        <div class="ic-head">
+          <div class="ic-head-left"><span class="ic-from">来自「记一笔账」</span><span class="ic-anchor-tag">已置顶定位</span></div>
+          <button class="ic-close" id="btnCloseCard">✕</button>
+        </div>
+        <div class="ic-body">
+          <div class="ic-title">说清这一笔账</div>
+          <div class="ic-desc">填好金额和类目交给参谋，先出确认卡，你点头才落库。</div>
+          <div class="f-row">
+            <div class="f-lbl">
+              <span>金额（元）</span>
+              <div class="dir-seg">
+                <button class="${state.costDir === 'out' ? 'on-out' : ''}" data-dir="out">支出</button>
+                <button class="${state.costDir === 'in' ? 'on-in' : ''}" data-dir="in">收入</button>
+              </div>
+            </div>
+            <div class="f-amt-box">
+              <span class="f-yen ${state.costDir === 'in' ? 'in' : ''}">${state.costDir === 'in' ? '+¥' : '−¥'}</span>
+              <input id="fCostAmt" type="text" value="360" placeholder="0.00" />
+            </div>
+          </div>
+          <div class="f-row">
+            <div class="f-lbl"><span>类目</span><span>归属：东大块（28亩）</span></div>
+            <div class="chip-wrap">
+              ${['农资','机械','运输','雇工','固定资产'].map(c => `<button class="f-chip ${state.costCat === c ? 'on' : ''}" data-cat="${c}">${c}</button>`).join('')}
+            </div>
+          </div>
+          <div class="f-row">
+            <input class="f-input" id="fCostNote" value="双氟磺草胺除草剂 3 瓶" placeholder="备注（如品名、是否赊账）" />
+          </div>
+          <div class="ic-actions">
+            <button class="btn-ghost" id="btnCardTalk">改用语音说</button>
+            <button class="btn-pri" id="btnSubmitCost">交给参谋拟草稿</button>
+          </div>
+        </div>
+      </div>`;
+  } else if (state.activeCard === 'photo') {
+    html = `
+      <div class="inline-card ${pulse ? 'pulse' : ''}" id="activeInlineCard">
+        <div class="ic-head">
+          <div class="ic-head-left"><span class="ic-from">来自「拍照识病 / 拍单」</span><span class="ic-anchor-tag">图文同发 · 自动压图</span></div>
+          <button class="ic-close" id="btnCloseCard">✕</button>
+        </div>
+        <div class="ic-body">
+          <div class="ic-title">你想拍什么？选一项立刻识别</div>
+          <div class="ic-desc">支持拍完附一句话提问，大图自动压缩防弱网超时。</div>
+          <button class="scene-opt" id="optPhotoReceipt">
+            <div class="scene-ic">🧾</div>
+            <div><strong>拍农资小票 / 卖粮过磅单</strong><small>自动识别品名、斤数、总额与往来方 → 一键拟记账卡</small></div>
+            <span class="scene-arrow">›</span>
+          </button>
+          <button class="scene-opt" id="optPhotoDisease">
+            <div class="scene-ic">🌿</div>
+            <div><strong>拍叶片 / 病虫害 / 苗情</strong><small>识别可见症状 → 联动农技知识库与农药登记表给防治建议</small></div>
+            <span class="scene-arrow">›</span>
+          </button>
+          <button class="scene-opt" id="optPhotoBottle">
+            <div class="scene-ic">🧪</div>
+            <div><strong>拍农药 / 化肥包装袋标签</strong><small>核验是否禁限用、查安全间隔期，顺手算全地用量</small></div>
+            <span class="scene-arrow">›</span>
+          </button>
+        </div>
+      </div>`;
+  } else if (state.activeCard === 'decision') {
+    html = `
+      <div class="inline-card ${pulse ? 'pulse' : ''}" id="activeInlineCard">
+        <div class="ic-head">
+          <div class="ic-head-left"><span class="ic-from">来自「决策 / 配药算量」</span><span class="ic-anchor-tag">农技库 + 确定性计算</span></div>
+          <button class="ic-close" id="btnCloseCard">✕</button>
+        </div>
+        <div class="ic-body">
+          <div class="ic-title">直接点一个，或直接问参谋</div>
+          <div class="ic-desc">自动结合你地块的天气预报、生育期积温与登记药剂表核准回答。</div>
+          <button class="scene-opt" id="optCalcSpray">
+            <div class="scene-ic">🧮</div>
+            <div><strong>算 28 亩小麦打戊唑醇要多少药、几桶水</strong><small>确定性农资计算器：总药量 + 兑水量 + 15L 喷雾桶数 + 安全间隔期</small></div>
+            <span class="scene-arrow">›</span>
+          </button>
+          <button class="scene-opt" id="optWeatherSpray">
+            <div class="scene-ic">🌤️</div>
+            <div><strong>东大块明天能不能打除草剂？</strong><small>核对未来 10 天风速/降雨/低温与分蘖期除草窗口</small></div>
+            <span class="scene-arrow">›</span>
+          </button>
+          <button class="scene-opt" id="optAnalytics">
+            <div class="scene-ic">📊</div>
+            <div><strong>对比东大块和西地这季亩成本与农事</strong><small>跨地块投入结构、每亩花费与农事频次复盘</small></div>
+            <span class="scene-arrow">›</span>
+          </button>
+        </div>
+      </div>`;
+  } else if (state.activeCard === 'log') {
+    html = `
+      <div class="inline-card ${pulse ? 'pulse' : ''}" id="activeInlineCard">
+        <div class="ic-head">
+          <div class="ic-head-left"><span class="ic-from">来自「巡田记一笔」</span><span class="ic-anchor-tag">已置顶定位</span></div>
+          <button class="ic-close" id="btnCloseCard">✕</button>
+        </div>
+        <div class="ic-body">
+          <div class="ic-title">今天在地里干了啥？</div>
+          <div class="ic-desc">选地块和农活即可；有花销可顺手记，保存前会让你核对。</div>
+          <div class="f-row">
+            <div class="f-lbl"><span>地块：东大块（冬小麦 · 分蘖期）</span><span>今天 12/26</span></div>
+            <div class="chip-wrap">
+              ${['打药','施肥','浇水','除草','巡田','机械作业'].map(a => `<button class="f-chip ${state.logActs.includes(a) ? 'on' : ''}" data-act="${a}">${a}</button>`).join('')}
+            </div>
+          </div>
+          <div class="f-row">
+            <input class="f-input" id="fLogNote" value="冬前化学除草，麦苗长势齐，无明显冻害" placeholder="补充长势、用量或病虫害（可选）" />
+          </div>
+          <div class="ic-actions">
+            <button class="btn-ghost" id="btnCardTalk">先说说</button>
+            <button class="btn-pri" id="btnSubmitLog">交给参谋拟农事卡</button>
+          </div>
+        </div>
+      </div>`;
+  } else if (state.activeCard === 'plot') {
+    html = `
+      <div class="inline-card ${pulse ? 'pulse' : ''}" id="activeInlineCard">
+        <div class="ic-head">
+          <div class="ic-head-left"><span class="ic-from">来自「新增地块」</span><span class="ic-anchor-tag">已置顶定位</span></div>
+          <button class="ic-close" id="btnCloseCard">✕</button>
+        </div>
+        <div class="ic-body">
+          <div class="ic-title">先填名称和亩数就够了</div>
+          <div class="ic-desc">位置和边界可以之后在地块页补画，不影响先记账。</div>
+          <div class="f-row"><input class="f-input" id="fPlotName" value="村南新租地" placeholder="地块名称，如：村东大块" /></div>
+          <div class="f-row"><input class="f-input" id="fPlotArea" value="18" placeholder="经营面积（亩）" /></div>
+          <div class="ic-actions">
+            <button class="btn-ghost" id="btnCardTalk">取消</button>
+            <button class="btn-pri" id="btnSubmitPlot">让参谋拟好地块卡</button>
+          </div>
+        </div>
+      </div>`;
+  }
+  anchor.innerHTML = html;
+  bindInlineEvents();
+  scrollToTarget($('activeInlineCard'));
+}
+
+function bindInlineEvents() {
+  const close = $('btnCloseCard');
+  if (close) close.onclick = () => { state.activeCard = null; renderInlineCard(false); };
+  const talk = $('btnCardTalk');
+  if (talk) talk.onclick = () => { state.activeCard = null; renderInlineCard(false); $('compInput').focus(); };
+
+  document.querySelectorAll('[data-dir]').forEach(b => b.onclick = () => { state.costDir = b.dataset.dir; renderInlineCard(false); });
+  document.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { state.costCat = b.dataset.cat; renderInlineCard(false); });
+  document.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
+    const a = b.dataset.act;
+    state.logActs = state.logActs.includes(a) ? state.logActs.filter(x => x !== a) : state.logActs.concat(a);
+    renderInlineCard(false);
+  });
+
+  if ($('btnSubmitCost')) $('btnSubmitCost').onclick = () => {
+    const amt = $('fCostAmt').value || '360';
+    const note = $('fCostNote').value || '';
+    state.activeCard = null;
+    renderInlineCard(false);
+    pushExchange(
+      `今天${state.costDir === 'in' ? '收入' : '支出'} ${amt} 元，类目「${state.costCat}」，记在东大块${note ? '（' + note + '）' : ''}`,
+      {
+        steps: ['看了地块和种植季', '拟好了 1 张确认卡'],
+        text: `这笔账已按东大块、今天拟好，核对金额与归属无误后点确认才记上。`,
+        card: {
+          tag: state.costDir === 'in' ? '记收入' : '记账',
+          tagCls: state.costDir === 'in' ? 'grn' : '',
+          title: `${state.costCat}投入 · ${note || '其他'}`,
+          rows: [`金额：¥${Number(amt).toFixed(2)}（东大块 · 28亩）`, `日期：12月26日 · 结款状态待核对`],
+          ok: '确认记上',
+          done: false
+        }
+      }
+    );
+  };
+
+  if ($('btnSubmitLog')) $('btnSubmitLog').onclick = () => {
+    const note = $('fLogNote').value || '';
+    state.activeCard = null;
+    renderInlineCard(false);
+    pushExchange(
+      `今天在东大块${state.logActs.join('、')}，${note}`,
+      {
+        steps: ['看了地块和种植季', '拟好了 1 张确认卡'],
+        text: '农事记录草稿已按东大块冬小麦季拟好，确认后保存。',
+        card: {
+          tag: '记事', tagCls: 'blu',
+          title: `12月26日 · ${state.logActs.join(' · ')}`,
+          rows: ['东大块 · 28亩 · 冬小麦', `「${note}」`],
+          ok: '确认记上', done: false
+        }
+      }
+    );
+  };
+
+  if ($('btnSubmitPlot')) $('btnSubmitPlot').onclick = () => {
+    const name = $('fPlotName').value || '村南新租地';
+    const area = $('fPlotArea').value || '18';
+    state.activeCard = null;
+    renderInlineCard(false);
+    pushExchange(`新增地块：${name}，经营面积 ${area} 亩`, {
+      steps: ['看了地块和种植季', '拟好了 1 张确认卡'],
+      text: '新地块草稿已拟好，确认后建档，位置可稍后补。',
+      card: { tag: '新地块', title: `${name} · ${area} 亩`, rows: ['位置先空着，之后在地块页地图补点'], ok: '确认建上', done: false }
+    });
+  };
+
+  if ($('optPhotoReceipt')) $('optPhotoReceipt').onclick = () => {
+    state.activeCard = null; renderInlineCard(false);
+    pushExchange('帮我把这张农资店小票记到东大块账本里', {
+      steps: ['识别农资小票（已压缩 380KB）', '看了地块和种植季', '拟好了 1 张确认卡'],
+      text: '从照片识别到 12月26日 农资采购：双氟磺草胺 3 瓶 + 磷酸二氢钾 6 袋，合计 **480 元**（店方：荣成利农农资，暂未标注结款）。已拟好草稿供核对：',
+      card: {
+        tag: '拍单记账', title: '农资投入 · 农药/叶面肥',
+        rows: ['金额：¥480.00（东大块 · 28亩）', '备注：双氟磺草胺3瓶+磷酸二氢钾6袋 · 利农农资'],
+        ok: '确认记上', done: false
+      }
+    }, '农资小票照片.jpg（380KB）');
+  };
+
+  if ($('optPhotoDisease')) $('optPhotoDisease').onclick = () => {
+    state.activeCard = null; renderInlineCard(false);
+    pushExchange('看看这张小麦叶子发黄带白粉是不是白粉病？', {
+      steps: ['分析田间叶片照片', '查了农技资料', '核对了打药安全'],
+      text: '叶片表面可见能抹掉的白色粉状霉层，**最疑似小麦白粉病早期**（把握度较高）。建议先确认是否成片发生；防治可选国内登记的 **戊唑醇**（430g/L 悬浮剂，15–20 ml/亩，安全间隔期 28 天，风速 ≤4m/s 晴天施药）。',
+      card: {
+        tag: '建议待办', tagCls: 'blu', title: '东大块 · 复查白粉病并择晴喷防',
+        rows: ['日期：12月27日 · 来源：参谋建议', '具体用量以产品标签为准，避开大风降温'],
+        ok: '加成待办', done: false
+      }
+    }, '东大块麦叶特写.jpg（410KB）');
+  };
+
+  if ($('optPhotoBottle')) $('optPhotoBottle').onclick = () => {
+    state.activeCard = null; renderInlineCard(false);
+    pushExchange('帮我查下这瓶药能不能打冬小麦', {
+      steps: ['识别包装标签：2,4-D 丁酯', '核对了打药安全'],
+      text: '⚠️ **禁限用提醒**：标签有效成分为 **2,4-D 丁酯**，该药易挥发飘移伤周边阔叶作物（花生/果树/蔬菜），**多地区已限用，不建议购买施用**。麦田防阔叶杂草可改用已登记的双氟磺草胺或氯氟吡氧乙酸。'
+    }, '药瓶标签.jpg（320KB）');
+  };
+
+  if ($('optCalcSpray')) $('optCalcSpray').onclick = () => {
+    state.activeCard = null; renderInlineCard(false);
+    triggerCalcSpray();
+  };
+  if ($('optWeatherSpray')) $('optWeatherSpray').onclick = () => {
+    state.activeCard = null; renderInlineCard(false);
+    pushExchange('东大块明天能不能打除草剂？', {
+      steps: ['看了天气', '算了生育期和积温', '查了农技资料'],
+      text: '明天（12月27日）东大块晴，3°–11°，无雨、风速 2.8m/s，**上午 10 点后气温回升时适合打冬前除草剂**。注意避开弱苗田，打药后 3 天内无霜冻。'
+    });
+  };
+  if ($('optAnalytics')) $('optAnalytics').onclick = () => {
+    state.activeCard = null; renderInlineCard(false);
+    pushExchange('对比东大块和西地这季亩成本与农事', {
+      steps: ['对比了各季投入和产量'],
+      text: '本季冬小麦跨地块对比如下（东大块亩投入比西地低 14.3 元/亩）：',
+      calc: [
+        { k: '东大块（28亩）', v: '¥102.1 / 亩' },
+        { k: '西地（16亩）', v: '¥116.4 / 亩' },
+        { k: '东大块农事', v: '播种1 · 施肥1 · 巡田2' },
+        { k: '西地农事', v: '播种1 · 施肥1 · 浇水1' }
+      ]
+    });
+  };
+}
+
+function triggerCalcSpray() {
+  pushExchange('算 28 亩小麦打戊唑醇要多少药、几桶水', {
+    steps: ['核对了打药安全', '算了农资用量'],
+    text: '按国内登记参考区间（戊唑醇 430g/L 悬浮剂 **15–20 ml/亩**，兑水 **30 升/亩**，15L 喷雾器）确定性核算结果如下（具体以产品标签为准）：',
+    calc: [
+      { k: '28 亩总药量', v: '420 – 560 ml' },
+      { k: '总兑水量', v: '840 升' },
+      { k: '15L 喷雾桶数', v: '56 桶' },
+      { k: '每桶加药 / 间隔期', v: '7.5–10 ml · 28天' }
+    ]
+  });
+}
+
+function pushExchange(userText, aiReply, photoTag) {
+  state.todayMsgs.unshift(aiReply);
+  state.todayMsgs.unshift({ role: 'me', text: userText, photoTag });
+  renderToday();
+  scrollToTarget($('todayMsgs'));
+}
+
+function openCapability(cap) {
+  state.activeCard = cap;
+  renderInlineCard(true);
+}
+
+function applyPreset(name) {
+  state.preset = name;
+  state.activeCard = null;
+  document.querySelectorAll('.state-btn').forEach(b => b.classList.toggle('active', b.dataset.preset === name));
+  if (name === 'historyCollapsed') {
+    state.scope = '全部地块';
+    state.historyCount = 8;
+    state.historyExpanded = false;
+    state.todayMsgs = [];
+    $('insightFocus').textContent = '东大块 · 28亩 · 冬小麦';
+    $('insightTitle').textContent = '今天无雨风小，适合处理「冬前化学除草」';
+    $('insightDesc').textContent = '2°–10° 无雨、微风，符合除草施药气象窗口；安排前核对田间苗情。';
+    setCaption('首屏总览：今日农情 → AI 能力地图 → 历史默认收起', '1 / 5');
+  } else if (name === 'historyExpanded') {
+    state.scope = '全部地块';
+    state.historyCount = 8;
+    state.historyExpanded = true;
+    state.todayMsgs = [];
+    setCaption('压测态：8 条历史全部展开，验证点功能仍秒跳置顶卡', '2 / 5');
+  } else if (name === 'emptyNewUser') {
+    state.scope = '全部地块';
+    state.historyCount = 0;
+    state.historyExpanded = false;
+    state.todayMsgs = [];
+    $('insightFocus').textContent = '新农田引导';
+    $('insightTitle').textContent = '先添加第一块地，参谋就能按天气和生育期帮你看地';
+    $('insightDesc').textContent = '点下方「新增地块」或直接对参谋说“新建村东大块 28 亩”，确认后建档。';
+    setCaption('新用户首屏：零历史负担，一眼看懂 4 大 AI 能力入口', '空态');
+  } else if (name === 'singlePlot') {
+    state.scope = '东大块 · 28亩';
+    state.historyCount = 8;
+    state.historyExpanded = false;
+    state.todayMsgs = [];
+    setCaption('单地块聚焦：所有提问与草稿默认继承「东大块」', '聚焦态');
+  }
+  $('btnScope').textContent = state.scope + ' ▾';
+  renderInlineCard(false);
+  renderToday();
+  renderHistory();
+  $('homeScroll').scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// 绑定页面交互
+document.querySelectorAll('.state-btn').forEach(b => b.onclick = () => applyPreset(b.dataset.preset));
+document.querySelectorAll('.cap-card').forEach(b => b.onclick = () => openCapability(b.dataset.cap));
+document.querySelectorAll('.q-chip').forEach(b => b.onclick = () => {
+  if (b.dataset.cap) openCapability(b.dataset.cap);
+  else if (b.dataset.prompt) handlePrompt(b.dataset.prompt);
+});
+document.querySelectorAll('.sugg-pill').forEach(b => b.onclick = () => handlePrompt(b.dataset.prompt));
+
+function handlePrompt(p) {
+  if (p.includes('戊唑醇')) return triggerCalcSpray();
+  if (p.includes('百草枯')) {
+    return pushExchange(p, {
+      steps: ['核对了打药安全'],
+      text: '🚫 **禁止使用**：**百草枯**全国已禁用，不得购买使用；**2,4-D 丁酯**易挥发飘移伤阔叶作物，多地已限用。小麦田防阔叶杂草建议选用登记的**双氟磺草胺**或**氯氟吡氧乙酸**。'
+    });
+  }
+  if (p.includes('尿素')) {
+    return pushExchange(p, {
+      steps: ['算了农资用量'],
+      text: '按 28 亩 × 15 公斤/亩（50 公斤/袋，尿素含氮 46%）确定性计算：',
+      calc: [
+        { k: '总用肥量', v: '420 公斤（840 斤）' },
+        { k: '需买袋数（50kg/袋）', v: '9 袋（实需 8.4 袋）' },
+        { k: '折合纯氮', v: '193.2 公斤' },
+        { k: '注意事项', v: '拔节期结合浇水追施' }
+      ]
+    });
+  }
+  if (p.includes('对比')) {
+    return pushExchange(p, {
+      steps: ['对比了各季投入和产量'],
+      text: '本季冬小麦两块地投入对比（东大块亩投入低于西地 14.3 元/亩）：',
+      calc: [
+        { k: '东大块（28亩）', v: '¥102.1 / 亩' },
+        { k: '西地（16亩）', v: '¥116.4 / 亩' },
+        { k: '东大块总投入', v: '¥2,860.00' },
+        { k: '西地总投入', v: '¥1,820.00' }
+      ]
+    });
+  }
+  pushExchange(p, {
+    steps: ['翻了账本', '看了天气'],
+    text: '东大块本季累计已记支出 **2,860.00 元**（农资 1,680 元、机械 920 元、人工 260 元），其中挂欠老王 **1,200 元**未结清。明天晴无雨，适合开展田间作业。'
+  });
+}
+
+$('btnToggleEvidence').onclick = () => {
+  state.evidenceOpen = !state.evidenceOpen;
+  $('insightEvidence').hidden = !state.evidenceOpen;
+  $('btnToggleEvidence').textContent = state.evidenceOpen ? '收起依据 ▲' : '查看依据 ▾';
+};
+$('btnInsightFollow').onclick = () => {
+  $('compInput').value = '东大块：冬前化学除草，今天打药怎么安排？';
+  $('compInput').focus();
+  scrollToTarget($('advisorZone'));
+  showToast('已预填问题，可补充或直接发送');
+};
+$('btnInsightPrimary').onclick = () => showToast('进入待办详情：冬前化学除草');
+$('btnHistoryToggle').onclick = () => {
+  state.historyExpanded = !state.historyExpanded;
+  renderHistory();
+};
+$('btnOpenHistory').onclick = () => { $('historyDrawer').hidden = false; };
+$('btnCloseDrawer').onclick = () => { $('historyDrawer').hidden = true; };
+$('btnNewChat').onclick = () => {
+  if (state.todayMsgs.length) state.historyCount += state.todayMsgs.length;
+  state.todayMsgs = [];
+  state.activeCard = null;
+  state.historyExpanded = false;
+  renderInlineCard(false);
+  renderToday();
+  renderHistory();
+  scrollToTarget($('advisorZone'));
+  showToast('已开启新对话，原记录已归档至历史');
+};
+$('btnScope').onclick = () => {
+  state.scope = state.scope === '全部地块' ? '东大块 · 28亩' : '全部地块';
+  $('btnScope').textContent = state.scope + ' ▾';
+  renderToday();
+  showToast('已切换范围：' + state.scope);
+};
+$('btnComposerPhoto').onclick = () => openCapability('photo');
+$('btnSend').onclick = () => {
+  const v = $('compInput').value.trim();
+  if (!v) return;
+  $('compInput').value = '';
+  handlePrompt(v);
+};
+$('btnMic').onclick = () => {
+  $('compInput').value = '季麦22抽岁期怕吃霉病，想打物座纯';
+  showToast('🎙️ 语音识别中…');
+  setTimeout(() => {
+    $('compInput').value = '济麦22抽穗期怕赤霉病，想打戊唑醇';
+    showToast('✓ 已自动纠错 4 处农业专名，请核对发送');
+  }, 900);
+};
+$('btnToggleClean').onclick = () => document.body.classList.toggle('clean-mode');
+
+// 左侧快捷演练
+$('actFlowCost').onclick = () => {
+  applyPreset('historyExpanded');
+  setTimeout(() => { openCapability('cost'); setCaption('即便 8 条历史全展开，点「记一笔账」依然秒跳置顶卡', '2 / 5'); }, 450);
+};
+$('actFlowPhoto').onclick = () => {
+  openCapability('photo');
+  setCaption('拍照识病/拍单前置成一级入口，点开选场景直出草稿', '3 / 5');
+};
+$('actFlowCalc').onclick = () => {
+  openCapability('decision');
+  setCaption('决策/算量一键直达确定性配药计算，不靠模型硬心算', '4 / 5');
+};
+$('actFlowVoice').onclick = () => $('btnMic').click();
+$('actFlowNewChat').onclick = () => $('btnNewChat').click();
+
+// 自动完整演示脚本（也可供录屏驱动）
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function runAutoDemo() {
+  applyPreset('historyCollapsed');
+  setCaption('① 首屏清晰动线：紧凑天气 → 参谋解读 → 4大AI能力 → 历史默认收起', '1 / 5');
+  await wait(2400);
+
+  // 2. 展开全部 8 条历史，验证长历史下点「记一笔账」不受干扰
+  setCaption('② 展开 8 条历史记录 → 点击顶部「记一笔账」', '2 / 5');
+  state.historyExpanded = true; renderHistory();
+  await wait(1100);
+  $('homeScroll').scrollTo({ top: 0, behavior: 'smooth' });
+  await wait(900);
+  openCapability('cost');
+  setCaption('② 记账卡置顶在历史上方 + 麦金脉冲高亮 + 自动平滑滚到位', '2 / 5');
+  await wait(1800);
+  $('btnSubmitCost').click();
+  await wait(1500);
+  const confirmBtn = $('todayMsgs').querySelector('[data-confirm]');
+  if (confirmBtn) confirmBtn.click();
+  await wait(1600);
+
+  // 3. 回到顶部体验「拍照识病 / 拍单」
+  $('homeScroll').scrollTo({ top: 100, behavior: 'smooth' });
+  await wait(700);
+  openCapability('photo');
+  setCaption('③ 拍照能力前置：拍农资小票 / 病叶 / 药瓶一键直达', '3 / 5');
+  await wait(1600);
+  $('optPhotoReceipt').click();
+  setCaption('③ 拍农资小票自动识别品名金额 → 直接拟出待确认记账卡', '3 / 5');
+  await wait(2000);
+
+  // 4. 体验「决策 / 配药算量」
+  $('homeScroll').scrollTo({ top: 100, behavior: 'smooth' });
+  await wait(700);
+  openCapability('decision');
+  setCaption('④ 决策/算量引导卡：告别空白输入框，高频场景一键点用', '4 / 5');
+  await wait(1500);
+  $('optCalcSpray').click();
+  setCaption('④ 确定性配药计算：28 亩总药量 / 兑水 / 56 桶 / 安全间隔期', '4 / 5');
+  await wait(2200);
+
+  // 5. 一键「新对话」清空桌面、历史归档
+  scrollToTarget($('advisorZone'));
+  await wait(800);
+  $('btnNewChat').click();
+  setCaption('⑤ 一键「新对话」清屏开新话题，原记录自动归档至历史', '5 / 5');
+  await wait(1600);
+  $('btnOpenHistory').click();
+  await wait(1500);
+  $('btnCloseDrawer').click();
+  setCaption('演示完成 · 选项二动线：清屏 / 置顶锚点 / 精准滚动 / 零干扰', '完成');
+}
+window.runAutoDemo = runAutoDemo;
+$('btnAutoDemo').onclick = runAutoDemo;
+
+// 初始化
+if (new URLSearchParams(location.search).get('clean') === '1') {
+  document.body.classList.add('clean-mode');
+}
+applyPreset('historyCollapsed');
+</script>
+</body>
+</html>
