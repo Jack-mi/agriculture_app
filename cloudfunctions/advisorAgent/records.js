@@ -7,6 +7,21 @@ TYPES.push(...Object.keys(require('./business-domain').AI_COMMAND_SCHEMAS));
 const FIELDS = new Set(['type', 'plotId', 'plotIds', 'seasonId', 'seasonIds', 'allocationMode', 'taskId', 'logId', 'costId', 'id', 'name', 'area', 'address', 'crop', 'sowDate', 'variety', 'seedRate', 'tillage', 'date', 'yieldJin', 'note', 'dir', 'cat', 'sub', 'cost', 'log', 'recurring', 'money', 'allocations', 'calc', 'split', 'account', 'debt', 'title', 'dueStart', 'dueEnd', 'ops', 'source', 'why', 'steps', 'ref', 'matType', 'target', 'key', 'reason', 'remember', 'text', 'machine', 'materials', 'areaMu', 'amount', 'freq', 'day', 'month', 'unit', 'qty', 'price', 't', 'p', 'wind', 'stage', 'mode', 'unitPrice', 'mu', 'people', 'rate', 'party', 'dueDate', 'settled', 'paidAmount']);
 ['patch', 'settlement', 'state', 'paidCents', 'totalCents', 'category', 'subtypeName', 'splitMode', 'allocationKind', 'allocationLedger', 'originSeasonId', 'originPlotId', 'attributionState', 'amountCents', 'accountKey', 'grainAllocations', 'quantityJinDecimal', 'soldQtyJinDecimal', 'unitPriceDecimal', 'areaMuDecimal', 'quantityDecimal', 'quantityBasis', 'initialPayments', 'occurredOn', 'timePrecision'].forEach(field => FIELDS.add(field));
 const SOURCES = ['manual', 'ai', 'test', 'system'];
+const SESSION_INTENTS = new Set(['photo', 'log', 'cost', 'ask', 'voice', 'plot']);
+function cleanSessionTitle(raw, intent) {
+  let s = String(raw || '').trim()
+    .replace(/。请(?:先)?拟(?:一份|成)(?:地块|农事记录|账目)草稿，保存前给我核对。?/g, '')
+    .replace(/。?保存前给我核对。?/g, '')
+    .replace(/^请识别这张票据上的.*?帮我拟成记账草稿$/g, '拍小票记账')
+    .replace(/^请帮我看看这张作物照片.*$/g, '拍照识病')
+    .replace(/^请帮我看一下这个农资包装.*$/g, '拍药瓶看说明')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s || s === '查看图片') {
+    return ({ photo: '拍照识别', log: '记农活', cost: '记账', ask: '问参谋', plot: '新增地块', voice: '语音提问' })[intent] || '新对话';
+  }
+  return s.length > 22 ? s.slice(0, 22) + '…' : s;
+}
 ['phase', 'stockChoice', 'baseUnit'].forEach(field => FIELDS.add(field));
 ['method', 'occurredAt'].forEach(field => FIELDS.add(field));
 ['startAt', 'endAt', 'anchorMonth', 'enabled', 'installTotalCents', 'installPeriods'].forEach(field => FIELDS.add(field));
@@ -56,7 +71,7 @@ function createRecords(db, clock, guard) {
     catch (error) { if (error.errCode === -502005 || error.code === 'DOCUMENT_NOT_FOUND' || /document.*(?:not exist|not found)/i.test(error.message || '')) return null; throw error; }
   }
   function order(timestamp, docId) { return String(timestamp).padStart(16, '0') + ':' + docId; }
-  async function putMessage(txn, openid, threadKey, message) {
+  async function putMessage(txn, openid, threadKey, message, meta = {}) {
     const summary = await read('advisorThreads', key(openid, threadKey), txn);
     if (summary && summary.deletedAt) return false;
     const docId = key(openid, threadKey + '\0' + message.id);
@@ -65,7 +80,17 @@ function createRecords(db, clock, guard) {
       await txn.collection('advisorMessages').doc(docId).set({ data: Object.assign({}, message, { _openid: openid, threadKey, orderKey: order(message.at, docId), version: '1' }) });
       const latest = !summary || message.at >= (summary.updatedAt || 0);
       const timestamp = Math.max(message.at, (summary && summary.updatedAt) || 0);
-      await txn.collection('advisorThreads').doc(key(openid, threadKey)).set({ data: { _openid: openid, threadKey, count: ((summary && summary.count) || 0) + 1, preview: latest ? message.text.slice(0, 120) : summary.preview || '', updatedAt: timestamp, orderKey: order(timestamp, key(openid, threadKey)), version: '1' } });
+      const intent = (meta.intent && SESSION_INTENTS.has(meta.intent) ? meta.intent : '') || (summary && summary.intent) || '';
+      const explicitTitle = meta.title ? String(meta.title).trim().slice(0, 40) : '';
+      const derivedTitle = message.role === 'user' ? cleanSessionTitle(message.text, intent) : '';
+      const title = explicitTitle || (summary && summary.title) || derivedTitle || '';
+      const badge = meta.badge !== undefined ? String(meta.badge || '').slice(0, 20) : ((summary && summary.badge) || '');
+      const createdAt = (summary && summary.createdAt) || message.at;
+      const threadDoc = { _openid: openid, threadKey, count: ((summary && summary.count) || 0) + 1, preview: latest ? message.text.slice(0, 120) : summary.preview || '', updatedAt: timestamp, createdAt, orderKey: order(timestamp, key(openid, threadKey)), version: '1' };
+      if (title) threadDoc.title = title;
+      if (intent) threadDoc.intent = intent;
+      if (badge) threadDoc.badge = badge;
+      await txn.collection('advisorThreads').doc(key(openid, threadKey)).set({ data: threadDoc });
     }
     return true;
   }
@@ -119,7 +144,9 @@ function createRecords(db, clock, guard) {
         record.effectiveScope = { ...home.effectiveScope, scopeDigest: record.scopeDigest };
         record.homeClarification = home.clarification;
       }
-      if (!(await putMessage(txn, openid, threadKey, { id: 'user:' + reqId, role: 'user', text: input || '查看图片', kind: record.kind, reqId, at: timestamp, source }))) return { ok: false, reason: 'thread_deleted' };
+      const ctxIntent = event.context && SESSION_INTENTS.has(event.context.sessionIntent) ? event.context.sessionIntent : (event.image ? 'photo' : '');
+      const ctxTitle = event.context && typeof event.context.sessionTitle === 'string' ? safeText(event.context.sessionTitle, secrets).slice(0, 40) : '';
+      if (!(await putMessage(txn, openid, threadKey, { id: 'user:' + reqId, role: 'user', text: input || '查看图片', kind: record.kind, reqId, at: timestamp, source }, { intent: ctxIntent, title: ctxTitle }))) return { ok: false, reason: 'thread_deleted' };
       await txn.collection('advisorRequests').doc(key(openid, reqId)).set({ data: writable(record) });
       return { ok: true, started: true, reqId, threadKey, record };
     });
@@ -222,7 +249,7 @@ function createRecords(db, clock, guard) {
       if (final.mas) record.mas = Object.assign({}, record.mas || {}, { status, summary: final.mas });
       if (final.diagnostic) record.diagnostic = final.diagnostic;
       await txn.collection('advisorRequests').doc(key(openid, reqId)).set({ data: writable(record) });
-      if (final.ok) await putMessage(txn, openid, record.threadKey, { id: 'ai:' + reqId, role: 'assistant', text: final.reply, reqId, at: record.finishedAt, source: 'ai', status, model: final.model, toolNames: toolTrace, references: final.references || [], interaction: final.interaction, evidenceRefs: final.evidenceRefs, ...(final.effectiveScope ? { effectiveScope: final.effectiveScope } : {}), prompts: final.suggestions });
+      if (final.ok) await putMessage(txn, openid, record.threadKey, { id: 'ai:' + reqId, role: 'assistant', text: final.reply, reqId, at: record.finishedAt, source: 'ai', status, model: final.model, toolNames: toolTrace, references: final.references || [], interaction: final.interaction, evidenceRefs: final.evidenceRefs, ...(final.effectiveScope ? { effectiveScope: final.effectiveScope } : {}), prompts: final.suggestions }, { badge: final.actions.length ? '待确认' : '已解答' });
       return final;
     });
   }

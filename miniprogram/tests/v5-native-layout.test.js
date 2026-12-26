@@ -28,8 +28,8 @@ function homepage() {
 
 test('native home binds real current temperature and seasonal phenology without motion', () => {
   assert.match(markup, /class="farm-temperature num">\{\{weatherTemp\}\}/);
-  assert.match(markup, /class="farm-season"[^\n]*\{\{lm\.hou\}\}/);
-  assert.match(markup, /class="farm-guide" bindtap="openGuide"[^>]*aria-label="应用使用教程"/);
+  assert.match(markup, /class="farm-season-date">\{\{todayText\}\} · \{\{lm\.term \|\| lm\.hou \|\| week\}\}/);
+  assert.doesNotMatch(markup, /class="farm-guide"/);
   assert.doesNotMatch(styles, /@keyframes farm-|animation:\s*farm-/);
 });
 
@@ -39,7 +39,7 @@ test('home weather does not expose provider or reverse-geocoding diagnostics', (
 });
 
 test('home has four ordered cards, a single shared advisor and no plot selector', () => {
-  assert.deepEqual([...markup.matchAll(/bindtap="homeCapability" data-intent="([^"]+)"/g)].map(match => match[1]), ['plotAdd', 'log', 'cost', 'advisor']);
+  assert.deepEqual([...markup.matchAll(/bindtap="homeCapability" data-intent="([^"]+)"/g)].map(match => match[1]), ['photo', 'log', 'cost', 'ask']);
   assert.doesNotMatch(markup, /home-panel-toggle|home-return|class="(?:sug|alertbar)"|<picker/);
   assert.equal(JSON.parse(read('pages/index/index.json')).usingComponents['advisor-panel'], '/components/advisor-panel/advisor-panel');
 });

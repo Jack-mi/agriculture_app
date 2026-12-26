@@ -1,5 +1,8 @@
 Component({
-  properties: { title: { type: String, value: '田祖记：种粮大户的 AI 参谋' } },
+  properties: {
+    title: { type: String, value: '田祖记：种粮大户的 AI 参谋' },
+    showHistory: { type: Boolean, value: false }
+  },
   data: { paddingTop: 20, height: 64, side: 24 },
   lifetimes: {
     attached() {
@@ -12,5 +15,8 @@ Component({
         side: menu ? Math.max(16, info.windowWidth - menu.left + 8) : 24
       });
     }
+  },
+  methods: {
+    onHistoryTap() { this.triggerEvent('history'); }
   }
 });

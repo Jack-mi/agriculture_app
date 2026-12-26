@@ -20,11 +20,10 @@ test('feedback page is registered and exposes its controls', () => {
   assert.doesNotMatch(js, /collection\(/);
 });
 
-test('both entry points open the feedback page instead of the WeChat feedback page', () => {
+test('mine feedback entry opens the custom feedback page instead of the WeChat feedback page', () => {
   const mine = read('pages/mine/mine.wxml');
   const index = read('pages/index/index.wxml');
   assert.match(mine, /url="\/subpackages\/feedback\/feedback\?from=mine"/);
-  assert.match(index, /url="\/subpackages\/feedback\/feedback\?from=index"/);
   assert.doesNotMatch(mine, /open-type="feedback"/);
   assert.doesNotMatch(index, /open-type="feedback"/);
 });

@@ -1,3 +1,7 @@
 <view class="brand-nav" style="padding-top:{{paddingTop}}px;height:{{height}}px;padding-right:{{side}}px">
+  <view wx:if="{{showHistory}}" class="brand-nav-hist" bindtap="onHistoryTap" role="button" aria-label="查看历史记录">
+    <image class="brand-nav-hist-ic" src="/assets/icons/history_green.svg" mode="aspectFit" />
+    <text>历史</text>
+  </view>
   <view class="brand-nav-title">{{title}}</view>
 </view>

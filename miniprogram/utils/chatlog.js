@@ -106,11 +106,20 @@ function putLocal(value, key, pack, upload) {
   const merged = mergeMessages(existing.msgs, messages);
   const cards = Object.assign({}, existing.cards || {});
   messages.forEach(message => (message.cards || []).forEach(full => { cards[full.id] = full; }));
-  value.threads[key] = { threadKey: key, msgs: merged, cards, context: pack.context || existing.context || {}, requests: existing.requests || {}, updatedAt: Math.max(timestamp, existing.updatedAt || 0), cursor: existing.cursor || null, hasMore: !!existing.hasMore };
+  const meta = Object.assign({}, existing.meta || {}, pack.meta || {});
+  value.threads[key] = { threadKey: key, msgs: merged, cards, context: pack.context || existing.context || {}, meta, requests: existing.requests || {}, updatedAt: Math.max(timestamp, existing.updatedAt || 0), cursor: existing.cursor || null, hasMore: !!existing.hasMore };
+  const sessionMeta = {};
+  if (meta.title) sessionMeta.title = String(meta.title).slice(0, 60);
+  if (meta.intent) sessionMeta.intent = String(meta.intent);
+  if (meta.badge) sessionMeta.badge = String(meta.badge).slice(0, 24);
   if (upload) messages.forEach(message => {
     if (message.role === 'ai' && message.reqId && message.status !== 'succeeded') return;
     const prior = (existing.msgs || []).find(item => item.id === message.id);
-    if (!prior || prior.text !== message.text || prior.status !== message.status || JSON.stringify(prior.cards || []) !== JSON.stringify(message.cards || [])) queue(value, { id: 'message:' + key + ':' + message.id, action: 'putMessages', threadKey: key, messages: [message] });
+    if (!prior || prior.text !== message.text || prior.status !== message.status || JSON.stringify(prior.cards || []) !== JSON.stringify(message.cards || [])) {
+      const op = { id: 'message:' + key + ':' + message.id, action: 'putMessages', threadKey: key, messages: [message] };
+      if (Object.keys(sessionMeta).length) op.sessionMeta = sessionMeta;
+      queue(value, op);
+    }
   });
   return value.threads[key];
 }
@@ -350,6 +359,41 @@ async function reconcileAction(card) {
 async function rejectAction(card) {
   return call('rejectAction', { actionId: actionKey(card), reqId: card.reqId || '', cardId: card.id, threadKey: cardThread(card) });
 }
+function saveSessionMeta(ctx, meta) {
+  const account = owner();
+  if (!account || !meta || typeof meta !== 'object') return null;
+  const value = migrate(account);
+  const key = threadKey(ctx);
+  const existing = value.threads[key];
+  if (existing && existing.deleted) return null;
+  const next = existing || { threadKey: key, msgs: [], cards: {}, context: clone(ctx || {}), meta: {}, requests: {}, updatedAt: Date.now(), cursor: null, hasMore: false };
+  next.meta = Object.assign({}, next.meta || {}, meta);
+  value.threads[key] = next;
+  write(account, value);
+  return next;
+}
+function listLocalThreads() {
+  const account = owner();
+  if (!account) return [];
+  const value = migrate(account);
+  return Object.values(value.threads || {}).filter(item => item && !item.deleted && Array.isArray(item.msgs) && item.msgs.length > 0).map(item => {
+    const firstUser = item.msgs.find(m => m && (m.role === 'me' || m.role === 'user') && m.text);
+    const lastMsg = item.msgs[item.msgs.length - 1];
+    const meta = item.meta || {};
+    return {
+      threadKey: item.threadKey,
+      title: meta.title || '',
+      intent: meta.intent || (item.context && item.context.sessionIntent) || '',
+      badge: meta.badge || '',
+      preview: (lastMsg && lastMsg.text || firstUser && firstUser.text || '').slice(0, 120),
+      firstUserText: firstUser && firstUser.text || '',
+      count: item.msgs.length,
+      createdAt: meta.createdAt || (item.msgs[0] && item.msgs[0].at) || item.updatedAt || 0,
+      updatedAt: item.updatedAt || 0,
+      context: item.context || {}
+    };
+  });
+}
 function deleteThread(ctx) {
   const account = owner();
   const value = migrate(account);
@@ -363,4 +407,4 @@ function deleteThread(ctx) {
   return flush();
 }
 
-module.exports = { threadKey, loadDraft, saveDraft, load, save, pull, flush, retry: flush, status, call, trackRequest, requestInput, recover, claimAction, finishAction, rejectAction, reconcileAction, deleteThread, actionKey, actionReceipt, prepareLocal, targetsPresent, legacyStatus, keepLegacySeparate, confirmLegacyOwnership, LEGACY_KEY, PREFIX };
+module.exports = { threadKey, loadDraft, saveDraft, load, save, saveSessionMeta, listLocalThreads, pull, flush, retry: flush, status, call, trackRequest, requestInput, recover, claimAction, finishAction, rejectAction, reconcileAction, deleteThread, actionKey, actionReceipt, prepareLocal, targetsPresent, legacyStatus, keepLegacySeparate, confirmLegacyOwnership, LEGACY_KEY, PREFIX };

@@ -8,7 +8,8 @@ const styles = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.w
 
 test('embedded advisor header keeps its title without the scope badge', () => {
   const header = template.slice(template.indexOf('class="embedded-advisor-head"'), template.indexOf('class="scope-selector"'));
-  assert.match(header, /class="embedded-advisor-title">参谋<\/view>/);
+  assert.match(header, /class="embedded-advisor-title">\{\{homeSessionTitle \|\| '参谋'\}\}<\/view>/);
+  assert.match(header, /bindtap="collapseHomeWorkspace"[^>]*>收起<\/view>/);
   assert.doesNotMatch(header, /生效范围|embedded-advisor-scope|embedded-scope-value/);
   assert.doesNotMatch(styles, /embedded-advisor-scope|embedded-scope-value/);
   assert.match(template, /class="scope-selector" bindtap="chooseScope"/);
@@ -23,8 +24,8 @@ test('embedded voice composer uses camera, a green hold button and a trailing ke
   assert.match(embedded, /src="\/assets\/icons\/mic_w.svg" class="ii" mode="aspectFit"/);
   assert.match(embedded, /typing \|\| !hasVoice/);
   assert.match(embedded, /bindconfirm="sendText"/);
-  assert.match(styles, /\.advisor-shell\.embedded \.hold \{[^}]*gap: 8rpx;[^}]*border-radius: 24rpx;[^}]*background: #2e5b34; color: #fff;/);
-  assert.match(styles, /\.advisor-shell\.embedded \.ib \{[^}]*border: 2rpx solid #e5dfcd; background: #fffdf7;/);
+  assert.match(styles, /\.advisor-shell\.embedded \.hold \{[^}]*gap: 10rpx;[^}]*border-radius: 26rpx;[^}]*background: #2e5b34; color: #fff;/);
+  assert.match(styles, /\.advisor-shell\.embedded \.ib \{[^}]*border: 2rpx solid #e5dfcd;[^}]*background: #fffdf7;/);
 });
 
 test('empty prompt and list arrays do not stretch message bubbles', () => {

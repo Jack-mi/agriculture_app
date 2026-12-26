@@ -10,6 +10,7 @@ const md = require('./md.js');
 const chatlog = require('./chatlog.js');
 const { parseTrace } = require('./trace.js');
 const voiceCorrect = require('./voice-correct.js');
+const homeSessions = require('./home-sessions.js');
 const activity = require('./activity.js');
 const auth = require('./auth.js');
 const entry = require('./advisor-entry.js');
@@ -24,14 +25,16 @@ let guestGeneration;
 
 const COLLECT_COPY = {
   plot: { from: '新增地块', title: '先给我这几样', desc: '名称和亩数就够了，位置和边界可以稍后补。', cta: '让参谋拟好' },
-  log: { from: '巡田记一笔', title: '今天干了啥？', desc: '选地块、点农事；只有施肥打药才要填用量。', cta: '交给参谋' },
-  cost: { from: '记一笔账', title: '说清这一笔', desc: '金额和类目必填，其余可后补。', cta: '交给参谋' }
+  log: { from: '记农活', title: '今天干了啥？', desc: '选地块、点农事；只有施肥打药才要填用量。', cta: '记下今天农活' },
+  cost: { from: '记账', title: '说清这一笔', desc: '填好金额和花在哪了就行。', cta: '记上这笔账' },
+  photo: { from: '拍照识别', title: '你想拍什么？点一下就行', desc: '', cta: '' },
+  ask: { from: '问参谋', title: '想问点啥？点一下就行', desc: '', cta: '' }
 };
 const COLLECT_ACTS = ['施肥', '打药', '浇水', '除草', '巡田', '机械作业', '其他'];
 const COLLECT_SHORT = { agri: '农资', mach: '机械', trans: '运输', labor: '雇工', asset: '固定资产', grain: '卖粮', subsidy: '补贴', rent: '租金', service: '农机', insure: '保险', inother: '其他' };
 
 const definition = {
-  data: { head: null, msgs: [], typing: false, text: '', recording: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [], homeCollect: '', collect: null, collectError: '', collectTitle: '', collectDesc: '', collectFrom: '', collectCta: '', collectPlots: [], collectPlotIndex: 0, collectActs: [], collectCats: [], collectNeedMaterial: false, collectToday: '', collectDateLabel: '' },
+  data: { head: null, msgs: [], typing: false, text: '', recording: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [], homeCollect: '', collect: null, collectError: '', collectTitle: '', collectDesc: '', collectFrom: '', collectCta: '', collectPlots: [], collectPlotIndex: 0, collectActs: [], collectCats: [], collectNeedMaterial: false, collectToday: '', collectDateLabel: '', collectPulse: false, homeWorkspaceActive: false, homeSessionTitle: '', photoScenes: [], askOptions: [] },
 
   onLoad(q) {
     this._sessionGeneration = (this._sessionGeneration || 0) + 1;
@@ -57,7 +60,8 @@ const definition = {
       const text = guestDrafts[chatlog.threadKey(this.ctx)] || '';
       this.setData({
         guest: true, text, typing: !!text, chips: chat.chipsFor(this.ctx),
-        msgs: [{ id: 'sample-q', role: 'me', text: sample.ask, sample: true }, { id: 'sample-a', role: 'ai', text: sample.answer, sample: true }]
+        homeWorkspaceActive: false,
+        msgs: this.embedded && this.ctx.homeConversation ? [] : [{ id: 'sample-q', role: 'me', text: sample.ask, sample: true }, { id: 'sample-a', role: 'ai', text: sample.answer, sample: true }]
       });
       return;
     }
@@ -107,6 +111,10 @@ const definition = {
     this.history = [];
     this.cards = {};
     const prompts = chat.chipsFor(this.ctx);
+    if (this.embedded && this.ctx.homeConversation) {
+      this.setData({ msgs: [], homeWorkspaceActive: !!this.data.homeCollect, homeSessionTitle: this.ctx.sessionTitle || '', homeSuggestions: [], latestHomeRequest: '' });
+      return;
+    }
     const scopeLabel = entry.contextLabel(this.ctx) === '全部地块' ? '全部地块和账本' : entry.contextLabel(this.ctx);
     const greeting = this.ctx.homeConversation ? '我是你的AI参谋，已接入' + scopeLabel + '。可以问怎么管地，也可以直接说一笔账或农活，我先生成草稿给你确认。' : '';
     this.setData({ msgs: [{ id: 'm0', role: 'ai', text: greeting, nodes: greeting ? md.mdNodes(greeting) : null, prompts: this.ctx.homeConversation ? [] : prompts }], ...(this.ctx.homeConversation ? { homeSuggestions: prompts, latestHomeRequest: '' } : {}) });
@@ -135,7 +143,7 @@ const definition = {
     Object.values(pack.requests || {}).forEach(request => {
       if (request.status === 'running' && msgs.some(message => message.role === 'me' && message.reqId === request.reqId) && !msgs.some(message => message.role === 'ai' && message.reqId === request.reqId)) msgs.push({ id: 'pending:' + request.reqId, role: 'ai', reqId: request.reqId, status: 'running', at: request.at, text: '问题已保留，点查询结果查看。' });
     });
-    this.setData({ msgs, hasMore: !!pack.hasMore, scrollTo: this._following === false ? '' : msgs.length ? msgs[msgs.length - 1].id : '' });
+    this.setData({ msgs, hasMore: !!pack.hasMore, ...(this.embedded && this.ctx.homeConversation ? { homeWorkspaceActive: true, homeSessionTitle: (pack.meta && pack.meta.title) || this.ctx.sessionTitle || homeSessions.cleanTitle((persisted.find(m => m.role === 'me') || {}).text, this.ctx.sessionIntent) } : {}), scrollTo: this._following === false ? '' : msgs.length ? msgs[msgs.length - 1].id : '' });
     if (this.ctx.homeConversation) {
       const latest = msgs.find(message => message.role === 'ai' && message.reqId === this._latestHomeRequest);
       this.setData({ homeSuggestions: latest?.prompts?.length ? latest.prompts : chat.chipsFor(this.ctx) });
@@ -225,7 +233,8 @@ const definition = {
         const page = await chatlog.call('getThreads', { limit: 30, cursor });
         threads.push(...(page.items || [])); cursor = page.nextCursor;
       } while (cursor);
-      this.setData({ historyOpen: true, threadList: threads.map(thread => ({ key: thread.threadKey, title: thread.title || thread.threadKey, count: thread.messageCount || '' })) });
+      const merged = homeSessions.mergeAndGroupThreads(chatlog.listLocalThreads(), threads);
+      this.setData({ historyOpen: true, threadList: merged.flat.map(thread => ({ key: thread.key, title: thread.title, count: thread.badge || thread.count || '' })) });
     } catch (error) { wx.showToast({ title: '历史读取失败，可重试', icon: 'none' }); }
   },
   closeHistory() { this.setData({ historyOpen: false }); },
@@ -529,19 +538,95 @@ const definition = {
     this.persist();
   },
   sendText() { const t = this.data.text.trim(); if (t) this.send(t); else this.setData({ typing: true, homeFocus: true }); },
+  emitScrollAnchor(target) {
+    if (this.triggerEvent) this.triggerEvent('scrollanchor', { target: target || 'work' });
+  },
+  collapseHomeWorkspace() {
+    this.setData({ homeCollect: '', collect: null, collectError: '', collectNeedMaterial: false, collectPulse: false, homeWorkspaceActive: false, homeSessionTitle: '' });
+    if (this.triggerEvent) this.triggerEvent('sessionchange', { action: 'reset' });
+  },
   openHomeIntent(intent, options) {
     if (!this.requireLogin() || this.data.sending) return;
-    if (['plotAdd', 'log', 'cost'].includes(intent)) return this.openCollect(intent === 'plotAdd' ? 'plot' : intent);
+    if (intent === 'photo') {
+      const copy = COLLECT_COPY.photo;
+      this.pending = null;
+      this.setData({
+        homeCollect: 'photo',
+        collect: null,
+        collectError: '',
+        collectTitle: copy.title,
+        collectDesc: copy.desc,
+        collectFrom: copy.from,
+        collectCta: '',
+        collectPulse: true,
+        photoScenes: homeSessions.PHOTO_SCENES,
+        homeWorkspaceActive: true,
+        homeSessionTitle: copy.from,
+        typing: false,
+        homeFocus: false
+      });
+      this.emitScrollAnchor('collect');
+      return;
+    }
+    if (intent === 'ask') {
+      const copy = COLLECT_COPY.ask;
+      const plots = store.plots.all().filter(plot => !plot.deletedAt);
+      const growing = store.seasons.growing();
+      this.pending = null;
+      this.setData({
+        homeCollect: 'ask',
+        collect: null,
+        collectError: '',
+        collectTitle: copy.title,
+        collectDesc: copy.desc,
+        collectFrom: copy.from,
+        collectCta: '',
+        collectPulse: true,
+        askOptions: homeSessions.buildAskSuggestions(plots, growing, crop => C.cropOf(crop).name),
+        homeWorkspaceActive: true,
+        homeSessionTitle: copy.from,
+        typing: false,
+        homeFocus: false
+      });
+      this.emitScrollAnchor('collect');
+      return;
+    }
+    if (['plotAdd', 'log', 'cost'].includes(intent)) {
+      this.openCollect(intent === 'plotAdd' ? 'plot' : intent);
+      this.emitScrollAnchor('collect');
+      return;
+    }
     const prompt = options && typeof options.prompt === 'string' ? options.prompt.trim() : '';
+    if (prompt && options && options.sendNow) {
+      this.pending = null;
+      this.setData({ homeCollect: '', collect: null, homeWorkspaceActive: true, homeSessionTitle: homeSessions.cleanTitle(prompt, 'ask') });
+      this.send(prompt, 'manual');
+      this.emitScrollAnchor('work');
+      return;
+    }
     const apply = () => {
       this.pending = null;
-      this.setData({ text: prompt || this.data.text, typing: true, homeFocus: true, homeManualKind: '', homePrompt: '问参谋，需要时可说地块名' });
+      this.setData({ text: prompt || this.data.text, typing: true, homeFocus: true, homeManualKind: '', homePrompt: '输入你想问或想记的事' });
     };
     if (prompt && this.data.text.trim() && this.data.text.trim() !== prompt) {
       if (!wx.showModal) return wx.showToast({ title: '请先发送或清空当前草稿', icon: 'none' });
       return wx.showModal({ title: '替换未发送内容？', content: '当前输入框已有草稿，保留原内容或替换为这条追问。', confirmText: '替换', cancelText: '保留', success: result => { if (result.confirm) apply(); } });
     }
     apply();
+  },
+  tapPhotoScene(e) {
+    const id = e.currentTarget.dataset.id;
+    const scene = (this.data.photoScenes || homeSessions.PHOTO_SCENES).find(item => item.id === id);
+    if (!scene) return;
+    this.setData({ homeCollect: '', collectPulse: false, homeSessionTitle: scene.title });
+    this.photo({ promptOverride: scene.prompt, titleOverride: scene.title });
+  },
+  tapAskOption(e) {
+    const id = e.currentTarget.dataset.id;
+    const item = (this.data.askOptions || []).find(opt => opt.id === id);
+    if (!item || !item.prompt) return;
+    this.setData({ homeCollect: '', collectPulse: false, homeSessionTitle: homeSessions.cleanTitle(item.title, 'ask') });
+    this.send(item.prompt, 'manual');
   },
   collectDateLabel(date, today) { return date === today ? '今天 · ' + String(today).slice(5).replace('-', '/') : date; },
   openCollect(kind) {
@@ -575,6 +660,9 @@ const definition = {
       collectNeedMaterial: false,
       collectToday: today,
       collectDateLabel: this.collectDateLabel(today, today),
+      collectPulse: true,
+      homeWorkspaceActive: true,
+      homeSessionTitle: copy.from,
       typing: false,
       homeFocus: false,
       homePrompt: '',
@@ -717,17 +805,23 @@ const definition = {
     const pending = Object.assign({}, this.pending || {}, { selectedOption: value });
     this.send(label, 'ai', pending);
   },
-  photo() {
+  photo(options) {
     if (!this.requireLogin()) return;
     if (this.data.sending) return;
+    const opts = options && typeof options === 'object' && !options.currentTarget ? options : {};
     wx.chooseMedia({ count: 1, mediaType: ['image'], sourceType: ['camera', 'album'], success: r => {
       const file = (r.tempFiles || [])[0];
       if (!file || !file.tempFilePath || !(file.size > 0) || file.size > 5 * 1024 * 1024 || !/\.(jpe?g|png|webp)$/i.test(file.tempFilePath)) return wx.showToast({ title: '请选择5MB以内的JPG、PNG或WebP图片', icon: 'none' });
       const path = file.tempFilePath;
       if (this._closed || !this._account || this.data.sending || wx.getStorageSync('guyuji_openid') !== this._account) return;
-      const caption = String(this.data.text || '').trim();
+      const caption = String(opts.promptOverride || this.data.text || '').trim();
       const promptText = caption || '查看图片';
-      this.setData({ sending: true });
+      const sessionTitle = opts.titleOverride || (caption && caption !== '查看图片' ? homeSessions.cleanTitle(caption, 'photo') : '拍照识别');
+      this.ctx.sessionIntent = 'photo';
+      this.ctx.sessionTitle = sessionTitle;
+      try { chatlog.saveSessionMeta(this.ctx, { title: sessionTitle, intent: 'photo', createdAt: Date.now() }); } catch (e) {}
+      this.setData({ sending: true, homeCollect: '', collectPulse: false, ...(this.embedded && this.ctx.homeConversation ? { homeWorkspaceActive: true, homeSessionTitle: sessionTitle } : {}) });
+      this.emitScrollAnchor('work');
       this._sent = true;
       const reqId = this.newRequest();
       this._activeReqId = reqId;
@@ -849,6 +943,17 @@ const definition = {
         this.ctx.ledgerRange = current;
       }
       this.ctx.rangeSnapshot = require('./ledger-range.js').snapshot(range);
+    }
+    if (this.embedded && this.ctx.homeConversation) {
+      const intent = this.ctx.sessionIntent || (this.data.voiceReview ? 'voice' : 'ask');
+      const title = this.ctx.sessionTitle && !['拍照识别', '记农活', '记账', '问参谋', '新增地块'].includes(this.ctx.sessionTitle)
+        ? this.ctx.sessionTitle
+        : homeSessions.cleanTitle(text, intent);
+      this.ctx.sessionIntent = intent;
+      this.ctx.sessionTitle = title;
+      try { chatlog.saveSessionMeta(this.ctx, { title, intent, createdAt: Date.now() }); } catch (e) {}
+      this.setData({ homeWorkspaceActive: true, homeSessionTitle: title });
+      this.emitScrollAnchor('work');
     }
     this.setData({ sending: true });
     const reqId = this.newRequest();
@@ -1073,6 +1178,7 @@ const definition = {
     if (!r.ok) { this.setCardState(id, r.uncertain ? 'uncertain' : 'open'); return wx.showToast({ title: r.uncertain ? '需先核对执行结果' : '没改成，可核对后重试', icon: 'none' }); }
     this.noteCard(card, '农户已确认');
     this.setCardState(id, 'done');
+    try { chatlog.saveSessionMeta(this.ctx, { badge: homeSessions.badgeForActionType(card.type) }); } catch (e) {}
     this.trackActionCompletion(card);
     wx.vibrateShort && wx.vibrateShort({ type: 'light' });
     // 新建 / 调整任务后，刷新一下相关季

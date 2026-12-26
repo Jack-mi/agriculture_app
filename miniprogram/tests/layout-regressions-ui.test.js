@@ -5,14 +5,14 @@ const path = require('node:path');
 
 const read = relative => fs.readFileSync(path.join(__dirname, '..', relative), 'utf8');
 
-test('home insight evidence uses fixed aligned labels and wrapping content without changing its data', () => {
+test('home insight uses large readable typography and clean single primary action without evidence clutter', () => {
   const styles = read('pages/index/index.wxss');
   const markup = read('pages/index/index.wxml');
-  assert.match(styles, /\.home-insight-evidence-row \{[^}]*align-items: flex-start[^}]*line-height: 1.5/);
-  assert.match(styles, /\.home-insight-evidence-row > text \{ width: 120rpx; flex: 0 0 120rpx;/);
-  assert.match(styles, /\.home-insight-evidence-row > view \{ flex: 1; min-width: 0; overflow-wrap: break-word;/);
-  assert.match(markup, /wx:for="{{homeInsight.evidence}}" wx:key="label" class="home-insight-evidence-row"><text>{{item.label}}<\/text><view>{{item.text}}<\/view>/);
-  assert.match(markup, /bindtap="toggleHomeInsight" role="button" aria-expanded="{{homeInsightEvidenceOpen}}"/);
+  assert.match(styles, /\.home-insight-title \{[^}]*font-size: 36rpx/);
+  assert.match(styles, /\.home-insight-detail \{[^}]*font-size: 28rpx/);
+  assert.match(styles, /\.home-insight-action\.primary \{[^}]*background: #2e5b34;[^}]*color: #fff/);
+  assert.match(markup, /今日提醒/);
+  assert.doesNotMatch(markup, /查看依据|homeInsightEvidenceOpen/);
 });
 
 test('cost entry removes stacked legacy size overrides while retaining keypad and compact category space', () => {

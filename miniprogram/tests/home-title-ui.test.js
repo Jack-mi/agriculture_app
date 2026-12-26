@@ -17,7 +17,12 @@ test('all four primary pages reuse the left-aligned serif brand navigation', () 
     const config = JSON.parse(read(`pages/${name}/${name}.json`));
     assert.equal(config.navigationStyle, 'custom', name);
     assert.equal(config.usingComponents['brand-nav'], '/components/brand-nav/brand-nav', name);
-    assert.match(read(`pages/${name}/${name}.wxml`), /<brand-nav \/>/, name);
+    const pageMarkup = read(`pages/${name}/${name}.wxml`);
+    if (name === 'index') {
+      assert.match(pageMarkup, /<brand-nav [^>]*showHistory="\{\{showAI\}\}"[^>]*bind:history="openHomeHistory"/);
+    } else {
+      assert.match(pageMarkup, /<brand-nav \/>/, name);
+    }
   }
   assert.match(read('pages/index/index.wxss'), /\.home-shell \{[^}]*flex: 1/);
   assert.match(read('pages/ledger/ledger.wxss'), /\.ledger-scroll \{[^}]*flex: 1/);

@@ -37,6 +37,13 @@ methods.setContext = function(context) {
   instance.onLoad(normalized);
 };
 
+methods.switchAndOpenIntent = function(context, intent, options) {
+  this.setContext(context);
+  if (this._runtime && typeof this._runtime.openHomeIntent === 'function') {
+    this._runtime.openHomeIntent(intent, options);
+  }
+};
+
 Component({
   options: { styleIsolation: 'apply-shared' },
   properties: { context: { type: Object, value: {} }, embedded: { type: Boolean, value: false }, panelHeight: { type: Number, value: 220 } },

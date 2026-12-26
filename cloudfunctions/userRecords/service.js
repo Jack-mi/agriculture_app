@@ -11,6 +11,41 @@ const STARTUP_RETENTION_MS = 30 * 86400000;
 const EVENT_NAMES = ['app_open', 'plot_created', 'plot_updated', 'season_created', 'season_updated', 'cost_saved', 'cost_updated', 'cost_deleted', 'cost_restored', 'log_saved', 'log_updated', 'log_deleted', 'log_restored', 'sync_failed', 'sync_recovered', 'restore_completed', 'ai_requested', 'ai_succeeded', 'ai_failed', 'ai_action_confirmed', 'ai_action_rejected', 'ai_chat_opened', 'ai_clarification_shown', 'ai_draft_created', 'ai_action_completed', 'ai_answer_feedback', 'startup_perf'];
 EVENT_NAMES.push('runtime_error');
 const SOURCES = ['manual', 'ai', 'test', 'system'];
+const SESSION_INTENTS = new Set(['photo', 'log', 'cost', 'ask', 'voice', 'plot']);
+function cleanSessionTitle(raw, intent) {
+  let s = String(raw || '').trim()
+    .replace(/。请(?:先)?拟(?:一份|成)(?:地块|农事记录|账目)草稿，保存前给我核对。?/g, '')
+    .replace(/。?保存前给我核对。?/g, '')
+    .replace(/^请识别这张票据上的.*?帮我拟成记账草稿$/g, '拍小票记账')
+    .replace(/^请帮我看看这张作物照片.*$/g, '拍照识病')
+    .replace(/^请帮我看一下这个农资包装.*$/g, '拍药瓶看说明')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s || s === '查看图片') {
+    return ({ photo: '拍照识别', log: '记农活', cost: '记账', ask: '问参谋', plot: '新增地块', voice: '语音提问' })[intent] || '新对话';
+  }
+  return s.length > 22 ? s.slice(0, 22) + '…' : s;
+}
+function badgeForAction(actionType) {
+  const type = String(actionType || '');
+  if (/^(cost|grainSale|debt)\./.test(type)) return '已记账';
+  if (/^log\./.test(type)) return '已记农活';
+  if (/^plot\./.test(type)) return '已建地块';
+  if (/^task\./.test(type)) return '已设待办';
+  return '已保存';
+}
+function sanitizeSessionMeta(meta, secrets, redactFn) {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return {};
+  const out = {};
+  if (meta.title !== undefined && meta.title !== '') out.title = text(redactFn(String(meta.title), secrets), 60).trim();
+  if (meta.intent !== undefined && meta.intent !== '') {
+    const intent = String(meta.intent);
+    if (!SESSION_INTENTS.has(intent)) fail('badargs');
+    out.intent = intent;
+  }
+  if (meta.badge !== undefined && meta.badge !== '') out.badge = text(redactFn(String(meta.badge), secrets), 24).trim();
+  return out;
+}
 const EVENT_STATUSES = ['', 'opened', 'created', 'updated', 'deleted', 'restored', 'saved_local', 'saved', 'synced', 'pending', 'failed', 'recovered', 'completed', 'requested', 'running', 'succeeded', 'timed_out', 'confirmed', 'rejected', 'uncertain', 'success', 'error', 'local_storage', 'upload_failed', 'offline', 'conflict', 'pull_failed', 'helpful', 'unhelpful', 'adopted', 'complete', 'partial_timeout', 'partial_background', 'unsupported'];
 const EVENT_FIELDS = ['id', 'name', 'at', 'entityType', 'entityId', 'reqId', 'status', 'source', 'version', 'diagnostic', 'performance', 'envVersion', 'appVersion'];
 const TYPES = ['', 'plot', 'plots', 'season', 'seasons', 'cost', 'costs', 'log', 'logs', 'task', 'tasks', 'memory', 'weather', 'tags', 'account', 'stock', 'recurring', 'thread', 'request', 'action'];
@@ -280,6 +315,7 @@ function createService(db, clock, storage) {
     if (!Array.isArray(event.messages) || event.messages.length > 30) fail('badargs');
     const secrets = await secretsFor(openid);
     const messages = event.messages.map(message => messageRecord(redact(message, secrets)));
+    const sessionMeta = sanitizeSessionMeta(event.sessionMeta, secrets, redact);
     const acceptedIds = [];
     for (const message of messages) {
       await transaction(async txn => {
@@ -297,7 +333,22 @@ function createService(db, clock, storage) {
           const data = Object.assign({}, message, { _openid: openid, threadKey, orderKey: order(message.at, docId) });
           await txn.collection('advisorMessages').doc(docId).set({ data });
           const latest = !summary || message.at >= (summary.updatedAt || 0);
-          await txn.collection('advisorThreads').doc(key(openid, threadKey)).set({ data: { _openid: openid, threadKey, updatedAt: Math.max(message.at, (summary && summary.updatedAt) || 0), preview: latest ? message.text.slice(0, 120) : summary.preview || '', count: ((summary && summary.count) || 0) + 1, orderKey: order(Math.max(message.at, (summary && summary.updatedAt) || 0), key(openid, threadKey)), version: '1' } });
+          const updatedAt = Math.max(message.at, (summary && summary.updatedAt) || 0);
+          const intent = sessionMeta.intent || (summary && summary.intent) || '';
+          const title = sessionMeta.title || (summary && summary.title) || (message.role === 'user' ? cleanSessionTitle(message.text, intent) : '');
+          const badge = sessionMeta.badge || (summary && summary.badge) || '';
+          const createdAt = (summary && summary.createdAt) || message.at;
+          const threadDoc = { _openid: openid, threadKey, updatedAt, createdAt, preview: latest ? message.text.slice(0, 120) : summary.preview || '', count: ((summary && summary.count) || 0) + 1, orderKey: order(updatedAt, key(openid, threadKey)), version: '1' };
+          if (title) threadDoc.title = title;
+          if (intent) threadDoc.intent = intent;
+          if (badge) threadDoc.badge = badge;
+          await txn.collection('advisorThreads').doc(key(openid, threadKey)).set({ data: threadDoc });
+        } else if (summary && (sessionMeta.title || sessionMeta.intent || sessionMeta.badge)) {
+          const nextSummary = Object.assign({}, summary);
+          if (sessionMeta.title && !nextSummary.title) nextSummary.title = sessionMeta.title;
+          if (sessionMeta.intent && !nextSummary.intent) nextSummary.intent = sessionMeta.intent;
+          if (sessionMeta.badge) nextSummary.badge = sessionMeta.badge;
+          await txn.collection('advisorThreads').doc(key(openid, threadKey)).set({ data: writable(nextSummary) });
         }
       });
       acceptedIds.push(message.id);
@@ -478,6 +529,13 @@ function createService(db, clock, storage) {
       record.status = event.status;
       record.finishedAt = now();
       await txn.collection('advisorActions').doc(docId).set({ data: writable(record) });
+      if (event.status === 'completed' && record.threadKey) {
+        const summary = await thread(openid, record.threadKey, txn);
+        if (summary && !summary.deletedAt) {
+          const nextSummary = Object.assign({}, summary, { badge: badgeForAction(record.actionType) });
+          await txn.collection('advisorThreads').doc(key(openid, record.threadKey)).set({ data: writable(nextSummary) });
+        }
+      }
       return { ok: true, action: view(record) };
     });
   }

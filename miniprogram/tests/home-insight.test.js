@@ -84,28 +84,26 @@ test('homepage markup preserves the field hero and orders briefing, four entries
   assert.match(markup, /src="\/assets\/weather\/field.jpg"/);
   assert.doesNotMatch(markup, /farm-weather-(?:motion|depth|ripple|bolt)/);
   assert.doesNotMatch(styles, /@keyframes farm-/);
-  assert.match(markup, />新增地块</);
-  assert.match(markup, />AI种地决策</);
+  assert.match(markup, />拍照识别</);
+  assert.match(markup, />记农活</);
+  assert.match(markup, />记账</);
+  assert.match(markup, />问参谋</);
   assert.doesNotMatch(markup, /农事参谋 <text class="cap-ai"/);
-  assert.match(markup, /scroll-y class="home-context-scroll"/);
+  assert.match(markup, /id="home-context-scroll" scroll-y[^>]*class="home-context-scroll"/);
   assert.match(markup, /<view class="home-shell">/);
   assert.doesNotMatch(markup, /homeKeyboard|bind:keyboard/);
   assert.equal(app.window.navigationBarTitleText, '田祖记：种粮大户的 AI 参谋');
-  assert.match(styles, /\.home-insight \{[^}]*margin: 24rpx/);
-  assert.match(styles, /\.farm-weather \{[^}]*height: 336rpx/);
+  assert.match(styles, /\.home-insight \{[^}]*margin: 12rpx 24rpx 0/);
+  assert.match(styles, /\.farm-weather \{[^}]*height: 196rpx/);
   assert.match(styles, /\.home-context-scroll \{[^}]*overflow: hidden/);
   assert.match(styles, /\.home-advisor-panel \{[^}]*overflow: visible/);
   assert.ok(advisor < markup.indexOf('<scroll-view wx:if="{{!showAI}}"'));
   assert.match(styles, /\.home-capability \.cap-icon \{[^}]*align-items: center;[^}]*justify-content: center;[^}]*line-height: 0/);
   assert.match(styles, /\.home-capability \{[^}]*align-items: center/);
   assert.match(styles, /\.home-capability \.cap-icon image \{[^}]*display: block;[^}]*margin: auto/);
-  assert.equal((markup.match(/class="cap-icon"><image [^>]*mode="aspectFit"/g) || []).length, 4);
+  assert.equal((markup.match(/class="cap-icon[^"]*"><image [^>]*mode="aspectFit"/g) || []).length, 4);
   assert.match(indexSource, /const place = value\.position/);
   assert.doesNotMatch(indexSource, /source\.position/);
-  for (const match of markup.matchAll(/class="cap-(?:title|subtitle)">([^<]+)</g)) {
-    assert.ok(Array.from(match[1]).length <= 6, match[1]);
-  }
-  assert.match(markup, /class="cap-subtitle">金额·用途</);
 });
 
 test('homepage reproduces the approved design hotspots instead of substituting generic controls', () => {
@@ -113,17 +111,16 @@ test('homepage reproduces the approved design hotspots instead of substituting g
   const styles = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxss'), 'utf8');
   const advisor = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.wxml'), 'utf8');
   const advisorStyles = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.wxss'), 'utf8');
-  for (const asset of ['location_w.svg', 'sun_wheat.svg', 'chevron_down_green.svg', 'message_green.svg', 'clipboard_wheat.svg', 'layers_green.svg', 'cam_green.svg', 'mic_green.svg', 'send_white.svg']) {
+  for (const asset of ['location_w.svg', 'sun_wheat.svg', 'history_green.svg', 'message_green.svg', 'cam_green.svg', 'mic_green.svg', 'send_white.svg', 'receipt_text_green.svg', 'sprout_green.svg', 'flask_agri.svg', 'wallet_green.svg', 'cloud_sun_green.svg', 'leaf_agri.svg']) {
     assert.ok(fs.existsSync(path.join(__dirname, '../assets/icons', asset)), asset);
   }
-  assert.match(markup, /class="farm-range">\{\{weatherRange \|\| '气温缺测'\}\}/);
-  assert.match(markup, /class="farm-update">\{\{\(weatherTime \|\| weatherNotice \|\| '天气待更新'\) \+ ' · 和风天气'\}\}/);
-  assert.match(styles, /\.farm-weather \{[^}]*height: 336rpx/);
-  assert.match(styles, /\.farm-temperature \{[^}]*font-size: 92rpx/);
-  assert.match(styles, /\.home-capabilities \{[^}]*gap: 24rpx/);
+  assert.match(markup, /class="farm-range">\{\{weatherRange \|\| '气温待更新'\}\}/);
+  assert.match(styles, /\.farm-weather \{[^}]*height: 196rpx/);
+  assert.match(styles, /\.farm-temperature \{[^}]*font-size: 76rpx/);
+  assert.match(styles, /\.home-capabilities \{[^}]*gap: 22rpx/);
   assert.match(advisor, /class="embedded-advisor-head"/);
   assert.match(advisor, /全部地块和账本/);
-  assert.match(advisorStyles, /\.embedded-send \{[^}]*width: 88rpx;[^}]*height: 88rpx;[^}]*border-radius: 50%/);
+  assert.match(advisorStyles, /\.embedded-send \{[^}]*width: 92rpx;[^}]*height: 92rpx;/);
   assert.ok(advisor.indexOf('bindtap="photo"') < advisor.indexOf('class="hold embedded-hold'));
   assert.ok(advisor.indexOf('class="hold embedded-hold') < advisor.indexOf('bindtap="toggleType"'));
   assert.ok(advisor.indexOf('class="tin embedded-tin"') < advisor.indexOf('class="embedded-send'));

@@ -1,4 +1,4 @@
-<brand-nav />
+<brand-nav title="{{showAI ? '田祖记' : '田祖记：种粮大户的 AI 参谋'}}" showHistory="{{showAI}}" bind:history="openHomeHistory" />
 <view class="home-shell">
 <view wx:if="{{!showAI}}" class="hero">
   <view class="row between" style="align-items:flex-start">
@@ -20,40 +20,81 @@
     </view>
   </view>
 </view>
-<scroll-view wx:if="{{showAI}}" scroll-y class="home-context-scroll">
+<scroll-view wx:if="{{showAI}}" id="home-context-scroll" scroll-y scroll-top="{{homeContextScrollTop}}" scroll-with-animation bindscroll="onHomeContextScroll" class="home-context-scroll">
 <view id="tutorial-home" class="farm-weather farm-weather-{{weatherScene}}">
   <image class="farm-weather-art" src="/assets/weather/field.jpg" mode="aspectFill" lazy-load="{{false}}" />
   <view class="farm-weather-shade" aria-hidden="true" />
   <view class="farm-weather-fade" />
   <view class="farm-weather-content">
-    <view class="farm-weather-topline"><view class="farm-weather-place" bindtap="weatherPosition" role="button"><image src="/assets/icons/location_w.svg" mode="aspectFit" /><text>{{weatherPlace}}</text></view><view class="farm-guide" bindtap="openGuide" role="button" aria-label="应用使用教程"><image class="farm-guide-icon" src="/assets/icons/book_w.svg" mode="aspectFit" /><text>使用教程</text></view><navigator class="farm-guide farm-feedback" url="/subpackages/feedback/feedback?from=index" hover-class="none" aria-label="意见反馈"><image class="farm-guide-icon" src="/assets/icons/message_w.svg" mode="aspectFit" /><text>反馈</text></navigator></view>
     <view class="farm-weather-bottom">
-      <view class="farm-current"><text class="farm-temperature num">{{weatherTemp}}</text><view class="farm-condition"><view class="farm-condition-label"><image src="/assets/icons/sun_wheat.svg" mode="aspectFit" /><text>{{weatherCondition}}</text></view><view class="farm-range">{{weatherRange || '气温缺测'}}</view></view></view>
-      <view class="farm-season"><view>{{todayText}} {{week}}</view><text>{{lm.hou}}</text><view class="farm-update">{{(weatherTime || weatherNotice || '天气待更新') + ' · 和风天气'}}</view></view>
+      <view class="farm-current">
+        <text class="farm-temperature num">{{weatherTemp}}</text>
+        <view class="farm-condition">
+          <view class="farm-condition-label"><image src="/assets/icons/sun_wheat.svg" mode="aspectFit" /><text>{{weatherCondition}}</text></view>
+          <view class="farm-range">{{weatherRange || '气温待更新'}}</view>
+        </view>
+      </view>
+      <view class="farm-season">
+        <view class="farm-weather-place" bindtap="weatherPosition" role="button"><image src="/assets/icons/location_w.svg" mode="aspectFit" /><text>{{weatherPlace}}</text></view>
+        <view class="farm-season-date">{{todayText}} · {{lm.term || lm.hou || week}}</view>
+      </view>
     </view>
   </view>
 </view>
 <view wx:if="{{homeInsight}}" class="home-insight">
-  <view class="home-insight-heading"><view class="home-insight-label"><text class="home-insight-dot" />参谋解读</view><view class="home-insight-focus">{{homeInsight.focusText}}</view></view>
+  <view class="home-insight-heading"><view class="home-insight-label"><text class="home-insight-dot" />今日提醒</view><view class="home-insight-focus">{{homeInsight.focusText}}</view></view>
   <view class="home-insight-title">{{homeInsight.title}}</view>
   <view class="home-insight-detail">{{homeInsight.detail}}</view>
-  <view wx:if="{{homeInsightEvidenceOpen}}" class="home-insight-evidence">
-    <view wx:for="{{homeInsight.evidence}}" wx:key="label" class="home-insight-evidence-row"><text>{{item.label}}</text><view>{{item.text}}</view></view>
-  </view>
   <view class="home-insight-actions">
-    <view class="home-insight-action" bindtap="toggleHomeInsight" role="button" aria-expanded="{{homeInsightEvidenceOpen}}"><text>{{homeInsightEvidenceOpen ? '收起依据' : '查看依据'}}</text><image class="home-insight-action-icon {{homeInsightEvidenceOpen ? 'open' : ''}}" src="/assets/icons/chevron_down_green.svg" mode="aspectFit" /></view>
-    <view wx:if="{{homeInsight.followUp}}" class="home-insight-action" bindtap="homeInsightFollow" role="button"><image class="home-insight-action-icon" src="/assets/icons/message_green.svg" mode="aspectFit" /><text>接着问</text></view>
-    <view class="home-insight-action primary" bindtap="homeInsightPrimary" role="button"><image wx:if="{{homeInsight.primaryKind === 'task'}}" class="home-insight-action-icon" src="/assets/icons/clipboard_wheat.svg" mode="aspectFit" /><text>{{homeInsight.primaryText}}</text></view>
+    <view wx:if="{{homeInsight.followUp}}" class="home-insight-action" bindtap="homeInsightFollow" role="button"><image class="home-insight-action-icon" src="/assets/icons/message_green.svg" mode="aspectFit" /><text>问问怎么处理</text></view>
+    <view class="home-insight-action primary" bindtap="homeInsightPrimary" role="button"><text>{{homeInsight.primaryText}} ›</text></view>
   </view>
 </view>
-<view class="home-capabilities">
-  <view class="home-capability" bindtap="homeCapability" data-intent="plotAdd" role="button"><view class="cap-icon"><image src="/assets/icons/home_land.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">新增地块</view><text class="cap-title">名称·亩数</text><text class="cap-subtitle">位置·可后补</text></view></view>
-  <view class="home-capability" bindtap="homeCapability" data-intent="log" role="button"><view class="cap-icon"><image src="/assets/icons/home_log.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">巡田记一笔</view><text class="cap-title">农活随手记</text><text class="cap-subtitle">时间·用量</text></view></view>
-  <view class="home-capability" bindtap="homeCapability" data-intent="cost" role="button"><view class="cap-icon"><image src="/assets/icons/home_cost.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">记一笔账</view><text class="cap-title">收支说一笔</text><text class="cap-subtitle">金额·用途</text></view></view>
-  <view class="home-capability" bindtap="homeCapability" data-intent="advisor" role="button"><view class="cap-icon"><image src="/assets/icons/sparkles_green.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">AI种地决策</view><text class="cap-title">农田怎么管</text><text class="cap-subtitle">天气·生育期</text></view></view>
+<view class="home-cap-section">
+  <view class="home-cap-heading">你要办啥事？点一下就行</view>
+  <view class="home-capabilities">
+    <view class="home-capability {{activeHomeIntent === 'photo' ? 'active' : ''}}" bindtap="homeCapability" data-intent="photo" role="button"><view class="cap-icon cap-cam"><image src="/assets/icons/cam_green.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">拍照识别</view><text class="cap-title">拍病叶 · 拍小票</text></view></view>
+    <view class="home-capability {{activeHomeIntent === 'log' ? 'active' : ''}}" bindtap="homeCapability" data-intent="log" role="button"><view class="cap-icon"><image src="/assets/icons/home_log.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">记农活</view><text class="cap-title">打药 · 施肥 · 浇水</text></view></view>
+    <view class="home-capability {{activeHomeIntent === 'cost' ? 'active' : ''}}" bindtap="homeCapability" data-intent="cost" role="button"><view class="cap-icon cap-gold"><image src="/assets/icons/home_cost.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">记账</view><text class="cap-title">花钱 · 卖粮 · 赊账</text></view></view>
+    <view class="home-capability {{activeHomeIntent === 'ask' ? 'active' : ''}}" bindtap="homeCapability" data-intent="ask" role="button"><view class="cap-icon cap-ask"><image src="/assets/icons/message_green.svg" mode="aspectFit" /></view><view class="cap-copy"><view class="cap-heading">问参谋</view><text class="cap-title">查花销 · 问天气</text></view></view>
+  </view>
 </view>
-<advisor-panel wx:if="{{showAI}}" id="home-advisor" class="home-advisor-panel" context="{{advisorContext}}" embedded="{{true}}" />
+<advisor-panel wx:if="{{showAI}}" id="home-advisor" class="home-advisor-panel" context="{{advisorContext}}" embedded="{{true}}" bind:scrollanchor="onAdvisorScrollAnchor" bind:sessionchange="onAdvisorSessionChange" />
 </scroll-view>
+
+<view wx:if="{{homeHistoryOpen}}" class="history-drawer-mask" catchtap="closeHomeHistory">
+  <view class="history-drawer" style="padding-top:{{historyTopInset}}px" catchtap="noopTap">
+    <view class="history-drawer-top">
+      <view class="history-drawer-head">
+        <text class="history-drawer-title">以前问过 / 记过的事</text>
+        <view class="history-drawer-close" bindtap="closeHomeHistory" role="button" aria-label="关闭历史记录">✕</view>
+      </view>
+      <view class="history-new-btn" bindtap="startFreshHomeSession" role="button">＋ 重新问一件新事</view>
+    </view>
+    <scroll-view scroll-y class="history-drawer-list">
+      <view wx:if="{{!homeHistoryGroups.length}}" class="history-empty">还没有历史记录，点首页按钮或按住说话就会记在这里。</view>
+      <block wx:for="{{homeHistoryGroups}}" wx:key="label" wx:for-item="group">
+        <view class="history-group-label">{{group.label}}</view>
+        <view wx:for="{{group.items}}" wx:key="key" class="history-item {{item.key === activeSessionKey ? 'active' : ''}}" bindtap="selectHomeHistorySession" data-key="{{item.key}}" role="button">
+          <view class="history-item-ic"><image src="{{item.icon}}" mode="aspectFit" /></view>
+          <view class="history-item-copy">
+            <view class="history-item-title">{{item.title}}</view>
+            <view class="history-item-meta">
+              <text>{{item.timeLabel}}</text>
+              <text wx:if="{{item.badge}}" class="history-item-badge">{{item.badge}}</text>
+            </view>
+          </view>
+        </view>
+      </block>
+    </scroll-view>
+    <view class="history-drawer-foot">
+      <view class="history-mem-btn" bindtap="goAdvisorMemory" role="button">
+        <text>参谋记住的事</text>
+        <text class="history-mem-go">管理 ›</text>
+      </view>
+    </view>
+  </view>
+</view>
 
 <scroll-view wx:if="{{!showAI}}" scroll-y class="home-scroll" scroll-top="{{homeScrollTop}}" bindscroll="onHomeScroll">
 <view class="home-content">

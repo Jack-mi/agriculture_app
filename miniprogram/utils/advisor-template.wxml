@@ -1,6 +1,7 @@
-<view class="advisor-shell {{embedded ? 'embedded' : 'standalone'}} {{expanded ? 'expanded' : ''}} {{msgs.length <= 1 ? 'fresh' : ''}}" style="{{!embedded && keyboardHeight ? 'padding-bottom:' + keyboardHeight + 'px' : ''}}">
-  <view wx:if="{{embedded && conversationScope}}" class="embedded-advisor-head">
-    <view class="embedded-advisor-title">参谋</view>
+<view class="advisor-shell {{embedded ? 'embedded' : 'standalone'}} {{embedded && conversationScope && !homeWorkspaceActive ? 'idle' : ''}} {{expanded ? 'expanded' : ''}} {{msgs.length <= 1 ? 'fresh' : ''}}" style="{{!embedded && keyboardHeight ? 'padding-bottom:' + keyboardHeight + 'px' : ''}}">
+  <view wx:if="{{embedded && conversationScope && homeWorkspaceActive}}" class="embedded-advisor-head">
+    <view class="embedded-advisor-title">{{homeSessionTitle || '参谋'}}</view>
+    <view class="embedded-advisor-close" bindtap="collapseHomeWorkspace" role="button" aria-label="收起当前对话">收起</view>
   </view>
   <view wx:if="{{!conversationScope}}" class="scope-selector" bindtap="chooseScope">
     <image wx:if="{{head && head.icon}}" class="scope-icon" src="{{head.icon}}" mode="aspectFit" />
@@ -10,8 +11,131 @@
   </view>
   <view wx:if="{{!embedded && !conversationScope}}" class="history-entry" bindtap="openHistory" role="button" aria-label="会话历史"><image src="/assets/icons/clock_green.svg" mode="aspectFit" /><text>历史</text></view>
 
-  <scroll-view scroll-y class="body" data-advisor-surface="messages" bindtouchstart="onAdvisorTouchStart" bindtouchmove="onAdvisorTouchMove" bindtouchend="onAdvisorTouchEnd" bindtouchcancel="onAdvisorTouchCancel" scroll-into-view="{{scrollTo}}" bindscroll="onMessageScroll" scroll-with-animation>
+  <scroll-view scroll-y class="body" wx:if="{{!embedded || !conversationScope || homeWorkspaceActive}}" data-advisor-surface="messages" bindtouchstart="onAdvisorTouchStart" bindtouchmove="onAdvisorTouchMove" bindtouchend="onAdvisorTouchEnd" bindtouchcancel="onAdvisorTouchCancel" scroll-into-view="{{scrollTo}}" bindscroll="onMessageScroll" scroll-with-animation>
     <view class="pad">
+      <view wx:if="{{homeCollect}}" id="advisor-collect-card" class="collect {{collectPulse ? 'collect-pulse' : ''}}">
+        <view class="collect-head">
+          <view class="collect-ident"><image class="collect-ident-img" src="/assets/icons/sprout_w.svg" mode="aspectFit" /></view>
+          <text class="collect-brand">{{collectFrom || '参谋'}}</text>
+          <view class="collect-close" bindtap="collapseHomeWorkspace" role="button" aria-label="关闭卡片">✕</view>
+        </view>
+        <view class="collect-title">{{collectTitle}}</view>
+        <view wx:if="{{collectDesc}}" class="collect-desc">{{collectDesc}}</view>
+        <view class="collect-body">
+          <block wx:if="{{homeCollect === 'photo'}}">
+            <view wx:for="{{photoScenes}}" wx:key="id" class="collect-scene" bindtap="tapPhotoScene" data-id="{{item.id}}" role="button">
+              <view class="collect-scene-ic"><image src="{{item.icon}}" mode="aspectFit" /></view>
+              <view class="collect-scene-copy">
+                <view class="collect-scene-t">{{item.title}}</view>
+                <view class="collect-scene-s">{{item.desc}}</view>
+              </view>
+              <text class="collect-scene-go">›</text>
+            </view>
+          </block>
+          <block wx:elif="{{homeCollect === 'ask'}}">
+            <view wx:for="{{askOptions}}" wx:key="id" class="collect-scene" bindtap="tapAskOption" data-id="{{item.id}}" role="button">
+              <view class="collect-scene-ic"><image src="{{item.icon}}" mode="aspectFit" /></view>
+              <view class="collect-scene-copy">
+                <view class="collect-scene-t">{{item.title}}</view>
+                <view class="collect-scene-s">{{item.desc}}</view>
+              </view>
+              <text class="collect-scene-go">›</text>
+            </view>
+          </block>
+          <block wx:elif="{{homeCollect === 'plot'}}">
+            <view class="collect-field">
+              <view class="collect-label">地块名称<text class="collect-req">*</text></view>
+              <input class="collect-input" value="{{collect.name}}" data-field="name" bindinput="onCollectInput" placeholder="如：村东大块" placeholder-class="collect-ph" maxlength="60" />
+            </view>
+            <view class="collect-field">
+              <view class="collect-label">经营面积<text class="collect-req">*</text></view>
+              <view class="collect-unit">
+                <input class="collect-input collect-input-unit" type="digit" value="{{collect.area}}" data-field="area" bindinput="onCollectInput" placeholder="填写亩数" placeholder-class="collect-ph" />
+                <text class="collect-suffix">亩</text>
+              </view>
+            </view>
+            <view class="collect-field">
+              <view class="collect-label-row"><text class="collect-label">位置与边界</text><text class="collect-tag">可后补</text></view>
+              <view class="collect-mini" bindtap="pickCollectLocation" role="button">地图选点</view>
+              <view wx:if="{{collect.address}}" class="collect-address">已选：{{collect.address}}</view>
+              <view class="collect-help">位置只用于天气和地图，不会改写经营亩数。</view>
+            </view>
+          </block>
+          <block wx:elif="{{homeCollect === 'log'}}">
+            <view class="collect-field">
+              <view class="collect-label">哪块地<text class="collect-req">*</text></view>
+              <picker mode="selector" range="{{collectPlots}}" range-key="name" value="{{collectPlotIndex}}" bindchange="pickCollectPlot">
+                <view class="collect-select" role="button">
+                  <text class="collect-select-value">{{collectPlots.length ? collectPlots[collectPlotIndex].name : '选择地块'}}</text>
+                  <text class="collect-select-arrow">▾</text>
+                </view>
+              </picker>
+            </view>
+            <view class="collect-field">
+              <view class="collect-label">干了啥活<text class="collect-req">*</text></view>
+              <view class="collect-chips">
+                <view wx:for="{{collectActs}}" wx:key="name" class="collect-chip {{item.on ? 'on' : ''}}" bindtap="tapCollectAct" data-name="{{item.name}}" role="button" aria-pressed="{{item.on}}"><text wx:if="{{item.on}}" class="collect-check">✓</text>{{item.name}}</view>
+              </view>
+            </view>
+            <view wx:if="{{collectNeedMaterial}}" class="collect-material">
+              <view class="collect-label-row"><text class="collect-label">这次用了什么</text><text class="collect-help">可不填</text></view>
+              <view class="collect-two">
+                <input class="collect-input collect-input-flex" value="{{collect.material}}" data-field="material" bindinput="onCollectInput" placeholder="品名，如尿素" placeholder-class="collect-ph" />
+                <view class="collect-unit collect-unit-sm">
+                  <input class="collect-input collect-input-unit" type="digit" value="{{collect.rate}}" data-field="rate" bindinput="onCollectInput" placeholder="用量" placeholder-class="collect-ph" />
+                  <text class="collect-suffix">斤/亩</text>
+                </view>
+              </view>
+            </view>
+            <view class="collect-inline">
+              <picker mode="date" value="{{collect.date}}" end="{{collectToday}}" bindchange="pickCollectDate"><view class="collect-date">{{collectDateLabel}}</view></picker>
+              <input class="collect-input collect-input-flex" value="{{collect.note}}" data-field="note" bindinput="onCollectInput" placeholder="补充一句，可不填" placeholder-class="collect-ph" />
+            </view>
+          </block>
+          <block wx:else>
+            <view class="collect-amount">
+              <view class="collect-label-row">
+                <text class="collect-label">多少钱（元）</text>
+                <view class="collect-dir">
+                  <view class="collect-dir-item {{collect.dir === 'out' ? 'on out' : ''}}" bindtap="tapCollectDir" data-dir="out" role="button" aria-pressed="{{collect.dir === 'out'}}">花钱</view>
+                  <view class="collect-dir-item {{collect.dir === 'in' ? 'on in' : ''}}" bindtap="tapCollectDir" data-dir="in" role="button" aria-pressed="{{collect.dir === 'in'}}">收入</view>
+                </view>
+              </view>
+              <view class="collect-amount-row">
+                <text class="collect-yen {{collect.dir === 'in' ? 'in' : ''}}">{{collect.dir === 'out' ? '−' : '+'}}¥</text>
+                <input class="collect-amount-input" type="digit" value="{{collect.amount}}" data-field="amount" bindinput="onCollectInput" placeholder="0.00" placeholder-class="collect-ph" />
+              </view>
+              <view class="collect-help">也能直接填算式，比如 单价 × 亩数</view>
+            </view>
+            <view class="collect-field">
+              <view class="collect-label">花在哪了<text class="collect-req">*</text></view>
+              <view class="collect-chips">
+                <view wx:for="{{collectCats}}" wx:key="key" class="collect-chip {{item.on ? 'on' : ''}}" bindtap="tapCollectCat" data-key="{{item.key}}" role="button" aria-pressed="{{item.on}}"><text wx:if="{{item.on}}" class="collect-check">✓</text>{{item.short}}</view>
+              </view>
+            </view>
+            <view class="collect-field">
+              <view class="collect-label-row"><text class="collect-label">记在哪块地</text><text class="collect-help">可不选</text></view>
+              <picker mode="selector" range="{{collectPlots}}" range-key="name" value="{{collectPlotIndex}}" bindchange="pickCollectPlot">
+                <view class="collect-select" role="button">
+                  <text class="collect-select-value">{{collectPlots.length ? collectPlots[collectPlotIndex].name : '不归地块'}}</text>
+                  <text class="collect-select-arrow">▾</text>
+                </view>
+              </picker>
+            </view>
+            <view class="collect-inline">
+              <picker mode="date" value="{{collect.date}}" end="{{collectToday}}" bindchange="pickCollectDate"><view class="collect-date">{{collectDateLabel}}</view></picker>
+              <input class="collect-input collect-input-flex" value="{{collect.note}}" data-field="note" bindinput="onCollectInput" placeholder="买啥了，可不填" placeholder-class="collect-ph" />
+            </view>
+          </block>
+        </view>
+        <view wx:if="{{collectError}}" class="collect-error" aria-live="polite">{{collectError}}</view>
+        <view wx:if="{{homeCollect !== 'photo' && homeCollect !== 'ask'}}" class="collect-actions">
+          <view class="collect-ghost" bindtap="dismissCollect" role="button">改用说话</view>
+          <view class="collect-primary" bindtap="submitCollect" role="button">{{collectCta}}</view>
+        </view>
+        <view wx:if="{{homeCollect !== 'photo' && homeCollect !== 'ask'}}" class="collect-note"><text class="collect-note-tick">✓</text> 保存前会先给你核对，点头才存</view>
+      </view>
+
       <view wx:if="{{!embedded && msgs.length <= 1}}" class="standalone-welcome">
         <view class="welcome-icon"><image src="/assets/icons/sprout_green.svg" mode="aspectFit" /></view>
         <view class="welcome-title">有什么想问的，直接说</view>
@@ -118,109 +242,6 @@
           </block>
         </view>
       </view>
-      <view wx:if="{{homeCollect}}" id="advisor-collect-card" class="collect">
-        <view class="collect-head">
-          <view class="collect-ident"><image class="collect-ident-img" src="/assets/icons/sprout_w.svg" mode="aspectFit" /></view>
-          <text class="collect-brand">参谋</text>
-          <text class="collect-from">来自「{{collectFrom}}」</text>
-          <text class="collect-hint">只问这次要用的</text>
-        </view>
-        <view class="collect-title">{{collectTitle}}</view>
-        <view class="collect-desc">{{collectDesc}}</view>
-        <view class="collect-body">
-          <block wx:if="{{homeCollect === 'plot'}}">
-            <view class="collect-field">
-              <view class="collect-label">地块名称<text class="collect-req">*</text></view>
-              <input class="collect-input" value="{{collect.name}}" data-field="name" bindinput="onCollectInput" placeholder="如：村东大块" placeholder-class="collect-ph" maxlength="60" />
-            </view>
-            <view class="collect-field">
-              <view class="collect-label">经营面积<text class="collect-req">*</text></view>
-              <view class="collect-unit">
-                <input class="collect-input collect-input-unit" type="digit" value="{{collect.area}}" data-field="area" bindinput="onCollectInput" placeholder="填写亩数" placeholder-class="collect-ph" />
-                <text class="collect-suffix">亩</text>
-              </view>
-            </view>
-            <view class="collect-field">
-              <view class="collect-label-row"><text class="collect-label">位置与边界</text><text class="collect-tag">可后补</text></view>
-              <view class="collect-mini" bindtap="pickCollectLocation" role="button">地图选点</view>
-              <view wx:if="{{collect.address}}" class="collect-address">已选：{{collect.address}}</view>
-              <view class="collect-help">位置只用于天气和地图，不会改写经营亩数。</view>
-            </view>
-          </block>
-          <block wx:elif="{{homeCollect === 'log'}}">
-            <view class="collect-field">
-              <view class="collect-label">哪块地<text class="collect-req">*</text></view>
-              <picker mode="selector" range="{{collectPlots}}" range-key="name" value="{{collectPlotIndex}}" bindchange="pickCollectPlot">
-                <view class="collect-select" role="button">
-                  <text class="collect-select-value">{{collectPlots.length ? collectPlots[collectPlotIndex].name : '选择地块'}}</text>
-                  <text class="collect-select-arrow">▾</text>
-                </view>
-              </picker>
-            </view>
-            <view class="collect-field">
-              <view class="collect-label">农事类型<text class="collect-req">*</text></view>
-              <view class="collect-chips">
-                <view wx:for="{{collectActs}}" wx:key="name" class="collect-chip {{item.on ? 'on' : ''}}" bindtap="tapCollectAct" data-name="{{item.name}}" role="button" aria-pressed="{{item.on}}"><text wx:if="{{item.on}}" class="collect-check">✓</text>{{item.name}}</view>
-              </view>
-            </view>
-            <view wx:if="{{collectNeedMaterial}}" class="collect-material">
-              <view class="collect-label-row"><text class="collect-label">这次用了什么</text><text class="collect-help">只记这次用掉的</text></view>
-              <view class="collect-two">
-                <input class="collect-input collect-input-flex" value="{{collect.material}}" data-field="material" bindinput="onCollectInput" placeholder="品名，如尿素" placeholder-class="collect-ph" />
-                <view class="collect-unit collect-unit-sm">
-                  <input class="collect-input collect-input-unit" type="digit" value="{{collect.rate}}" data-field="rate" bindinput="onCollectInput" placeholder="用量" placeholder-class="collect-ph" />
-                  <text class="collect-suffix">斤/亩</text>
-                </view>
-              </view>
-            </view>
-            <view class="collect-inline">
-              <picker mode="date" value="{{collect.date}}" end="{{collectToday}}" bindchange="pickCollectDate"><view class="collect-date">{{collectDateLabel}}</view></picker>
-              <input class="collect-input collect-input-flex" value="{{collect.note}}" data-field="note" bindinput="onCollectInput" placeholder="补充一句，可不填" placeholder-class="collect-ph" />
-            </view>
-          </block>
-          <block wx:else>
-            <view class="collect-amount">
-              <view class="collect-label-row">
-                <text class="collect-label">金额（元）</text>
-                <view class="collect-dir">
-                  <view class="collect-dir-item {{collect.dir === 'out' ? 'on out' : ''}}" bindtap="tapCollectDir" data-dir="out" role="button" aria-pressed="{{collect.dir === 'out'}}">支出</view>
-                  <view class="collect-dir-item {{collect.dir === 'in' ? 'on in' : ''}}" bindtap="tapCollectDir" data-dir="in" role="button" aria-pressed="{{collect.dir === 'in'}}">收入</view>
-                </view>
-              </view>
-              <view class="collect-amount-row">
-                <text class="collect-yen {{collect.dir === 'in' ? 'in' : ''}}">{{collect.dir === 'out' ? '−' : '+'}}¥</text>
-                <input class="collect-amount-input" type="digit" value="{{collect.amount}}" data-field="amount" bindinput="onCollectInput" placeholder="0.00" placeholder-class="collect-ph" />
-              </view>
-              <view class="collect-help">可写算式：单价 × 亩数，参谋会帮你算</view>
-            </view>
-            <view class="collect-field">
-              <view class="collect-label">类目<text class="collect-req">*</text></view>
-              <view class="collect-chips">
-                <view wx:for="{{collectCats}}" wx:key="key" class="collect-chip {{item.on ? 'on' : ''}}" bindtap="tapCollectCat" data-key="{{item.key}}" role="button" aria-pressed="{{item.on}}"><text wx:if="{{item.on}}" class="collect-check">✓</text>{{item.short}}</view>
-              </view>
-            </view>
-            <view class="collect-field">
-              <view class="collect-label-row"><text class="collect-label">记在哪块地</text><text class="collect-help">可不选</text></view>
-              <picker mode="selector" range="{{collectPlots}}" range-key="name" value="{{collectPlotIndex}}" bindchange="pickCollectPlot">
-                <view class="collect-select" role="button">
-                  <text class="collect-select-value">{{collectPlots.length ? collectPlots[collectPlotIndex].name : '不归地块'}}</text>
-                  <text class="collect-select-arrow">▾</text>
-                </view>
-              </picker>
-            </view>
-            <view class="collect-inline">
-              <picker mode="date" value="{{collect.date}}" end="{{collectToday}}" bindchange="pickCollectDate"><view class="collect-date">{{collectDateLabel}}</view></picker>
-              <input class="collect-input collect-input-flex" value="{{collect.note}}" data-field="note" bindinput="onCollectInput" placeholder="备注，可不填" placeholder-class="collect-ph" />
-            </view>
-          </block>
-        </view>
-        <view wx:if="{{collectError}}" class="collect-error" aria-live="polite">{{collectError}}</view>
-        <view class="collect-actions">
-          <view class="collect-ghost" bindtap="dismissCollect" role="button">先说说</view>
-          <view class="collect-primary" bindtap="submitCollect" role="button">{{collectCta}}</view>
-        </view>
-        <view class="collect-note"><text class="collect-note-tick">✓</text> 保存前还会请你核对，不会直接写入</view>
-      </view>
     </view>
   </scroll-view>
 
@@ -231,10 +252,10 @@
   </view>
 
   <view id="{{embedded ? '' : 'tutorial-input'}}" class="advisor-composer" style="{{embedded && keyboardHeight ? 'padding-bottom:calc(16rpx + ' + keyboardHeight + 'px);' : ''}}">
-    <scroll-view wx:if="{{!keyboardHeight && !sending && plotExamples.length}}" scroll-x class="home-suggestions" aria-label="地块示例问题">
+    <scroll-view wx:if="{{!embedded && !keyboardHeight && !sending && plotExamples.length}}" scroll-x class="home-suggestions" aria-label="地块示例问题">
       <view wx:for="{{plotExamples}}" wx:key="*this" class="home-suggestion plot-example" bindtap="tapPrompt" role="button" data-t="{{item}}">{{item}}<text wx:if="{{!embedded}}"> ›</text></view>
     </scroll-view>
-    <scroll-view wx:if="{{conversationScope && !keyboardHeight && !sending && homeSuggestions.length}}" scroll-x class="home-suggestions" aria-label="接着问">
+    <scroll-view wx:if="{{!embedded && conversationScope && !keyboardHeight && !sending && homeSuggestions.length}}" scroll-x class="home-suggestions" aria-label="接着问">
       <view wx:for="{{homeSuggestions}}" wx:key="*this" class="home-suggestion" bindtap="tapPrompt" role="button" data-t="{{item}}" data-req="{{latestHomeRequest}}">{{item}}<text wx:if="{{!embedded}}"> ›</text></view>
     </scroll-view>
     <block wx:if="{{!embedded}}">
@@ -244,9 +265,9 @@
     </block>
     <view class="composer-row">
       <block wx:if="{{embedded}}">
-        <view class="ib embedded-icon" bindtap="photo" role="button" aria-label="拍照或选一张照片"><image src="/assets/icons/cam_sub.svg" class="ii" mode="aspectFit" /></view>
+        <view class="ib embedded-icon embedded-cam" bindtap="photo" role="button" aria-label="拍照或选一张照片"><image src="/assets/icons/cam_green.svg" class="ii" mode="aspectFit" /><text class="embedded-cam-label">拍照</text></view>
         <block wx:if="{{typing || !hasVoice}}">
-          <input class="tin embedded-tin" value="{{text}}" focus="{{homeFocus}}" bindinput="onInput" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="{{homePrompt || '问参谋，或说一笔账、一件农活'}}" placeholder-class="ph" />
+          <input class="tin embedded-tin" value="{{text}}" focus="{{homeFocus}}" bindinput="onInput" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="{{homePrompt || '输入你想问或想记的事'}}" placeholder-class="ph" />
           <view class="embedded-send {{!text || sending ? 'disabled' : ''}}" bindtap="sendText" role="button" aria-label="发送"><image src="/assets/icons/send_white.svg" class="ii" mode="aspectFit" /></view>
         </block>
         <view wx:else class="hold embedded-hold {{recording ? 'on' : ''}}" bindtouchstart="holdStart" bindtouchend="holdEnd" bindtouchcancel="holdEnd" role="button" aria-label="{{recording ? '松开转文字' : '按住说话'}}"><image src="/assets/icons/mic_w.svg" class="ii" mode="aspectFit" />{{recording ? '松开转文字' : '按住说话'}}</view>

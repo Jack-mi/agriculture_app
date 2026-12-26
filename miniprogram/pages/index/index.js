@@ -17,12 +17,20 @@ const U = require('../../utils/util.js');
 const C = require('../../utils/const.js');
 const sample = require('../../utils/guest-sample.js');
 const tutorial = require('../../utils/tutorial.js');
+const chatlog = require('../../utils/chatlog.js');
+const homeSessions = require('../../utils/home-sessions.js');
 startupTrace.mark('index.module_ready');
 
+function initialHomeContext() {
+  return typeof homeSessions.createSessionContext === 'function'
+    ? homeSessions.createSessionContext('ask', { blankHome: true })
+    : { sourcePage: 'index', scopeType: 'allPlots', homeConversation: true, threadKey: 'home-advisor', blankHome: true };
+}
+
 Page(tutorial.decorate({
-  // showAI：参谋入口前端总开关（true=正常展示跟参谋说卡片；曾按 2026-10-08 要求临时隐藏）
+  // showAI：参谋入口前端总开关（true=正常展示首页参谋能力与语音底栏）
   data: { showAI: true, todayText: '', week: '', hasPlots: false, growing: 0, online: true, wxLine: '', month: '0', v: null, showLater: false, tpls: [], loading: false,
-    nick: '', lm: null, advisorContext: { sourcePage: 'index', scopeType: 'allPlots', homeConversation: true, threadKey: 'home-advisor' }, homeScrollTop: 0, recent: [], homeTaskRows: [], homeTaskCount: 0, homeTaskExpanded: false, sample, sampleOpen: false,
+    nick: '', lm: null, advisorContext: initialHomeContext(), activeSessionKey: '', activeHomeIntent: '', homeContextScrollTop: 0, homeHistoryOpen: false, homeHistoryGroups: [], historyTopInset: 24, homeScrollTop: 0, recent: [], homeTaskRows: [], homeTaskCount: 0, homeTaskExpanded: false, sample, sampleOpen: false,
     money: {}, stock: {}, dueCount: 0, showWeek: false, weekShow: [], weekRest: 0, tutorialModel: { visible: false }, homeInsight: null, homeInsightEvidenceOpen: false },
 
   onShareAppMessage() {
@@ -33,7 +41,11 @@ Page(tutorial.decorate({
   },
 
   onShow() {
-    if (wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: '田祖记：种粮大户的 AI 参谋' });
+    if (wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: '田祖记' });
+    const win = wx.getWindowInfo ? wx.getWindowInfo() : typeof wx.getSystemInfoSync === 'function' ? wx.getSystemInfoSync() : { statusBarHeight: 20 };
+    if (win && win.statusBarHeight && this.data.historyTopInset !== win.statusBarHeight + 8) {
+      this.setData({ historyTopInset: win.statusBarHeight + 8 });
+    }
     this.render();
     homeWeather.start();
     if (!this._weatherSubscription) this._weatherSubscription = homeWeather.subscribe(value => {
@@ -147,18 +159,79 @@ Page(tutorial.decorate({
   addLog() { this.pickSeason(id => wx.navigateTo({ url: '/pages/log-edit/log-edit?seasonId=' + id })); },
   homeCapability(e) {
     const intent = e.currentTarget.dataset.intent;
-    if (!['plotAdd', 'log', 'cost', 'advisor'].includes(intent)) return;
+    if (!['photo', 'log', 'cost', 'ask', 'plotAdd', 'advisor'].includes(intent)) return;
     if (!auth.isAuthenticated()) return auth.requestLogin('pages/index/index');
+    const sessionIntent = intent === 'plotAdd' ? 'plot' : intent === 'advisor' ? 'ask' : intent;
+    const nextContext = homeSessions.createSessionContext(sessionIntent);
+    this.setData({ advisorContext: nextContext, activeSessionKey: nextContext.threadKey, activeHomeIntent: sessionIntent });
     const panel = this.selectComponent('#home-advisor');
-    if (panel) panel.openHomeIntent(intent);
+    if (panel && typeof panel.switchAndOpenIntent === 'function') panel.switchAndOpenIntent(nextContext, intent);
+    else if (panel) panel.openHomeIntent(intent);
+  },
+  onHomeContextScroll(e) { this._homeContextScrollTop = (e && e.detail && e.detail.scrollTop) || 0; },
+  onAdvisorScrollAnchor() {
+    if (typeof wx.createSelectorQuery !== 'function') return;
+    const scrollToWork = () => {
+      const query = wx.createSelectorQuery().in(this);
+      query.select('#home-context-scroll').boundingClientRect();
+      query.select('#home-context-scroll').scrollOffset();
+      query.select('#home-advisor').boundingClientRect();
+      query.exec(res => {
+        const container = res && res[0];
+        const offset = res && res[1];
+        const advisorRect = res && res[2];
+        if (!container || !advisorRect) return;
+        const currentTop = (offset && Number.isFinite(offset.scrollTop)) ? offset.scrollTop : (this._homeContextScrollTop || 0);
+        const targetTop = Math.max(0, Math.round(currentTop + (advisorRect.top - container.top) - 16));
+        this.setData({ homeContextScrollTop: targetTop });
+      });
+    };
+    setTimeout(scrollToWork, 60);
+  },
+  onAdvisorSessionChange(e) {
+    if (e && e.detail && e.detail.action === 'reset') this.startFreshHomeSession();
+  },
+  openHomeHistory() {
+    if (!auth.isAuthenticated()) return auth.requestLogin('pages/index/index');
+    const local = chatlog.listLocalThreads();
+    const initial = homeSessions.mergeAndGroupThreads(local, []);
+    this.setData({ homeHistoryOpen: true, homeHistoryGroups: initial.groups });
+    this._homeHistoryList = initial.flat;
+    chatlog.call('getThreads', { limit: 30 }).then(page => {
+      if (!this.data.homeHistoryOpen) return;
+      const merged = homeSessions.mergeAndGroupThreads(chatlog.listLocalThreads(), (page && page.items) || []);
+      this._homeHistoryList = merged.flat;
+      this.setData({ homeHistoryGroups: merged.groups });
+    }).catch(() => {});
+  },
+  closeHomeHistory() { this.setData({ homeHistoryOpen: false }); },
+  noopTap() {},
+  selectHomeHistorySession(e) {
+    const key = e.currentTarget.dataset.key;
+    const item = (this._homeHistoryList || []).find(row => row.key === key);
+    if (!item) return;
+    const nextContext = Object.assign({ sourcePage: 'index', scopeType: 'allPlots', homeConversation: true }, item.context || {}, { threadKey: item.key, sessionIntent: item.intent, sessionTitle: item.title });
+    this.setData({ homeHistoryOpen: false, advisorContext: nextContext, activeSessionKey: item.key, activeHomeIntent: '' });
+    this.onAdvisorScrollAnchor();
+  },
+  startFreshHomeSession() {
+    const nextContext = initialHomeContext();
+    this.setData({ homeHistoryOpen: false, advisorContext: nextContext, activeSessionKey: nextContext.threadKey, activeHomeIntent: '', homeContextScrollTop: 0 });
+  },
+  goAdvisorMemory() {
+    this.setData({ homeHistoryOpen: false });
+    wx.navigateTo({ url: '/pages/advisor-settings/advisor-settings' });
   },
   toggleHomeInsight() { this.setData({ homeInsightEvidenceOpen: !this.data.homeInsightEvidenceOpen }); },
   homeInsightFollow() {
     const prompt = this.data.homeInsight && this.data.homeInsight.followUp;
     if (!prompt) return;
     if (!auth.isAuthenticated()) return auth.requestLogin('pages/index/index');
+    const nextContext = homeSessions.createSessionContext('ask', { sessionTitle: homeSessions.cleanTitle(prompt, 'ask') });
+    this.setData({ advisorContext: nextContext, activeSessionKey: nextContext.threadKey, activeHomeIntent: 'ask' });
     const panel = this.selectComponent('#home-advisor');
-    if (panel) panel.openHomeIntent('advisor', { prompt });
+    if (panel && typeof panel.switchAndOpenIntent === 'function') panel.switchAndOpenIntent(nextContext, 'advisor', { prompt, sendNow: true });
+    else if (panel) panel.openHomeIntent('advisor', { prompt, sendNow: true });
   },
   homeInsightPrimary() {
     const briefing = this.data.homeInsight;
