@@ -315,4 +315,26 @@
       <view class="sheet-action danger" bindtap="deleteHistory">删除当前会话</view>
     </view>
   </view>
+
+  <view wx:if="{{voiceConsentOpen}}" class="voice-consent-mask" catchtap="declineVoiceConsent">
+    <view class="voice-consent-card" catchtap="stopTap" role="dialog" aria-label="声纹授权协议确认">
+      <view class="voice-consent-head">
+        <view class="voice-consent-ic"><image src="/assets/icons/mic_green.svg" mode="aspectFit" /></view>
+        <view class="voice-consent-title">声纹与语音授权提示</view>
+      </view>
+      <view class="voice-consent-body">
+        <view class="voice-consent-item"><text class="voice-consent-strong">使用目的与用途：</text>仅将你按住说话的语音实时转成文字草稿（方便记账、记农活、问参谋），不用于声纹识别、身份认证或广告营销。</view>
+        <view class="voice-consent-item"><text class="voice-consent-strong">收集方式：</text>仅在你主动长按「按住说话」并开启麦克风权限时通过微信同声传译插件实时转写，松手即停，不后台录音。</view>
+        <view class="voice-consent-item"><text class="voice-consent-strong">存储与撤回：</text>本小程序不保存原始语音及声纹特征，你可随时在协议页或微信设置中撤回授权；拒绝后可继续使用文字输入。</view>
+      </view>
+      <view class="voice-consent-check-row" bindtap="toggleVoiceConsentCheck" role="checkbox" aria-checked="{{voiceConsentChecked}}">
+        <view class="voice-consent-box {{voiceConsentChecked ? 'on' : ''}}">{{voiceConsentChecked ? '✓' : ''}}</view>
+        <view class="voice-consent-check-text">我已阅读并同意独立的<text class="voice-consent-link" catchtap="openVoiceAgreement">《声纹授权协议》</text></view>
+      </view>
+      <view class="voice-consent-actions">
+        <view class="voice-consent-btn ghost" bindtap="declineVoiceConsent" role="button">暂不同意</view>
+        <view class="voice-consent-btn primary {{voiceConsentChecked ? '' : 'disabled'}}" bindtap="acceptVoiceConsent" role="button">同意并授权</view>
+      </view>
+    </view>
+  </view>
 </view>

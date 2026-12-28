@@ -1,0 +1,58 @@
+<view class="privacy-page">
+  <view class="privacy-hero">
+    <view class="privacy-icon"><image src="/assets/icons/mic_green.svg" mode="aspectFit" /></view>
+    <view class="privacy-kicker">田祖记 · 声纹授权协议</view>
+    <view class="privacy-title">个人语音与声纹信息采集授权说明</view>
+    <view class="privacy-subtitle">生效日期：2026年12月28日</view>
+    <view class="privacy-subtitle">运营者：上海河畔小伴科技有限公司</view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">一、独立授权与自愿原则</view>
+    <view class="privacy-card-copy">
+      <view class="privacy-p">本《声纹授权协议》独立于《用户服务协议》和《隐私政策》。仅在你主动阅读并点击同意本协议、且向微信系统授予麦克风权限后，本小程序才会在你按住语音按钮时采集语音信息。</view>
+      <view class="privacy-p">你完全可以拒绝授权，拒绝后仍可正常使用文字输入、拍照识别、地块管理、记账与天气查询等全部功能。</view>
+    </view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">二、收集目的与使用用途</view>
+    <view class="privacy-card-copy">
+      <view class="privacy-p">1. 唯一用途：将你按住「按住说话」按钮时口述的农事、记账或提问内容实时转换为文字草稿，减少中老年农户手动打字负担。</view>
+      <view class="privacy-p">2. 明确禁止用途：我们不提取、不比对、不建模你的声纹特征，不将语音用于身份认证、声纹核验、广告营销、用户画像或任何与实时语音转文字无关的用途。</view>
+    </view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">三、收集方式与处理流程</view>
+    <view class="privacy-card-copy">
+      <view class="privacy-p">1. 触发方式：仅在你主动长按「按住说话」期间通过设备麦克风采集语音，松手立即停止采集，绝不在后台静默录音或持续监听。</view>
+      <view class="privacy-p">2. 转写服务：采集到的实时音频流仅传给微信官方提供的「微信同声传译插件（WechatSI）」实时识别为中文文本；转写结果会先填入输入框，由你核对修改后再自行决定是否发送。</view>
+    </view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">四、存储期限与安全保护</view>
+    <view class="privacy-card-copy">
+      <view class="privacy-p">1. 不存储原始语音与声纹：本小程序的云端数据库、云存储和本地缓存均不保存你的原始语音文件，也不生成或存储任何声纹生物识别特征数据。</view>
+      <view class="privacy-p">2. 文本记录留存：仅当你主动确认发送转写后的文字时，该文字内容作为你的业务或参谋对话记录按 OpenID 隔离保存，并可由你随时删除或随账号注销一并清除。</view>
+      <view class="privacy-p">3. 第三方处理规则：微信同声传译插件对实时识别过程的处理受微信平台隐私保护规则约束，本小程序不会向其他任何第三方共享你的语音信息。</view>
+    </view>
+  </view>
+
+  <view class="privacy-card">
+    <view class="privacy-card-title">五、授权撤回与联系我们</view>
+    <view class="privacy-card-copy">
+      <view class="privacy-p">1. 随时撤回：你可随时在本页点击「撤回声纹与语音授权」，或前往微信「设置 → 权限管理」关闭本小程序的麦克风权限。撤回后将立即停止语音采集，不影响文字输入及其他功能。</view>
+      <view class="privacy-p">2. 咨询与投诉：如对本协议或个人语音信息保护有任何疑问，可通过小程序内「意见反馈」联系我们，我们将在 15 个工作日内答复。</view>
+    </view>
+  </view>
+
+  <block wx:if="{{canUse}}">
+    <view wx:if="{{agreed}}" class="voice-status">当前状态：你已同意《声纹授权协议》，可使用「按住说话」转文字。</view>
+    <view wx:if="{{agreed}}" class="privacy-action" bindtap="revokeConsent" role="button">撤回声纹与语音授权</view>
+    <view wx:else class="voice-agree-action" bindtap="agreeConsent" role="button">阅读并同意《声纹授权协议》</view>
+  </block>
+  <view wx:else class="privacy-note">游客可完整阅读本协议；登录后首次使用「按住说话」前须单独勾选同意。</view>
+  <view class="privacy-footer">另见<navigator class="privacy-link" url="/subpackages/legal/terms">《用户服务协议》</navigator>与<navigator class="privacy-link" url="/subpackages/legal/privacy">《隐私政策》</navigator></view>
+</view>

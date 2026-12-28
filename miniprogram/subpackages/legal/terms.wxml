@@ -57,5 +57,5 @@
     <view class="privacy-card-copy">对协议有疑问，可通过小程序内“意见反馈”联系我们，我们会在 15 个工作日内答复。</view>
   </view>
 
-  <view class="privacy-footer">另见<navigator class="privacy-link" url="/subpackages/legal/privacy">《隐私政策》</navigator></view>
+  <view class="privacy-footer">另见<navigator class="privacy-link" url="/subpackages/legal/privacy">《隐私政策》</navigator>与<navigator class="privacy-link" url="/subpackages/legal/voice">《声纹授权协议》</navigator></view>
 </view>

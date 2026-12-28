@@ -27,7 +27,8 @@
       "root": "subpackages/legal",
       "pages": [
         "terms",
-        "privacy"
+        "privacy",
+        "voice"
       ]
     },
     {

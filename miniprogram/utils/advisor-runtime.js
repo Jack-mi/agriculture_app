@@ -10,6 +10,7 @@ const md = require('./md.js');
 const chatlog = require('./chatlog.js');
 const { parseTrace } = require('./trace.js');
 const voiceCorrect = require('./voice-correct.js');
+const voiceConsent = require('./voice-consent.js');
 const homeSessions = require('./home-sessions.js');
 const activity = require('./activity.js');
 const auth = require('./auth.js');
@@ -34,7 +35,7 @@ const COLLECT_ACTS = ['施肥', '打药', '浇水', '除草', '巡田', '机械�
 const COLLECT_SHORT = { agri: '农资', mach: '机械', trans: '运输', labor: '雇工', asset: '固定资产', grain: '卖粮', subsidy: '补贴', rent: '租金', service: '农机', insure: '保险', inother: '其他' };
 
 const definition = {
-  data: { head: null, msgs: [], typing: false, text: '', recording: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [], homeCollect: '', collect: null, collectError: '', collectTitle: '', collectDesc: '', collectFrom: '', collectCta: '', collectPlots: [], collectPlotIndex: 0, collectActs: [], collectCats: [], collectNeedMaterial: false, collectToday: '', collectDateLabel: '', collectPulse: false, homeWorkspaceActive: false, homeSessionTitle: '', photoScenes: [], askOptions: [] },
+  data: { head: null, msgs: [], typing: false, text: '', recording: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, voiceConsentOpen: false, voiceConsentChecked: false, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [], homeCollect: '', collect: null, collectError: '', collectTitle: '', collectDesc: '', collectFrom: '', collectCta: '', collectPlots: [], collectPlotIndex: 0, collectActs: [], collectCats: [], collectNeedMaterial: false, collectToday: '', collectDateLabel: '', collectPulse: false, homeWorkspaceActive: false, homeSessionTitle: '', photoScenes: [], askOptions: [] },
 
   onLoad(q) {
     this._sessionGeneration = (this._sessionGeneration || 0) + 1;
@@ -405,8 +406,21 @@ const definition = {
     return true;
   },
   holdStart() {
-    if (!this.requireLogin()) return this.setData({ typing: true });
-    if (!this.rec || this.data.sending || !auth.isAuthenticated()) return this.setData({ typing: true });
+    if (!auth.isAuthenticated()) {
+      if (this.embedded) {
+        this._voiceHeld = false;
+        this.setData({ voiceConsentOpen: true, voiceConsentChecked: false, recording: false });
+        return;
+      }
+      if (!this.requireLogin()) return this.setData({ typing: true });
+    }
+    if (this.data.sending || !auth.isAuthenticated()) return this.setData({ typing: true });
+    if (!voiceConsent.hasConsented(this._account)) {
+      this._voiceHeld = false;
+      this.setData({ voiceConsentOpen: true, voiceConsentChecked: false, recording: false });
+      return;
+    }
+    if (!this.rec) return this.setData({ typing: true });
     const start = () => {
       if (this._closed || !this._voiceHeld || !auth.isAuthenticated() || wx.getStorageSync('guyuji_openid') !== this._account) return;
       if (!this.initVoice()) { this._voiceHeld = false; return wx.showToast({ title: '语音不可用，请用文字', icon: 'none' }); }
@@ -421,6 +435,41 @@ const definition = {
       this.setData({ recording: false, typing: true });
       wx.showToast({ title: '未开启麦克风，请用文字输入', icon: 'none' });
     } });
+  },
+  toggleVoiceConsentCheck() {
+    this.setData({ voiceConsentChecked: !this.data.voiceConsentChecked });
+  },
+  openVoiceAgreement() {
+    wx.navigateTo({ url: '/subpackages/legal/voice' });
+  },
+  declineVoiceConsent() {
+    this._voiceHeld = false;
+    this.setData({ voiceConsentOpen: false, voiceConsentChecked: false, recording: false, typing: true });
+    if (wx.showToast) wx.showToast({ title: '已切到文字输入', icon: 'none' });
+  },
+  acceptVoiceConsent() {
+    if (!this.data.voiceConsentChecked) {
+      if (wx.showToast) wx.showToast({ title: '请先勾选同意《声纹授权协议》', icon: 'none' });
+      return;
+    }
+    this.setData({ voiceConsentOpen: false, voiceConsentChecked: false });
+    if (!auth.isAuthenticated()) {
+      this.requireLogin();
+      return;
+    }
+    voiceConsent.grant(this._account);
+    if (wx.authorize) {
+      wx.authorize({
+        scope: 'scope.record',
+        success: () => { if (wx.showToast) wx.showToast({ title: '已授权，可按住说话', icon: 'none' }); },
+        fail: () => {
+          this.setData({ typing: true });
+          if (wx.showToast) wx.showToast({ title: '未开启麦克风，请用文字输入', icon: 'none' });
+        }
+      });
+    } else if (wx.showToast) {
+      wx.showToast({ title: '已同意，可按住说话', icon: 'none' });
+    }
   },
   holdEnd() { this._voiceHeld = false; if (this.rec && this.data.recording) this.rec.stop(); },
   toggleType() { this.setData({ typing: !this.data.typing }); },

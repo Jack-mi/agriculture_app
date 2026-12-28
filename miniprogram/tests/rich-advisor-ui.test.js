@@ -588,10 +588,11 @@ test('fresh home panel starts in voice mode while saved drafts and standalone ke
   assert.equal(standalone.data.typing, true);
 });
 
-test('voice recognition fills a reviewable draft and denied permission returns to text', () => {
+test('voice recognition requires independent voiceprint agreement before mic authorization and denied permission returns to text', () => {
   reset();
   const filename = path.join(__dirname, '../utils/advisor-runtime.js');
   let failInit = false;
+  let authorizeCalls = 0;
   const recorder = { start() { throw new Error('must not start'); } };
   const sandbox = { module: { exports: {} }, require: name => require(path.resolve(path.dirname(filename), name)), requirePlugin: () => ({ getRecordRecognitionManager: () => { if (failInit) throw new Error('device recorder unavailable'); return recorder; } }), wx, setInterval, clearInterval };
   vm.runInNewContext(fs.readFileSync(filename, 'utf8'), sandbox, { filename });
@@ -602,6 +603,34 @@ test('voice recognition fills a reviewable draft and denied permission returns t
   assert.equal(page.data.text, '今天打药');
   assert.equal(page.data.voiceReview, true);
   assert.equal(chatlog.loadDraft({}), '今天打药');
+
+  // Before consenting to 《声纹授权协议》, holdStart opens consent modal without calling wx.authorize
+  wx.authorize = () => { authorizeCalls += 1; };
+  page.holdStart();
+  assert.equal(page.data.voiceConsentOpen, true);
+  assert.equal(page.data.voiceConsentChecked, false);
+  assert.equal(authorizeCalls, 0);
+
+  // Accepting without checking the box stays blocked
+  page.acceptVoiceConsent();
+  assert.equal(page.data.voiceConsentOpen, true);
+  assert.equal(authorizeCalls, 0);
+
+  // Opening agreement navigates to independent subpackages/legal/voice page
+  let navUrl = '';
+  wx.navigateTo = opts => { navUrl = opts.url; };
+  page.openVoiceAgreement();
+  assert.equal(navUrl, '/subpackages/legal/voice');
+
+  // Checking box and accepting records consent and requests scope.record
+  page.toggleVoiceConsentCheck();
+  assert.equal(page.data.voiceConsentChecked, true);
+  wx.authorize = options => { authorizeCalls += 1; options.success(); };
+  page.acceptVoiceConsent();
+  assert.equal(page.data.voiceConsentOpen, false);
+  assert.equal(authorizeCalls, 1);
+
+  // After consent, denied mic permission cleanly falls back to text
   wx.authorize = options => options.fail();
   page.holdStart();
   assert.equal(page.data.typing, true);

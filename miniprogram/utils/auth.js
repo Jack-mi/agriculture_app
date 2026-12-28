@@ -222,7 +222,7 @@ function installInteractions() {
 function installPages() {
   installInteractions();
   const register = Page;
-  const publicMine = ['onLoad', 'onShow', 'onHide', 'onUnload', 'relogin', 'continueBrowsing', 'logout', 'about', 'cancelDeletion', 'reactivateAccount', 'onShareAppMessage', 'showTutorial', 'goGuide'];
+  const publicMine = ['onLoad', 'onShow', 'onReady', 'onHide', 'onUnload', 'relogin', 'continueBrowsing', 'logout', 'about', 'cancelDeletion', 'reactivateAccount', 'onShareAppMessage', 'showTutorial', 'goGuide'];
   Page = definition => {
     const initial = JSON.parse(JSON.stringify(definition.data || {}));
     ['onLoad', 'onShow', 'onReady'].forEach(name => { if (typeof definition[name] !== 'function') definition[name] = function () {}; });
@@ -302,10 +302,10 @@ const BROWSE_METHODS = {
   guide: ['back', 'go']
 };
 function canBrowse(route, method) {
-  if (route === 'subpackages/legal/privacy' || route === 'subpackages/legal/terms') return ['onLoad', 'onShow', 'onReady'].includes(method);
+  if (route === 'subpackages/legal/privacy' || route === 'subpackages/legal/terms' || route === 'subpackages/legal/voice') return ['onLoad', 'onShow', 'onReady'].includes(method);
   if (['pages/index/index', 'pages/plots/plots', 'pages/chat/chat', 'pages/ledger/ledger'].includes(route) && ['maybeStartTutorial', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial', 'onResize'].includes(method)) return true;
   if (route === 'pages/index/index' && ['onHomeScroll', 'onHomeContextScroll', 'onHomeKeyboard', 'onAdvisorScrollAnchor', 'onAdvisorSessionChange', 'homeCapability', 'toggleHomeInsight', 'homeInsightPrimary', 'homeInsightFollow', 'openHomeHistory', 'closeHomeHistory', 'noopTap', 'selectHomeHistorySession', 'startFreshHomeSession', 'goAdvisorMemory'].includes(method)) return true;
-  if (route === 'pages/chat/chat' && ['chooseScope', 'saveDraft', 'onKeyboardHeight', 'toggleExpanded', 'onAdvisorTouchStart', 'onAdvisorTouchMove', 'onAdvisorTouchEnd', 'onAdvisorTouchCancel', 'closePanel', 'holdEnd', 'stopThinkTimer', 'stopProgressPoll', 'onMessageScroll', 'returnToday'].includes(method)) return true;
+  if (route === 'pages/chat/chat' && ['chooseScope', 'saveDraft', 'onKeyboardHeight', 'toggleExpanded', 'onAdvisorTouchStart', 'onAdvisorTouchMove', 'onAdvisorTouchEnd', 'onAdvisorTouchCancel', 'closePanel', 'holdEnd', 'stopThinkTimer', 'stopProgressPoll', 'onMessageScroll', 'returnToday', 'openVoiceAgreement', 'toggleVoiceConsentCheck', 'declineVoiceConsent', 'acceptVoiceConsent'].includes(method)) return true;
   if (route === 'pages/ledger/ledger' && ['range', 'predicate', 'row', 'calOpt', 'rememberPosition', 'onScroll', 'askLedger', 'closeAdvisor'].includes(method)) return true;
   if (route === 'subpackages/guide/guide') {
     const methods = BROWSE_METHODS.guide;

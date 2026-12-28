@@ -100,6 +100,9 @@ page {
 .closing-copy { flex: 1; min-width: 0; font-size: 28rpx; }
 .closing-hint { margin-top: 4rpx; color: var(--sub); font-size: 24rpx; line-height: 1.6; }
 .revoke-button { width: 100%; height: 72rpx; margin-top: 24rpx; border: 2rpx solid rgba(46,91,52,.4); border-radius: 24rpx; background: transparent; color: var(--green); display: flex; align-items: center; justify-content: center; font-size: 26rpx; font-weight: 500; line-height: 1.4; }
+.mine-legal { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6rpx; padding: 12rpx 0 4rpx; font-size: 24rpx; color: var(--sub); }
+.mine-legal-link { color: var(--green); }
+.mine-legal-sep { color: rgba(110,124,112,.6); }
 .mine-footer { padding: 8rpx 0 16rpx; text-align: center; color: rgba(110,124,112,.8); font-size: 22rpx; }
 
 .mine-mask { position: fixed; inset: 0; z-index: 80; background: rgba(20,24,18,.5); display: flex; align-items: flex-end; }
