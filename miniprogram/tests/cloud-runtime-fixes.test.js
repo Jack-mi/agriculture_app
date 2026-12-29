@@ -380,3 +380,41 @@ test('scripts/wxrun.sh treats CLI token as optional', () => {
   assert.match(source, /TOKEN_ARGS=\(\)/);
   assert.match(source, /"\$\{TOKEN_ARGS\[@\]\}"/);
 });
+
+test('userRecords/index.js preserves POST upload signing under @cloudbase/node-sdk 3.x', async () => {
+  let capturedApiCall = null;
+  let capturedServiceStorage = null;
+  let putCalled = false;
+  const symbolEnv = Symbol('SYMBOL_CURRENT_ENV');
+  const tcbStub = {
+    SYMBOL_CURRENT_ENV: symbolEnv,
+    init: opts => {
+      assert.equal(opts.env, symbolEnv);
+      return {
+        config: { env: 'cloud1-test' },
+        getTempFileURL: async () => ({ ok: true }),
+        downloadFile: async () => ({ ok: true }),
+        getUploadMetadata: async () => { putCalled = true; return { data: {} }; }
+      };
+    }
+  };
+  const callerStub = {
+    request: async args => { capturedApiCall = args; return { data: { fileId: 'cloud://x' } }; }
+  };
+  const entry = load('userRecords/index.js', name => {
+    if (name === 'wx-server-sdk') return { init() {}, DYNAMIC_CURRENT_ENV: 'dyn', database: () => ({}), getWXContext: () => ({ OPENID: '' }) };
+    if (name === '@cloudbase/node-sdk') return tcbStub;
+    if (name === '@cloudbase/node-sdk/dist/utils/tcbapirequester') return callerStub;
+    if (name === './service') return { createService: (_db, _rec, storage) => { capturedServiceStorage = storage; return { dispatch: async () => ({ ok: true }) }; } };
+    if (name === './error-info') return { build: err => ({ message: String(err) }) };
+    throw new Error('unexpected require ' + name);
+  });
+  assert.equal(typeof entry.main, 'function');
+  assert.ok(capturedServiceStorage);
+  await capturedServiceStorage.getUploadMetadata({ cloudPath: 'private/u/attachments/a.jpg' });
+  assert.equal(putCalled, false, 'must NOT call node-sdk 3.x PUT-default getUploadMetadata');
+  assert.ok(capturedApiCall);
+  assert.equal(capturedApiCall.method, 'post');
+  assert.deepEqual(JSON.parse(JSON.stringify(capturedApiCall.params)), { action: 'storage.getUploadMetadata', path: 'private/u/attachments/a.jpg' });
+  assert.equal(capturedApiCall.params.method, undefined, 'must omit method:put so COS returns POST form signature');
+});

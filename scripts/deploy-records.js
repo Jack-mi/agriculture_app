@@ -54,7 +54,7 @@ function deploy(name) {
 function status(name, admin) {
   admin = admin || target(name);
   const result = admin.cloud('scf', 'GetFunction', { FunctionName: name, Namespace: admin.env, ShowCode: 'FALSE' }, '2018-04-16');
-  return { function: name, state: result.Status, timeout: result.Timeout, modifiedAt: result.ModTime };
+  return { function: name, state: result.Status, timeout: result.Timeout, runtime: result.Runtime || 'Nodejs16.13', modifiedAt: result.ModTime };
 }
 
 function configure(name) {
@@ -131,6 +131,51 @@ function normalizeEntries(name, entries) {
   return { files: listed.map(entry => entry.slice(prefix.length)).filter(entry => !excludedFromDeploy(entry)), prefix };
 }
 
+function parseRuntimeMajor(runtime) {
+  const match = String(runtime || 'Nodejs16.13').match(/(\d+)/);
+  return match ? Number(match[1]) : 16;
+}
+
+function minRequiredNodeMajor(enginesNode) {
+  if (typeof enginesNode !== 'string' || !enginesNode.trim()) return 0;
+  // 处理 ">=22"、">=18.0.0"、"^20"、">=14 || >=22"（若任意分支允许 <= runtime 则不判不兼容）
+  const branches = enginesNode.split('||').map(part => part.trim()).filter(Boolean);
+  if (!branches.length) return 0;
+  const mins = branches.map(branch => {
+    const match = branch.match(/(?:>=|>|\^|~)?\s*(\d+)/);
+    return match ? Number(match[1]) : 0;
+  });
+  return Math.min(...mins);
+}
+
+// 扫描云端部署 zip 中 node_modules/**/package.json 的 engines.node，拦截要求高于运行时的包（例如 Nodejs16.13 下装进 sax@2.0.0）
+function inspectRuntimeDeps(entries, readRaw, runtime = 'Nodejs16.13') {
+  const runtimeMajor = parseRuntimeMajor(runtime);
+  const rawList = entries.map(entry => entry.trim()).filter(entry => entry && !entry.endsWith('/'));
+  const pkgEntries = rawList.filter(entry => /(?:^|\/)node_modules\/.+package\.json$/.test(entry));
+  if (!pkgEntries.length) return { checked: 0, runtimeMajor, incompatibleDeps: [], ok: true };
+  const incompatibleDeps = [];
+  let checked = 0;
+  for (const entry of pkgEntries) {
+    let raw;
+    try { raw = readRaw(entry); } catch { continue; }
+    let meta;
+    try { meta = JSON.parse(raw.toString('utf8')); } catch { continue; }
+    if (!meta || typeof meta !== 'object') continue;
+    checked++;
+    const pkgName = meta.name || entry;
+    const version = meta.version || '';
+    const engines = meta.engines && typeof meta.engines.node === 'string' ? meta.engines.node : '';
+    const minMajor = minRequiredNodeMajor(engines);
+    const versionMajor = Number(String(version).split('.')[0]);
+    const isBadSax = pkgName === 'sax' && versionMajor >= 2 && runtimeMajor < 22;
+    if ((minMajor > runtimeMajor) || isBadSax) {
+      incompatibleDeps.push({ name: pkgName, version, engines: engines || (isBadSax ? '>=22 (sax@2)' : ''), entry });
+    }
+  }
+  return { checked, runtimeMajor, incompatibleDeps, ok: incompatibleDeps.length === 0 };
+}
+
 // 逐文件回读云端代码并与仓库比对。只有 Active 才回读；Creating/Updating 等中间态绝不算通过。
 function readback(name) {
   const admin = target(name);
@@ -156,11 +201,15 @@ function readback(name) {
     const directory = path.join(ROOT, 'cloudfunctions', name);
     const expected = candidateFiles(name);
     const read = file => execFileSync('unzip', ['-p', filename, prefix + file], { maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+    const readRaw = entry => execFileSync('unzip', ['-p', filename, entry], { maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
     const { fileResults, extraFiles } = classifyFiles(expected, cloudFiles, read, file => fs.readFileSync(path.join(directory, file)));
-    const ok = fileResults.every(item => item.status === 'match');
+    const depReport = inspectRuntimeDeps(entries, readRaw, current.runtime || 'Nodejs16.13');
+    const codeOk = fileResults.every(item => item.status === 'match');
+    const ok = codeOk && depReport.ok;
     return {
-      ...current, env: admin.env, verified: ok, ok, outcome: ok ? 'verified' : 'may-have-landed',
+      ...current, env: admin.env, verified: ok, ok, outcome: !codeOk ? 'may-have-landed' : !depReport.ok ? 'dep-incompatible' : 'verified',
       files: expected.length, fileResults, extraFiles, cloudFiles: cloudFiles.length,
+      runtimeDepsChecked: depReport.checked, runtimeDepsCompatible: depReport.ok, incompatibleDeps: depReport.incompatibleDeps,
       codeSha256: crypto.createHash('sha256').update(code).digest('hex'), observedAt: new Date().toISOString()
     };
   } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
@@ -169,14 +218,58 @@ function readback(name) {
 // 与旧接口兼容：一致时返回回读报告，不一致时抛错（错误上带 readback 报告，区分「写失败」与「可能已落地但不一致」）。
 function verify(name) {
   const report = readback(name);
-  if (!report.ok) {
+  const codeMismatch = report.fileResults.filter(item => item.status !== 'match');
+  if (codeMismatch.length) {
     const label = { mismatch: '内容不同', missing: '云端缺失', unreadable: '无法读取' };
-    const error = new Error('云端代码与候选不一致：' + report.fileResults.filter(item => item.status !== 'match').map(item => item.file + '（' + label[item.status] + '）').join('、'));
+    const error = new Error('云端代码与候选不一致：' + codeMismatch.map(item => item.file + '（' + label[item.status] + '）').join('、'));
     error.code = 'CODE_MISMATCH';
     error.readback = report;
     throw error;
   }
+  if (!report.runtimeDepsCompatible) {
+    const detail = report.incompatibleDeps.map(dep => dep.name + '@' + dep.version + '(' + dep.engines + ')').join('、');
+    const error = new Error('云端依赖与运行时 ' + (report.runtime || 'Nodejs16.13') + ' 不兼容：' + detail);
+    error.code = 'RUNTIME_DEP_INCOMPATIBLE';
+    error.readback = report;
+    throw error;
+  }
   return report;
+}
+
+// 真实 SCF Invoke 冒烟：传空 {}（所有业务云函数均只做鉴权/入参校验，零业务写入），拦截 145 code exit unexpected 等启动崩溃。
+function smokeOne(admin, name) {
+  const response = admin.cloud('scf', 'Invoke', { FunctionName: name, Namespace: admin.env, ClientContext: JSON.stringify({}) }, '2018-04-16');
+  const result = response && response.Result ? response.Result : {};
+  const errMsg = result.ErrMsg || '';
+  const retRaw = result.RetMsg === undefined || result.RetMsg === null ? '' : String(result.RetMsg);
+  let parsed = null;
+  try { parsed = retRaw ? JSON.parse(retRaw) : null; } catch { parsed = null; }
+  const isObject = !!parsed && typeof parsed === 'object' && !Array.isArray(parsed);
+  const hasErrorCode = isObject && parsed.errorCode !== undefined;
+  const ok = !errMsg && isObject && !hasErrorCode;
+  return {
+    function: name,
+    ok,
+    errMsg,
+    retMsg: retRaw.slice(0, 240)
+  };
+}
+
+function smoke(name) {
+  if (name) {
+    const admin = target(name);
+    return smokeOne(admin, name);
+  }
+  const names = functionNames();
+  const admin = target(names[0]);
+  const functions = names.map(item => smokeOne(admin, item));
+  return {
+    ok: functions.every(item => item.ok),
+    env: PRODUCTION.env,
+    checked: functions.length,
+    failed: functions.filter(item => !item.ok).map(item => item.function),
+    functions
+  };
 }
 
 // 写入结果三分：提交后函数 Failed 等为 failed；Active 但代码不一致为 may-have-landed；Creating/Updating 为 pending；只有 Active 且逐文件一致为 landed。
@@ -188,18 +281,18 @@ function deploymentOutcome(name) {
     return { function: name, state: current.state, outcome: failed ? 'failed' : 'pending' };
   }
   const report = readback(name);
-  return { function: name, state: current.state, outcome: report.outcome, extraFiles: report.extraFiles, fileResults: report.fileResults };
+  return { function: name, state: current.state, outcome: report.outcome, extraFiles: report.extraFiles, fileResults: report.fileResults, runtimeDepsCompatible: report.runtimeDepsCompatible, incompatibleDeps: report.incompatibleDeps };
 }
 
 if (require.main === module) {
   const [command, name] = process.argv.slice(2);
   try {
     const result = command === 'verify' ? verify(name) : command === 'status' ? status(name) : command === 'configure' ? configure(name)
-      : command === 'timeout-verify' ? timeoutVerify(name) : command === 'readback' ? readback(name) : deploy(command);
+      : command === 'timeout-verify' ? timeoutVerify(name) : command === 'readback' ? readback(name) : command === 'smoke' ? smoke(name) : deploy(command);
     console.log(JSON.stringify(result));
-    if ((command === 'timeout-verify' || command === 'readback') && !result.ok) process.exitCode = 1;
+    if ((command === 'timeout-verify' || command === 'readback' || command === 'smoke') && !result.ok) process.exitCode = 1;
   }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }
 
-module.exports = { deploy, status, configure, verify, readback, timeoutVerify, timeoutTable, functionNames, candidateFiles, normalizeEntries, classifyFiles, deploymentOutcome };
+module.exports = { deploy, status, configure, verify, readback, timeoutVerify, timeoutTable, functionNames, candidateFiles, normalizeEntries, classifyFiles, inspectRuntimeDeps, smoke, deploymentOutcome };

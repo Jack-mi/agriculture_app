@@ -213,3 +213,53 @@ test('cloudfunctions/<函数>/config.json 的 timeout 与 docs/cloud/timeouts.js
   assert.ok(!guards[0].match.test('cloudfunctions/advisorAgent/nested/config.json'), '只匹配函数目录下一层的 config.json');
 });
 
+test('inspectRuntimeDeps 拦截 Nodejs16.13 下装入 sax@2.0.0 或 engines.node >= 22 的依赖', () => {
+  const loginFiles = Object.fromEntries(
+    ['index.js', 'auth.js', 'config.json', 'package.json', 'package-lock.json'].map(file => [file, fs.readFileSync(path.join(repo, 'cloudfunctions/login', file))])
+  );
+  const badEntries = {
+    ...loginFiles,
+    'node_modules/sax/package.json': JSON.stringify({ name: 'sax', version: '2.0.0', engines: { node: '>=22' } }),
+    'node_modules/good/package.json': JSON.stringify({ name: 'good', version: '1.0.0', engines: { node: '>=14' } })
+  };
+  const bad = load({ execFileSync: fakeUnzip(badEntries) });
+  const report = bad.helper.readback('login');
+  assert.equal(report.ok, false);
+  assert.equal(report.outcome, 'dep-incompatible');
+  assert.equal(report.runtimeDepsCompatible, false);
+  assert.equal(report.incompatibleDeps.length, 1);
+  assert.equal(report.incompatibleDeps[0].name, 'sax');
+  assert.throws(() => bad.helper.verify('login'), error => error.code === 'RUNTIME_DEP_INCOMPATIBLE' && /sax@2\.0\.0/.test(error.message));
+
+  const goodEntries = {
+    ...loginFiles,
+    'node_modules/good/package.json': JSON.stringify({ name: 'good', version: '1.0.0', engines: { node: '>=16' } })
+  };
+  const good = load({ execFileSync: fakeUnzip(goodEntries) });
+  const okReport = good.helper.verify('login');
+  assert.equal(okReport.runtimeDepsCompatible, true);
+  assert.equal(okReport.runtimeDepsChecked, 1);
+});
+
+test('smoke 冒烟拦截 145 code exit unexpected 并放行正常业务返回', () => {
+  const crash = load({
+    cloud: {
+      Invoke: () => ({ Result: { ErrMsg: '145 code exit unexpected', RetMsg: JSON.stringify({ errorCode: 1, errorMessage: '145 code exit unexpected' }) } })
+    }
+  });
+  const bad = crash.helper.smoke('weatherBackfill');
+  assert.equal(bad.ok, false);
+  assert.match(bad.errMsg, /145/);
+
+  const healthy = load({
+    cloud: {
+      Invoke: () => ({ Result: { ErrMsg: '', RetMsg: JSON.stringify({ ok: false, reason: 'noauth' }) } })
+    }
+  });
+  const ok = healthy.helper.smoke('weatherBackfill');
+  assert.equal(ok.ok, true);
+  const all = healthy.helper.smoke();
+  assert.equal(all.ok, true);
+  assert.equal(all.checked, 10);
+});
+

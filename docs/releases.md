@@ -6,6 +6,25 @@
 
 当前包内版本的唯一入口是 `miniprogram/utils/build-version.js`，每次从实际文件读取，不使用本文的历史编号。日志使用该值；后续上传统一走本项目 `scripts/wxrun.sh`，上传前检查工程路径和版本一致，拒绝再次用0.9.5旧编号上传当前源码。
 
+## 2026-12-29 云函数全量升级 wx-server-sdk 4.0.3、修复 sax@2.0.0 崩溃与部署冒烟门禁（生产 10/10 恢复，无需重提小程序包）
+
+- **事故根因**：`2026-12-25`（`0.16.25`）与 `2026-12-26`（`0.16.26`）部署 `weatherBackfill`、`userRecords`、`feedback` 时，`scripts/deploy-records.js` 传 `InstallDependency: 'TRUE'` 在云端 `Nodejs16.13` 重装依赖。旧版 `wx-server-sdk@~2.6.3` / `@cloudbase/node-sdk@2.9.1` 经 `xml2js` 未锁版本的 `"sax": ">=0.6.0"` 自动拉取了要求 `node >= 22` 的 **`sax@2.0.0`**，导致线上这 3 个核心云函数冷启动即报 **`145 code exit unexpected`** 退出，客户端拉取同步（`sync.pull:bad_response:-404006`）、天气回补（`weather.fill:unknown:-1`）与意见反馈全部受阻；当时验收仅看 `Active` 和 sha256，漏了真实 `Invoke` 冒烟。
+- **全量修复（无小程序代码变更，立即生效于线上 `0.16.25` 与提审中 `0.16.28`）**：
+  1. 全部 **10 个云函数**统一升级至无 `sax` 依赖的 `wx-server-sdk@^4.0.3`；`userRecords` 同步升级 `@cloudbase/node-sdk@^3.19.1`（lockfile 锁定 `3.20.0`），并在 `cloudfunctions/userRecords/index.js` 保留 `storage.getUploadMetadata` 的 **POST** 签名兼容层（避开 `node-sdk@3.x` 默认 `method:'put'` 破坏 `wx.uploadFile` multipart POST 上传）。刷新 `userRecords`、`weatherBackfill`、`login`、`weatherDaily` 四份 `package-lock.json`（确认 **0 个 `sax`**、**0 个 `2.x` SDK**），同步更新 `scripts/mas-harness-cloud-probe.js`。
+  2. **四道永久防线**：
+     - `scripts/check-shared-sync.js` 新增 `checkCloudSdkVersions()`（并接入 `check-miniprogram.js`），静态拦截任何 `wx-server-sdk < 4.0.3`、`@cloudbase/node-sdk < 3.19.1` 或 lockfile 中的 `sax >= 2` / `wx-server-sdk < 4`；
+     - `scripts/deploy-records.js` 新增 `inspectRuntimeDeps()`（`verify` 时扫描云端部署包 `node_modules/**/package.json` 的 `engines.node`，不兼容 `Nodejs16.13` 直接报 `RUNTIME_DEP_INCOMPATIBLE`）和 `smoke` 命令（真实 `scf:Invoke` 空对象 `{}` 冒烟，拦截任何 `ErrMsg` 或 `errorCode`/`145`）；
+     - 补齐 `shared-and-config-sync.test.js`、`cloud-deploy-readback.test.js`、`cloud-runtime-fixes.test.js` 回归单测（验证 POST 签名、依赖扫描拦截 `sax@2.0.0`、`smoke` 拦截 `145`）；
+     - 将本次事故教训与四步部署必做门禁写入 `AGENTS.md` 和 `.codex/skills/agriculture-release/SKILL.md`。
+- **生产部署与 10/10 验收（`cloud1-d5gzevmwkdff99eb5`，2026-12-29 19:27–19:30 北京时间）**：
+  - 8 个更新云函数全部部署进入 `Active` 并通过 `verify`（逐文件 sha256 一致、`extra:[]`、`runtimeDepsCompatible:true`、`incompatibleDeps:[]`）：`userRecords`（15 文件 / 107 依赖 / `1ef3762b186f`）、`weatherBackfill`（8 文件 / 105 依赖 / `119a143cee6f`）、`feedback`（6 文件 / 105 依赖 / `d2498d6acc8f`）、`login`（5 文件 / 105 依赖 / `1510cf6377bf`）、`accountCleanup`（4 文件 / 105 依赖 / `bd82580d52ab`）、`plotRecognition`（7 文件 / 105 依赖 / `08a315cf2c50`）、`weatherDaily`（9 文件 / 105 依赖 / `3788099d7eba`，`ListTriggers` 确认 `daily0830` `0 30 8 * * * *` `enable:1` 完好）、`weatherForecast`（6 文件 / 105 依赖 / `b4c26b74b64a`）；其余 2 个 `advisorAgent`、`advisorChat` 已是 `^4.0.3` 且在线正常。
+  - `node scripts/deploy-records.js smoke`：**10/10 全部 `ok:true`**（`userRecords`/`feedback`/`login`/`accountCleanup`/`advisorAgent`/`advisorChat`/`plotRecognition`/`weatherDaily` 返回 `noauth`，`weatherBackfill` 返回 `badargs`，`weatherForecast` 返回 `noauth`，**0 个 `errorCode` / `145`**）。
+  - `node scripts/deploy-records.js timeout-verify`：**10/10 全部 `Active` 且超时与 `docs/cloud/timeouts.json` 一致（`ok:true`）**。
+  - 环境变量键名只读核对：`weatherDaily`、`weatherBackfill`、`advisorAgent` 的 `QWEATHER_*`（5 项）与 `weatherForecast` 的 `QWEATHER_*` + `TENCENT_LBS_WEB_SERVICE_KEY`（6 项）全部 `SET`。
+  - 真实公网 `weatherForecast` 调用实测返回：`{"ok":true,"days":10,"firstDate":"2026-12-29","temp":-0.4,"place":"北京市 · 朝阳区"}`；本地微信开发者工具模拟器首页实时显示 `0° 夜晴 -6–6℃ 北京市 · 朝阳区` 且控制台 0 报错（模拟器当前未登录，未触碰任何用户生产业务数据）。
+- **数据完整性与恢复说明**：逐块核查全部 20 块在种地块 `2026-12-19`～`2026-12-28` 云端 `weather` 集合——**19 块有坐标地块 0 缺口、连续覆盖到 `2026-12-28`**（`weatherDaily` 每天 08:30 均正常写入，`12-25`–`12-28` 寒潮期间多数小麦地块日均温低于 `0℃`，有效积温本身增加为 0，但逐日均温累加的已知积温在恢复同步后会更新至 `12-28`）；仅「村西泊地1」因未设坐标无天气记录。`advisorRequests`（12-25 以来 30 条）全部 `succeeded`。手机端离线期间保存在本机 `_outbox` / `_commandJournal` / `_sync.dead` 的数据，在重新打开小程序时由 `background-jobs.js` 自动执行 `retryDead()` + `sync.syncAll()` 补齐同步并拉回全部云端天气。
+- **本地门禁**：`check-miniprogram`、`check-shared-sync`（含 `checkCloudSdkVersions`）、`check-kb-sync`、AI 离线黄金集 **70/70（100%）**、全量 Node 单测 **1568/1568（0 fail）**、`git diff --check` 全部通过。未修改 `miniprogram/` 线上业务代码，不需要重新上传提审小程序包。
+
 ## 2026-12-28 新增独立《声纹授权协议》与语音采集前置勾选授权弹窗 0.16.28（开发包上传并已提交普通审核）
 
 - 候选提交 `82124e7`（`准备0.16.28正式候选：新增独立《声纹授权协议》与语音采集前置勾选授权弹窗`）。本次无云函数代码变更，沿用 `0.16.26` 已部署并通过逐文件 sha256 回读的生产云函数基线（`cloud1-d5gzevmwkdff99eb5`）。

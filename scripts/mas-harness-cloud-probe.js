@@ -21,7 +21,7 @@ async function run() {
     fs.cpSync(path.join(ROOT, 'cloudfunctions/advisorAgent'), directory, { recursive: true, filter: source => !source.split(path.sep).includes('node_modules') });
     fs.renameSync(path.join(directory, 'index.js'), path.join(directory, 'agent.js'));
     fs.appendFileSync(path.join(directory, 'agent.js'), `\nexports.__begin=(event)=>sessionContext.run({openid:event.expectedOpenid,event,references:new Map(),metrics:{}},()=>records.begin(event.expectedOpenid,event));\nexports.__checkpoint=(reqId,update,generation,event)=>sessionContext.run({openid:event.expectedOpenid,event,references:new Map(),metrics:{}},()=>records.checkpoint(event.expectedOpenid,reqId,update,generation));\nexports.__finish=(reqId,result,generation,event)=>sessionContext.run({openid:event.expectedOpenid,event,references:new Map(),metrics:{}},()=>records.finish(event.expectedOpenid,reqId,result,'stale-probe',[],generation));`);
-    fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ name, version: '1.0.0', main: 'index.js', dependencies: { 'wx-server-sdk': '~2.6.3' } }, null, 2));
+    fs.writeFileSync(path.join(directory, 'package.json'), JSON.stringify({ name, version: '1.0.0', main: 'index.js', dependencies: { 'wx-server-sdk': '^4.0.3' } }, null, 2));
     fs.writeFileSync(path.join(directory, 'index.js'), `const cloud=require('wx-server-sdk');
 cloud.init({env:cloud.DYNAMIC_CURRENT_ENV});
 cloud.getWXContext=()=>({OPENID:${JSON.stringify(owner)}});

@@ -225,9 +225,9 @@ console.log('✔ 全部通过');
 require('./check-kb-sync.js');
 // 跨端 / 跨云共享模块与云函数 config.json 一致性
 const sharedSync = require('./check-shared-sync.js');
-const sharedProblems = sharedSync.compareShared().problems.concat(sharedSync.checkCloudConfigs());
+const sharedProblems = sharedSync.compareShared().problems.concat(sharedSync.checkCloudConfigs(), sharedSync.checkCloudSdkVersions());
 if (sharedProblems.length) {
-  console.error('✖ 共享模块或云函数配置不一致：\n  ' + sharedProblems.join('\n  '));
+  console.error('✖ 共享模块、云函数配置或 SDK 版本不一致：\n  ' + sharedProblems.join('\n  '));
   process.exit(1);
 }
-console.log(`✔ 共享模块与云函数 config.json 一致`);
+console.log(`✔ 共享模块、云函数 config.json 与 SDK 版本一致`);

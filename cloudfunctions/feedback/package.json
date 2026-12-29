@@ -4,6 +4,6 @@
   "description": "接收用户意见反馈，服务端取 OPENID 后写入 feedback 集合",
   "main": "index.js",
   "dependencies": {
-    "wx-server-sdk": "~2.6.3"
+    "wx-server-sdk": "^4.0.3"
   }
 }

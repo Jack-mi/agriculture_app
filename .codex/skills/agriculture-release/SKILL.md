@@ -109,7 +109,16 @@ node scripts/check-kb-sync.js
    failing relevant check.
 6. Deploy changed cloud functions only within the requested scope, via the
    cloudbase-operator scene or the relevant existing project deploy helper.
-   Verify Active state, the changed dependency files, and the actual timeouts.
+   Every cloud function must stay on `wx-server-sdk >= 4.0.3` (and `userRecords`
+   on `@cloudbase/node-sdk >= 3.19.1` preserving POST upload signing). After
+   waiting for `Active` state, run ALL of:
+   - `node scripts/deploy-records.js verify <fn>` (checks per-file sha256 AND
+     scans deployed `node_modules/**/package.json` `engines.node` compatibility);
+   - `node scripts/deploy-records.js smoke` (mandatory real `scf:Invoke` `{}`
+     liveness smoke across all 10 functions — never rely on `Active` + sha256
+     alone, because `sax@2.0.0` crashed `Nodejs16.13` with `145 code exit unexpected`);
+   - `node scripts/deploy-records.js timeout-verify` (actual live timeouts match
+     `docs/cloud/timeouts.json`).
    `config.json` is not proof that timeouts or timers were applied. Inspect
    `scripts/deploy-records.js` and `scripts/fix-fn-timeout.sh` when relevant;
    the latter updates multiple functions, so it is not a mandatory blanket step.
