@@ -1,0 +1,16 @@
+{
+  "agriculture-pitfall-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command|edit_file|write_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ./hooks/pitfall-pretool.js",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

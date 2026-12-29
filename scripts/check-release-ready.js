@@ -181,6 +181,18 @@ function checkPrivacyDeclaration({ root }) {
   return { rule: 'privacy-declaration', status: problems.length ? 'failed' : 'passed', lines: problems, data: { apis: declaration.apis.length, files: files.length } };
 }
 
+// 规则 5：踩坑护栏静态校验（云函数 SDK/POST 签名/共享配置/游客白名单/声纹授权门禁）。
+function checkPitfallGuard({ root }) {
+  const { runChecks } = require('./pitfall-guard');
+  const guard = runChecks({ root, stage: 'mp-upload' });
+  return {
+    rule: 'pitfall-guard',
+    status: guard.ok ? 'passed' : 'failed',
+    lines: guard.ok ? [] : guard.problems,
+    data: { checked: guard.checked, stage: guard.stage }
+  };
+}
+
 function checkReleaseReady(options = {}) {
   const root = options.root || ROOT;
   const env = options.env || process.env;
@@ -193,7 +205,8 @@ function checkReleaseReady(options = {}) {
     checkVersionBump({ root, git, notes }),
     checkReleaseNotes({ version, notes }),
     checkAcceptanceReceipt({ root, store, env, candidateHash }),
-    checkPrivacyDeclaration({ root })
+    checkPrivacyDeclaration({ root }),
+    checkPitfallGuard({ root })
   ];
   return { ok: !results.some(item => item.status === 'failed'), version, notes, results };
 }
@@ -217,4 +230,4 @@ if (require.main === module) {
   } catch (error) { console.error('[release-ready] 检查无法完成：' + error.message); process.exitCode = 1; }
 }
 
-module.exports = { checkReleaseReady, render, parseVersion, compareVersions, readVersion, findLastReleaseCommit, changedSince, parseReleaseNotes, checkVersionBump, checkReleaseNotes, checkAcceptanceReceipt, checkPrivacyDeclaration, RELEASE_SUBJECT };
+module.exports = { checkReleaseReady, render, parseVersion, compareVersions, readVersion, findLastReleaseCommit, changedSince, parseReleaseNotes, checkVersionBump, checkReleaseNotes, checkAcceptanceReceipt, checkPrivacyDeclaration, checkPitfallGuard, RELEASE_SUBJECT };

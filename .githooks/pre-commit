@@ -1,0 +1,11 @@
+#!/bin/sh
+set -e
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT"
+
+git diff --cached --check
+
+STAGED="$(git diff --cached --name-only --diff-filter=ACMR | paste -sd, -)"
+if [ -n "$STAGED" ]; then
+  node scripts/pitfall-guard.js check --stage commit --files "$STAGED"
+fi

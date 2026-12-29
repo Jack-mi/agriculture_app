@@ -30,6 +30,11 @@ function target(name) {
 
 function deploy(name) {
   const admin = target(name);
+  const { checkCloudSdkVersions } = require('./check-shared-sync');
+  const sdkProblems = checkCloudSdkVersions(ROOT).filter(line => line.includes(`cloudfunctions/${name}/`));
+  if (sdkProblems.length) {
+    throw new Error('部署前 SDK 版本校验失败（PF-001）：\n' + sdkProblems.join('\n'));
+  }
   const directory = path.join(ROOT, 'cloudfunctions', name);
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'agriculture-deploy-'));
   const filename = path.join(temporary, 'code.zip');
@@ -47,7 +52,11 @@ function deploy(name) {
       if (result.SCFErrorCode) throw new Error('CreateFunction: ' + result.SCFErrorCode + ' ' + result.SCFErrorMsg);
     }
     const timeout = existing ? existing.Timeout : timeoutTable()[name].timeoutSeconds;
-    return { function: name, bytes: code.length, sha256: crypto.createHash('sha256').update(code).digest('hex'), timeout, state: 'submitted', env: admin.env };
+    return {
+      function: name, bytes: code.length, sha256: crypto.createHash('sha256').update(code).digest('hex'),
+      timeout, state: 'submitted', env: admin.env,
+      nextRequiredGates: ['status(Active)', 'verify', 'smoke', 'timeout-verify']
+    };
   } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
 }
 

@@ -37,11 +37,14 @@ node scripts/check-release-ready.js
 ## 2. 门禁
 
 ```bash
+node scripts/pitfall-guard.js check --stage mp-upload
 node --test miniprogram/tests/*.test.js
 node scripts/check-miniprogram.js
 node scripts/check-kb-sync.js
 git diff --check
 ```
+
+改动涉及云函数、游客白名单、声纹授权或发版脚本时，对照 `docs/pitfalls.md` 对应条款。
 
 纯前端改动用全量 Node 测试 + 静态检查 + 改动页面的 WXML/WXSS 编译和模拟器路径；
 涉及云函数、数据或权限时按 `agriculture-release` 补齐部署和真实链路证据。

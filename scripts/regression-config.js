@@ -76,7 +76,9 @@ module.exports = {
     { test: 'miniprogram/tests/agri-factory-select.test.js', match: /^\.archon\/workflows\/agri\/\.shared\/scripts\// },
     { test: 'miniprogram/tests/agri-factory-state.test.js', match: /^(?:\.archon\/workflows\/agri\/|tooling\/factory\/)/ },
     // 云函数超时表：deploy-records.js 读取并校验，表、部署脚本或函数目录下的 config.json 变了就重跑它的测试
-    { test: 'miniprogram/tests/cloud-deploy-readback.test.js', match: /^(?:docs\/cloud\/|scripts\/deploy-records\.js$|cloudfunctions\/[^/]+\/config\.json$)/ }
+    { test: 'miniprogram/tests/cloud-deploy-readback.test.js', match: /^(?:docs\/cloud\/|scripts\/deploy-records\.js$|cloudfunctions\/[^/]+\/config\.json$)/ },
+    // 踩坑护栏与 PreToolUse / pre-commit Hook 契约
+    { test: 'miniprogram/tests/pitfall-guard.test.js', match: /^(?:docs\/pitfalls\.md$|scripts\/pitfall-guard\.js$|\.agents\/hooks(?:\.json|\/)|\.githooks\/)/ }
   ],
   layoutPattern: /\.(?:wxml|wxss)$|\/keypad[^/]*\.js$|\/keypanel\/|\/app\.json$/,
   writePattern: /(?:cloudfunctions\/.*\.js$|miniprogram\/utils\/(?:business-|stock|store|sync|auth)|miniprogram\/pages\/(?:harvest|log-edit|stock)\/.*\.js$)/,

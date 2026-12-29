@@ -34,3 +34,14 @@
    - `node scripts/deploy-records.js timeout-verify`（10 个函数超时与 `docs/cloud/timeouts.json` 一致）；
    - 只读核对 `weatherDaily` / `weatherBackfill` / `weatherForecast` / `advisorAgent` 环境变量键名（`QWEATHER_*`、`TENCENT_LBS_WEB_SERVICE_KEY`）无丢失。
 3. **关键数据保护**：`weatherBackfill` 与 `userRecords` 是积温与账本同步生命线；任何涉及 `cloudfunctions/` 依赖或部署脚本的修改，不得只看 `Status: Active` 或静态单测就宣告上线成功。
+
+## 踩坑文档与四层护栏（Single Source of Truth）
+
+本项目踩坑记录统一维护在 [`docs/pitfalls.md`](docs/pitfalls.md)（`PF-001`–`PF-012`），并通过以下四层护栏自动执行：
+
+1. **统一引擎**：`node scripts/pitfall-guard.js check --stage <cloud-deploy|frontend-compliance|data-weather|mp-upload|all>`（`list --stage <stage>` 查看该环节对应条款）。
+2. **工具前实时拦截（PreToolUse Hook）**：`.agents/hooks.json` + `.agents/hooks/pitfall-pretool.js`，自动拦截旧 SDK 回退、删除 `userRecords` POST 签名兼容层、`cli upload -i /tmp/...`、`evaluate` 脚本点击提审按钮、直接打印 `.env`/`.wechatide-token` 以及未过校验的部署。
+3. **提交前校验（Git Hook）**：`.githooks/pre-commit`（通过 `git config core.hooksPath .githooks` 启用），每次提交自动跑 `git diff --cached --check` 与 `pitfall-guard.js check --stage commit`。
+4. **部署与发版门禁**：已接入 `scripts/deploy-records.js`、`scripts/check-release-ready.js`（规则 5 `pitfall-guard`）与 `scripts/regression-config.js`。
+
+任何环节开始改动或发布前，先跑对应环节的 `pitfall-guard.js`；踩到新坑时按 `docs/pitfalls.md` 第六节同步补录文档、检查函数与回归单测。

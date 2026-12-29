@@ -61,12 +61,15 @@ withdraw unrelated reviews, change ownership, or publish an unrequested version.
    as a release step. Any change to packaged content after an upload, including
    image-only fixes, requires a new version before another upload; documentation-
    only changes do not require a new package.
-1b. Run `node scripts/check-release-ready.js` (local only). A `FAIL` line means
+1b. Run `node scripts/check-release-ready.js` (local only, includes rule 5
+    `pitfall-guard` mapped from `docs/pitfalls.md`). A `FAIL` line means
     the candidate is not releasable: report each failing rule to the user before any
     upload. A `BYPASS` line appears only when `AGRICULTURE_UPLOAD_GATE=0` is set;
     require `AGRI_GATE_BYPASS_REASON` from the user and record it in
     `docs/releases.md`. When `miniprogram/` changed since the last release commit,
     bump `miniprogram/utils/build-version.js` first.
+    Review `docs/pitfalls.md` (`node scripts/pitfall-guard.js list --stage mp-upload`)
+    before upload, cloud deploy, or review submission.
 
 2. Read the authenticated platform's development, review, and online sections
    when platform access is allowed. Keep all three states separate. A pending
