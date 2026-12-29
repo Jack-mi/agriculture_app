@@ -340,3 +340,92 @@ test('regression: live E2E bugs B1/F1/E3/E4/E5/C3 routing, tool pruning and guar
   }, '已拟好新建地块「北洼地」，面积 8.5 亩，核对后点击确认才保存。');
   assert.equal(draftPlotOk.ok, true);
 });
+
+test('orchestrator read-only MAS preserves child expert evidence, areas and yieldPerMuValues for finalizeAgentResult', async () => {
+  const db = createDatabase();
+  await db.collection('users').doc('owner').set({ data: { _openid: 'owner', status: 'active', version: 1 } });
+  await db.collection('plots').doc('p1').set({ data: { _openid: 'owner', id: 'p1', name: '东大块', area: 12 } });
+  await db.collection('seasons').doc('s_2025').set({
+    data: { _openid: 'owner', id: 's_2025', plotId: 'p1', crop: 'wheat', sowDate: '2025-10-10', harvestDate: '2026-06-10', yieldJin: 12000, status: 'done' }
+  });
+  await db.collection('costs').doc('c1').set({
+    data: { _openid: 'owner', id: 'c1', dir: 'out', cat: 'agri', sub: '化肥', date: '2025-10-18', amount: 3600, totalCents: 360000, allocations: [{ seasonId: 's_2025', amount: 3600 }] }
+  });
+  await db.collection('config').doc('advisor_ai').set({
+    data: { baseUrl: 'https://cloud1-test.api.tcloudbasegateway.com/v1/ai/cloudbase', model: 'hy3' }
+  });
+  let orchTurn = 0;
+  let expertTurn = 0;
+  const cloud = {
+    DYNAMIC_CURRENT_ENV: 'test',
+    init() {},
+    database: () => db,
+    getWXContext: () => ({ OPENID: 'owner' }),
+    createNewInstance: () => ({
+      ai: () => ({
+        createModel: () => ({
+          generateText: async input => {
+            const sys = String((input.messages && input.messages[0] && input.messages[0].content) || '');
+            if (sys.includes('你是「田祖记」的农事参谋总管')) {
+              orchTurn++;
+              if (orchTurn === 1) {
+                return {
+                  rawResponses: [{
+                    model: 'hy4-flash',
+                    choices: [{ message: { role: 'assistant', content: '', tool_calls: [
+                      { id: 'call_agri', type: 'function', function: { name: 'ask_agronomist', arguments: JSON.stringify({ request: '查东大块去年小麦种植季和每亩投入/亩产' }) } }
+                    ] } }]
+                  }]
+                };
+              }
+              return {
+                rawResponses: [{
+                  model: 'hy4-flash',
+                  choices: [{ message: { role: 'assistant', content: '东大块 12 亩去年小麦复盘：\n\n| 总产 | 亩产 | 每斤成本 |\n| --- | --- | --- |\n| 12000 斤 | 1000 斤/亩 | 0.30 元/斤 |' } }]
+                }]
+              };
+            }
+            if (sys.includes('推荐') || input.messages.some(m => String(m.content || '').includes('suggestions'))) {
+              return { rawResponses: [{ model: 'hy4-flash', choices: [{ message: { role: 'assistant', content: '{"suggestions":["对比两季投入"]}' } }] }] };
+            }
+            expertTurn++;
+            if (expertTurn === 1) {
+              return {
+                rawResponses: [{
+                  model: 'hy4-flash',
+                  choices: [{ message: { role: 'assistant', content: '', tool_calls: [
+                    { id: 'call_sa', type: 'function', function: { name: 'query_season_analytics', arguments: JSON.stringify({ includeHistory: true }) } },
+                    { id: 'call_qs', type: 'function', function: { name: 'query_seasons', arguments: JSON.stringify({ includeHistory: true }) } }
+                  ] } }]
+                }]
+              };
+            }
+            return {
+              rawResponses: [{
+                model: 'hy4-flash',
+                choices: [{ message: { role: 'assistant', content: '已查到东大块 12 亩去年小麦总产 12000 斤、亩产 1000 斤/亩、支出 3600 元。' } }]
+              }]
+            };
+          }
+        })
+      })
+    })
+  };
+  const { api } = loadAdvisor({ db, cloud });
+  const result = await api._sessionContext.run(
+    { openid: 'owner', event: {}, rawEvent: {}, context: {}, references: new Map(), metrics: { modelCalls: 0, modelMs: 0, toolCalls: 0, toolMs: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0 } },
+    () => api._main({
+      reqId: 'r_mas_ev_prop',
+      ctxKey: 'g',
+      message: '东大块去年那一季小麦花了多少钱、干了啥活、产了多少、亩产和每斤成本是多少？',
+      context: { homeConversation: true, scopeType: 'allPlots', today: '2026-12-29' }
+    })
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.route, 'orchestrator');
+  assert.equal(result.evidenceGuarded, undefined);
+  assert.match(result.reply, /东大块 12 亩/);
+  assert.match(result.reply, /1000 斤\/亩/);
+  assert.ok(Array.isArray(result.evidenceRefs) && result.evidenceRefs.length > 0, 'evidenceRefs should propagate from child expert');
+  assert.equal(result.model, 'hy4-flash');
+});

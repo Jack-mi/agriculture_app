@@ -1545,6 +1545,7 @@ function evidenceStore() {
       areas: new Map(),
       calcAreas: new Set(),
       calcValues: new Set(),
+      yieldPerMuValues: new Set(),
       calcRanges: [],
       calcGuidance: false,
       pesticideGuidance: false,
@@ -1604,6 +1605,10 @@ function captureEvidence(name, args, result) {
   if (name === 'query_seasons' && Array.isArray(result)) result.forEach(season => {
     addEvidence('season', season.seasonId, season.plot + ' · ' + season.crop, ['plot', 'area', 'crop', 'sowDate', 'status'], 'cloud');
     if (season.plot && Number.isFinite(+season.area)) session.evidenceFacts.areas.set('season:' + String(season.seasonId), { plotId: String(season.plotId || ''), name: season.plot, area: +season.area });
+    if (Number.isFinite(+season.yieldJin) && +season.yieldJin > 0 && Number.isFinite(+season.area) && +season.area > 0) {
+      if (!session.evidenceFacts.yieldPerMuValues) session.evidenceFacts.yieldPerMuValues = new Set();
+      session.evidenceFacts.yieldPerMuValues.add(Math.round((+season.yieldJin / +season.area) * 100) / 100);
+    }
   });
   if (name === 'query_growth_stage' && Array.isArray(result)) result.forEach(row => {
     addEvidence('season', row.seasonId, row.plot + ' · ' + row.crop, ['plot', 'area', 'crop', 'currentStage', 'effectiveGdd'], 'cloud');
@@ -1612,6 +1617,10 @@ function captureEvidence(name, args, result) {
   if (name === 'query_season_analytics' && Array.isArray(result)) result.forEach(row => {
     addEvidence('season', row.seasonId, row.plot + ' · ' + row.crop, ['plot', 'area', 'expense', 'costPerMu', 'yieldPerMu'], 'cloud');
     if (row.plot && Number.isFinite(+row.area)) session.evidenceFacts.areas.set(String(row.plotId || ('analytics:' + row.seasonId)), { plotId: String(row.plotId || ''), name: row.plot, area: +row.area });
+    if (Number.isFinite(+row.yieldPerMu) && +row.yieldPerMu > 0) {
+      if (!session.evidenceFacts.yieldPerMuValues) session.evidenceFacts.yieldPerMuValues = new Set();
+      session.evidenceFacts.yieldPerMuValues.add(+row.yieldPerMu);
+    }
   });
   if (name === 'query_farm_overview' && result && Array.isArray(result.plots)) result.plots.forEach(plot => {
     addEvidence('plot', plot.plotId, plot.name, ['name', 'area', 'located'], result.source || 'cloud');
@@ -1789,6 +1798,15 @@ function guardReply(reply) {
   const doseBlocked = doseMatches.some(match => {
     const unit = match[3] || '';
     if (/^(?:斤|公斤|千克)$/.test(unit)) {
+      if (facts.yieldPerMuValues && facts.yieldPerMuValues.size) {
+        const nums = [+match[1]];
+        if (match[2] !== undefined) nums.push(+match[2]);
+        const matchesYield = nums.every(num => {
+          for (const v of facts.yieldPerMuValues) if (Math.abs(v - num) < 0.05) return true;
+          return false;
+        });
+        if (matchesYield) return false;
+      }
       const before = text.slice(Math.max(0, match.index - 12), match.index);
       const after = text.slice(match.index + match[0].length, match.index + match[0].length + 12);
       if (/(?:亩产|产量|实产|实收|产了|收获|收了|卖粮|售粮|卖了)\s*[^，。；;\n]{0,6}$/.test(before) || /^(?:的)?(?:产量|亩产|小麦|玉米|水稻|粮食)/.test(after)) return false;
@@ -2246,12 +2264,15 @@ async function runLegacyAgent(event, openid, cfg) {
       const results = harness ? await harness.execute(prepared, async packet => {
         toolTrace.push('harness:' + packet.agent);
         const parentSession = sessionContext.getStore();
+        evidenceStore();
+        if (parentSession && !parentSession.toolCache) parentSession.toolCache = new Map();
         const childSession = Object.assign({}, parentSession, { lastSummary: null, queryEvidence: new Map() });
         return sessionContext.run(childSession, async () => {
           try {
             return await runExpert(Object.assign({}, cfg, { modelCallTimeoutMs: 30000, reasoningEffort: 'high' }), Object.assign({}, packet.spec, { tools: packet.allowedTools, skill: packet.skill }), packet.request, event.context || {}, openid, drafts, budget, reasons, toolTrace, progress, reqId, diagnostics, event.history);
           } finally {
             if (!parentSession) return;
+            if (!parentSession.actualModel && childSession.actualModel) parentSession.actualModel = childSession.actualModel;
             if (!parentSession.queryEvidence) parentSession.queryEvidence = new Map();
             for (const entry of childSession.queryEvidence) parentSession.queryEvidence.set(entry[0], entry[1]);
             if (childSession.lastSummary && childSession.lastSummary.complete) {
