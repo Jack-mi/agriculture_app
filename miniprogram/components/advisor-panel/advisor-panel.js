@@ -54,7 +54,16 @@ Component({
     detached() { this._attached = false; if (this._runtime) this._runtime.onUnload(); this.triggerEvent('keyboard', { height: 0 }); }
   },
   pageLifetimes: {
-    show() { this.setContext(this.properties.context); if (this._runtime && require('../../utils/auth.js').isAuthenticated()) { this._runtime.updateSync(); this._runtime.reconcileCards().catch(() => {}); } },
+    show() {
+      this.setContext(this.properties.context);
+      if (this._runtime && require('../../utils/auth.js').isAuthenticated()) {
+        this._runtime.updateSync();
+        this._runtime.reconcileCards().catch(() => {});
+        if (!this._runtime.data.sending && (this._runtime._sent || (this._runtime.data.msgs || []).some(m => m.status === 'running'))) {
+          this._runtime.recoverRequests().catch(() => {});
+        }
+      }
+    },
     hide() { if (this._runtime) this._runtime.onHide(); }
   },
   methods

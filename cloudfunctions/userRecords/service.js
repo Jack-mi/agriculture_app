@@ -192,7 +192,8 @@ function eventRecord(value) {
 function messageRecord(value) {
   if (!value || !['me', 'ai', 'user', 'assistant'].includes(value.role)) fail('badargs');
   const result = { id: id(value.id), role: ['me', 'user'].includes(value.role) ? 'user' : 'assistant', text: text(value.text || value.content || '', 64000), at: at(value.at), source: SOURCES.includes(value.source) ? value.source : 'manual', reqId: id(value.reqId, ''), version: '1' };
-  if (value.kind === 'image') result.kind = 'image';
+  if (value.kind === 'image' || value.kind === 'file') result.kind = value.kind;
+  if (typeof value.fileName === 'string' && value.fileName.trim()) result.fileName = text(value.fileName, 120);
   if (Array.isArray(value.cards)) { if (value.cards.length > 30) fail('badargs'); result.cards = value.cards.map(card); }
   if (Array.isArray(value.toolNames)) result.toolNames = value.toolNames.slice(0, 100).map(name => { if (typeof name !== 'string' || !/^[\w\u4e00-\u9fff:.-]{1,120}$/.test(name)) fail('badargs'); return name; });
   if (Array.isArray(value.references)) result.references = value.references.slice(0, 30).map(reference => ({ id: id(reference.id), kind: reference.kind === 'cost' ? 'cost' : '', updatedAt: Number.isFinite(reference.updatedAt) ? reference.updatedAt : 0, source: ['local_snapshot', 'local_pending_upload', 'cloud'].includes(reference.source) ? reference.source : 'cloud' }));
@@ -204,6 +205,7 @@ function messageRecord(value) {
     if (input.slot) normalized.slot = text(input.slot, 30);
     if (input.selectedOption) normalized.selectedOption = text(input.selectedOption, 100);
     if (input.manualKind) normalized.manualKind = input.manualKind === 'log' ? 'log' : 'cost';
+    if (input.reason === 'local_pending') normalized.reason = 'local_pending';
     if (input.seasonId) normalized.seasonId = id(input.seasonId);
     if (Number.isSafeInteger(input.attempt)) normalized.attempt = Math.max(0, Math.min(3, input.attempt));
     if (Array.isArray(input.options)) normalized.options = input.options.slice(0, 6).map(item => ({ label: text(item && item.label, 60), value: id(item && item.value) }));

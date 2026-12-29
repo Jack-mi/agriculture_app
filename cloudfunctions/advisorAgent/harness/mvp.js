@@ -15,22 +15,22 @@ function crossDomain(event) {
   const domains = [/账本|账目|支出|收入|费用|欠款|结款|库存|预算/, /农事|种植|小麦|玉米|天气|农业|生育|地块|植保|管理建议/, /日志|待办|作业记录/];
   return domains.filter(pattern => pattern.test(message)).length >= 2;
 }
-function shouldOrchestrate(event) { return !(event && event.image) && crossDomain(event); }
+function shouldOrchestrate(event) { return !(event && (event.image || event.attachment)) && crossDomain(event); }
 function eligible(event, route) {
   const message = String(event && event.message || '');
   const affirmative = message.replace(/(?:不|不要|禁止|无需)(?:修改|新增|创建|删除|删掉|写入|记账|入账|保存|执行|处理|更改|变更|清空|移除)(?:任何|所有|业务|相关|原始|原有|数据|记录|操作|内容|信息)*/g, '');
-  return route === 'orchestrator' && crossDomain(event) && !(event && event.image) && READ_ONLY_INTENT.test(message) && !WRITE_INTENT.test(affirmative);
+  return route === 'orchestrator' && crossDomain(event) && !(event && (event.image || event.attachment)) && READ_ONLY_INTENT.test(message) && !WRITE_INTENT.test(affirmative);
 }
 function isImplicitReadOnly(event, route) {
   const message = String(event && event.message || '');
-  if (!message || (event && event.image)) return false;
+  if (!message || (event && (event.image || event.attachment))) return false;
   if (route !== 'orchestrator' || !crossDomain(event)) return false;
   const affirmative = message.replace(/(?:不|不要|禁止|无需)(?:修改|新增|创建|删除|删掉|写入|记账|入账|保存|执行|处理|更改|变更|清空|移除)(?:任何|所有|业务|相关|原始|原有|数据|记录|操作|内容|信息)*/g, '');
   return QUERY_INTENT.test(message) && !WRITE_INTENT.test(affirmative) && !DRAFT_INTENT.test(affirmative);
 }
 function isReadOnlyQuery(event) {
   const message = String(event && event.message || '');
-  if (!message || (event && event.image)) return false;
+  if (!message || (event && (event.image || event.attachment))) return false;
   const affirmative = message.replace(/(?:不|不要|禁止|无需)(?:修改|新增|创建|删除|删掉|写入|记账|入账|保存|执行|处理|更改|变更|清空|移除)(?:任何|所有|业务|相关|原始|原有|数据|记录|操作|内容|信息)*/g, '');
   if (WRITE_INTENT.test(affirmative) || DRAFT_INTENT.test(affirmative)) return false;
   if (/帮我(?:记|写|建|改|删|算后记|开|校|移|补)/.test(affirmative)) return false;

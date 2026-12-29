@@ -35,7 +35,7 @@ const COLLECT_ACTS = ['施肥', '打药', '浇水', '除草', '巡田', '机械�
 const COLLECT_SHORT = { agri: '农资', mach: '机械', trans: '运输', labor: '雇工', asset: '固定资产', grain: '卖粮', subsidy: '补贴', rent: '租金', service: '农机', insure: '保险', inother: '其他' };
 
 const definition = {
-  data: { head: null, msgs: [], typing: false, text: '', recording: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, voiceConsentOpen: false, voiceConsentChecked: false, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [], homeCollect: '', collect: null, collectError: '', collectTitle: '', collectDesc: '', collectFrom: '', collectCta: '', collectPlots: [], collectPlotIndex: 0, collectActs: [], collectCats: [], collectNeedMaterial: false, collectToday: '', collectDateLabel: '', collectPulse: false, homeWorkspaceActive: false, homeSessionTitle: '', photoScenes: [], askOptions: [] },
+  data: { head: null, msgs: [], typing: false, text: '', recording: false, voiceCanceling: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, voiceConsentOpen: false, voiceConsentChecked: false, attachMenuOpen: false, pendingAttachment: null, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [], homeCollect: '', collect: null, collectError: '', collectTitle: '', collectDesc: '', collectFrom: '', collectCta: '', collectPlots: [], collectPlotIndex: 0, collectActs: [], collectCats: [], collectNeedMaterial: false, collectToday: '', collectDateLabel: '', collectPulse: false, homeWorkspaceActive: false, homeSessionTitle: '', photoScenes: [], askOptions: [] },
 
   onLoad(q) {
     this._sessionGeneration = (this._sessionGeneration || 0) + 1;
@@ -86,16 +86,28 @@ const definition = {
     if (si) {
       try { this.initVoice(); }
       catch (error) { this.setData({ hasVoice: false, typing: true }); }
+      if (wx.getSetting) {
+        try {
+          wx.getSetting({
+            success: res => {
+              if (!this._closed) this._recordAuthGranted = !!(res && res.authSetting && res.authSetting['scope.record']);
+            }
+          });
+        } catch (ignored) {}
+      }
     }
   },
 
   onUnload() {
     this.onAdvisorTouchCancel();
     this._closed = true;
-    if (this.rec && this.data.recording) this.rec.stop();
+    this.clearVoiceStartGuard();
+    if (this.rec && this._voiceState === 'recording') { try { this.rec.stop(); } catch (ignored) {} }
+    this._voiceState = 'idle';
     this.saveDraft();
     this.stopThinkTimer();
     this.stopProgressPoll();
+    this.stopPendingPoll();
     if (!this.data.guest && (this.data.msgs || []).some(m => m.role === 'me' && !m.sample)) this.persist();
   },
 
@@ -106,7 +118,11 @@ const definition = {
       this.setData(JSON.parse(JSON.stringify(definition.data)));
       this.onLoad(context);
     }
-    if (this.ctx && auth.isAuthenticated()) { this.updateSync(); this.reconcileCards().catch(() => {}); }
+    if (this.ctx && auth.isAuthenticated()) {
+      this.updateSync();
+      this.reconcileCards().catch(() => {});
+      if (!this.data.sending && this._sent) this.recoverRequests().catch(() => {});
+    }
   },
   onHide() { this.onAdvisorTouchCancel(); this.holdEnd(); this.saveDraft(); this.onKeyboardHeight({ detail: { height: 0 } }); },
   setHello(rc) {
@@ -264,9 +280,16 @@ const definition = {
     const result = await chatlog.recover(this.ctx, cursor);
     for (const record of result.items || []) {
       if (this._closed || generation !== this._sessionGeneration || wx.getStorageSync('guyuji_openid') !== this._account) return;
-      if (record.status === 'succeeded' && record.result) this.reply(chat.responseResult(record.result, this.ctx), null, record.reqId, record.finishedAt);
-      else if (record.status === 'running' && !(this.data.msgs || []).some(message => message.reqId === record.reqId && message.role === 'ai')) this.push({ id: 'pending:' + record.reqId, role: 'ai', reqId: record.reqId, status: 'running', text: '参谋仍在处理，点查询结果查看。' });
-      else if (['failed', 'timed_out'].includes(record.status) && !(this.data.msgs || []).some(message => message.reqId === record.reqId && message.role === 'ai')) this.reply({ reply: record.status === 'timed_out' ? record.mas && record.mas.readOnly ? '这次等待超时，可以续跑原任务。' : '这次等待超时，问题已保留。' : '这次没完成，问题已保留。', status: record.status === 'timed_out' && record.mas && record.mas.readOnly ? 'retryable' : record.status, cards: [] }, null, record.reqId, record.finishedAt || record.deadlineAt);
+      if (record.status === 'succeeded' && record.result) {
+        this.reply(chat.responseResult(record.result, this.ctx), null, record.reqId, record.finishedAt);
+      } else if (record.status === 'running') {
+        if (!(this.data.msgs || []).some(message => message.reqId === record.reqId && message.role === 'ai')) {
+          this.push({ id: 'pending:' + record.reqId, role: 'ai', reqId: record.reqId, status: 'running', text: '参谋正在云端处理，切页或退出也不影响，完成后自动显示。' });
+        }
+        if (!this.data.sending) this.startPendingPoll(record.reqId);
+      } else if (['failed', 'timed_out'].includes(record.status) && !(this.data.msgs || []).some(message => message.reqId === record.reqId && message.role === 'ai')) {
+        this.reply({ reply: record.status === 'timed_out' ? record.mas && record.mas.readOnly ? '这次等待超时，可以续跑原任务。' : '这次等待超时，问题已保留。' : '这次没完成，问题已保留。', status: record.status === 'timed_out' && record.mas && record.mas.readOnly ? 'retryable' : record.status, cards: [] }, null, record.reqId, record.finishedAt || record.deadlineAt);
+      }
     }
     cursor = result.nextCursor;
     } while (cursor && !this._closed && generation === this._sessionGeneration);
@@ -383,29 +406,104 @@ const definition = {
   },
 
   // ---------- 语音 ----------
+  clearVoiceStartGuard() {
+    if (this._voiceStartTimer) {
+      if (typeof clearTimeout === 'function') clearTimeout(this._voiceStartTimer);
+      this._voiceStartTimer = null;
+    }
+  },
   initVoice() {
     try { this.rec = si.getRecordRecognitionManager(); }
     catch (error) {
       this.rec = null;
-      this.setData({ hasVoice: false, recording: false, typing: true });
+      this._voiceState = 'idle';
+      this.setData({ hasVoice: false, recording: false, voiceCanceling: false, typing: true });
       require('./diagnostics.js').report('voice.recognize', error);
       return false;
     }
     const generation = this._sessionGeneration, thread = chatlog.threadKey(this.ctx);
+    const active = () => generation === this._sessionGeneration && chatlog.threadKey(this.ctx) === thread && !this._closed && auth.isAuthenticated() && wx.getStorageSync('guyuji_openid') === this._account;
+    this.rec.onStart = () => {
+      this.clearVoiceStartGuard();
+      if (!active()) { try { this.rec.stop(); } catch (ignored) {} this._voiceState = 'idle'; return; }
+      this._voiceState = 'recording';
+      this._voiceStartAt = Date.now();
+      this._voicePartial = '';
+      if (this._voicePendingStop || !this._voiceHeld) {
+        this._voicePendingStop = false;
+        this._voiceState = 'stopping';
+        this.setData({ recording: false, voiceCanceling: false });
+        try { this.rec.stop(); } catch (ignored) { this._voiceState = 'idle'; }
+        return;
+      }
+      this.setData({ recording: true, voiceCanceling: false });
+    };
+    this.rec.onRecognize = r => {
+      if (!active()) return;
+      if (r && typeof r.result === 'string' && r.result.trim()) this._voicePartial = r.result;
+    };
     this.rec.onStop = r => {
-      if (generation !== this._sessionGeneration || chatlog.threadKey(this.ctx) !== thread || this._closed || !auth.isAuthenticated() || wx.getStorageSync('guyuji_openid') !== this._account) return;
-      this.setData({ recording: false });
-      if (r && r.result) {
-        const raw = String(r.result).replace(/[。]$/, '');
+      this.clearVoiceStartGuard();
+      const canceled = !!this._voiceCanceled;
+      const partial = this._voicePartial || '';
+      this._voiceState = 'idle';
+      this._voicePendingStop = false;
+      this._voiceCanceled = false;
+      this._voicePartial = '';
+      if (!active()) return;
+      this.setData({ recording: false, voiceCanceling: false });
+      if (canceled) return;
+      const rawText = (r && r.result) || partial;
+      if (rawText && String(rawText).trim()) {
+        const raw = String(rawText).replace(/[。]$/, '');
         const fixed = voiceCorrect.correctVoiceText(raw);
-        this.setData({ text: fixed.text, typing: true, voiceReview: true });
+        this.setData({ text: fixed.text, typing: true, voiceReview: true, homeFocus: false });
         this.saveDraft();
+      } else {
+        wx.showToast({ title: '没听清，请按住重新说', icon: 'none' });
       }
     };
-    this.rec.onError = r => { if (this._closed || !auth.isAuthenticated() || wx.getStorageSync('guyuji_openid') !== this._account) return; require('./diagnostics.js').report('voice.recognize', r); this.setData({ recording: false, typing: true }); wx.showToast({ title: '语音未完成，可改用文字', icon: 'none' }); };
+    this.rec.onError = r => {
+      this.clearVoiceStartGuard();
+      const canceled = !!this._voiceCanceled;
+      this._voiceState = 'idle';
+      this._voicePendingStop = false;
+      this._voiceCanceled = false;
+      this._voicePartial = '';
+      if (this._closed || !auth.isAuthenticated() || wx.getStorageSync('guyuji_openid') !== this._account) return;
+      require('./diagnostics.js').report('voice.recognize', r);
+      this.setData({ recording: false, voiceCanceling: false });
+      if (canceled) return;
+      const code = Number(r && (r.retcode !== undefined ? r.retcode : r.errCode));
+      if (code === -30011) {
+        try { this.rec.stop(); } catch (ignored) {}
+        wx.showToast({ title: '语音正在收尾，请稍后再试', icon: 'none' });
+        return;
+      }
+      if (code === -30012) return;
+      if (code === -30001 && !this._recordAuthGranted && wx.showModal && wx.openSetting) {
+        wx.showModal({
+          title: '需要麦克风权限',
+          content: '开启麦克风后才能按住说话转文字。',
+          confirmText: '去开启',
+          cancelText: '用文字',
+          success: res => {
+            if (res && res.confirm) wx.openSetting({});
+            else this.setData({ typing: true, homeFocus: false });
+          }
+        });
+        return;
+      }
+      const msg = code === -30004 ? '没听清，请靠近麦克风重试'
+        : code === -30006 ? '识别超时了，请说短一点重试'
+        : (code === -30008 || code === -30010) ? '网络不稳，请稍后再试'
+        : code === -40001 ? '说话太频繁，请稍后再试'
+        : '语音识别未成功，请再试一次';
+      wx.showToast({ title: msg, icon: 'none' });
+    };
     return true;
   },
-  holdStart() {
+  holdStart(e) {
     if (!auth.isAuthenticated()) {
       if (this.embedded) {
         this._voiceHeld = false;
@@ -421,20 +519,62 @@ const definition = {
       return;
     }
     if (!this.rec) return this.setData({ typing: true });
+    if (this._voiceState === 'starting' || this._voiceState === 'recording') return;
+    if (this._voiceState === 'stopping') {
+      wx.showToast({ title: '上一句还在整理，请稍等', icon: 'none' });
+      return;
+    }
+    const touch = e && e.touches && e.touches[0];
+    this._voiceStartY = touch && Number.isFinite(touch.clientY) ? touch.clientY : null;
+    this._voiceCanceled = false;
+    this._voicePendingStop = false;
+    this._voicePartial = '';
+    if (this.data.homeCollect) this.setData({ homeCollect: '', collect: null, collectError: '' });
     const start = () => {
       if (this._closed || !this._voiceHeld || !auth.isAuthenticated() || wx.getStorageSync('guyuji_openid') !== this._account) return;
       if (!this.initVoice()) { this._voiceHeld = false; return wx.showToast({ title: '语音不可用，请用文字', icon: 'none' }); }
-      this.setData({ recording: true });
+      this._voiceState = 'starting';
+      this.clearVoiceStartGuard();
+      if (typeof setTimeout === 'function') {
+        this._voiceStartTimer = setTimeout(() => {
+          if (this._voiceState === 'starting') {
+            this._voiceState = 'idle';
+            this._voicePendingStop = false;
+            this.setData({ recording: false, voiceCanceling: false });
+          }
+        }, 1500);
+        if (this._voiceStartTimer && this._voiceStartTimer.unref) this._voiceStartTimer.unref();
+      }
+      this.setData({ recording: true, voiceCanceling: false });
       try { this.rec.start({ lang: 'zh_CN', duration: 30000 }); }
-      catch (error) { this.setData({ recording: false, typing: true }); }
+      catch (error) {
+        this.clearVoiceStartGuard();
+        this._voiceState = 'idle';
+        this.setData({ recording: false, voiceCanceling: false, typing: true, homeFocus: false });
+      }
     };
     this._voiceHeld = true;
-    if (!wx.authorize) return start();
-    wx.authorize({ scope: 'scope.record', success: start, fail: () => {
-      this._voiceHeld = false;
-      this.setData({ recording: false, typing: true });
-      wx.showToast({ title: '未开启麦克风，请用文字输入', icon: 'none' });
-    } });
+    if (this._recordAuthGranted === true || !wx.authorize) return start();
+    wx.authorize({
+      scope: 'scope.record',
+      success: () => { this._recordAuthGranted = true; start(); },
+      fail: () => {
+        this._recordAuthGranted = false;
+        this._voiceHeld = false;
+        this.setData({ recording: false, voiceCanceling: false, typing: true, homeFocus: false });
+        wx.showToast({ title: '未开启麦克风，请用文字输入', icon: 'none' });
+      }
+    });
+  },
+  onVoiceTouchMove(e) {
+    if (!this._voiceHeld || this._voiceStartY === null || this._voiceStartY === undefined) return;
+    const touch = e && e.touches && e.touches[0];
+    if (!touch || !Number.isFinite(touch.clientY)) return;
+    const canceling = (this._voiceStartY - touch.clientY) > 60;
+    if (canceling !== this.data.voiceCanceling) {
+      this._voiceCanceled = canceling;
+      this.setData({ voiceCanceling: canceling });
+    }
   },
   toggleVoiceConsentCheck() {
     this.setData({ voiceConsentChecked: !this.data.voiceConsentChecked });
@@ -444,7 +584,7 @@ const definition = {
   },
   declineVoiceConsent() {
     this._voiceHeld = false;
-    this.setData({ voiceConsentOpen: false, voiceConsentChecked: false, recording: false, typing: true });
+    this.setData({ voiceConsentOpen: false, voiceConsentChecked: false, recording: false, voiceCanceling: false, typing: true, homeFocus: false });
     if (wx.showToast) wx.showToast({ title: '已切到文字输入', icon: 'none' });
   },
   acceptVoiceConsent() {
@@ -461,9 +601,10 @@ const definition = {
     if (wx.authorize) {
       wx.authorize({
         scope: 'scope.record',
-        success: () => { if (wx.showToast) wx.showToast({ title: '已授权，可按住说话', icon: 'none' }); },
+        success: () => { this._recordAuthGranted = true; if (wx.showToast) wx.showToast({ title: '已授权，可按住说话', icon: 'none' }); },
         fail: () => {
-          this.setData({ typing: true });
+          this._recordAuthGranted = false;
+          this.setData({ typing: true, homeFocus: false });
           if (wx.showToast) wx.showToast({ title: '未开启麦克风，请用文字输入', icon: 'none' });
         }
       });
@@ -471,8 +612,41 @@ const definition = {
       wx.showToast({ title: '已同意，可按住说话', icon: 'none' });
     }
   },
-  holdEnd() { this._voiceHeld = false; if (this.rec && this.data.recording) this.rec.stop(); },
-  toggleType() { this.setData({ typing: !this.data.typing }); },
+  holdEnd() {
+    this._voiceHeld = false;
+    if (this._voiceState === 'starting') {
+      this._voicePendingStop = true;
+      this._voiceCanceled = true;
+      this.setData({ recording: false, voiceCanceling: false });
+      return;
+    }
+    if (this._voiceState === 'recording' && this.rec) {
+      const elapsed = Date.now() - (this._voiceStartAt || 0);
+      if (!this._voiceCanceled && elapsed < 350) {
+        this._voiceCanceled = true;
+        wx.showToast({ title: '请按住说完再松手', icon: 'none' });
+      }
+      this._voiceState = 'stopping';
+      this.setData({ recording: false, voiceCanceling: false });
+      try { this.rec.stop(); } catch (ignored) { this._voiceState = 'idle'; }
+      return;
+    }
+    if (this.rec && this.data.recording) {
+      this.setData({ recording: false, voiceCanceling: false });
+      try { this.rec.stop(); } catch (ignored) {}
+    }
+  },
+  holdCancel() {
+    this._voiceCanceled = true;
+    this.holdEnd();
+  },
+  toggleType() {
+    const next = !this.data.typing;
+    this.setData(next ? { typing: true, homeFocus: true } : { typing: false, homeFocus: false, keyboardHeight: 0 });
+  },
+  onInputBlur() {
+    if (this.data.homeFocus) this.setData({ homeFocus: false });
+  },
   onInput(e) { this.setData({ text: e.detail.value }); this.saveDraft(); },
   saveDraft() {
     if (!auth.isAuthenticated()) {
@@ -484,8 +658,20 @@ const definition = {
     try { chatlog.saveDraft(this.ctx, this.data.text || ''); }
     catch (error) { this.setData({ syncError: '输入暂未保存，请保留当前页面并重试' }); }
   },
+  adjustedKeyboardHeight(rawHeight) {
+    const raw = Math.max(0, Number(rawHeight) || 0);
+    if (!raw || !this.embedded) return raw;
+    try {
+      const win = wx.getWindowInfo ? wx.getWindowInfo() : (wx.getSystemInfoSync ? wx.getSystemInfoSync() : null);
+      if (!win || !Number.isFinite(win.screenHeight) || !Number.isFinite(win.windowHeight)) return raw;
+      const diff = Math.max(0, win.screenHeight - win.windowHeight);
+      if (diff > 0 && diff <= 160) return Math.max(0, raw - diff);
+    } catch (ignored) {}
+    return raw;
+  },
   onKeyboardHeight(e) {
-    this.setData({ keyboardHeight: Math.max(0, e.detail.height || 0) });
+    const raw = Math.max(0, (e && e.detail && e.detail.height) || 0);
+    this.setData({ keyboardHeight: this.adjustedKeyboardHeight(raw) });
     if (this.triggerEvent) this.triggerEvent('keyboard', { height: this.data.keyboardHeight });
   },
   toggleExpanded() {
@@ -587,7 +773,19 @@ const definition = {
     this.setData({ msgs, sending: false });
     this.persist();
   },
-  sendText() { const t = this.data.text.trim(); if (t) this.send(t); else this.setData({ typing: true, homeFocus: true }); },
+  sendText() {
+    const att = this.data.pendingAttachment;
+    const t = this.data.text.trim();
+    if (att) {
+      if (this.data.sending) return;
+      this.setData({ pendingAttachment: null });
+      if (att.kind === 'image') this._sendImageFile(att.path, att.size, { promptOverride: t });
+      else this._sendDocumentFile(att, t);
+      return;
+    }
+    if (t) this.send(t);
+    else this.setData({ typing: true, homeFocus: true });
+  },
   emitScrollAnchor(target) {
     if (this.triggerEvent) this.triggerEvent('scrollanchor', { target: target || 'work' });
   },
@@ -907,6 +1105,194 @@ const definition = {
     const pending = Object.assign({}, this.pending || {}, { selectedOption: value });
     this.send(label, 'ai', pending);
   },
+  openAttachMenu() {
+    if (!this.requireLogin()) return;
+    if (this.data.sending) return;
+    this.setData({ attachMenuOpen: true, homeFocus: false });
+  },
+  closeAttachMenu() {
+    this.setData({ attachMenuOpen: false });
+  },
+  clearPendingAttachment() {
+    this.setData({ pendingAttachment: null });
+  },
+  _formatFileSize(size) {
+    const n = Number(size) || 0;
+    if (!n) return '';
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+    if (n >= 1024) return Math.round(n / 1024) + ' KB';
+    return n + ' B';
+  },
+  _pickImageFrom(sourceType) {
+    this.setData({ attachMenuOpen: false });
+    if (!this.requireLogin() || this.data.sending) return;
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['image'],
+      sourceType,
+      success: r => {
+        const file = (r.tempFiles || [])[0];
+        if (!file || !file.tempFilePath || !(file.size > 0) || file.size > 5 * 1024 * 1024 || !/\.(jpe?g|png|webp)$/i.test(file.tempFilePath)) {
+          return wx.showToast({ title: '请选择5MB以内的JPG、PNG或WebP图片', icon: 'none' });
+        }
+        if (this._closed || !this._account || this.data.sending || wx.getStorageSync('guyuji_openid') !== this._account) return;
+        this.setData({
+          pendingAttachment: { kind: 'image', path: file.tempFilePath, size: file.size, name: sourceType[0] === 'camera' ? '拍摄的照片' : '相册图片', sizeLabel: this._formatFileSize(file.size) },
+          typing: true,
+          homeFocus: false
+        });
+      },
+      fail: error => {
+        if (/cancel/i.test(error && (error.errMsg || error.message) || '')) return;
+        wx.showToast({ title: '图片未打开，请重试', icon: 'none' });
+      }
+    });
+  },
+  pickAttachCamera() { this._pickImageFrom(['camera']); },
+  pickAttachAlbum() { this._pickImageFrom(['album']); },
+  pickAttachFile() {
+    this.setData({ attachMenuOpen: false });
+    if (!this.requireLogin() || this.data.sending) return;
+    if (typeof wx.chooseMessageFile !== 'function') {
+      return wx.showToast({ title: '当前环境不支持选文件', icon: 'none' });
+    }
+    wx.chooseMessageFile({
+      count: 1,
+      type: 'all',
+      extension: ['txt', 'csv', 'tsv', 'md', 'json', 'log', 'docx', 'xlsx', 'pdf', 'jpg', 'jpeg', 'png', 'webp'],
+      success: r => {
+        const file = (r.tempFiles || [])[0];
+        if (!file || !file.path) return;
+        const name = String(file.name || '附件').trim();
+        const extMatch = name.toLowerCase().match(/\.([a-z0-9]+)$/);
+        const ext = extMatch ? extMatch[1] : '';
+        if (['jpg', 'jpeg', 'png', 'webp'].includes(ext)) {
+          if (!(file.size > 0) || file.size > 5 * 1024 * 1024) return wx.showToast({ title: '请选择5MB以内的JPG、PNG或WebP图片', icon: 'none' });
+          this.setData({ pendingAttachment: { kind: 'image', path: file.path, size: file.size, name, sizeLabel: this._formatFileSize(file.size) }, typing: true, homeFocus: false });
+          return;
+        }
+        const supported = ['txt', 'csv', 'tsv', 'md', 'json', 'log', 'docx', 'xlsx', 'pdf'];
+        if (!supported.includes(ext)) return wx.showToast({ title: '暂支持图片或 TXT/CSV/Word/Excel/PDF', icon: 'none' });
+        if (!(file.size > 0) || file.size > 2 * 1024 * 1024) return wx.showToast({ title: '文件请控制在 2MB 以内', icon: 'none' });
+        this.setData({ pendingAttachment: { kind: 'file', path: file.path, size: file.size, name, ext, sizeLabel: this._formatFileSize(file.size) }, typing: true, homeFocus: false });
+      },
+      fail: error => {
+        if (/cancel/i.test(error && (error.errMsg || error.message) || '')) return;
+        wx.showToast({ title: '未选择文件，请重试', icon: 'none' });
+      }
+    });
+  },
+  _sendDocumentFile(att, caption) {
+    if (!this.requireLogin() || this.data.sending || !att || !att.path) return;
+    if (this._closed || !this._account || wx.getStorageSync('guyuji_openid') !== this._account) return;
+    const textExts = ['txt', 'csv', 'tsv', 'md', 'json', 'log'];
+    const encoding = textExts.includes(att.ext) ? 'utf8' : 'base64';
+    const promptText = String(caption || '').trim() || ('查看文件：' + att.name);
+    const sessionTitle = homeSessions.cleanTitle(caption || att.name, 'ask');
+    this.ctx.sessionIntent = 'ask';
+    this.ctx.sessionTitle = sessionTitle;
+    try { chatlog.saveSessionMeta(this.ctx, { title: sessionTitle, intent: 'ask', createdAt: Date.now() }); } catch (e) {}
+    this.setData({ sending: true, homeCollect: '', collectPulse: false, ...(this.embedded && this.ctx.homeConversation ? { homeWorkspaceActive: true, homeSessionTitle: sessionTitle } : {}) });
+    this.emitScrollAnchor('work');
+    this._sent = true;
+    const reqId = this.newRequest();
+    this._activeReqId = reqId;
+    if (this.ctx.homeConversation) {
+      this._latestHomeRequest = reqId;
+      this.setData({ latestHomeRequest: reqId, homeSuggestions: [] });
+      homeSessions.saveActiveTask(this._account, { reqId, threadKey: chatlog.threadKey(this.ctx), title: sessionTitle, intent: 'ask', status: 'running' });
+    }
+    this.push({ id: 'user:' + reqId, role: 'me', kind: 'file', fileName: att.name, text: promptText, reqId, source: 'ai' });
+    const thinking = this.push({ role: 'ai', thinking: true, thinkOpen: true });
+    this.startThinkTimer(thinking);
+    const prior = this.history.slice();
+    if (!this.ctx.homeConversation) this.history.push({ role: 'user', content: promptText });
+    if (this.history.length > 12) this.history = this.history.slice(-12);
+    if (!this.persist()) { this.stopThinkTimer(); this.setData({ sending: false }); return; }
+    try { chatlog.trackRequest(this.ctx, reqId, 'ai'); } catch (error) { this.stopThinkTimer(); this.setData({ sending: false, syncError: '暂时无法保存，请保留当前页面并重试' }); return; }
+    this.setData({ text: '', voiceReview: false, homeFocus: false });
+    this.saveDraft();
+    let content = '';
+    try { content = wx.getFileSystemManager().readFileSync(att.path, encoding); } catch (e) {}
+    if (!content) return this.reply({ reply: '文件读取失败，请重新选择后再发。', cards: [], status: 'failed' }, thinking, reqId);
+    const requestThread = chatlog.threadKey(this.ctx), generation = this._sessionGeneration;
+    this.startProgressPoll(thinking, reqId);
+    activity.record('ai_requested', { source: 'ai', reqId, status: 'requested' });
+    chat.askFile(caption || '', { name: att.name, ext: att.ext, encoding, content }, this.ctx, reqId, prior).then(res => {
+      if (generation !== this._sessionGeneration || chatlog.threadKey(this.ctx) !== requestThread) return;
+      if (!this.ctx.homeConversation && !this._closed && res && res.reply && res.status === 'succeeded') {
+        this.history.push({ role: 'assistant', content: res.reply });
+        if (this.history.length > 12) this.history = this.history.slice(-12);
+      }
+      this.reply(res, thinking, reqId);
+    }).catch(() => { if (generation === this._sessionGeneration && chatlog.threadKey(this.ctx) === requestThread) this.reply({ reply: '参谋正在云端处理，切页或退出也不影响，完成后自动显示。', cards: [], status: 'running' }, thinking, reqId); });
+  },
+  _sendImageFile(path, size, opts) {
+    opts = opts || {};
+    if (this._closed || !this._account || this.data.sending || wx.getStorageSync('guyuji_openid') !== this._account) return;
+    const caption = String(opts.promptOverride !== undefined ? opts.promptOverride : (this.data.text || '')).trim();
+    const promptText = caption || '查看图片';
+    const sessionTitle = opts.titleOverride || (caption && caption !== '查看图片' ? homeSessions.cleanTitle(caption, 'photo') : '拍照识别');
+    this.ctx.sessionIntent = 'photo';
+    this.ctx.sessionTitle = sessionTitle;
+    try { chatlog.saveSessionMeta(this.ctx, { title: sessionTitle, intent: 'photo', createdAt: Date.now() }); } catch (e) {}
+    this.setData({ sending: true, homeCollect: '', collectPulse: false, ...(this.embedded && this.ctx.homeConversation ? { homeWorkspaceActive: true, homeSessionTitle: sessionTitle } : {}) });
+    this.emitScrollAnchor('work');
+    this._sent = true;
+    const reqId = this.newRequest();
+    this._activeReqId = reqId;
+    if (this.ctx.homeConversation) {
+      this._latestHomeRequest = reqId;
+      this.setData({ latestHomeRequest: reqId, homeSuggestions: [] });
+      homeSessions.saveActiveTask(this._account, { reqId, threadKey: chatlog.threadKey(this.ctx), title: sessionTitle, intent: 'photo', status: 'running' });
+    }
+    this.push({ id: 'user:' + reqId, role: 'me', img: path, kind: 'image', text: promptText, reqId, source: 'ai' });
+    const thinking = this.push({ role: 'ai', thinking: true, thinkOpen: true });
+    this.startThinkTimer(thinking);
+    const prior = this.history.slice();
+    if (!this.ctx.homeConversation) this.history.push({ role: 'user', content: promptText });
+    if (this.history.length > 12) this.history = this.history.slice(-12);
+    if (!this.persist()) { this.stopThinkTimer(); this.setData({ sending: false }); return; }
+    try { chatlog.trackRequest(this.ctx, reqId, 'ai'); } catch (error) { this.stopThinkTimer(); this.setData({ sending: false, syncError: '暂时无法保存，请保留当前页面并重试' }); return; }
+    if (caption) {
+      this.setData({ text: '', voiceReview: false, homeFocus: false });
+      this.saveDraft();
+    }
+    const requestThread = chatlog.threadKey(this.ctx), generation = this._sessionGeneration;
+    const sendWithPath = finalPath => {
+      if (this._closed || generation !== this._sessionGeneration || chatlog.threadKey(this.ctx) !== requestThread || wx.getStorageSync('guyuji_openid') !== this._account) return;
+      let b64 = '';
+      try { b64 = wx.getFileSystemManager().readFileSync(finalPath, 'base64'); } catch (e) {}
+      if (!b64 && finalPath !== path) {
+        try { b64 = wx.getFileSystemManager().readFileSync(path, 'base64'); } catch (e) {}
+      }
+      if (!b64) return this.reply({ reply: '照片读不出来，再拍一次？', cards: [], status: 'failed' }, thinking, reqId);
+      this.startProgressPoll(thinking, reqId);
+      activity.record('ai_requested', { source: 'ai', reqId, status: 'requested' });
+      chat.askImage(promptText, b64, this.ctx, reqId, prior).then(res => {
+        if (generation !== this._sessionGeneration || chatlog.threadKey(this.ctx) !== requestThread) return;
+        if (!this.ctx.homeConversation && !this._closed && res && res.reply && res.status === 'succeeded') {
+          this.history.push({ role: 'assistant', content: res.reply });
+          if (this.history.length > 12) this.history = this.history.slice(-12);
+        }
+        this.reply(res, thinking, reqId);
+      }).catch(() => { if (generation === this._sessionGeneration && chatlog.threadKey(this.ctx) === requestThread) this.reply({ reply: '参谋正在云端处理，切页或退出也不影响，完成后自动显示。', cards: [], status: 'running' }, thinking, reqId); });
+    };
+    if (size > 500 * 1024 && typeof wx.compressImage === 'function') {
+      let settled = false;
+      const done = target => { if (settled) return; settled = true; sendWithPath(target || path); };
+      try {
+        wx.compressImage({
+          src: path,
+          quality: 72,
+          success: res => done(res && res.tempFilePath),
+          fail: () => done(path)
+        });
+      } catch (e) { done(path); }
+    } else {
+      sendWithPath(path);
+    }
+  },
   photo(options) {
     if (!this.requireLogin()) return;
     if (this.data.sending) return;
@@ -914,66 +1300,7 @@ const definition = {
     wx.chooseMedia({ count: 1, mediaType: ['image'], sourceType: ['camera', 'album'], success: r => {
       const file = (r.tempFiles || [])[0];
       if (!file || !file.tempFilePath || !(file.size > 0) || file.size > 5 * 1024 * 1024 || !/\.(jpe?g|png|webp)$/i.test(file.tempFilePath)) return wx.showToast({ title: '请选择5MB以内的JPG、PNG或WebP图片', icon: 'none' });
-      const path = file.tempFilePath;
-      if (this._closed || !this._account || this.data.sending || wx.getStorageSync('guyuji_openid') !== this._account) return;
-      const caption = String(opts.promptOverride || this.data.text || '').trim();
-      const promptText = caption || '查看图片';
-      const sessionTitle = opts.titleOverride || (caption && caption !== '查看图片' ? homeSessions.cleanTitle(caption, 'photo') : '拍照识别');
-      this.ctx.sessionIntent = 'photo';
-      this.ctx.sessionTitle = sessionTitle;
-      try { chatlog.saveSessionMeta(this.ctx, { title: sessionTitle, intent: 'photo', createdAt: Date.now() }); } catch (e) {}
-      this.setData({ sending: true, homeCollect: '', collectPulse: false, ...(this.embedded && this.ctx.homeConversation ? { homeWorkspaceActive: true, homeSessionTitle: sessionTitle } : {}) });
-      this.emitScrollAnchor('work');
-      this._sent = true;
-      const reqId = this.newRequest();
-      this._activeReqId = reqId;
-      if (this.ctx.homeConversation) { this._latestHomeRequest = reqId; this.setData({ latestHomeRequest: reqId, homeSuggestions: [] }); }
-      this.push({ id: 'user:' + reqId, role: 'me', img: path, kind: 'image', text: promptText, reqId, source: 'ai' });
-      const thinking = this.push({ role: 'ai', thinking: true, thinkOpen: true });
-      this.startThinkTimer(thinking);
-      const prior = this.history.slice();
-      if (!this.ctx.homeConversation) this.history.push({ role: 'user', content: promptText });
-      if (this.history.length > 12) this.history = this.history.slice(-12);
-      if (!this.persist()) { this.stopThinkTimer(); this.setData({ sending: false }); return; }
-      try { chatlog.trackRequest(this.ctx, reqId, 'ai'); } catch (error) { this.stopThinkTimer(); this.setData({ sending: false, syncError: '暂时无法保存，请保留当前页面并重试' }); return; }
-      if (caption) {
-        this.setData({ text: '', voiceReview: false, homeFocus: false });
-        this.saveDraft();
-      }
-      const requestThread = chatlog.threadKey(this.ctx), generation = this._sessionGeneration;
-      const sendWithPath = finalPath => {
-        if (this._closed || generation !== this._sessionGeneration || chatlog.threadKey(this.ctx) !== requestThread || wx.getStorageSync('guyuji_openid') !== this._account) return;
-        let b64 = '';
-        try { b64 = wx.getFileSystemManager().readFileSync(finalPath, 'base64'); } catch (e) {}
-        if (!b64 && finalPath !== path) {
-          try { b64 = wx.getFileSystemManager().readFileSync(path, 'base64'); } catch (e) {}
-        }
-        if (!b64) return this.reply({ reply: '照片读不出来，再拍一次？', cards: [], status: 'failed' }, thinking, reqId);
-        this.startProgressPoll(thinking, reqId);
-        activity.record('ai_requested', { source: 'ai', reqId, status: 'requested' });
-        chat.askImage(promptText, b64, this.ctx, reqId, prior).then(res => {
-          if (generation !== this._sessionGeneration || chatlog.threadKey(this.ctx) !== requestThread) return;
-          if (!this.ctx.homeConversation && !this._closed && res && res.reply && res.status === 'succeeded') {
-            this.history.push({ role: 'assistant', content: res.reply });
-            if (this.history.length > 12) this.history = this.history.slice(-12);
-          }
-          this.reply(res, thinking, reqId);
-        }).catch(() => { if (generation === this._sessionGeneration && chatlog.threadKey(this.ctx) === requestThread) this.reply({ reply: '连接中断，请查询结果。', cards: [], status: 'running' }, thinking, reqId); });
-      };
-      if (file.size > 500 * 1024 && typeof wx.compressImage === 'function') {
-        let settled = false;
-        const done = target => { if (settled) return; settled = true; sendWithPath(target || path); };
-        try {
-          wx.compressImage({
-            src: path,
-            quality: 72,
-            success: res => done(res && res.tempFilePath),
-            fail: () => done(path)
-          });
-        } catch (e) { done(path); }
-      } else {
-        sendWithPath(path);
-      }
+      this._sendImageFile(file.tempFilePath, file.size, opts);
     }, fail: error => {
       if (/cancel/i.test(error && (error.errMsg || error.message) || '')) return;
       this.setData({ typing: true });
@@ -1013,21 +1340,74 @@ const definition = {
     reqId = reqId || this.newRequest();
     const cf = wx.cloud && wx.cloud.callFunction;
     if (!cf) return reqId;
+    const generation = this._sessionGeneration;
     this._pollTimer = setInterval(() => {
       chatlog.call('getRequest', { reqId }).then(r => {
-        if (this._closed || wx.getStorageSync('guyuji_openid') !== this._account) return;
-        const d = r.request;
-        if (!d || !Array.isArray(d.toolNames) || !d.toolNames.length) return;
+        if (this._closed || generation !== this._sessionGeneration || wx.getStorageSync('guyuji_openid') !== this._account) return;
+        const d = r && r.request;
+        if (!d) return;
+        if (d.status === 'succeeded' && d.result) {
+          this.stopProgressPoll();
+          this.reply(chat.responseResult(d.result, this.ctx), thinkingId, reqId, d.finishedAt);
+          return;
+        }
+        if (d.status === 'failed' || d.status === 'timed_out') {
+          this.stopProgressPoll();
+          this.reply(d.result ? chat.responseResult(d.result, this.ctx) : { reply: d.status === 'timed_out' ? (d.mas && d.mas.readOnly ? '这次等待超时，可以续跑原任务。' : '这次等待超时，问题已保留。') : '这次没完成，问题已保留。', cards: [], status: d.status === 'timed_out' && d.mas && d.mas.readOnly ? 'retryable' : d.status }, thinkingId, reqId, d.finishedAt || d.deadlineAt);
+          return;
+        }
+        if (!Array.isArray(d.toolNames) || !d.toolNames.length) return;
         const liveSteps = parseTrace(d.toolNames).slice(-3);
         if (!liveSteps.length) return;
         const msgs = this.data.msgs.map(m => (m.id === thinkingId && m.thinking) ? Object.assign({}, m, { liveSteps }) : m);
         this.setData({ msgs, scrollTo: this._following === false ? '' : thinkingId });
       }).catch(() => {});
-    }, 2000);
+    }, 2500);
     if (this._pollTimer && this._pollTimer.unref) this._pollTimer.unref();
     return reqId;
   },
   stopProgressPoll() { if (this._pollTimer) { clearInterval(this._pollTimer); this._pollTimer = null; } },
+  startPendingPoll(reqId) {
+    if (!reqId) return;
+    const cf = wx.cloud && wx.cloud.callFunction;
+    if (!cf) return;
+    if (this._pendingPollReqId === reqId && this._pendingPollTimer) return;
+    this.stopPendingPoll();
+    this._pendingPollReqId = reqId;
+    const generation = this._sessionGeneration;
+    let tries = 0;
+    let misses = 0;
+    this._pendingPollTimer = setInterval(() => {
+      if (this._closed || generation !== this._sessionGeneration || wx.getStorageSync('guyuji_openid') !== this._account) {
+        this.stopPendingPoll();
+        return;
+      }
+      tries += 1;
+      if (tries > 40) { this.stopPendingPoll(); return; }
+      chatlog.call('getRequest', { reqId }).then(r => {
+        if (this._closed || generation !== this._sessionGeneration || wx.getStorageSync('guyuji_openid') !== this._account) return;
+        const d = r && r.request;
+        if (!d) {
+          misses += 1;
+          if (misses >= 3) this.stopPendingPoll();
+          return;
+        }
+        misses = 0;
+        if (d.status === 'succeeded' && d.result) {
+          this.stopPendingPoll();
+          this.reply(chat.responseResult(d.result, this.ctx), null, reqId, d.finishedAt);
+        } else if (d.status === 'failed' || d.status === 'timed_out') {
+          this.stopPendingPoll();
+          this.reply(d.result ? chat.responseResult(d.result, this.ctx) : { reply: d.status === 'timed_out' ? (d.mas && d.mas.readOnly ? '这次等待超时，可以续跑原任务。' : '这次等待超时，问题已保留。') : '这次没完成，问题已保留。', cards: [], status: d.status === 'timed_out' && d.mas && d.mas.readOnly ? 'retryable' : d.status }, null, reqId, d.finishedAt || d.deadlineAt);
+        }
+      }).catch(() => {});
+    }, 3000);
+    if (this._pendingPollTimer && this._pendingPollTimer.unref) this._pendingPollTimer.unref();
+  },
+  stopPendingPoll() {
+    if (this._pendingPollTimer) { clearInterval(this._pendingPollTimer); this._pendingPollTimer = null; }
+    this._pendingPollReqId = '';
+  },
   send(text, source, pendingOverride) {
     if (!this.requireLogin()) return;
     if (this.ctx.historyOnly) return wx.showToast({ title: '旧会话范围无法恢复，请重新选择范围', icon: 'none' });
@@ -1060,7 +1440,11 @@ const definition = {
     this.setData({ sending: true });
     const reqId = this.newRequest();
     this._activeReqId = reqId;
-    if (this.ctx.homeConversation) { this._latestHomeRequest = reqId; this.setData({ latestHomeRequest: reqId, homeSuggestions: [] }); }
+    if (this.ctx.homeConversation) {
+      this._latestHomeRequest = reqId;
+      this.setData({ latestHomeRequest: reqId, homeSuggestions: [] });
+      homeSessions.saveActiveTask(this._account, { reqId, threadKey: chatlog.threadKey(this.ctx), title: this.ctx.sessionTitle || homeSessions.cleanTitle(text, this.ctx.sessionIntent || 'ask'), intent: this.ctx.sessionIntent || 'ask', status: 'running' });
+    }
     this._sent = true;
     if (this.data.chips.length) this.setData({ chips: [] });
     this.push({ id: 'user:' + reqId, role: 'me', text, reqId, source: source || 'manual' });
@@ -1094,6 +1478,10 @@ const definition = {
         (r.cards || []).forEach(card => { fullCards[card.id] = card; });
         chatlog.save(this.ctx, { msgs: local.msgs.concat([{ id: 'ai:' + reqId, role: 'ai', text: r.reply || '', reqId, at: timestamp || Date.now(), cards: r.cards || [], toolNames: r.toolNames || [], status: r.status, model: r.model, effectiveScope: r.effectiveScope, interaction: r.interaction || null, evidenceRefs: r.evidenceRefs || [], prompts: r.suggestions || [] }]), cards: fullCards });
         chatlog.flush().catch(() => {});
+        if (this.ctx.homeConversation) {
+          const prev = homeSessions.loadActiveTask(this._account);
+          if (prev && prev.reqId === reqId) homeSessions.saveActiveTask(this._account, { ...prev, status: 'succeeded' });
+        }
       }
       return;
     }
@@ -1101,6 +1489,10 @@ const definition = {
       this.stopThinkTimer();
       this.stopProgressPoll();
       this.setData({ sending: false });
+    }
+    if (r.status === 'succeeded' || r.status === 'failed' || r.status === 'timed_out') {
+      if (this._pendingPollReqId === reqId) this.stopPendingPoll();
+      if (this.ctx.homeConversation) homeSessions.clearActiveTask(this._account, reqId);
     }
     const already = this.data.msgs.find(message => message.id === 'ai:' + reqId && message.status === 'succeeded');
     if (already) {
@@ -1142,6 +1534,7 @@ const definition = {
     const cards = (r.cards || []).map(c => { this.cards[c.id] = c; return this.viewCard(c); });
     const text = r.reply || '';
     this.push({ id: ['running', 'retryable', 'needs_image'].includes(r.status) ? 'pending:' + reqId : reqId ? 'ai:' + reqId : undefined, role: 'ai', reqId, status: r.status || 'succeeded', model: r.model || '', at: timestamp || Date.now(), text, nodes: md.mdNodes(text), toolNames: r.toolNames || [], trace: r.trace || null, stepsOpen: false, list: r.list || null, references: r.references || [], interaction: latest ? r.interaction || null : null, evidenceRefs: r.evidenceRefs || [], prompts: latest ? r.suggestions || [] : [], effectiveScope: r.effectiveScope || null, scopeLabel: r.effectiveScope && r.effectiveScope.label || '', cards });
+    if (r.status === 'running' && reqId && !this._closed) this.startPendingPoll(reqId);
     if (r.ask) this.push({ role: 'ai', text: r.ask, nodes: md.mdNodes(r.ask) });
     if (this.ctx.homeConversation && latest && r.status === 'succeeded') {
       this.applyHomeTranscript(this.data.msgs);
@@ -1314,6 +1707,25 @@ const definition = {
     activity.record('ai_answer_feedback', { source: 'ai', reqId, status: value, entityType: 'request', entityId: reqId });
     this.setData({ msgs });
     this.persist();
+  },
+  async syncAndRetry(e) {
+    if (!this.requireLogin() || this.data.sending) return;
+    const reqId = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.req;
+    if (wx.showToast) wx.showToast({ title: '正在同步…', icon: 'none' });
+    try {
+      const result = await sync.syncAll();
+      this.updateSync();
+      if (!result || !result.ok) {
+        const msg = result && result.conflicts ? '仍有记录冲突，请稍后重试' : '同步未完成，请检查网络后再试';
+        if (wx.showToast) wx.showToast({ title: msg, icon: 'none' });
+        return;
+      }
+      if (wx.showToast) wx.showToast({ title: '已同步，可继续提问', icon: 'none' });
+      const userMsg = reqId && (this.data.msgs || []).find(m => m.role === 'me' && m.reqId === reqId && m.text);
+      if (userMsg && !userMsg.img && userMsg.kind !== 'file') this.send(userMsg.text, userMsg.source || 'manual');
+    } catch (error) {
+      if (wx.showToast) wx.showToast({ title: '同步失败，请检查网络', icon: 'none' });
+    }
   },
   openManual(e) {
     const kind = e.currentTarget.dataset.kind;

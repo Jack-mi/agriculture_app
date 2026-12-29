@@ -43,7 +43,9 @@ test('collect card is wired into the advisor template with a plot dropdown', () 
   assert.ok(template.indexOf('id="advisor-collect-card"') < template.indexOf('wx:for="{{msgs}}"'), 'collect card must be anchored above messages');
   assert.match(template, /bindinput="onCollectInput"/);
   assert.match(template, /bindtap="submitCollect"/);
-  assert.match(template, /bindtap="dismissCollect"/);
+  assert.doesNotMatch(template, /改用说话/);
+  assert.doesNotMatch(template, /bindtap="dismissCollect"/);
+  assert.match(template, /bindtap="collapseHomeWorkspace"/);
   assert.match(template, /picker mode="selector" range="\{\{collectPlots\}\}" range-key="name" value="\{\{collectPlotIndex\}\}" bindchange="pickCollectPlot"/);
   assert.match(template, /class="collect-select"/);
   assert.doesNotMatch(template, /tapCollectPlot/);

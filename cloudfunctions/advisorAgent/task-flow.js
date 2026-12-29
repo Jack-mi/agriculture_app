@@ -32,6 +32,7 @@ function interaction(value) {
   if (value.selectedOption) result.selectedOption = text(value.selectedOption, 100);
   if (Number.isSafeInteger(value.attempt)) result.attempt = Math.max(0, Math.min(3, value.attempt));
   if (value.manualKind === 'log' || value.manualKind === 'cost') result.manualKind = value.manualKind;
+  if (value.reason === 'local_pending') result.reason = 'local_pending';
   if (value.seasonId) result.seasonId = text(value.seasonId, 100);
   if (value.draft && typeof value.draft === 'object') {
     const draft = {};
@@ -152,7 +153,7 @@ async function homeTask(event, openid, impl, today, input, pending) {
 async function attempt(event, openid, impl, today) {
   if (requiresAuthorizationReview(String(event.message || ''))) return null;
   const input = text(event.message, 800);
-  if (!input || event.image) return null;
+  if (!input || event.image || event.attachment) return null;
   const pending = interaction(event.pendingInteraction);
   if (!pending && /开(?:一|下一)?季|新建种植季|开种植季|校准|改.*(?:品种|播量|播种日期)|(?:算一下|要买多少|多少药|配药|兑几桶|几桶水|怎么治|百草枯|克芜踪|亩产|每斤成本|花了多少钱|干了啥活|产了多少)|提醒我|设提醒|加.*待办|安排.*待办/.test(input)) return null;
   if (event.context?.homeConversation && pending && cancelsPending(input)) return { ok: true, reply: '已退出本次填写，未保存任何记录。', interaction: { kind: 'answer' }, actions: [], route: 'deterministic' };

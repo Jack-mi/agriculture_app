@@ -42,7 +42,7 @@ async function resolveHomeScope(db, owner, input, context, pending) {
     .slice(0, 10);
   const effectiveScope = { scopeType: chosen ? 'plot' : 'allPlots', plotId, label: chosen ? chosen.name : '全部地块' };
   const next = {
-    sourcePage: 'index', homeConversation: true, scopeType: effectiveScope.scopeType, plotId, today: new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10), localPending: context.localPending === true,
+    sourcePage: 'index', homeConversation: true, scopeType: effectiveScope.scopeType, plotId, today: new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10), localPending: context.localPending === true, localPendingReason: typeof context.localPendingReason === 'string' ? context.localPendingReason : '',
     plots: plots.filter(plot => allowedPlots.has(idOf(plot))).map(plot => ({ plotId: idOf(plot), name: plot.name, area: plot.area, growingSeasonId: idOf(allowedSeasons.find(season => season.plotId === idOf(plot) && season.status === 'growing') || {}) || '' })),
     seasons: allowedSeasons.map(season => ({ id: idOf(season), seasonId: idOf(season), plotId: season.plotId, crop: season.crop, variety: season.variety || '', seedRate: season.seedRate || '', stageCalib: season.stageCalib || null, status: season.status, sowDate: season.sowDate, harvestDate: season.harvestDate })),
     memory: allowedMemory,

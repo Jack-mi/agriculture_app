@@ -203,7 +203,10 @@ test('homepage template omits redundant chip rows and includes left slide-in his
   const showAiBlock = indexWxml.slice(indexWxml.indexOf('id="home-context-scroll"'), indexWxml.indexOf('<scroll-view wx:if="{{!showAI}}"'));
   assert.doesNotMatch(showAiBlock, /使用教程|意见反馈|farm-guide/);
   assert.match(advisorWxml, /wx:if="\{\{!embedded && conversationScope && !keyboardHeight && !sending && homeSuggestions\.length\}\}"/);
-  assert.match(advisorWxml, /embedded-cam-label">拍照</);
+  assert.match(advisorWxml, /embedded-attach[^>]*bindtap="openAttachMenu"/);
+  assert.match(advisorWxml, /bindtap="pickAttachCamera"/);
+  assert.match(advisorWxml, /bindtap="pickAttachAlbum"/);
+  assert.match(advisorWxml, /bindtap="pickAttachFile"/);
 });
 
 test('guest embedded homepage shows labeled sample Q&A and previews photo/ask/log/cost without login or writes', () => {

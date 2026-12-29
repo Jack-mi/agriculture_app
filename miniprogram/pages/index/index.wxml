@@ -41,6 +41,11 @@
     </view>
   </view>
 </view>
+<view wx:if="{{activeBgTask}}" class="bg-task-banner {{activeBgTask.status === 'succeeded' ? 'done' : ''}}" bindtap="openActiveBgTask" role="button">
+  <text class="bg-task-dot" />
+  <text class="bg-task-text">{{activeBgTask.status === 'succeeded' ? ('「' + activeBgTask.title + '」已处理完成 · 点此查看') : ('云端正在处理「' + activeBgTask.title + '」· 点此查看')}}</text>
+  <text class="bg-task-close" catchtap="dismissActiveBgTask" role="button" aria-label="关闭提示">✕</text>
+</view>
 <view wx:if="{{homeInsight}}" class="home-insight">
   <view class="home-insight-heading"><view class="home-insight-label"><text class="home-insight-dot" />今日提醒</view><view class="home-insight-focus">{{homeInsight.focusText}}</view></view>
   <view class="home-insight-title">{{homeInsight.title}}</view>

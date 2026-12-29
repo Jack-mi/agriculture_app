@@ -26,6 +26,12 @@ page { display: flex; flex-direction: column; height: 100%; background: #f4f1e8;
 .farm-weather-fog .farm-weather-art { filter: saturate(.45) contrast(.74); }
 .farm-weather-storm .farm-weather-art { filter: saturate(.48) brightness(.64); }
 .farm-weather-snow .farm-weather-art { filter: saturate(.3) brightness(1.12); }
+.bg-task-banner { display: flex; align-items: center; gap: 14rpx; margin: 12rpx 24rpx 0; padding: 18rpx 24rpx; border: 2rpx solid #d8caa2; border-radius: 24rpx; background: #fbf4e2; color: #5f4510; font-size: 27rpx; font-weight: 600; }
+.bg-task-banner.done { border-color: #b7d0ae; background: #edf5ea; color: #1f4024; }
+.bg-task-dot { width: 14rpx; height: 14rpx; border-radius: 50%; background: #c89a3d; flex-shrink: 0; }
+.bg-task-banner.done .bg-task-dot { background: #2e5b34; }
+.bg-task-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bg-task-close { display: flex; align-items: center; justify-content: center; width: 44rpx; height: 44rpx; border-radius: 50%; color: #7a796b; font-size: 24rpx; flex-shrink: 0; }
 .home-insight { flex: none; margin: 12rpx 24rpx 0; padding: 28rpx 32rpx 22rpx; border: 1rpx solid #e5dfcd; border-radius: 34rpx; background: #fffdf7; color: #1f2a1f; box-shadow: 0 4rpx 14rpx rgba(46,91,52,.05); }
 .home-insight-heading { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
 .home-insight-label { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; font-size: 26rpx; font-weight: 700; color: #2e5b34; }

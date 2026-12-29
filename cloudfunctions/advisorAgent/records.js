@@ -105,9 +105,11 @@ function createRecords(db, clock, guard) {
     }
     const rawInput = String(event.message || '').trim();
     const input = safeText(rawInput, secrets);
-    if (!input && !event.image) return { ok: false, reason: 'badargs' };
-    const source = SOURCES.includes(event.source) ? event.source : event.image ? 'ai' : 'manual';
-    const inputHash = key(threadKey, JSON.stringify({ input: rawInput, image: event.image ? key('image', String(event.image)) : '', context: event.context || {}, history: event.history || [], pendingInteraction: event.pendingInteraction || null }));
+    const hasAttachment = !!(event.attachment && typeof event.attachment === 'object');
+    const safeFileName = hasAttachment ? safeText(event.attachment.name || '附件', secrets).slice(0, 120) : '';
+    if (!input && !event.image && !hasAttachment) return { ok: false, reason: 'badargs' };
+    const source = SOURCES.includes(event.source) ? event.source : (event.image || hasAttachment) ? 'ai' : 'manual';
+    const inputHash = key(threadKey, JSON.stringify({ input: rawInput, image: event.image ? key('image', String(event.image)) : '', attachment: hasAttachment ? key('attachment', safeFileName + ':' + String(event.attachment.content || '')) : '', context: event.context || {}, history: event.history || [], pendingInteraction: event.pendingInteraction || null }));
     const frozenRange = home ? home.range : await require('./scope').freeze(db, openid, event.context || {});
     return transact(async txn => {
       const existing = await read('advisorRequests', key(openid, reqId), txn);
@@ -137,16 +139,18 @@ function createRecords(db, clock, guard) {
       const timestamp = now();
       const configured = Number(process.env.ADVISOR_RECORD_DEADLINE_MS || (require('./harness/mvp').shouldOrchestrate(event) || require('./task-flow').route(event) === 'orchestrator' ? 110000 : 65000));
       const deadline = Number.isFinite(configured) && configured >= 10000 && configured <= 300000 ? configured : 65000;
-      const record = { _openid: openid, reqId, threadKey, input, inputHash, source, kind: event.image ? 'image' : 'text', status: 'running', startedAt: timestamp, deadlineAt: timestamp + deadline, elapsedMs: 0, model: '', toolNames: [], orderKey: order(timestamp, key(openid, reqId)), version: '1', executionGeneration: 1 };
+      const record = { _openid: openid, reqId, threadKey, input, inputHash, source, kind: hasAttachment ? 'file' : event.image ? 'image' : 'text', status: 'running', startedAt: timestamp, deadlineAt: timestamp + deadline, elapsedMs: 0, model: '', toolNames: [], orderKey: order(timestamp, key(openid, reqId)), version: '1', executionGeneration: 1 };
       record.scopeRange = frozenRange;
       record.scopeDigest = require('./business-domain').fingerprint(record.scopeRange);
       if (home) {
         record.effectiveScope = { ...home.effectiveScope, scopeDigest: record.scopeDigest };
         record.homeClarification = home.clarification;
       }
-      const ctxIntent = event.context && SESSION_INTENTS.has(event.context.sessionIntent) ? event.context.sessionIntent : (event.image ? 'photo' : '');
+      const ctxIntent = event.context && SESSION_INTENTS.has(event.context.sessionIntent) ? event.context.sessionIntent : (event.image ? 'photo' : hasAttachment ? 'ask' : '');
       const ctxTitle = event.context && typeof event.context.sessionTitle === 'string' ? safeText(event.context.sessionTitle, secrets).slice(0, 40) : '';
-      if (!(await putMessage(txn, openid, threadKey, { id: 'user:' + reqId, role: 'user', text: input || '查看图片', kind: record.kind, reqId, at: timestamp, source }, { intent: ctxIntent, title: ctxTitle }))) return { ok: false, reason: 'thread_deleted' };
+      const defaultMsgText = hasAttachment ? ('查看文件：' + safeFileName) : '查看图片';
+      const userMessage = { id: 'user:' + reqId, role: 'user', text: input || defaultMsgText, kind: record.kind, reqId, at: timestamp, source, ...(hasAttachment && safeFileName ? { fileName: safeFileName } : {}) };
+      if (!(await putMessage(txn, openid, threadKey, userMessage, { intent: ctxIntent, title: ctxTitle }))) return { ok: false, reason: 'thread_deleted' };
       await txn.collection('advisorRequests').doc(key(openid, reqId)).set({ data: writable(record) });
       return { ok: true, started: true, reqId, threadKey, record };
     });

@@ -233,7 +233,7 @@ function installPages() {
         const mine = this.route === 'pages/mine/mine';
         if (name === 'onLoad' || name === 'onShow') startupTrace.pageLifecycle(this.route, name, false);
         if (name === 'onLoad') this._authQuery = args[0] || {};
-        if (['onHide', 'onUnload', 'stopThinkTimer', 'stopProgressPoll', 'holdEnd', 'saveBatchDraft'].includes(name) || mine && publicMine.includes(name)) return original.apply(this, args);
+        if (['onHide', 'onUnload', 'stopThinkTimer', 'stopProgressPoll', 'stopPendingPoll', 'clearVoiceStartGuard', 'holdEnd', 'saveBatchDraft'].includes(name) || mine && publicMine.includes(name)) return original.apply(this, args);
         const guest = !isAuthenticated() && !['authenticated', 'closing', 'deleted'].includes(state().status);
         try {
           if (!(guest && canBrowse(this.route, name))) requireSession();
@@ -304,8 +304,8 @@ const BROWSE_METHODS = {
 function canBrowse(route, method) {
   if (route === 'subpackages/legal/privacy' || route === 'subpackages/legal/terms' || route === 'subpackages/legal/voice') return ['onLoad', 'onShow', 'onReady'].includes(method);
   if (['pages/index/index', 'pages/plots/plots', 'pages/chat/chat', 'pages/ledger/ledger'].includes(route) && ['maybeStartTutorial', 'onTutorialNext', 'onTutorialSkip', 'closeTutorial', 'onResize'].includes(method)) return true;
-  if (route === 'pages/index/index' && ['onHomeScroll', 'onHomeContextScroll', 'onHomeKeyboard', 'onAdvisorScrollAnchor', 'onAdvisorSessionChange', 'homeCapability', 'toggleHomeInsight', 'homeInsightPrimary', 'homeInsightFollow', 'openHomeHistory', 'closeHomeHistory', 'noopTap', 'selectHomeHistorySession', 'startFreshHomeSession', 'goAdvisorMemory'].includes(method)) return true;
-  if (route === 'pages/chat/chat' && ['chooseScope', 'saveDraft', 'onKeyboardHeight', 'toggleExpanded', 'onAdvisorTouchStart', 'onAdvisorTouchMove', 'onAdvisorTouchEnd', 'onAdvisorTouchCancel', 'closePanel', 'holdEnd', 'stopThinkTimer', 'stopProgressPoll', 'onMessageScroll', 'returnToday', 'openVoiceAgreement', 'toggleVoiceConsentCheck', 'declineVoiceConsent', 'acceptVoiceConsent'].includes(method)) return true;
+  if (route === 'pages/index/index' && ['onHomeScroll', 'onHomeContextScroll', 'onHomeKeyboard', 'onAdvisorScrollAnchor', 'onAdvisorSessionChange', 'homeCapability', 'toggleHomeInsight', 'homeInsightPrimary', 'homeInsightFollow', 'openHomeHistory', 'closeHomeHistory', 'noopTap', 'selectHomeHistorySession', 'startFreshHomeSession', 'goAdvisorMemory', 'openActiveBgTask', 'dismissActiveBgTask', 'stopBgTaskPoll', 'syncActiveBgTask'].includes(method)) return true;
+  if (route === 'pages/chat/chat' && ['chooseScope', 'saveDraft', 'onKeyboardHeight', 'onInputBlur', 'toggleExpanded', 'onAdvisorTouchStart', 'onAdvisorTouchMove', 'onAdvisorTouchEnd', 'onAdvisorTouchCancel', 'closePanel', 'holdEnd', 'holdCancel', 'onVoiceTouchMove', 'closeAttachMenu', 'clearPendingAttachment', 'clearVoiceStartGuard', 'stopThinkTimer', 'stopProgressPoll', 'stopPendingPoll', 'onMessageScroll', 'returnToday', 'openVoiceAgreement', 'toggleVoiceConsentCheck', 'declineVoiceConsent', 'acceptVoiceConsent'].includes(method)) return true;
   if (route === 'pages/ledger/ledger' && ['range', 'predicate', 'row', 'calOpt', 'rememberPosition', 'onScroll', 'askLedger', 'closeAdvisor'].includes(method)) return true;
   if (route === 'subpackages/guide/guide') {
     const methods = BROWSE_METHODS.guide;

@@ -188,6 +188,55 @@ function mergeAndGroupThreads(localThreads, remoteThreads, todayStr) {
   return { flat, groups };
 }
 
+const ACTIVE_TASK_PREFIX = 'guyuji_active_home_task_';
+const ACTIVE_TASK_TTL_MS = 15 * 60 * 1000;
+
+function activeTaskKey(openid) {
+  return openid ? ACTIVE_TASK_PREFIX + openid : '';
+}
+
+function saveActiveTask(openid, task) {
+  const key = activeTaskKey(openid);
+  if (!key || !task || !task.reqId || !task.threadKey) return null;
+  const record = {
+    reqId: String(task.reqId),
+    threadKey: String(task.threadKey),
+    title: cleanTitle(task.title || '', task.intent || 'ask'),
+    intent: inferIntent(task.threadKey, task.intent),
+    startedAt: Number(task.startedAt) || Date.now(),
+    updatedAt: Date.now(),
+    status: task.status || 'running'
+  };
+  try { wx.setStorageSync(key, record); } catch (e) {}
+  return record;
+}
+
+function loadActiveTask(openid) {
+  const key = activeTaskKey(openid);
+  if (!key) return null;
+  try {
+    const raw = wx.getStorageSync(key);
+    if (!raw || !raw.reqId || !raw.threadKey) return null;
+    if (Date.now() - (Number(raw.updatedAt || raw.startedAt) || 0) > ACTIVE_TASK_TTL_MS) {
+      wx.removeStorageSync(key);
+      return null;
+    }
+    return raw;
+  } catch (e) { return null; }
+}
+
+function clearActiveTask(openid, reqId) {
+  const key = activeTaskKey(openid);
+  if (!key) return;
+  try {
+    if (reqId) {
+      const current = wx.getStorageSync(key);
+      if (current && current.reqId && current.reqId !== reqId) return;
+    }
+    wx.removeStorageSync(key);
+  } catch (e) {}
+}
+
 module.exports = {
   INTENT_META,
   PHOTO_SCENES,
@@ -198,5 +247,8 @@ module.exports = {
   iconForIntent,
   labelForIntent,
   buildAskSuggestions,
-  mergeAndGroupThreads
+  mergeAndGroupThreads,
+  saveActiveTask,
+  loadActiveTask,
+  clearActiveTask
 };

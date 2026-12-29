@@ -293,7 +293,32 @@ function businessRecord(value) {
   if (result && typeof result === 'object' && !Array.isArray(result)) RECORD_METADATA.forEach(field => delete result[field]);
   return result;
 }
-function mergeRecord(base, local, remote) {
+function isRuleTask(record, id) {
+  return typeof id === 'string' && id.includes('#') && !!record && ['stage', 'weather', 'record'].includes(record.source);
+}
+function isUserDecidedRuleTask(record) {
+  return !!record && (record.userDue === true || ['done', 'dismissed'].includes(record.status));
+}
+function mergeRuleTask(local, remote, id) {
+  if (!isRuleTask(local, id) || !isRuleTask(remote, id)) return null;
+  const localDecided = isUserDecidedRuleTask(local);
+  const remoteDecided = isUserDecidedRuleTask(remote);
+  if (localDecided && !remoteDecided) {
+    const merged = copy(local);
+    merged.updatedAt = Math.max(Date.now(), local.updatedAt || 0, remote.updatedAt || 0);
+    return merged;
+  }
+  if (remoteDecided && !localDecided) {
+    const merged = copy(remote);
+    merged.updatedAt = Math.max(Date.now(), local.updatedAt || 0, remote.updatedAt || 0);
+    return merged;
+  }
+  if (localDecided && remoteDecided && !same(businessRecord(local), businessRecord(remote))) return null;
+  const merged = (remote.updatedAt || 0) > (local.updatedAt || 0) ? copy(remote) : copy(local);
+  merged.updatedAt = Math.max(Date.now(), local.updatedAt || 0, remote.updatedAt || 0);
+  return merged;
+}
+function mergeRecord(base, local, remote, col, id) {
   if (!local || !remote || Array.isArray(local) || Array.isArray(remote)) return null;
   if (same(businessRecord(local), businessRecord(remote))) return copy(remote);
   const merged = copy(remote);
@@ -302,7 +327,10 @@ function mergeRecord(base, local, remote) {
     if (RECORD_METADATA.has(field)) continue;
     const before = base && base[field], current = local[field], incoming = remote[field];
     if (same(current, incoming) || same(before, current)) continue;
-    if (!same(before, incoming)) return null;
+    if (!same(before, incoming)) {
+      if (col === 'tasks') return mergeRuleTask(local, remote, id);
+      return null;
+    }
     if (current === undefined) delete merged[field];
     else merged[field] = copy(current);
   }
@@ -327,7 +355,7 @@ function autoResolveConflicts() {
     for (const item of pending) {
       const current = data._outbox.concat(sync.dead).find(entry => entry.col === item.col && entry.id === item.id && entry.version === item.version);
       if (!current || current.op === 'remove' || !same(current.data, item.local)) continue;
-      const merged = mergeRecord(item.base, item.local, item.remote);
+      const merged = mergeRecord(item.base, item.local, item.remote, item.col, item.id);
       if (!merged) continue;
       current.base = copy(item.remote);
       current.data = copy(merged);
@@ -416,7 +444,7 @@ async function pushOne(entry, owner) {
   if (!next && entry.op !== 'remove') throw new Error('Pending record has no saved payload');
   if ((previous || next) && equalRecord(remote, next)) return remote;
   if (previous && (entry.base === undefined || !equalRecord(remote, entry.base))) {
-    if (entry.base !== undefined) merged = mergeRecord(entry.base, entry.data, remote);
+    if (entry.base !== undefined) merged = mergeRecord(entry.base, entry.data, remote, entry.col, entry.id);
     if (!merged) throw conflictError(entry, remote, 'Record changed on another device');
     if (equalRecord(merged, remote)) {
       store.updateSync(data => replaceLocal(data, entry.col, entry.id, remote));
@@ -630,7 +658,25 @@ function mergeCol(data, name, records) {
     if (protectCommand(data, name, incoming.id, incoming)) return;
     const pending = data._outbox.concat(data._sync.dead).find(entry => entry.col === name && entry.id === incoming.id);
     if (pending) {
-      if (!equalRecord(incoming, pending.base) && !equalRecord(incoming, pending.data)) conflict(data, pending, incoming, 'Pulled remote change while local change is pending');
+      if (!equalRecord(incoming, pending.base) && !equalRecord(incoming, pending.data)) {
+        const merged = name === 'tasks' ? mergeRuleTask(pending.data, incoming, incoming.id) : null;
+        if (merged) {
+          pending.base = copy(incoming);
+          pending.data = copy(merged);
+          pending.fails = 0;
+          pending.error = '';
+          data._outbox = data._outbox.filter(entry => !(entry.col === name && entry.id === incoming.id)).concat(pending);
+          data._sync.dead = data._sync.dead.filter(entry => !(entry.col === name && entry.id === incoming.id));
+          replaceLocal(data, name, incoming.id, merged);
+          data._sync.conflicts.filter(record => !record.resolvedAt && record.col === name && record.id === incoming.id).forEach(record => {
+            record.resolvedAt = Date.now();
+            record.choice = 'auto_merge';
+            record.merged = copy(merged);
+          });
+        } else {
+          conflict(data, pending, incoming, 'Pulled remote change while local change is pending');
+        }
+      }
       return;
     }
     if (incoming.deletedAt && !incoming.deletedWithSeason && name !== 'seasons' && incoming.deletedAt <= Date.now() - store.TRASH_DAYS * 86400000) {

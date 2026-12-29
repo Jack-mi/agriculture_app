@@ -61,12 +61,21 @@
       ]
     },
     {
+      "api": "wx.getSetting",
+      "purpose": "加载对话页时静默检查麦克风授权状态，避免已授权用户长按说话时再走异步授权造成手势中断",
+      "guide": "用户隐私保护指引 → 麦克风",
+      "files": [
+        "utils/advisor-runtime.js"
+      ]
+    },
+    {
       "api": "wx.openSetting",
-      "purpose": "首页天气位置菜单或画地定位被拒后打开定位权限设置，用户手动允许后重新取当前位置",
-      "guide": "用户隐私保护指引 → 位置信息",
+      "purpose": "首页天气位置菜单、画地定位或语音麦克风权限被拒后打开系统设置，用户手动允许后恢复使用",
+      "guide": "用户隐私保护指引 → 位置信息、麦克风",
       "files": [
         "subpackages/plot/boundary.js",
-        "utils/home-weather.js"
+        "utils/home-weather.js",
+        "utils/advisor-runtime.js"
       ]
     },
     {

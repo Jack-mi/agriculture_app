@@ -452,12 +452,24 @@ function modelChoice() {
 }
 
 // ---------- 问与答（唯一入口：advisorAgent 云函数，纯模型，无规则兜底） ----------
+function isDerivedRuleTaskItem(item) {
+  return !!(item && item.col === 'tasks' && typeof item.id === 'string' && item.id.includes('#') && item.data && ['stage', 'weather', 'record'].includes(item.data.source) && !item.data.userDue && !['done', 'dismissed'].includes(item.data.status));
+}
 function lightContext(ctx) {
   ctx = ctx || {};
   if (ctx.homeConversation === true) {
     const collections = ['plots', 'seasons', 'costs', 'logs', 'tasks', 'weather'];
-    const pending = store.outbox().some(item => collections.includes(item.col)) || store.business.pending().some(item => item.changes.some(change => collections.includes(change.collection)));
-    return { today: U.today(), sourcePage: 'index', homeConversation: true, plotId: ctx.plotId || '', scopeDigest: ctx.scopeDigest || '', localPending: pending };
+    const pending = store.outbox().some(item => collections.includes(item.col) && !isDerivedRuleTaskItem(item)) || store.business.pending().some(item => item.changes.some(change => collections.includes(change.collection)));
+    let localPendingReason = '';
+    if (pending) {
+      try {
+        const online = auth.state().online !== false;
+        if (!online) localPendingReason = 'offline';
+        else if (require('./sync.js').status().conflicts > 0) localPendingReason = 'conflict';
+        else localPendingReason = 'pending';
+      } catch (e) { localPendingReason = 'pending'; }
+    }
+    return { today: U.today(), sourcePage: 'index', homeConversation: true, plotId: ctx.plotId || '', scopeDigest: ctx.scopeDigest || '', localPending: pending, ...(pending ? { localPendingReason } : {}) };
   }
   const rc = resolveCtx(ctx);
   const filter = ctx.rangeSnapshot && ctx.rangeSnapshot.range && ctx.rangeSnapshot.range.filter || ctx.ledgerRange && ctx.ledgerRange.filter || {};
@@ -568,15 +580,30 @@ function sendRequest(input, ctx) {
     return { reply: hint ? base + '\n\n' + hint : base, offlineHint: hint || '', reqId: input.reqId, status: 'running', cards: [], chips: [] };
   });
 }
-function askAgent(text, ctx, imageBase64, history, reqId, source, pendingInteraction) {
-  let recordSource = source || (imageBase64 ? 'ai' : 'manual');
+async function askAgent(text, ctx, imageBase64, history, reqId, source, pendingInteraction, attachment) {
+  let recordSource = source || (imageBase64 || attachment ? 'ai' : 'manual');
   try {
     const device = wx.getDeviceInfo ? wx.getDeviceInfo() : wx.getSystemInfoSync ? wx.getSystemInfoSync() : {};
     if (device.platform === 'devtools') recordSource = 'test';
   } catch (ignored) {}
-  const input = JSON.parse(JSON.stringify({ message: text, image: imageBase64 || undefined, context: lightContext(ctx), history: history || [], pendingInteraction: pendingInteraction || undefined, reqId: reqId || '', ctxKey: chatlog.threadKey(ctx), source: recordSource, expectedOpenid: wx.getStorageSync('guyuji_openid') || '' }));
+  const owner = wx.getStorageSync('guyuji_openid') || '';
+  const initialGen = auth.state().generation;
+  let contextData = lightContext(ctx);
+  if (ctx && ctx.homeConversation === true && contextData.localPending === true && auth.state().online !== false && typeof wx !== 'undefined' && wx.cloud && wx.cloud.callFunction) {
+    try {
+      await Promise.race([
+        require('./sync.js').flush().catch(() => null),
+        new Promise(resolve => { const t = setTimeout(resolve, 4000); if (t && t.unref) t.unref(); })
+      ]);
+      if (owner !== (wx.getStorageSync('guyuji_openid') || '') || auth.state().generation !== initialGen) throw auth.error('account_changed');
+      contextData = lightContext(ctx);
+    } catch (error) {
+      if (error && error.code === 'account_changed') throw error;
+    }
+  }
+  const input = JSON.parse(JSON.stringify({ message: text, image: imageBase64 || undefined, attachment: attachment || undefined, context: contextData, history: history || [], pendingInteraction: pendingInteraction || undefined, reqId: reqId || '', ctxKey: chatlog.threadKey(ctx), source: recordSource, expectedOpenid: owner }));
   try { if (reqId) chatlog.trackRequest(ctx, reqId, recordSource, input); }
-  catch (error) { return Promise.resolve({ reply: '暂时无法保存，请保留当前内容并重试。', reqId, status: 'failed', reason: error.code || error.message, cards: [] }); }
+  catch (error) { return { reply: '暂时无法保存，请保留当前内容并重试。', reqId, status: 'failed', reason: error.code || error.message, cards: [] }; }
   return sendRequest(input, ctx);
 }
 function retryRequest(reqId, ctx) {
@@ -617,6 +644,7 @@ function resumeRequest(reqId, ctx) {
 }
 function ask(text, ctx, pending, history, reqId, source) { return askAgent(text, ctx, null, history, reqId, source, pending); }
 function askImage(text, imageBase64, ctx, reqId, history) { return askAgent(text || '', ctx, imageBase64, Array.isArray(history) ? history : [], reqId); }
+function askFile(text, attachment, ctx, reqId, history) { return askAgent(text || '', ctx, null, Array.isArray(history) ? history : [], reqId, 'ai', undefined, attachment); }
 function offlineAssist(text, ctx) { return offlineAdvisor.assist(text, ctx); }
 
 // ---------- 执行（唯一的写入口） ----------
@@ -1152,4 +1180,4 @@ function chipsFor(ctx) {
     task ? name + '的待办「' + task.title + '」执行前要准备什么' : scope + '投入主要花在哪些类型'];
 }
 
-module.exports = { confirmationError, dedicatedRoute, ask, askImage, offlineAssist, retryRequest, resumeRequest, execute, executeConfirmed, executeReviewed, cancelConfirmed, responseResult, businessSnapshot, prepareCard, cardOperations, fillCard, chipsFor, resolveCtx, fromLLM, ACTIONS, AI_MODELS, AI_MODEL_KEY, modelChoice };
+module.exports = { confirmationError, dedicatedRoute, ask, askImage, askFile, offlineAssist, retryRequest, resumeRequest, execute, executeConfirmed, executeReviewed, cancelConfirmed, responseResult, businessSnapshot, prepareCard, cardOperations, fillCard, chipsFor, resolveCtx, fromLLM, ACTIONS, AI_MODELS, AI_MODEL_KEY, modelChoice };

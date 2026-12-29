@@ -15,12 +15,13 @@ test('embedded advisor header keeps its title without the scope badge', () => {
   assert.match(template, /class="scope-selector" bindtap="chooseScope"/);
 });
 
-test('embedded voice composer uses camera, a green hold button and a trailing keyboard toggle', () => {
+test('embedded voice composer uses attach button, a green hold button and a trailing keyboard toggle', () => {
   const composer = template.slice(template.indexOf('class="composer-row"'), template.indexOf('class="composer-note"'));
-  const embedded = composer.slice(0, composer.indexOf('class="ib" bindtap="photo"'));
-  assert.ok(embedded.indexOf('bindtap="photo"') < embedded.indexOf('class="hold embedded-hold'));
-  assert.ok(embedded.indexOf('class="hold embedded-hold') < embedded.indexOf('bindtap="toggleType"'));
-  assert.match(embedded, /class="hold embedded-hold[^>]*bindtouchstart="holdStart"[^>]*bindtouchend="holdEnd"[^>]*bindtouchcancel="holdEnd"/);
+  const embedded = composer.slice(0, composer.indexOf('class="ib attach-btn"'));
+  const voiceBranch = embedded.slice(embedded.indexOf('class="hold embedded-hold'));
+  assert.ok(embedded.indexOf('bindtap="openAttachMenu"') < embedded.indexOf('class="hold embedded-hold'));
+  assert.ok(voiceBranch.indexOf('bindtap="toggleType"') > 0);
+  assert.match(embedded, /class="hold embedded-hold[^>]*catchtouchstart="holdStart"[^>]*catchtouchmove="onVoiceTouchMove"[^>]*catchtouchend="holdEnd"[^>]*catchtouchcancel="holdCancel"/);
   assert.match(embedded, /src="\/assets\/icons\/mic_w.svg" class="ii" mode="aspectFit"/);
   assert.match(embedded, /typing \|\| !hasVoice/);
   assert.match(embedded, /bindconfirm="sendText"/);

@@ -16,6 +16,7 @@ const prompts = require('./prompts');
 const taskFlow = require('./task-flow');
 const qweather = require('./qweather');
 const masHarness = require('./harness/mvp');
+const fileExtract = require('./file-extract');
 const { queryFinance } = require('./finance-query');
 const { AsyncLocalStorage } = require('async_hooks');
 const sessionContext = new AsyncLocalStorage();
@@ -2202,7 +2203,7 @@ function masReplyConsistent(reply, session) {
 
 async function runLegacyAgent(event, openid, cfg) {
   const message = String(event.message || '').trim();
-  if (!message && !event.image) return { ok: false, reason: 'badargs' };
+  if (!message && !event.image && !event.attachmentText) return { ok: false, reason: 'badargs' };
 
   const messages = [{ role: 'system', content: orchPrompt(event.context || {}) }];
   (Array.isArray(event.history) ? event.history : []).slice(-12).forEach(h => {
@@ -2211,7 +2212,9 @@ async function runLegacyAgent(event, openid, cfg) {
   const mime = event.image?.startsWith('iVBOR') ? 'png' : event.image?.startsWith('UklGR') ? 'webp' : 'jpeg';
   const userContent = event.image
     ? [{ type: 'text', text: message || '看看这张照片，地里是什么情况？' }, { type: 'image_url', image_url: { url: 'data:image/' + mime + ';base64,' + event.image } }]
-    : message;
+    : event.attachmentText
+      ? event.attachmentText
+      : message;
   messages.push({ role: 'user', content: userContent });
 
   const drafts = [];
@@ -2359,13 +2362,28 @@ async function runAgent(event, openid, cfg) {
   const snapshot = scope.rangeSnapshot(event.context || {}, openid);
   if (snapshot && snapshot.error) return finalizeAgentResult({ ok: false, reason: 'snapshot_invalid', reply: snapshot.message, actions: [], toolTrace: [] }, 'snapshot_invalid');
   const message = String(event.message || '').trim();
-  if (!message && !event.image) return finalizeAgentResult({ ok: false, reason: 'badargs' }, 'invalid');
-  if (event.context?.homeConversation && event.context.localPending) return finalizeAgentResult({ ok: true, reply: '本机有资料还没同步。请先同步再问参谋，或直接在地块、农事和账本里查看本机记录。', actions: [], interaction: { kind: 'error' } }, 'deterministic');
+  if (!message && !event.image && !event.attachment) return finalizeAgentResult({ ok: false, reason: 'badargs' }, 'invalid');
+  if (event.context?.homeConversation && event.context.localPending) {
+    const reason = event.context.localPendingReason;
+    const reply = reason === 'conflict'
+      ? '本机有记录与云端存在冲突，未能自动同步。点下方按钮重新同步，或直接在地块、账本中查看本机记录。'
+      : reason === 'offline'
+        ? '当前离线或网络不稳定，本机刚记的资料还没传到云端。恢复网络后点重试再问参谋。'
+        : '本机有资料还没同步完成。点下方「立即同步并重试」后再问参谋，或直接在地块、农事和账本里查看本机记录。';
+    return finalizeAgentResult({ ok: true, reply, actions: [], interaction: { kind: 'error', reason: 'local_pending' } }, 'deterministic');
+  }
+  if (event.attachment) {
+    const extracted = fileExtract.extractAttachment(event.attachment);
+    if (!extracted.ok) return finalizeAgentResult({ ok: true, reply: extracted.message, actions: [], interaction: { kind: 'answer' } }, 'deterministic');
+    const header = `[附件文件：${extracted.name}${extracted.truncated ? '（已截取前部分）' : ''}]`;
+    const body = message || '请查看并分析这份文件内容，给出清楚的整理或建议。';
+    event = Object.assign({}, event, { attachmentText: `${header}\n${extracted.text}\n\n${body}` });
+  }
   event = Object.assign({}, event, { context: Object.assign({}, event.context || {}, { pendingInteraction: event.pendingInteraction || null }) });
   const readOnlyHarness = masHarness.eligible(event, 'orchestrator') || masHarness.isImplicitReadOnly(event, 'orchestrator');
   const directRoute = taskFlow.route(event);
   // A season-scoped ledger query is still one domain; do not turn it into MAS just because it names a season.
-  const route = event.image || (readOnlyHarness && directRoute !== 'bookkeeper' || !readOnlyHarness && masHarness.shouldOrchestrate(event)) ? 'orchestrator' : directRoute;
+  const route = event.image || event.attachment || (readOnlyHarness && directRoute !== 'bookkeeper' || !readOnlyHarness && masHarness.shouldOrchestrate(event)) ? 'orchestrator' : directRoute;
   const toolTrace = [];
   const diagnostics = [];
   const reqId = String(event.reqId || '');
@@ -2426,6 +2444,10 @@ async function main(event) {
   const openid = (cloud.getWXContext() || {}).OPENID || '';
   if (!openid) return { ok: false, reason: 'noauth' };
   if (event.images !== undefined || event.image !== undefined && (typeof event.image !== 'string' || !event.image.length || event.image.length > 7 * 1024 * 1024 || !/^[a-zA-Z0-9+/]+={0,2}$/.test(event.image))) return { ok: false, reason: 'badargs' };
+  if (event.attachment !== undefined) {
+    const check = fileExtract.validateAttachment(event.attachment);
+    if (!check.ok && check.reason === 'badargs') return { ok: false, reason: 'badargs' };
+  }
   let admission;
   let cfg;
   let home;
@@ -2455,11 +2477,11 @@ async function main(event) {
     catch (error) { logError('ai.progress', error, admission.reqId); }
     result = admission.record.homeClarification
       ? { ok: true, reply: event.pendingInteraction?.intent === 'task_create' ? '这条待办安排在哪块地？请选一块地，或输入完整地块名。' : '你想看哪一块地？请选择地块，或说“看全部地块”。', actions: [], interaction: { kind: 'clarify', slot: 'plot', intent: event.pendingInteraction?.intent, draft: event.pendingInteraction?.draft, options: home.options } }
-      : home?.scopeOnly && !event.image
+      : home?.scopeOnly && !event.image && !event.attachment
         ? { ok: true, reply: home.effectiveScope.plotId ? '接下来只看「' + home.effectiveScope.label + '」。你想查什么？' : '已切回全部地块。你想查什么？', actions: [], route: 'deterministic', interaction: { kind: 'answer' } }
         : await runAgent(event, openid, cfg);
   } catch (error) { result = { ok: false, reason: /timeout/i.test(error.message || '') ? 'timeout' : 'model', diagnostic: logError('ai.model', error, admission.reqId) }; }
-  result.suggestions = home && (!result.ok || result.interaction && result.interaction.kind !== 'answer') ? [] : await require('./suggestions').generate(event, result, home?.scopeOnly && !event.image ? null : cfg, callDS);
+  result.suggestions = home && (!result.ok || result.interaction && result.interaction.kind !== 'answer') ? [] : await require('./suggestions').generate(event, result, home?.scopeOnly && !event.image && !event.attachment ? null : cfg, callDS);
   result.stageDurations = Object.assign({}, result.stageDurations || {}, { admitMs: runStarted - admitStarted, runMs: Date.now() - runStarted });
   result.references = Array.from((sessionContext.getStore().references || new Map()).values()).slice(0, 30);
   const actualModelName = result.route === 'deterministic' ? 'deterministic' : (sessionContext.getStore() && sessionContext.getStore().actualModel) || cfg && (cfg.actualModel || cfg.model) || 'deepseek-flash';

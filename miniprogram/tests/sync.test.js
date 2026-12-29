@@ -332,6 +332,42 @@ test('legacy task status merges automatically when only cloud metadata changed',
   assert.equal(sync.conflicts()[0].choice, 'auto_merge');
 });
 
+test('derived rule task conflicts auto-merge cleanly while user decisions remain protected', async () => {
+  reset();
+  const baseTask = { id: 'season_1#any.frost', seasonId: 'season_1', plotId: 'p1', source: 'weather', status: 'open', dueStart: '2026-12-26', dueEnd: '2026-12-27', title: '降温霜冻防护', updatedAt: 100 };
+  cloudData.tasks = [{ ...baseTask, _id: baseTask.id }];
+  await sync.pull();
+  // Local device refreshes rule task date
+  store.updateSync(data => {
+    const idx = data.tasks.findIndex(t => t.id === baseTask.id);
+    const localTask = { ...baseTask, dueStart: '2026-12-29', dueEnd: '2026-12-30', updatedAt: 200 };
+    if (idx >= 0) data.tasks[idx] = localTask;
+    else data.tasks.push(localTask);
+    data._outbox.push({ col: 'tasks', op: 'upsert', id: baseTask.id, version: 'v_local', at: 200, base: { ...baseTask }, data: localTask });
+  });
+  // Cloud already received another refresh
+  cloudData.tasks[0] = { ...baseTask, _id: baseTask.id, dueStart: '2026-12-28', dueEnd: '2026-12-29', updatedAt: 300 };
+  await sync.pull();
+  assert.equal(sync.status().conflicts, 0);
+  await sync.flush();
+  assert.equal(sync.status().pending, 0);
+  assert.equal(sync.status().conflicts, 0);
+
+  // User-decided rule task beats pure derived remote state
+  const decidedLocal = { ...baseTask, dueStart: '2026-12-31', dueEnd: '2026-12-31', status: 'done', updatedAt: 400 };
+  store.updateSync(data => {
+    const idx = data.tasks.findIndex(t => t.id === baseTask.id);
+    data.tasks[idx] = decidedLocal;
+    data._outbox.push({ col: 'tasks', op: 'upsert', id: baseTask.id, version: 'v_decided', at: 400, base: { ...baseTask }, data: decidedLocal });
+  });
+  cloudData.tasks[0] = { ...baseTask, _id: baseTask.id, dueStart: '2026-12-28', dueEnd: '2026-12-29', status: 'open', updatedAt: 500 };
+  await sync.pull();
+  await sync.flush();
+  assert.equal(sync.status().conflicts, 0);
+  assert.equal(cloudData.tasks[0].status, 'done');
+  assert.equal(cloudData.tasks[0].dueStart, '2026-12-31');
+});
+
 test('legacy three-way merge keeps disjoint local and remote field edits', async () => {
   reset();
   store.tasks.save({ id: 'task', title: '原待办', status: 'open' });

@@ -1,4 +1,4 @@
-<view class="advisor-shell {{embedded ? 'embedded' : 'standalone'}} {{embedded && conversationScope && !homeWorkspaceActive ? 'idle' : ''}} {{expanded ? 'expanded' : ''}} {{msgs.length <= 1 ? 'fresh' : ''}}" style="{{!embedded && keyboardHeight ? 'padding-bottom:' + keyboardHeight + 'px' : ''}}">
+<view class="advisor-shell {{embedded ? 'embedded' : 'standalone'}} {{embedded && conversationScope && !homeWorkspaceActive ? 'idle' : ''}} {{expanded ? 'expanded' : ''}} {{keyboardHeight ? 'kb-open' : ''}} {{msgs.length <= 1 ? 'fresh' : ''}}" style="{{!embedded && keyboardHeight ? 'padding-bottom:' + keyboardHeight + 'px' : ''}}">
   <view wx:if="{{embedded && conversationScope && homeWorkspaceActive}}" class="embedded-advisor-head">
     <view class="embedded-advisor-title">{{homeSessionTitle || '参谋'}}</view>
     <view class="embedded-advisor-close" bindtap="collapseHomeWorkspace" role="button" aria-label="收起当前对话">收起</view>
@@ -130,7 +130,6 @@
         </view>
         <view wx:if="{{collectError}}" class="collect-error" aria-live="polite">{{collectError}}</view>
         <view wx:if="{{homeCollect !== 'photo' && homeCollect !== 'ask'}}" class="collect-actions">
-          <view class="collect-ghost" bindtap="dismissCollect" role="button">改用说话</view>
           <view class="collect-primary" bindtap="submitCollect" role="button">{{collectCta}}</view>
         </view>
         <view wx:if="{{homeCollect !== 'photo' && homeCollect !== 'ask'}}" class="collect-note"><text class="collect-note-tick">✓</text> 保存前会先给你核对，点头才存</view>
@@ -144,6 +143,7 @@
       </view>
       <view wx:if="{{guest}}" class="muted" style="margin-bottom:16rpx">示例，不是你的账</view>
       <view wx:for="{{msgs}}" wx:key="id" id="{{item.id}}" class="msg {{item.role}}">
+        <view wx:if="{{item.fileName}}" class="msg-file-chip"><image src="/assets/icons/file_green.svg" class="msg-file-ic" mode="aspectFit" /><text class="msg-file-name">{{item.fileName}}</text></view>
         <image wx:if="{{item.img}}" src="{{item.img}}" class="photo" mode="aspectFill" />
         <view wx:elif="{{item.thinking || item.text || item.reasoning || (item.cards && item.cards.length) || (item.list && item.list.length) || (item.prompts && item.prompts.length)}}" class="bub {{item.role}} {{(item.cards && item.cards.length) || (item.prompts && item.prompts.length) ? 'wide' : ''}} {{item.thinking ? 'thinking' : ''}}">
           <block wx:if="{{item.thinking}}">
@@ -157,7 +157,7 @@
                 <text>{{s.text}}</text><text wx:if="{{s.n > 1}}" class="sn">（{{s.n}} 次）</text>
               </view>
             </view>
-            <view wx:if="{{item.thinkOpen}}" class="reason-bd">参谋已经想了 {{item.thinkSec || 0}} 秒{{item.liveSteps ? '，上面是干到哪一步的实况' : '。你的账本、地块、天气都要挨个翻'}}，一轮一般要十几秒到一分钟，问得越杂越久。</view>
+            <view wx:if="{{item.thinkOpen}}" class="reason-bd">参谋正在云端处理（已耗时 {{item.thinkSec || 0}} 秒）{{item.liveSteps ? '，上面是实时进度' : ''}}；切去其他页面或退出小程序也不影响，回来自动显示结果。</view>
           </block>
           <block wx:else>
           <text wx:if="{{item.scopeLabel}}" class="muted">{{item.scopeLabel}} · </text>
@@ -181,6 +181,7 @@
               <text class="prompt-t">{{p.label}}</text><text class="prompt-a">›</text>
             </view>
           </view>
+          <view wx:if="{{item.interaction && item.interaction.kind === 'error' && item.interaction.reason === 'local_pending'}}" class="record-retry" bindtap="syncAndRetry" data-req="{{item.reqId}}">立即同步并重试</view>
           <view wx:if="{{item.interaction && item.interaction.kind === 'error' && item.interaction.manualKind}}" class="record-retry" bindtap="openManual" data-kind="{{item.interaction.manualKind}}" data-season="{{item.interaction.draft.seasonId}}">改用手动填写（不会自动保存）</view>
           <view wx:if="{{item.evidenceRefs && item.evidenceRefs.length}}" class="reason" catchtap="toggleEvidence" data-id="{{item.id}}">
             <text>查看依据（{{item.evidenceRefs.length}}）</text><text class="reason-act">{{item.evidenceOpen ? '收起' : '展开'}}</text>
@@ -246,7 +247,7 @@
   </scroll-view>
 
   <view wx:if="{{embedded}}" class="embedded-composer-context">
-    <view wx:if="{{conversationScope && homeManualKind && !sending}}" class="record-retry" bindtap="openManual" data-kind="{{homeManualKind}}">手动填写</view>
+    <view wx:if="{{conversationScope && homeManualKind && !sending && !homeCollect}}" class="record-retry" bindtap="openManual" data-kind="{{homeManualKind}}">手动填写</view>
     <view wx:if="{{voiceReview}}" class="record-state">语音已转成文字，请核对或修改后点发送。</view>
     <view wx:if="{{sending}}" class="record-retry" bindtap="stopWaiting">停止等待，稍后查询结果</view>
   </view>
@@ -263,29 +264,65 @@
     <view wx:if="{{voiceReview}}" class="record-state">语音已转成文字，请核对或修改后点发送。</view>
     <view wx:if="{{sending}}" class="record-retry" bindtap="stopWaiting">停止等待，稍后查询结果</view>
     </block>
+    <view wx:if="{{pendingAttachment}}" class="attach-preview">
+      <image wx:if="{{pendingAttachment.kind === 'image'}}" src="{{pendingAttachment.path}}" class="attach-preview-thumb" mode="aspectFill" />
+      <view wx:else class="attach-preview-icon"><image src="/assets/icons/file_green.svg" mode="aspectFit" /></view>
+      <view class="attach-preview-copy">
+        <view class="attach-preview-name">{{pendingAttachment.name}}</view>
+        <view wx:if="{{pendingAttachment.sizeLabel}}" class="attach-preview-meta">{{pendingAttachment.sizeLabel}}</view>
+      </view>
+      <view class="attach-preview-close" bindtap="clearPendingAttachment" role="button" aria-label="移除附件">✕</view>
+    </view>
     <view class="composer-row">
       <block wx:if="{{embedded}}">
-        <view class="ib embedded-icon embedded-cam" bindtap="photo" role="button" aria-label="拍照或选一张照片"><image src="/assets/icons/cam_green.svg" class="ii" mode="aspectFit" /><text class="embedded-cam-label">拍照</text></view>
+        <view class="ib embedded-icon embedded-attach" bindtap="openAttachMenu" role="button" aria-label="添加附件"><image src="/assets/icons/plus_agri.svg" class="ii" mode="aspectFit" /></view>
         <block wx:if="{{typing || !hasVoice}}">
-          <input class="tin embedded-tin" value="{{text}}" focus="{{homeFocus}}" bindinput="onInput" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="{{homePrompt || '输入你想问或想记的事'}}" placeholder-class="ph" />
-          <view class="embedded-send {{!text || sending ? 'disabled' : ''}}" bindtap="sendText" role="button" aria-label="发送"><image src="/assets/icons/send_white.svg" class="ii" mode="aspectFit" /></view>
+          <input class="tin embedded-tin" value="{{text}}" focus="{{homeFocus}}" bindinput="onInput" bindblur="onInputBlur" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="{{pendingAttachment ? '补充一句说明，或直接发送' : (homePrompt || '输入你想问或想记的事')}}" placeholder-class="ph" />
+          <view wx:if="{{text || pendingAttachment || !hasVoice}}" class="embedded-send {{(!text && !pendingAttachment) || sending ? 'disabled' : ''}}" bindtap="sendText" role="button" aria-label="发送"><image src="/assets/icons/send_white.svg" class="ii" mode="aspectFit" /></view>
+          <view wx:else class="ib embedded-icon type-toggle" bindtap="toggleType" role="button" aria-label="切换语音"><image src="/assets/icons/mic_sub.svg" class="ii" mode="aspectFit" /></view>
         </block>
-        <view wx:else class="hold embedded-hold {{recording ? 'on' : ''}}" bindtouchstart="holdStart" bindtouchend="holdEnd" bindtouchcancel="holdEnd" role="button" aria-label="{{recording ? '松开转文字' : '按住说话'}}"><image src="/assets/icons/mic_w.svg" class="ii" mode="aspectFit" />{{recording ? '松开转文字' : '按住说话'}}</view>
-        <view wx:if="{{hasVoice}}" class="ib embedded-icon type-toggle" bindtap="toggleType" role="button" aria-label="{{typing ? '切换语音' : '切换文字'}}"><image src="{{typing ? '/assets/icons/mic_sub.svg' : '/assets/icons/kb_sub.svg'}}" class="ii" mode="aspectFit" /></view>
+        <block wx:else>
+          <view class="hold embedded-hold {{recording ? 'on' : ''}} {{voiceCanceling ? 'canceling' : ''}}" catchtouchstart="holdStart" catchtouchmove="onVoiceTouchMove" catchtouchend="holdEnd" catchtouchcancel="holdCancel" role="button" aria-label="{{recording ? (voiceCanceling ? '松开取消' : '松开转文字') : '按住说话'}}"><image src="/assets/icons/mic_w.svg" class="ii" mode="aspectFit" />{{recording ? (voiceCanceling ? '松开取消' : '松开转文字') : '按住说话'}}</view>
+          <view class="ib embedded-icon type-toggle" bindtap="toggleType" role="button" aria-label="切换文字"><image src="/assets/icons/kb_sub.svg" class="ii" mode="aspectFit" /></view>
+        </block>
       </block>
       <block wx:else>
-      <view class="ib" bindtap="photo" role="button" aria-label="拍照或选一张照片"><image src="/assets/icons/cam_sub.svg" class="ii" /></view>
+      <view class="ib attach-btn" bindtap="openAttachMenu" role="button" aria-label="添加附件"><image src="/assets/icons/plus_sub.svg" class="ii" mode="aspectFit" /></view>
       <block wx:if="{{typing || !hasVoice}}">
-        <input class="tin" value="{{text}}" focus="{{homeFocus}}" bindinput="onInput" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="{{homePrompt || '问参谋，或记一笔…'}}" placeholder-class="ph" />
+        <input class="tin" value="{{text}}" focus="{{homeFocus}}" bindinput="onInput" bindblur="onInputBlur" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="{{pendingAttachment ? '补充一句说明，或直接发送' : (homePrompt || '问参谋，或记一笔…')}}" placeholder-class="ph" />
         <view class="btn send" bindtap="sendText">发送</view>
       </block>
-      <view wx:else class="btn hold {{recording ? 'on' : ''}}" bindtouchstart="holdStart" bindtouchend="holdEnd" bindtouchcancel="holdEnd">
-        <image src="{{embedded ? '/assets/icons/mic_sub.svg' : '/assets/icons/mic_w.svg'}}" class="ii" style="margin-right:8rpx" />{{recording ? '松开转文字' : '按住说话'}}
+      <view wx:else class="btn hold {{recording ? 'on' : ''}} {{voiceCanceling ? 'canceling' : ''}}" catchtouchstart="holdStart" catchtouchmove="onVoiceTouchMove" catchtouchend="holdEnd" catchtouchcancel="holdCancel">
+        <image src="{{embedded ? '/assets/icons/mic_sub.svg' : '/assets/icons/mic_w.svg'}}" class="ii" style="margin-right:8rpx" />{{recording ? (voiceCanceling ? '松开取消' : '松开转文字') : '按住说话'}}
       </view>
       <view wx:if="{{hasVoice}}" class="ib type-toggle" bindtap="toggleType" role="button" aria-label="{{typing ? '切换语音' : '切换文字'}}"><image src="{{typing ? '/assets/icons/mic_sub.svg' : '/assets/icons/kb_sub.svg'}}" class="ii" /></view>
       </block>
     </view>
     <view wx:if="{{!embedded}}" class="composer-note">AI 仅供参考 · 保存前由你确认</view>
+  </view>
+
+  <view wx:if="{{attachMenuOpen}}" class="sheet-mask attach-sheet-mask" catchtap="closeAttachMenu">
+    <view class="scope-sheet attach-sheet" catchtap="stopTap">
+      <view class="sheet-title">添加附件</view>
+      <view class="attach-grid">
+        <view class="attach-option" bindtap="pickAttachCamera" role="button" aria-label="拍照">
+          <view class="attach-option-ic"><image src="/assets/icons/cam_green.svg" mode="aspectFit" /></view>
+          <text class="attach-option-title">拍照</text>
+          <text class="attach-option-sub">拍病叶 / 小票</text>
+        </view>
+        <view class="attach-option" bindtap="pickAttachAlbum" role="button" aria-label="相册图片">
+          <view class="attach-option-ic"><image src="/assets/icons/image_green.svg" mode="aspectFit" /></view>
+          <text class="attach-option-title">相册图片</text>
+          <text class="attach-option-sub">手机相册选图</text>
+        </view>
+        <view class="attach-option" bindtap="pickAttachFile" role="button" aria-label="选择文件">
+          <view class="attach-option-ic"><image src="/assets/icons/file_green.svg" mode="aspectFit" /></view>
+          <text class="attach-option-title">选择文件</text>
+          <text class="attach-option-sub">微信文档 / 表格</text>
+        </view>
+      </view>
+      <view class="attach-hint">支持图片及 TXT / CSV / Word / Excel / PDF 微信文件</view>
+    </view>
   </view>
 
   <view wx:if="{{scopeOpen}}" class="sheet-mask" catchtap="closeScope">

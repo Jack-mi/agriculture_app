@@ -65,6 +65,7 @@ function write(account, value) {
 function slimMessage(message, cards, timestamp) {
   const result = { id: message.id, role: ['me', 'user'].includes(message.role) ? 'me' : 'ai', text: String(message.text || message.content || ''), at: message.at || timestamp, reqId: message.reqId || '', source: message.source || (['me', 'user'].includes(message.role) ? 'manual' : 'ai'), status: message.status || '' };
   if (message.kind === 'image' || message.img) { result.kind = 'image'; if (!result.text) result.text = '查看图片'; }
+  if (message.kind === 'file' || message.fileName) { result.kind = 'file'; if (message.fileName) result.fileName = String(message.fileName).slice(0, 120); if (!result.text) result.text = '查看文件：' + (result.fileName || '附件'); }
   if (message.model) result.model = message.model;
   if (message.toolNames) result.toolNames = message.toolNames;
   if (message.references) result.references = message.references;
@@ -283,9 +284,9 @@ function trackRequest(ctx, reqId, source, input) {
   if (input && (input.expectedOpenid !== account || input.reqId !== reqId || input.ctxKey !== key)) throw new Error('account_changed');
   pack.requests = pack.requests || {};
   const prior = pack.requests[reqId] || {};
-  const savedInput = input && !input.image ? clone({ message: input.message, context: input.context, history: input.history, ...(input.pendingInteraction !== undefined ? { pendingInteraction: input.pendingInteraction } : {}), reqId: input.reqId, ctxKey: input.ctxKey, source: input.source, expectedOpenid: input.expectedOpenid }) : null;
+  const savedInput = input && !input.image && !input.attachment ? clone({ message: input.message, context: input.context, history: input.history, ...(input.pendingInteraction !== undefined ? { pendingInteraction: input.pendingInteraction } : {}), reqId: input.reqId, ctxKey: input.ctxKey, source: input.source, expectedOpenid: input.expectedOpenid }) : null;
   if (prior.input && savedInput && JSON.stringify(prior.input) !== JSON.stringify(savedInput)) throw new Error('id_conflict');
-  pack.requests[reqId] = Object.assign({}, prior, { reqId, at: prior.at || Date.now(), status: prior.status || 'running', source: source || prior.source || 'manual', kind: input && input.image ? 'image' : prior.kind || 'text' });
+  pack.requests[reqId] = Object.assign({}, prior, { reqId, at: prior.at || Date.now(), status: prior.status || 'running', source: source || prior.source || 'manual', kind: input && input.attachment ? 'file' : input && input.image ? 'image' : prior.kind || 'text' });
   if (savedInput) pack.requests[reqId].input = savedInput;
   value.threads[key] = pack;
   write(account, value);
