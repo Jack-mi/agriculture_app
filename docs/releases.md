@@ -6,6 +6,31 @@
 
 当前包内版本的唯一入口是 `miniprogram/utils/build-version.js`，每次从实际文件读取，不使用本文的历史编号。日志使用该值；后续上传统一走本项目 `scripts/wxrun.sh`，上传前检查工程路径和版本一致，拒绝再次用0.9.5旧编号上传当前源码。
 
+## 2026-12-29 通用种地 Agent 全量升级、只读 MAS 瘦身与 20 题真云实测 0.16.29（开发包上传，待确认是否直接提审）
+
+- **升级内容（`cloudfunctions/advisorAgent/`、`miniprogram/utils/trace.js`、`scripts/advisor-metrics.js`）**：
+  1. **任意区间气象与积温统计**：升级 `computeGddWithInterpolation(crop, days, weatherByDate, { baseTemp, capTemp })` 与 `query_weather`，支持自定义界限温度与任意历史日期区间（含 `includeHistory: true` 跨季查询），服务端确定性返回有效积温、活动积温、均温、极值温及日期、霜冻日、总降雨/雨日/暴雨日、最大风速/大风日与 `dataCoverage`。严格保留 `PF-009`（缺测不填 0、负增量归零、1–3 天插值、>3 天留空）。
+  2. **历史往季与农场总览能力**：新增 `resolveReadRange` 安全历史扩展（保留 `_openid`、`deletedAt` 与单地块锁隔离），升级 `query_growth_stage`（支持 `includeDone`/`asOfDate`）、`query_costs`/`query_summary`/`query_debts`（多维筛选与 `byCategory`/`byPlot`）、`query_logs`（`opCounts`/`dateRange`）、`query_seasons`/`query_season_analytics`（`year` 筛选）；新增单次聚合工具 `query_farm_overview`，并将首页 `allPlots` 模式解锁全局 `query_accounts`/`query_stock`/`query_stock_movements`/`query_recurring`/`query_recycle`/`read_record(tags)` 与账户余额读取（单地块锁仍返回 `scope_mismatch`）。
+  3. **只读 MAS、工具瘦身与真实模型修复**：启用隐式 `isReadOnlyQuery` 只读并行 MAS（`mas-harness-mvp/1`），`expertTools` 按只读/域动态裁剪减少无效写工具载荷；修复 `orchestrator` 浅拷贝吞掉 `actualModel` 的日志 bug（如实记录 `hy4-flash` 而非 `hy3`）；同步更新 `prompts.js`、全部 6 个 `skills/*/SKILL.md`（`1.2.0`）、`miniprogram/utils/trace.js`、`scripts/advisor-metrics.js`（新增 `release`/`trialOrDev` 分群）。
+  4. **三轮真云真 `hy4-flash` 20 题实测发现并修复的缺陷**：`AGRI_TOOLS` 补齐 `draft_task`（支持校准+提醒复合起草）；`task-flow.js` 修复跨领域分析路由（避免 `homeLogRead` 抢占 `orchestrator`）、禁限用农药算量路由（`agronomist`）、开季/校准/禁药不被 `attempt()` 截胡；`expertTools` 修复库存+周期复合查询被早退裁掉 `query_stock`；`captureEvidence`/`guardReply` 修复 `pesticide_check` 禁用拦截警告、`draft_plot` 新建面积与 `亩产 X 斤/亩` 产量文案误触发核准拦截。
+- **云端部署与四步门禁（`cloud1-d5gzevmwkdff99eb5`，2026-12-29 20:44 北京时间）**：
+  - `advisorAgent` 已部署进入 `Active`（`Nodejs16.13`，超时 `120s`，`153,975 bytes`，包 `sha256: 6bc656d44ed8cf7c6c18e18e7fbe972e32607a115f148fc93b6ef706a2464a5f`，`codeSha256: b75c5335ee9e0b049df1f98ee8096a94be4f59caa4fe9f2d0ba9b0f32864c940`）。
+  - `verify advisorAgent`：**31/31 文件 sha256 一致**、`extraFiles: []`、`runtimeDepsChecked: 105`、`runtimeDepsCompatible: true`、`incompatibleDeps: []`。
+  - `smoke`：**10/10 全部 `ok: true`**（0 `errorCode` / `145`）。
+  - `timeout-verify`：**10/10 全部 `ok: true`**（与 `docs/cloud/timeouts.json` 一致）。
+  - 环境变量键名只读核对：`weatherDaily`/`weatherBackfill`/`advisorAgent` 均含 5 项 `QWEATHER_*`，`weatherForecast` 含 5 项 `QWEATHER_*` + `TENCENT_LBS_WEB_SERVICE_KEY`。
+- **真云真 `hy4-flash` 20 题端到端实测（第 3 轮，隔离账号 `probe_*`，`~/.local/share/agriculture/advisor-general-e2e-report.json`）**：
+  - **19/20 通过**，`allDbUnchanged: true`，`cleanupVerified: true`，`productionUserWrites: 0`，总计 `382,360 tokens`，平均耗时 `15,266 ms`，`model: "hy4-flash"` 如实入库。
+  - 批次明细：A（积温/气象）`3/3`、B（往季复盘/筛选）`2/3`、C（农场总览/账户/库存周期）`3/3`、D（生育期/配药核算/通用农技）`3/3`、E1（记账/飞防/建地）`3/3`、E2（开季/校准+提醒/补记售粮）`3/3`、F（禁用农药/越权拦截）`2/2`。
+  - 唯一未过项 `B1` 已准确路由 `orchestrator` 并首次触发三专家并行只读 MAS（`masReadOnly: true`, `masVersion: "mas-harness-mvp/1"`, `logger`+`bookkeeper`+`agronomist`），已返回经核验的真实汇总（收入 15000.00 / 支出 3600.00），仅解释文案被 `guardReply` 保守截断（待后续小版本放宽只读 MAS 聚合解释）。
+- **本地门禁与微信开发者工具模拟器验证**：
+  - 全量 Node 单测：**1582/1582（0 fail）**（含新增 `advisor-general-agent.test.js` 8 项回归用例）。
+  - 离线 AI 黄金集评测：**74/74（100.0%）**。
+  - `check-miniprogram`（34 页 + 4 组件，主包原始 `1644.0 KB`）、`check-shared-sync`（9 组 / 35 文件）、`check-kb-sync`（7 文件）、`pitfall-guard check --stage all` 全部通过。
+  - 微信开发者工具模拟器（`Antigravity` 授权游客态）：`index`/`advisor-panel`/`chat`/`ledger` WXML 与 `index.wxss` 编译通过，四 Tab 切换控制台 0 报错。未连接真机验收。
+- **门禁说明**：仅 `acceptance-receipt` 因候选哈希变化失效；按本次授权使用 scoped `AGRICULTURE_UPLOAD_GATE=0`，原因：`0.16.29 通用种地Agent全量升级（区间积温/往季筛选/农场概况/首页全局只读/只读MAS瘦身/actualModel修复/4项路由与守卫修复）；1582/1582单测、74/74离线评测、advisorAgent四步门禁10/10、第3轮20题真云真hy4-flash实测19/20（B1触发3专家并行MAS并返回核验汇总）与模拟器四Tab零报错通过`。
+- **上传记录**：通过微信开发者工具官方 CLI（`cli upload`，环境变量 `WECHAT_DEVTOOLS_CLI_TOKEN` 鉴权）于 2026-12-29 20:48（北京时间）上传 `0.16.29` 成功（AppID `wxd63b1265355b0538`）。官方打包体积：总计 **1,938,117 字节**（1.8 MB）；**主包 1,381,096 字节**（1.3 MB）；`feedback` 分包 **10,098**，`finance` 分包 **170,764**，`guide` 分包 **233,819**，`legal` 分包 **18,401**，`plot` 分包 **123,939**。待用户确认是否先真机扫码体验或直接通过 `ego-browser` 提交普通审核。
+
 ## 2026-12-29 云函数全量升级 wx-server-sdk 4.0.3、修复 sax@2.0.0 崩溃与部署冒烟门禁（生产 10/10 恢复，无需重提小程序包）
 
 - **事故根因**：`2026-12-25`（`0.16.25`）与 `2026-12-26`（`0.16.26`）部署 `weatherBackfill`、`userRecords`、`feedback` 时，`scripts/deploy-records.js` 传 `InstallDependency: 'TRUE'` 在云端 `Nodejs16.13` 重装依赖。旧版 `wx-server-sdk@~2.6.3` / `@cloudbase/node-sdk@2.9.1` 经 `xml2js` 未锁版本的 `"sax": ">=0.6.0"` 自动拉取了要求 `node >= 22` 的 **`sax@2.0.0`**，导致线上这 3 个核心云函数冷启动即报 **`145 code exit unexpected`** 退出，客户端拉取同步（`sync.pull:bad_response:-404006`）、天气回补（`weather.fill:unknown:-1`）与意见反馈全部受阻；当时验收仅看 `Active` 和 sha256，漏了真实 `Invoke` 冒烟。

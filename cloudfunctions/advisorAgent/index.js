@@ -250,13 +250,19 @@ async function readPlotWeather(openid, plotId, start, end) {
   return rows;
 }
 
-function dayGddOf(crop, t) {
-  const gddCfg = (CROP_GDD && CROP_GDD[crop]) || { base: 0, cap: 99 };
+function dayGddOf(crop, t, opts) {
+  const baseCfg = (CROP_GDD && CROP_GDD[crop]) || { base: 0, cap: 99 };
+  const baseTemp = opts && Number.isFinite(+opts.baseTemp) ? +opts.baseTemp : baseCfg.base;
+  const capTemp = opts && Number.isFinite(+opts.capTemp) ? +opts.capTemp : baseCfg.cap;
   if (t === null || t === undefined || !Number.isFinite(+t)) return 0;
-  return Math.max(0, Math.min(+t, gddCfg.cap) - gddCfg.base);
+  return Math.max(0, Math.min(+t, capTemp) - baseTemp);
 }
 
-function computeGddWithInterpolation(crop, days, weatherByDate) {
+function computeGddWithInterpolation(crop, days, weatherByDate, opts) {
+  const baseCfg = (CROP_GDD && CROP_GDD[crop]) || { base: 0, cap: 99 };
+  const baseTemp = opts && Number.isFinite(+opts.baseTemp) ? +opts.baseTemp : baseCfg.base;
+  const capTemp = opts && Number.isFinite(+opts.capTemp) ? +opts.capTemp : baseCfg.cap;
+  const resolvedOpts = { baseTemp, capTemp };
   const temps = days.map(d => {
     const row = weatherByDate[d];
     const v = row && row.t;
@@ -281,29 +287,92 @@ function computeGddWithInterpolation(crop, days, weatherByDate) {
     i = j;
   }
   let rawGdd = 0;
+  let activeGdd = 0;
+  let tempSum = 0;
+  let tempCount = 0;
+  let minTemp = null, minTempDate = '';
+  let maxTemp = null, maxTempDate = '';
+  let frostDays = 0;
   let totalRainMm = 0;
   let rainObservedDays = 0;
+  let rainDays = 0;
+  let heavyRainDays = 0;
+  let maxDailyRainMm = null, maxDailyRainDate = '';
+  let maxWindMs = null, maxWindDate = '';
+  let windyDays = 0;
   const gddByDate = {};
   for (let i = 0; i < days.length; i++) {
     const d = days[i];
-    if (temps[i] !== null) rawGdd += dayGddOf(crop, temps[i]);
+    if (temps[i] !== null) {
+      const tVal = temps[i];
+      rawGdd += dayGddOf(crop, tVal, resolvedOpts);
+      if (tVal >= baseTemp) activeGdd += tVal;
+    }
     gddByDate[d] = rawGdd;
     const row = weatherByDate[d];
+    const obsT = row && row.t !== null && row.t !== undefined && row.t !== '' && Number.isFinite(+row.t) ? +row.t : null;
+    if (obsT !== null) {
+      tempSum += obsT;
+      tempCount++;
+      if (minTemp === null || obsT < minTemp) { minTemp = obsT; minTempDate = d; }
+      if (maxTemp === null || obsT > maxTemp) { maxTemp = obsT; maxTempDate = d; }
+      if (obsT <= 0) frostDays++;
+    }
     if (row && row.p !== null && row.p !== undefined && row.p !== '' && Number.isFinite(+row.p) && +row.p >= 0) {
-      totalRainMm += +row.p;
+      const pVal = +row.p;
+      totalRainMm += pVal;
       rainObservedDays++;
+      if (pVal >= 0.1) rainDays++;
+      if (pVal >= 25) heavyRainDays++;
+      if (maxDailyRainMm === null || pVal > maxDailyRainMm) { maxDailyRainMm = pVal; maxDailyRainDate = d; }
+    }
+    if (row && row.wind !== null && row.wind !== undefined && row.wind !== '' && Number.isFinite(+row.wind) && +row.wind >= 0) {
+      const wVal = +row.wind;
+      if (maxWindMs === null || wVal > maxWindMs) { maxWindMs = wVal; maxWindDate = d; }
+      if (wVal >= 5) windyDays++;
     }
   }
+  const r1 = n => Math.round(n * 10) / 10;
   return {
-    rawGdd: Math.round(rawGdd * 10) / 10,
+    rawGdd: r1(rawGdd),
+    activeGdd: r1(activeGdd),
+    baseTemp,
+    capTemp,
+    avgTemp: tempCount ? r1(tempSum / tempCount) : null,
+    minTemp: minTemp !== null ? r1(minTemp) : null,
+    minTempDate,
+    maxTemp: maxTemp !== null ? r1(maxTemp) : null,
+    maxTempDate,
+    frostDays,
     missingDays,
     interpolatedDays,
     unfilledDays,
     observedDays: days.length - missingDays,
     totalDays: days.length,
-    totalRainMm: Math.round(totalRainMm * 10) / 10,
+    totalRainMm: r1(totalRainMm),
     rainObservedDays,
+    rainDays,
+    heavyRainDays,
+    maxDailyRainMm: maxDailyRainMm !== null ? r1(maxDailyRainMm) : null,
+    maxDailyRainDate,
+    maxWindMs: maxWindMs !== null ? r1(maxWindMs) : null,
+    maxWindDate,
+    windyDays,
     gddByDate
+  };
+}
+
+function resolveReadRange(activeRange, args, localSnapshot) {
+  if (!(args && args.includeHistory === true) || localSnapshot) {
+    return { range: activeRange, scopeExpanded: '' };
+  }
+  const filter = Object.assign({}, (activeRange && activeRange.filter) || {});
+  delete filter.currentGrowing;
+  delete filter.seasonIds;
+  delete filter.seasonId;
+  return {
+    range: { filter, q: (activeRange && activeRange.q) || '', version: 1 },
+    scopeExpanded: 'historical_seasons'
   };
 }
 
@@ -395,7 +464,7 @@ async function implRaw(openid, name, args, drafts) {
   const scoped = scope.restricted(activeRange);
   if (context.homeConversation && !context.plotId && ['draft_task', 'draft_task_create', 'draft_log', 'draft_log_create', 'draft_log_cost', 'draft_cost', 'draft_cost_create', 'draft_grain_sale', 'draft_grainSale_create'].includes(name)) return { error: 'plot_required', message: '请让用户先明确地块，不要从全地块范围自动选。' };
   if (context.homeConversation && ['draft_task', 'draft_task_create'].includes(name) && !context.seasons.some(season => season.seasonId === a.seasonId && season.status === 'growing')) return { error: 'scope_mismatch', message: '这块地没有对应的在种季，尚未生成待办草稿。' };
-  if (context.homeConversation && (['legacy_query_logs', 'query_accounts', 'query_stock_movements', 'query_recurring', 'query_recycle'].includes(name) || name === 'read_record' && a.collection === 'tags')) return { error: 'scope_mismatch', message: '该资料不按地块归属，请从对应业务页查看。' };
+  if (context.homeConversation && (name === 'legacy_query_logs' || (Boolean(context.plotId) && (['query_accounts', 'query_stock_movements', 'query_recurring', 'query_recycle'].includes(name) || name === 'read_record' && a.collection === 'tags')))) return { error: 'scope_mismatch', message: '该资料不按地块归属，请从对应业务页查看。' };
   if (scoped && (a.seasonId || Array.isArray(a.seasonIds) || a.plotId || Array.isArray(a.plotIds) || a.costId || a.logId || a.taskId)) {
     const ownedSeasons = await scope.readAll(db, 'seasons', openid);
     const deletedSeasonCommand = ['draft_season_purge', 'draft_season_restore'].includes(name);
@@ -479,6 +548,7 @@ async function implRaw(openid, name, args, drafts) {
   if (name === 'query_finance') return queryFinance({ db, openid, args: a, context, activeRange, catName });
   if (['query_costs', 'query_summary', 'query_debts'].includes(name)) {
     const snapshot = localSnapshot;
+    const { range: effectiveActiveRange, scopeExpanded } = resolveReadRange(activeRange, a, snapshot);
     let rows, seasons, plots, source;
     if (snapshot) {
       rows = snapshot.records;
@@ -489,27 +559,77 @@ async function implRaw(openid, name, args, drafts) {
       [rows, seasons, plots] = await Promise.all(['costs', 'seasons', 'plots'].map(collection => scope.readAll(db, collection, openid)));
       source = 'cloud';
     }
-    const queryRange = { filter: Object.assign({}, activeRange.filter), q: activeRange.q, version: 1 };
-    if (a.seasonId) queryRange.filter.seasonId = a.seasonId;
+    const queryRange = { filter: Object.assign({}, effectiveActiveRange.filter), q: effectiveActiveRange.q, version: 1 };
+    if (a.plotId) {
+      if (effectiveActiveRange.filter.plotId && effectiveActiveRange.filter.plotId !== a.plotId) return { error: 'scope_mismatch', scope: activeRange };
+      if (Array.isArray(effectiveActiveRange.filter.plotIds) && !effectiveActiveRange.filter.plotIds.includes(a.plotId)) return { error: 'scope_mismatch', scope: activeRange };
+      queryRange.filter.plotId = a.plotId;
+    }
+    if (a.seasonId) {
+      const targetSeason = seasons.find(s => (s.id || s._id) === a.seasonId);
+      if (effectiveActiveRange.filter.seasonId && effectiveActiveRange.filter.seasonId !== a.seasonId) return { error: 'scope_mismatch', scope: activeRange };
+      if (Array.isArray(effectiveActiveRange.filter.seasonIds) && !effectiveActiveRange.filter.seasonIds.includes(a.seasonId)) return { error: 'scope_mismatch', scope: activeRange };
+      if (targetSeason && queryRange.filter.plotId && targetSeason.plotId !== queryRange.filter.plotId) return { error: 'scope_mismatch', scope: activeRange };
+      queryRange.filter.seasonId = a.seasonId;
+    }
     if (a.dir && queryRange.filter.dir && queryRange.filter.dir !== 'all' && queryRange.filter.dir !== a.dir) return { error: 'scope_mismatch', scope: activeRange };
     if (a.dir) queryRange.filter.dir = a.dir;
+    if (a.cat) {
+      const cats = Array.isArray(a.cat) ? a.cat : [String(a.cat)];
+      queryRange.filter.cats = queryRange.filter.cats && queryRange.filter.cats.length ? queryRange.filter.cats.filter(c => cats.includes(c)) : cats;
+    }
+    if (a.sub) {
+      const subs = Array.isArray(a.sub) ? a.sub : [String(a.sub)];
+      queryRange.filter.subs = queryRange.filter.subs && queryRange.filter.subs.length ? queryRange.filter.subs.filter(s => subs.includes(s)) : subs;
+    }
+    if (a.from && okDate(a.from)) queryRange.filter.from = queryRange.filter.from && queryRange.filter.from > a.from ? queryRange.filter.from : a.from;
+    if (a.to && okDate(a.to)) queryRange.filter.to = queryRange.filter.to && queryRange.filter.to < a.to ? queryRange.filter.to : a.to;
+    if (a.q) queryRange.q = queryRange.q ? (queryRange.q + ' ' + String(a.q).trim()) : String(a.q).trim();
+    const smap = {};
+    seasons.forEach(s => { smap[s.id || s._id] = s; });
+    const pmap = {};
+    plots.forEach(p => { pmap[p.id || p._id] = p; });
     rows = rows.filter(cost => scope.matches(Object.assign({ catName: catName(cost) }, cost), queryRange, seasons, plots));
+    const byCatCents = {};
+    const byPlotCents = {};
+    rows.forEach(cost => {
+      const isIn = dirOf(cost) === 'in';
+      const amtCents = Math.round(scope.amount(cost, queryRange, seasons) * 100);
+      const cn = catName(cost);
+      if (!byCatCents[cn]) byCatCents[cn] = { expenseCents: 0, incomeCents: 0, count: 0 };
+      if (isIn) byCatCents[cn].incomeCents += amtCents; else byCatCents[cn].expenseCents += amtCents;
+      byCatCents[cn].count += 1;
+      const shares = scope.allocations(cost).filter(item => scope.shareMatches(item, queryRange, seasons));
+      const seenPlots = new Set();
+      (shares.length ? shares : [{ plotId: '', amount: amtCents / 100 }]).forEach(sh => {
+        const pid = sh.plotId || (sh.seasonId && smap[sh.seasonId] ? smap[sh.seasonId].plotId : '') || '';
+        const pname = pid && pmap[pid] ? pmap[pid].name : '未指定地块';
+        const shCents = Math.round((+sh.amount || 0) * 100);
+        if (!byPlotCents[pname]) byPlotCents[pname] = { expenseCents: 0, incomeCents: 0, count: 0 };
+        if (isIn) byPlotCents[pname].incomeCents += shCents; else byPlotCents[pname].expenseCents += shCents;
+        if (!seenPlots.has(pname)) { byPlotCents[pname].count += 1; seenPlots.add(pname); }
+      });
+    });
+    const r2 = n => Math.round(n * 100) / 100;
+    const byCategory = Object.entries(byCatCents).map(([cat, v]) => ({ cat, expense: r2(v.expenseCents / 100), income: r2(v.incomeCents / 100), count: v.count })).sort((x, y) => (y.expense + y.income) - (x.expense + x.income));
+    const byPlot = Object.entries(byPlotCents).map(([plot, v]) => ({ plot, expense: r2(v.expenseCents / 100), income: r2(v.incomeCents / 100), count: v.count })).sort((x, y) => (y.expense + y.income) - (x.expense + x.income));
     const session = sessionContext.getStore();
     session.lastSummary = Object.assign(scope.summary(rows, queryRange, seasons, catName), { scope: queryRange, scopeLabel: snapshot && snapshot.title || '', source, capturedAt: snapshot && snapshot.capturedAt || Date.now(), complete: true });
     if (!session.references) session.references = new Map();
     rows.forEach(cost => session.references.set(cost.id || cost._id, { id: cost.id || cost._id, kind: 'cost', updatedAt: cost.updatedAt || 0, source }));
     const refs = rows.slice(0, 15).map(cost => ({ id: cost.id || cost._id, updatedAt: cost.updatedAt || 0 }));
     if (name === 'query_summary') {
-      const result = Object.assign(scope.summary(rows, queryRange, seasons, catName), { scope: queryRange, scopeLabel: snapshot && snapshot.title || '', source, capturedAt: snapshot && snapshot.capturedAt || Date.now(), references: refs, referencesTruncated: rows.length > refs.length, complete: true });
+      const result = Object.assign(scope.summary(rows, queryRange, seasons, catName), { scope: queryRange, scopeLabel: snapshot && snapshot.title || '', ...(scopeExpanded ? { scopeExpanded } : {}), source, capturedAt: snapshot && snapshot.capturedAt || Date.now(), byCategory, byPlot, references: refs, referencesTruncated: rows.length > refs.length, complete: true });
       session.lastSummary = result;
       return queryObservation(result, 'costs', rows.slice(0, 15), source);
     }
-    const selected = name === 'query_debts' ? rows.filter(cost => domain.settlementOf(cost).state !== 'unknown' && domain.remainingCents(cost) > 0) : rows;
-    return queryObservation({ scope: queryRange, source, totalCount: selected.length, shownCount: Math.min(selected.length, 8), truncated: selected.length > 8, summary: scope.summary(selected, queryRange, seasons, catName), records: selected.slice(0, 8).map(cost => {
-      const total = scope.allocations(cost).reduce((sum, item) => sum + Math.round(+item.amount * 100), 0) / 100;
+    const selected = (name === 'query_debts' ? rows.filter(cost => domain.settlementOf(cost).state !== 'unknown' && domain.remainingCents(cost) > 0) : rows)
+      .slice().sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')));
+    const limit = Number.isInteger(a.limit) && a.limit > 0 ? Math.min(a.limit, 50) : 8;
+    return queryObservation({ scope: queryRange, ...(scopeExpanded ? { scopeExpanded } : {}), source, totalCount: selected.length, shownCount: Math.min(selected.length, limit), truncated: selected.length > limit, summary: scope.summary(selected, queryRange, seasons, catName), byCategory, byPlot, records: selected.slice(0, limit).map(cost => {
       const amount = scope.amount(cost, queryRange, seasons);
       return { id: cost.id || cost._id, dir: dirOf(cost), catName: catName(cost), sub: cost.sub || '', date: cost.date, amount, ...(context.homeConversation ? {} : { total: scope.totalCents(cost) / 100, allocations: scope.allocations(cost), note: cost.note || '', account: cost.account || '', debt: cost.debt || null, settlement: cost.settlement || null }), remain: cost.settlement && cost.settlement.state === 'unknown' ? null : scope.scopedRemaining(cost, queryRange, seasons) / 100, source };
-    }) }, 'costs', selected.slice(0, 8), source);
+    }) }, 'costs', selected.slice(0, limit), source);
   }
   if (name === 'query_plots') {
     const [plots, seasons] = await Promise.all([
@@ -527,24 +647,62 @@ async function implRaw(openid, name, args, drafts) {
     })), 'plots', selected);
   }
   if (name === 'query_seasons') {
+    const { range: effectiveActiveRange, scopeExpanded } = resolveReadRange(activeRange, a, localSnapshot);
     const [seasons, plots] = await Promise.all([
       scope.readAll(db, 'seasons', openid).then(data => ({ data })),
       scope.readAll(db, 'plots', openid).then(data => ({ data }))
     ]);
     const pmap = {};
     plots.data.forEach(p => { pmap[p._id] = p; });
-    const selected = seasons.data.filter(season => !season.deletedAt && (!activeRange.filter.seasonId || (season.id || season._id) === activeRange.filter.seasonId) && (!activeRange.filter.plotId || season.plotId === activeRange.filter.plotId) && (!Array.isArray(activeRange.filter.seasonIds) || activeRange.filter.seasonIds.includes(season.id || season._id)));
-    return queryObservation(selected.map(s => ({
-      seasonId: s._id, plot: (pmap[s.plotId] || {}).name || '未知地块', area: (pmap[s.plotId] || {}).area,
+    const year = typeof a.year === 'string' && /^\d{4}$/.test(a.year) ? a.year : '';
+    const selected = seasons.data.filter(season => {
+      if (season.deletedAt) return false;
+      if (effectiveActiveRange.filter.seasonId && (season.id || season._id) !== effectiveActiveRange.filter.seasonId) return false;
+      if (effectiveActiveRange.filter.plotId && season.plotId !== effectiveActiveRange.filter.plotId) return false;
+      if (Array.isArray(effectiveActiveRange.filter.seasonIds) && !effectiveActiveRange.filter.seasonIds.includes(season.id || season._id)) return false;
+      if (a.plotId && season.plotId !== a.plotId) return false;
+      if (a.crop && season.crop !== a.crop) return false;
+      if (a.status && season.status !== a.status) return false;
+      if (year && !String(season.sowDate || '').startsWith(year) && !String(season.harvestDate || '').startsWith(year)) return false;
+      return true;
+    }).sort((x, y) => String(y.sowDate || '').localeCompare(String(x.sowDate || '')));
+    const obs = queryObservation(selected.map(s => ({
+      seasonId: s._id, plotId: s.plotId, plot: (pmap[s.plotId] || {}).name || '未知地块', area: (pmap[s.plotId] || {}).area,
       crop: s.crop, variety: s.variety || '', sowDate: s.sowDate, status: s.status,
       harvestDate: s.harvestDate || '', yieldJin: s.yieldJin || ''
     })), 'seasons', selected);
+    if (scopeExpanded) obs.scopeExpanded = scopeExpanded;
+    return obs;
   }
   if (name === 'query_logs') {
+    const { range: effectiveActiveRange, scopeExpanded } = resolveReadRange(activeRange, a, localSnapshot);
     const seasons = await scope.readAll(db, 'seasons', openid);
-    const allowed = seasons.filter(season => !season.deletedAt && (!activeRange.filter.seasonId || (season.id || season._id) === activeRange.filter.seasonId) && (!activeRange.filter.plotId || season.plotId === activeRange.filter.plotId) && (!Array.isArray(activeRange.filter.seasonIds) || activeRange.filter.seasonIds.includes(season.id || season._id))).map(season => season.id || season._id);
-    const all = (await scope.readAll(db, 'logs', openid)).filter(log => !log.deletedAt && allowed.includes(log.seasonId) && (!a.seasonId || log.seasonId === a.seasonId));
-    return queryObservation({ totalCount: all.length, truncated: all.length > 30, records: all.slice(0, 30).map(log => ({ id: log.id || log._id, seasonId: log.seasonId, date: log.date, ops: log.ops || [], text: log.text || '', materials: log.materials || [], stockApplied: log.stockApplied || [], oldAppliedRef: domain.fingerprint(log.stockApplied || []), source: 'cloud' })) }, 'logs', all.slice(0, 30));
+    const allowed = seasons.filter(season => !season.deletedAt && (!effectiveActiveRange.filter.seasonId || (season.id || season._id) === effectiveActiveRange.filter.seasonId) && (!effectiveActiveRange.filter.plotId || season.plotId === effectiveActiveRange.filter.plotId) && (!Array.isArray(effectiveActiveRange.filter.seasonIds) || effectiveActiveRange.filter.seasonIds.includes(season.id || season._id)) && (!a.plotId || season.plotId === a.plotId)).map(season => season.id || season._id);
+    const fromDate = a.from && okDate(a.from) ? a.from : '';
+    const toDate = a.to && okDate(a.to) ? a.to : '';
+    const opKw = String(a.op || '').trim();
+    const qKw = String(a.q || '').trim().toLowerCase();
+    const all = (await scope.readAll(db, 'logs', openid)).filter(log => {
+      if (log.deletedAt) return false;
+      if (!allowed.includes(log.seasonId)) return false;
+      if (a.seasonId && log.seasonId !== a.seasonId) return false;
+      if (fromDate && String(log.date || '') < fromDate) return false;
+      if (toDate && String(log.date || '') > toDate) return false;
+      if (opKw && !(Array.isArray(log.ops) && log.ops.some(op => String(op || '').includes(opKw)))) return false;
+      if (qKw) {
+        const hay = [log.text, (log.ops || []).join(' '), (log.materials || []).map(m => m.name || '').join(' ')].join(' ').toLowerCase();
+        if (!hay.includes(qKw)) return false;
+      }
+      return true;
+    }).sort((x, y) => String(y.date || '').localeCompare(String(x.date || '')));
+    const opCounts = {};
+    all.forEach(log => (log.ops || []).forEach(op => {
+      const k = String(op || '').trim();
+      if (k) opCounts[k] = (opCounts[k] || 0) + 1;
+    }));
+    const dates = all.map(l => l.date).filter(Boolean).sort();
+    const limit = Number.isInteger(a.limit) && a.limit > 0 ? Math.min(a.limit, 50) : 30;
+    return queryObservation({ ...(scopeExpanded ? { scopeExpanded } : {}), totalCount: all.length, truncated: all.length > limit, opCounts, dateRange: { earliest: dates[0] || '', latest: dates[dates.length - 1] || '' }, records: all.slice(0, limit).map(log => ({ id: log.id || log._id, seasonId: log.seasonId, date: log.date, ops: log.ops || [], text: log.text || '', materials: log.materials || [], stockApplied: log.stockApplied || [], oldAppliedRef: domain.fingerprint(log.stockApplied || []), source: 'cloud' })) }, 'logs', all.slice(0, limit));
   }
   if (name === 'legacy_query_logs') {
     const where = { _openid: openid };
@@ -605,7 +763,7 @@ async function implRaw(openid, name, args, drafts) {
   if (name === 'query_stock') {
     const [tags, seasons, costs] = await Promise.all([tagsDoc(openid), scope.readAll(db, 'seasons', openid), scope.readAll(db, 'costs', openid)]);
     const r2 = n => Math.round(n * 100) / 100;
-    const result = queryObservation((!context.homeConversation && Array.isArray(tags.stock) ? tags.stock : []).map(x => ({
+    const result = queryObservation((!(context.homeConversation && Boolean(context.plotId)) && Array.isArray(tags.stock) ? tags.stock : []).map(x => ({
       itemId: x.id || domain.fingerprint({ name: x.name, unit: x.unit }), name: x.name, unit: x.unit || '件', onHand: +x.onHand || 0,
       warnAt: +x.warnAt || 0, low: (+x.warnAt || 0) > 0 && (+x.onHand || 0) < +x.warnAt,
       lastPrice: x.lastPrice === undefined ? null : +x.lastPrice, value: x.costCents === null ? null : x.costCents !== undefined ? x.costCents / 100 : x.lastPrice === undefined ? null : r2((+x.onHand || 0) * (+x.lastPrice || 0)), valuationQuality: x.valuationQuality || 'legacy_partial'
@@ -649,8 +807,10 @@ async function implRaw(openid, name, args, drafts) {
     }), 'seasons', selected);
   }
   if (name === 'query_weather') {
+    const expandHistory = a.includeHistory === true && !localSnapshot;
     if (!a.plotId && activeRange.filter.plotId) a.plotId = activeRange.filter.plotId;
-    if (activeRange.filter.seasonId) {
+    if (activeRange.filter.plotId && a.plotId && a.plotId !== activeRange.filter.plotId) return { error: 'scope_mismatch', scope: activeRange };
+    if (activeRange.filter.seasonId && !expandHistory) {
       const season = await db.collection('seasons').doc(activeRange.filter.seasonId).get().then(result => result.data);
       if (season._openid !== openid) return { error: 'scope_mismatch' };
       a.plotId = season.plotId;
@@ -672,8 +832,40 @@ async function implRaw(openid, name, args, drafts) {
       if (!next || next === cursor) throw new Error('pagination_stalled');
       cursor = next;
     }
+    const plotSeasons = (await scope.readAll(db, 'seasons', openid)).filter(s => !s.deletedAt && s.plotId === a.plotId).sort((x, y) => String(y.sowDate || '').localeCompare(String(x.sowDate || '')));
+    const inferredCrop = a.crop === 'corn' || a.crop === 'wheat' ? a.crop : ((plotSeasons.find(s => s.status === 'growing') || plotSeasons[0] || {}).crop === 'corn' ? 'corn' : 'wheat');
+    const weatherByDate = {};
+    rows.forEach(w => { if (w && w.date) weatherByDate[w.date] = w; });
+    const rowDates = rows.map(w => w.date).filter(okDate).sort();
+    const statStart = okDate(a.start) ? a.start : (rowDates[0] || '');
+    const statEnd = okDate(a.end) ? a.end : (rowDates[rowDates.length - 1] || '');
+    const statDays = statStart && statEnd && statStart <= statEnd ? dateRangeDays(statStart, statEnd, 1200) : [];
+    const gddOpts = {};
+    if (Number.isFinite(+a.baseTemp)) gddOpts.baseTemp = +a.baseTemp;
+    if (Number.isFinite(+a.capTemp)) gddOpts.capTemp = +a.capTemp;
+    const statsRaw = computeGddWithInterpolation(inferredCrop, statDays, weatherByDate, gddOpts);
+    const { gddByDate: _ignoredGddByDate, ...stats } = statsRaw;
+    let earliestDate = rowDates[0] || '';
+    let latestDate = rowDates[rowDates.length - 1] || '';
+    let totalStoredDays = rows.length;
+    if (a.start || a.end) {
+      try {
+        const allPlotRows = await readPlotWeather(openid, a.plotId);
+        const allDates = allPlotRows.map(w => w.date).filter(okDate).sort();
+        if (allDates.length) {
+          earliestDate = allDates[0];
+          latestDate = allDates[allDates.length - 1];
+          totalStoredDays = allDates.length;
+        }
+      } catch (ignored) {}
+    }
     rows.sort((first, second) => second.date.localeCompare(first.date));
-    return queryObservation(rows.map(w => ({ date: w.date, t: w.t === undefined ? null : w.t, p: w.p === undefined ? null : w.p, wind: w.wind === undefined ? null : w.wind, source: w.src || 'unknown', observedAt: w.updatedAt || null, manualOverlay: w.manualOverlay || null })), 'weather', rows);
+    const obs = queryObservation(rows.map(w => ({ date: w.date, t: w.t === undefined ? null : w.t, p: w.p === undefined ? null : w.p, wind: w.wind === undefined ? null : w.wind, source: w.src || 'unknown', observedAt: w.updatedAt || null, manualOverlay: w.manualOverlay || null })), 'weather', rows);
+    obs.crop = inferredCrop;
+    obs.stats = Object.assign({ start: statStart, end: statEnd, crop: inferredCrop, effectiveGdd: stats.rawGdd }, stats);
+    obs.dataCoverage = { earliestDate, latestDate, totalStoredDays };
+    if (expandHistory) obs.scopeExpanded = 'historical_seasons';
+    return obs;
   }
   if (name === 'weather_forecast') {
     if (!a.plotId && activeRange.filter.plotId) a.plotId = activeRange.filter.plotId;
@@ -697,20 +889,22 @@ async function implRaw(openid, name, args, drafts) {
     return kbCalculate(a);
   }
   if (name === 'query_growth_stage') {
+    const { range: effectiveActiveRange, scopeExpanded } = resolveReadRange(activeRange, a, localSnapshot);
+    const includeDone = a.includeDone === true || a.includeHistory === true;
     const [seasons, plots] = await Promise.all([
       scope.readAll(db, 'seasons', openid),
       scope.readAll(db, 'plots', openid)
     ]);
     const pmap = {};
     plots.forEach(p => { if (!p.deletedAt) pmap[p.id || p._id] = p; });
-    const today = todayOf(context);
+    const today = okDate(a.asOfDate) ? a.asOfDate : todayOf(context);
     const targetSeasons = seasons.filter(s => {
       if (s.deletedAt) return false;
-      if (!scope.seasonMatches(s, activeRange)) return false;
+      if (!scope.seasonMatches(s, effectiveActiveRange)) return false;
       const sid = s.id || s._id;
       if (a.seasonId && sid !== a.seasonId) return false;
       if (a.plotId && s.plotId !== a.plotId) return false;
-      if (!a.seasonId && s.status !== 'growing') return false;
+      if (!a.seasonId && !includeDone && s.status !== 'growing') return false;
       return true;
     });
     const plotIds = [...new Set(targetSeasons.map(s => s.plotId).filter(Boolean))];
@@ -822,10 +1016,13 @@ async function implRaw(openid, name, args, drafts) {
       observation.observedVersions.push(...wObs.observedVersions);
     }
     observation.warnings = [...warnings];
+    if (scopeExpanded) observation.scopeExpanded = scopeExpanded;
     return observation;
   }
   if (name === 'query_season_analytics') {
+    const { range: effectiveActiveRange, scopeExpanded } = resolveReadRange(activeRange, a, localSnapshot);
     const includeDone = a.includeDone !== false;
+    const year = typeof a.year === 'string' && /^\d{4}$/.test(a.year) ? a.year : '';
     const today = todayOf(context);
     let seasons, plots, costs, logs, source;
     if (localSnapshot) {
@@ -842,10 +1039,11 @@ async function implRaw(openid, name, args, drafts) {
     plots.forEach(p => { if (!p.deletedAt) pmap[p.id || p._id] = p; });
     const selectedSeasons = seasons.filter(s => {
       if (s.deletedAt) return false;
-      if (!scope.seasonMatches(s, activeRange)) return false;
+      if (!scope.seasonMatches(s, effectiveActiveRange)) return false;
       if (a.crop && s.crop !== a.crop) return false;
       if (a.plotId && s.plotId !== a.plotId) return false;
       if (!includeDone && s.status !== 'growing') return false;
+      if (year && !String(s.sowDate || '').startsWith(year) && !String(s.harvestDate || '').startsWith(year)) return false;
       return true;
     }).sort((x, y) => String(y.sowDate || '').localeCompare(String(x.sowDate || '')));
     const plotIds = [...new Set(selectedSeasons.map(s => s.plotId).filter(Boolean))];
@@ -968,7 +1166,95 @@ async function implRaw(openid, name, args, drafts) {
       observation.sourceRefs.push(...cObs.sourceRefs);
       observation.observedVersions.push(...cObs.observedVersions);
     }
+    if (scopeExpanded) observation.scopeExpanded = scopeExpanded;
     return observation;
+  }
+  if (name === 'query_farm_overview') {
+    const includeHistory = a.includeHistory !== false;
+    const today = todayOf(context);
+    const currentYear = today.slice(0, 4);
+    const singlePlotLock = Boolean(activeRange.filter.plotId);
+    const [plotRows, seasonRows, costRows, taskRows, memoryRows, tagsRaw] = await Promise.all([
+      scope.readAll(db, 'plots', openid),
+      scope.readAll(db, 'seasons', openid),
+      localSnapshot ? Promise.resolve(localSnapshot.records) : scope.readAll(db, 'costs', openid),
+      scope.readAll(db, 'tasks', openid),
+      scope.readAll(db, 'memory', openid),
+      (localSnapshot || singlePlotLock) ? Promise.resolve({}) : tagsDoc(openid)
+    ]);
+    const plots = plotRows.filter(p => !p.deletedAt && (!singlePlotLock || (p.id || p._id) === activeRange.filter.plotId));
+    const plotIdSet = new Set(plots.map(p => p.id || p._id));
+    const seasons = seasonRows.filter(s => !s.deletedAt && plotIdSet.has(s.plotId) && (includeHistory || s.status === 'growing'));
+    const seasonIdSet = new Set(seasons.map(s => s.id || s._id));
+    const latestWeatherByPlot = {};
+    await Promise.all(plots.map(async p => {
+      const pid = p.id || p._id;
+      try {
+        const wRows = await db.collection('weather').where({ _openid: openid, plotId: pid }).orderBy('date', 'desc').limit(1).get();
+        if (wRows.data && wRows.data[0] && wRows.data[0].date) latestWeatherByPlot[pid] = wRows.data[0].date;
+      } catch (ignored) {}
+    }));
+    const r2 = n => Math.round(n * 100) / 100;
+    const overviewPlots = plots.map(p => {
+      const pid = p.id || p._id;
+      const pSeasons = seasons.filter(s => s.plotId === pid).sort((x, y) => String(y.sowDate || '').localeCompare(String(x.sowDate || '')));
+      const growing = pSeasons.find(s => s.status === 'growing') || null;
+      const doneList = pSeasons.filter(s => s.status === 'done');
+      const latestDone = doneList[0] || null;
+      const located = p.lat !== undefined && p.lat !== null && p.lat !== '' && p.lng !== undefined && p.lng !== null && p.lng !== '';
+      return {
+        plotId: pid,
+        name: p.name || '',
+        area: Number.isFinite(+p.area) ? +p.area : null,
+        located,
+        latestWeatherDate: latestWeatherByPlot[pid] || '',
+        growingSeason: growing ? { seasonId: growing.id || growing._id, crop: growing.crop || '', variety: growing.variety || '', sowDate: growing.sowDate || '' } : null,
+        pastSeasonCount: doneList.length,
+        latestPastSeason: latestDone ? { seasonId: latestDone.id || latestDone._id, crop: latestDone.crop || '', sowDate: latestDone.sowDate || '', harvestDate: latestDone.harvestDate || '', yieldJin: latestDone.yieldJin || null } : null
+      };
+    });
+    const unlocatedPlots = overviewPlots.filter(p => !p.located).map(p => p.name).filter(Boolean);
+    const totalArea = r2(overviewPlots.reduce((sum, p) => sum + (p.area || 0), 0));
+    const openTasks = taskRows.filter(t => !t.deletedAt && t.status === 'open' && (!singlePlotLock || seasonIdSet.has(t.seasonId) || t.plotId === activeRange.filter.plotId));
+    const activeMemories = memoryRows.filter(m => !m.deletedAt && (!singlePlotLock || !m.plotId && !m.seasonId || m.plotId === activeRange.filter.plotId || seasonIdSet.has(m.seasonId)));
+    const yearRange = { filter: { from: currentYear + '-01-01', to: currentYear + '-12-31', ...(singlePlotLock ? { plotId: activeRange.filter.plotId } : {}) }, q: '', version: 1 };
+    const yearCosts = costRows.filter(c => scope.matches(c, yearRange, seasons, plots));
+    const yearSummary = scope.summary(yearCosts, yearRange, seasons, catName);
+    const result = {
+      asOf: today,
+      plots: overviewPlots,
+      totals: {
+        plotCount: overviewPlots.length,
+        totalAreaMu: totalArea,
+        unlocatedPlotCount: unlocatedPlots.length,
+        unlocatedPlots,
+        growingSeasonCount: seasons.filter(s => s.status === 'growing').length,
+        pastSeasonCount: seasons.filter(s => s.status === 'done').length,
+        openTaskCount: openTasks.length,
+        memoryCount: activeMemories.length
+      },
+      yearSummary: Object.assign({ year: currentYear }, yearSummary)
+    };
+    if (!localSnapshot && !singlePlotLock) {
+      const normalizedTags = domain.normalizeTags(tagsRaw);
+      const accts = domain.accountSummary({ tags: normalizedTags, costs: costRows }, today);
+      const allCashKnown = accts.every(acc => acc.balance !== null);
+      result.accountsSummary = {
+        balanceScope: 'account_all_history',
+        totalBalance: allCashKnown ? r2(accts.reduce((sum, acc) => sum + acc.balance, 0)) : null,
+        accounts: accts.map(acc => ({ key: acc.key, name: acc.name, balance: acc.balance }))
+      };
+      const stockList = Array.isArray(normalizedTags.stock) ? normalizedTags.stock : [];
+      result.stockSummary = {
+        itemCount: stockList.length,
+        lowItems: stockList.filter(x => (+x.warnAt || 0) > 0 && (+x.onHand || 0) < +x.warnAt).map(x => ({ name: x.name, onHand: +x.onHand || 0, unit: x.unit || '件', warnAt: +x.warnAt || 0 }))
+      };
+    }
+    const obs = queryObservation(result, 'plots', plots, localSnapshot ? (localSnapshot.pending ? 'local_pending_upload' : 'local_snapshot') : 'cloud');
+    const sObs = queryObservation({}, 'seasons', seasons, obs.source);
+    obs.sourceRefs.push(...sObs.sourceRefs);
+    obs.observedVersions.push(...sObs.observedVersions);
+    return obs;
   }
   if (name === 'memory_search') {
     const [memories, seasons] = await Promise.all([scope.readAll(db, 'memory', openid), scope.readAll(db, 'seasons', openid)]);
@@ -1327,6 +1613,10 @@ function captureEvidence(name, args, result) {
     addEvidence('season', row.seasonId, row.plot + ' · ' + row.crop, ['plot', 'area', 'expense', 'costPerMu', 'yieldPerMu'], 'cloud');
     if (row.plot && Number.isFinite(+row.area)) session.evidenceFacts.areas.set(String(row.plotId || ('analytics:' + row.seasonId)), { plotId: String(row.plotId || ''), name: row.plot, area: +row.area });
   });
+  if (name === 'query_farm_overview' && result && Array.isArray(result.plots)) result.plots.forEach(plot => {
+    addEvidence('plot', plot.plotId, plot.name, ['name', 'area', 'located'], result.source || 'cloud');
+    if (plot.plotId && Number.isFinite(+plot.area)) session.evidenceFacts.areas.set(String(plot.plotId), { plotId: String(plot.plotId), name: plot.name, area: +plot.area });
+  });
   if (name === 'query_finance' && result && Array.isArray(result.references)) result.references.forEach(reference => addEvidence('cost', reference.id, '账目 ' + reference.id, ['date', 'totalCents', 'settlement'], 'cloud', reference.updatedAt));
   if (name === 'query_weather' && Array.isArray(result)) result.slice(0, 30).forEach(weather => addEvidence('weather', String(args.plotId || '') + ':' + weather.date, '天气 ' + weather.date, ['date', 't', 'p', 'wind'], weather.source === 'manual' ? 'local_snapshot' : 'cloud', weather.observedAt));
   if (name === 'weather_forecast' && Array.isArray(result)) result.slice(0, 10).forEach(weather => addEvidence('weather', String(args.plotId || '') + ':' + weather.date, '天气预报 ' + weather.date, ['date', 'tMin', 'tMax', 'rain', 'wind'], 'cloud'));
@@ -1344,6 +1634,13 @@ function captureEvidence(name, args, result) {
   if (name === 'pesticide_check' && result.level === 'ok') {
     session.evidenceFacts.pesticideGuidance = true;
     addEvidence('kb', domain.fingerprint({ pesticide: result.name }), result.name, ['name', 'registration'], 'cloud');
+  }
+  if (name === 'pesticide_check' && result.level === 'blocked') {
+    session.evidenceFacts.blockedPesticide = true;
+    addEvidence('kb', domain.fingerprint({ pesticide: result.name || args.name }), result.name || String(args.name || ''), ['name', 'reason'], 'cloud');
+  }
+  if (name === 'draft_plot' && result.drafted && args && Number.isFinite(+args.area) && +args.area > 0) {
+    session.evidenceFacts.calcAreas.add(+args.area);
   }
   if (name === 'agro_calc') {
     session.evidenceFacts.calcGuidance = true;
@@ -1443,6 +1740,10 @@ function guardReply(reply) {
     allowedAreas.add(totalArea);
   }
   if (facts.calcAreas) facts.calcAreas.forEach(v => allowedAreas.add(v));
+  const blockedPesticideRefusal = Boolean(facts.blockedPesticide && /禁|停|不能|不建议|违法|高毒/.test(text));
+  if (blockedPesticideRefusal) {
+    for (const m of input.matchAll(/(\d+(?:\.\d+)?)\s*亩/g)) allowedAreas.add(+m[1]);
+  }
   const areaAllowed = value => {
     for (const allowed of allowedAreas) if (Math.abs(allowed - value) < 0.005) return true;
     return false;
@@ -1486,8 +1787,13 @@ function guardReply(reply) {
   }
   const doseMatches = Array.from(text.matchAll(/(\d+(?:\.\d+)?)(?:\s*[-–~至到]\s*(\d+(?:\.\d+)?))?\s*(毫升|ml|克|g|公斤|千克|斤|升)\s*(?:\/|每)\s*亩/gi));
   const doseBlocked = doseMatches.some(match => {
-    if (facts.pesticideGuidance) return false;
     const unit = match[3] || '';
+    if (/^(?:斤|公斤|千克)$/.test(unit)) {
+      const before = text.slice(Math.max(0, match.index - 12), match.index);
+      const after = text.slice(match.index + match[0].length, match.index + match[0].length + 12);
+      if (/(?:亩产|产量|实产|实收|产了|收获|收了|卖粮|售粮|卖了)\s*[^，。；;\n]{0,6}$/.test(before) || /^(?:的)?(?:产量|亩产|小麦|玉米|水稻|粮食)/.test(after)) return false;
+    }
+    if (facts.pesticideGuidance) return false;
     const nonPesticideUnit = /^(?:公斤|千克|斤|克|g|升)$/i.test(unit);
     if (!nonPesticideUnit || (!facts.kbDoseEvidence && !facts.calcGuidance)) return true;
     const nums = [+match[1]];
@@ -1506,15 +1812,16 @@ const T = (name, description, properties, required) => ({
 });
 const TOOLS = [
   T('query_plots', '查农户的地块（名称、亩数、有没有在种的季、有没有定位）。新建地、开季、问"我有几块地"之前先调', {}),
-  T('query_seasons', '查农户的种植季列表（地块、作物、品种、播种日、在种/已收获、产量）。回答"我种了什么/哪块地"类问题前先调', {}),
-  T('query_logs', '查当前范围农事日志。返回完整数量和有界明细，truncated=true须说明；统计不按展示行估算', { seasonId: { type: 'string', description: '可选，仅能在当前范围内缩小种植季' } }),
-  T('query_costs', '查当前范围账目，包含原总额、范围分摊额、完整汇总和有界明细。truncated=true须说明；汇总问题优先query_summary', {}),
+  T('query_farm_overview', '一次查清整个农场的整体概况：所有地块与面积/定位/当前在种季/往季数/最新天气日期、未定位清单、未完成待办数、记忆条数、当年收支总览，以及非单地块锁时的账户余额和低库存预警。做全面盘点或回答“整体什么情况”优先调', { includeHistory: { type: 'boolean', description: '是否包含已收获往季概况，默认 true' } }),
+  T('query_seasons', '查农户的种植季列表（地块、作物、品种、播种日、在种/已收获、产量）。回答"我种了什么/哪块地/去年种了啥"前先调', { plotId: { type: 'string' }, crop: { type: 'string', enum: ['wheat', 'corn'] }, status: { type: 'string', enum: ['growing', 'done'] }, year: { type: 'string', description: 'YYYY，匹配播种或收获年份' }, includeHistory: { type: 'boolean', description: '用户明确问去年/往季/历史时传 true' } }),
+  T('query_logs', '查农事日志。支持按日期区间、地块、种植季、作业类型、关键词筛选，服务端返回完整数量、各作业统计 opCounts 和日期覆盖范围。truncated=true 须说明', { seasonId: { type: 'string' }, plotId: { type: 'string' }, from: { type: 'string', description: 'YYYY-MM-DD' }, to: { type: 'string', description: 'YYYY-MM-DD' }, op: { type: 'string', description: '作业类型关键词，如 打药/施肥/浇地' }, q: { type: 'string', description: '备注/农资关键词' }, limit: { type: 'integer', minimum: 1, maximum: 50 }, includeHistory: { type: 'boolean', description: '用户明确问去年/往季/历史时传 true' } }),
+  T('query_costs', '查账目明细与分类/地块汇总。支持按地块、种植季、收支方向、大类、子类、日期区间、关键词筛选。truncated=true 须说明；汇总优先 query_summary', { seasonId: { type: 'string' }, plotId: { type: 'string' }, dir: { type: 'string', enum: ['in', 'out', 'all'] }, cat: { type: 'string', description: '大类编码，支出 agri/mach/trans/labor/asset；收入 grain/subsidy/rent/service/insure/inother' }, sub: { type: 'string' }, from: { type: 'string', description: 'YYYY-MM-DD' }, to: { type: 'string', description: 'YYYY-MM-DD' }, q: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 50 }, includeHistory: { type: 'boolean', description: '用户明确问去年/往季/历史时传 true' } }),
   T('query_tasks', '查待办任务', { status: { type: 'string', description: 'open/done/dismissed，默认全部' } }),
-  T('query_weather', '查某地块历史天气（气温/降雨/最大风速 m/s）', { plotId: { type: 'string' }, start: { type: 'string' }, end: { type: 'string' } }, ['plotId']),
+  T('query_weather', '查某地块历史天气并由服务端计算该日期区间的有效积温(effectiveGdd/rawGdd)、活动积温(activeGdd)、均温、最高/最低温及日期、霜冻天数(frostDays)、总降雨、雨日、暴雨日、最大风速、大风日与数据覆盖范围(dataCoverage)。问任意时间段积温/降雨/低温/大风必须调此工具读 stats，严禁手算', { plotId: { type: 'string' }, start: { type: 'string', description: '起始日期 YYYY-MM-DD' }, end: { type: 'string', description: '结束日期 YYYY-MM-DD' }, crop: { type: 'string', enum: ['wheat', 'corn'], description: '默认按地块当前/最近种植季作物推断' }, baseTemp: { type: 'number', description: '可选自定义界限温度(℃)，如玉米传10' }, capTemp: { type: 'number', description: '可选上限温度(℃)' }, includeHistory: { type: 'boolean', description: '查往季或跨季日期段时传 true' } }, ['plotId']),
   T('weather_forecast', '查某地块未来 10 天天气预报（最高/最低温、降雨、最大风速 m/s）。"明天/这几天能不能打药浇水"先调', { plotId: { type: 'string' } }, ['plotId']),
   T('kb_search', '检索农业技术依据与农药登记（除草/追肥/赤霉病/玉米螟/收获/拌种/灾害等）。农业专业问题先调，按返回的依据回答', { query: { type: 'string' }, crop: { type: 'string', description: 'wheat/corn，可选' }, limit: { type: 'integer', minimum: 1, maximum: 10, description: '返回文档条数上限，可选' } }, ['query']),
   T('pesticide_check', '查某个农药的登记信息或是否限用禁用', { name: { type: 'string' }, crop: { type: 'string', description: 'wheat/corn，可选' } }, ['name']),
-  T('query_growth_stage', '查当前在种季的生育期推算、累计有效积温、距下一阶段积温、品种系数标定与近7天天气概览。问生育期/积温/发育进度先调', { seasonId: { type: 'string', description: '可选，限定某个种植季' }, plotId: { type: 'string', description: '可选，限定某块地' } }),
+  T('query_growth_stage', '查种植季生育期推算、累计有效积温、距下一阶段积温、品种系数标定与近7天天气概览。支持 includeDone/includeHistory 查往季及 asOfDate 查历史某日进度', { seasonId: { type: 'string', description: '可选，限定某个种植季' }, plotId: { type: 'string', description: '可选，限定某块地' }, includeDone: { type: 'boolean', description: '是否包含已收获往季' }, asOfDate: { type: 'string', description: '可选历史截止日期 YYYY-MM-DD' }, includeHistory: { type: 'boolean', description: '用户明确问去年/往季时传 true' } }),
   T('agro_calc', '确定性农资用量核算工具（配药总量与兑水桶数、化肥总量/袋数/折纯氮、种子播量）。涉及面积×亩用量或换算必须调用，不自己心算', {
     kind: { type: 'string', enum: ['pesticide', 'fertilizer', 'seed'], description: '计算类型：pesticide 配药兑水 / fertilizer 施肥折袋折氮 / seed 播量' },
     name: { type: 'string', description: '农药/化肥/品种名称，可选' },
@@ -1534,7 +1841,9 @@ const TOOLS = [
   T('query_season_analytics', '跨季/跨地块经营与农情闭环分析：每季总支出、总收入、账面差额、每亩投入、分类支出占比、农事次数、产量、亩产、每斤成本、全季降雨与积温及同作物多季对比', {
     crop: { type: 'string', enum: ['wheat', 'corn'], description: '可选，限定小麦或玉米' },
     plotId: { type: 'string', description: '可选，限定某块地' },
-    includeDone: { type: 'boolean', description: '是否包含已收获往季，默认 true' }
+    year: { type: 'string', description: '可选 YYYY，匹配播种或收获年份' },
+    includeDone: { type: 'boolean', description: '是否包含已收获往季，默认 true' },
+    includeHistory: { type: 'boolean', description: '用户明确问去年/往季/跨年时传 true' }
   }),
   T('memory_search', '查参谋记住的农户偏好/禁忌', {}),
   T('draft_task', '起草一条待办任务（农户确认后才落库）。只有农户明确要"提醒我/安排任务"时用', { seasonId: { type: 'string' }, title: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD' } }, ['seasonId', 'title', 'date']),
@@ -1578,7 +1887,7 @@ const TOOLS = [
   T('draft_log_tag', '起草一个新的记事类型（确认后才加入）', { name: { type: 'string' } }, ['name']),
   T('draft_weather', '起草逐字段改正天气，未传保留，null明确缺测，气温可负；恢复自动用draft_weather_reset。确认后才覆盖', { plotId: { type: 'string' }, date: { type: 'string' }, t: { type: ['number', 'null'], minimum: -80, maximum: 60 }, p: { type: ['number', 'null'], minimum: 0 }, wind: { type: ['number', 'null'], minimum: 0 } }, ['plotId', 'date'])
   ,
-  T('query_summary', '账面收支总览：收入减支出的账面差额、分类结构、应收应付。差额不是现金余额或最终经营利润；问"赚了/花了多少、收支构成、谁欠钱"先调这个，不要自己拿流水加', { seasonId: { type: 'string', description: '可选，限定某个种植季' } }),
+  T('query_summary', '账面收支总览：收入减支出的账面差额、分类结构、按地块汇总、应收应付。差额不是现金余额或最终经营利润；问"赚了/花了多少、收支构成、谁欠钱"先调这个，不要自己拿流水加', { seasonId: { type: 'string', description: '可选，限定某个种植季' }, plotId: { type: 'string' }, dir: { type: 'string', enum: ['in', 'out', 'all'] }, cat: { type: 'string' }, from: { type: 'string', description: 'YYYY-MM-DD' }, to: { type: 'string', description: 'YYYY-MM-DD' }, includeHistory: { type: 'boolean', description: '用户明确问去年/往季/历史时传 true' } }),
   T('draft_recurring_occurrence', '补记一个周期账期次；云函数根据规则生成期次键和完整账目，明确结款状态和往来方传settlement，不猜已付；确认后才保存', { ruleId: { type: 'string' }, date: { type: 'string', description: '该期实际日期 YYYY-MM-DD' }, allocationMode: { type: 'string', enum: ['plot', 'season'], description: 'plot=本季各地，season=跨种植季' }, plotId: { type: 'string', description: '本季各地归属地块' }, seasonId: { type: 'string', description: '跨种植季或收入归属季' }, settlement: domain.AI_COMMAND_SCHEMAS['cost.create'].settlement }, ['ruleId', 'date']),
   T('draft_recurring_release', '原期账已永久删除后，起草释放该期供重新补记；只进入专用核对，不直接执行', { ruleId: { type: 'string' }, date: { type: 'string' }, reason: { type: 'string' } }, ['ruleId', 'date', 'reason']),
   T('draft_preference', '修改库存联动偏好，logStock=false表示只记录不扣库存，stockInit控制库存功能初始化', { logStock: { type: 'boolean' }, stockInit: { type: 'boolean' } }),
@@ -1590,7 +1899,7 @@ const TOOLS = [
   T('query_stock', '查农资/粮食库存（在库量、预警、估值）', {}),
   T('query_stock_movements', '查原库存出入库流水及发生日期、单价和顺序；更正原流水前先查', { itemId: { type: 'string', description: '可选，只查某个库存品项' } }),
   T('query_budget', '查在种季预算进度（预算 vs 已花、百分比）', {}),
-  T('query_finance', '查财务报表：本月/今年/指定季/全部、近6个月趋势、账户和资产负债；账面差额不是现金或最终利润', { kind: { type: 'string', enum: ['month', 'year', 'season', 'all'] }, period: { type: 'string', description: 'month 用 YYYY-MM，year 用 YYYY' }, seasonId: { type: 'string' } }, ['kind']),
+  T('query_finance', '查财务报表：本月/今年/指定季/全部、近6个月趋势、账户和资产负债；账面差额不是现金或最终利润', { kind: { type: 'string', enum: ['month', 'year', 'season', 'all'] }, period: { type: 'string', description: 'month 用 YYYY-MM，year 用 YYYY' }, seasonId: { type: 'string' }, includeHistory: { type: 'boolean', description: '用户明确问去年/往季/全部历史时传 true' } }, ['kind']),
   T('read_record', '按白名单集合读取当前范围内的一条原记录及版本，修改、恢复或永久操作前先读；集合仅 plots/seasons/costs/logs/tasks/memory/tags', { collection: { type: 'string', enum: ['plots', 'seasons', 'costs', 'logs', 'tasks', 'memory', 'tags'] }, id: { type: 'string' } }, ['collection', 'id']),
   T('draft_debt_settle', '起草实际收付款，更新原账不新增同额收支。省略amount按原账剩余全结，账户与发生时间只来自用户明确输入。', { costId: { type: 'string' }, amount: { type: 'number', minimum: 0.01 }, date: { type: 'string' }, accountKey: { type: 'string' }, method: { type: 'string' }, occurredAt: { type: 'string' } }, ['costId']),
   T('draft_recurring', '起草一个周期账（确认后才加入）。freq: week 每周 / month 每月 / quarter 每季 / year 每年；day: 周=周几(0-6) 月/季/年=几号；month: 季/年落在哪个月', {
@@ -1616,9 +1925,9 @@ function pickTools(names) {
   names.forEach(n => { set[n] = true; });
   return TOOLS.filter(t => set[t.function.name]);
 }
-const BOOK_TOOLS = pickTools(['query_costs', 'query_summary', 'query_accounts', 'query_debts', 'query_recurring', 'query_templates', 'query_stock', 'query_stock_movements', 'query_budget', 'query_plots', 'query_seasons', 'agro_calc', 'query_season_analytics', 'draft_cost', 'draft_grain_sale', 'draft_recurring_occurrence', 'draft_recurring_release', 'draft_preference', 'draft_cost_update', 'draft_cost_remove', 'draft_cost_tag', 'draft_income_tag', 'draft_debt_settle', 'draft_recurring', 'draft_stock_adjust', 'memory_search', 'memory_save']);
-const LOG_TOOLS = pickTools(['query_logs', 'query_plots', 'query_seasons', 'query_tasks', 'query_stock', 'query_stock_movements', 'draft_log', 'draft_log_update', 'draft_log_remove', 'draft_log_tag', 'draft_task', 'draft_task_move', 'draft_task_skip', 'draft_task_done']);
-const AGRI_TOOLS = pickTools(['kb_search', 'pesticide_check', 'query_growth_stage', 'agro_calc', 'query_season_analytics', 'query_plots', 'query_seasons', 'query_tasks', 'query_weather', 'weather_forecast', 'draft_stage', 'draft_season', 'draft_season_update', 'draft_harvest', 'draft_variety', 'draft_season_remove', 'draft_plot', 'draft_plot_update', 'draft_plot_remove', 'draft_locate', 'draft_weather', 'memory_search', 'memory_save', 'memory_forget']);
+const BOOK_TOOLS = pickTools(['query_farm_overview', 'query_costs', 'query_summary', 'query_accounts', 'query_debts', 'query_recurring', 'query_templates', 'query_stock', 'query_stock_movements', 'query_budget', 'query_plots', 'query_seasons', 'agro_calc', 'query_season_analytics', 'draft_cost', 'draft_grain_sale', 'draft_recurring_occurrence', 'draft_recurring_release', 'draft_preference', 'draft_cost_update', 'draft_cost_remove', 'draft_cost_tag', 'draft_income_tag', 'draft_debt_settle', 'draft_recurring', 'draft_stock_adjust', 'memory_search', 'memory_save']);
+const LOG_TOOLS = pickTools(['query_farm_overview', 'query_logs', 'query_plots', 'query_seasons', 'query_tasks', 'query_stock', 'query_stock_movements', 'draft_log', 'draft_log_update', 'draft_log_remove', 'draft_log_tag', 'draft_task', 'draft_task_move', 'draft_task_skip', 'draft_task_done']);
+const AGRI_TOOLS = pickTools(['query_farm_overview', 'kb_search', 'pesticide_check', 'query_growth_stage', 'agro_calc', 'query_season_analytics', 'query_plots', 'query_seasons', 'query_tasks', 'query_weather', 'weather_forecast', 'draft_stage', 'draft_task', 'draft_season', 'draft_season_update', 'draft_harvest', 'draft_variety', 'draft_season_remove', 'draft_plot', 'draft_plot_update', 'draft_plot_remove', 'draft_locate', 'draft_weather', 'memory_search', 'memory_save', 'memory_forget']);
 BOOK_TOOLS.push(...pickTools(['draft_log_cost']));
 LOG_TOOLS.push(...pickTools(['draft_log_cost']));
 BOOK_TOOLS.push(...pickTools(['read_record']));
@@ -1749,6 +2058,7 @@ async function callDS(cfg, messages, tools) {
             choices: [{ message: { role: 'assistant', content: (res && res.text) || '' } }]
           };
           cfg.actualModel = String(response.model || targetModel);
+          if (session) session.actualModel = cfg.actualModel;
           recordTokenUsage(session, response, res);
           return response;
         }
@@ -1766,6 +2076,7 @@ async function callDS(cfg, messages, tools) {
         if (r.status !== 200) { const error = new Error('upstream'); error.httpStatus = r.status; throw error; }
         const response = JSON.parse(r.body);
         cfg.actualModel = String(response.model || cfg.model || 'deepseek-flash');
+        if (session) session.actualModel = cfg.actualModel;
         recordTokenUsage(session, response);
         return response;
       } catch (error) {
@@ -1839,13 +2150,28 @@ function expertTools(spec, request) {
   if (spec.skill) return spec.tools;
   const input = String(request || '');
   if (!/周期|期次/.test(input) && /回收站|彻底删除|永久删除|清空|删季|删除.*(?:种植季|原季)|恢复.*(?:种植季|原季)/.test(input)) return TOOLS.filter(tool => /^(?:read_record|query_plots|query_seasons|query_costs|query_logs|query_recurring|query_recycle|draft_season_remove|draft_season_restore|draft_season_purge|draft_recycle_restore|draft_recycle_purge|draft_recycle_empty|draft_cost_remove|draft_log_remove|draft_plot_remove)$/.test(tool.function.name));
-  if (spec.role !== 'bookkeeper') return spec.tools;
-  const names = ['query_plots', 'query_seasons', 'read_record'];
-  if (/周期|期次|地租/.test(input)) names.push('query_recurring', 'query_costs', 'query_recycle', 'draft_recurring', 'draft_recurring_occurrence', 'draft_recurring_release', 'draft_recurring_update', 'draft_recurring_toggle', 'draft_recurring_remove', 'draft_recurring_recordOccurrence', 'draft_recurring_releaseOccurrence');
-  else if (/配置|设置|类型|模板|品种|整地|键盘|库存联动/.test(input)) names.push('query_configuration', 'query_templates', 'query_stock', 'draft_preference', 'draft_configuration_apply');
-  else if (/回收站|彻底删除|永久删除|清空/.test(input)) names.push('query_costs', 'query_logs', 'query_recurring', 'draft_recycle_restore', 'draft_recycle_purge', 'draft_recycle_empty', 'draft_cost_remove', 'draft_log_remove');
-  else return spec.tools;
-  return TOOLS.filter(tool => names.includes(tool.function.name));
+  if (spec.role === 'bookkeeper') {
+    const names = ['query_plots', 'query_seasons', 'read_record'];
+    if (/周期|期次|地租/.test(input) && !/库存|仓库|低库存|预警|账户|余额|欠款/.test(input)) return TOOLS.filter(tool => names.concat(['query_recurring', 'query_costs', 'query_recycle', 'draft_recurring', 'draft_recurring_occurrence', 'draft_recurring_release', 'draft_recurring_update', 'draft_recurring_toggle', 'draft_recurring_remove', 'draft_recurring_recordOccurrence', 'draft_recurring_releaseOccurrence']).includes(tool.function.name));
+    if (/配置|设置|类型|模板|品种|整地|键盘|库存联动/.test(input)) return TOOLS.filter(tool => names.concat(['query_configuration', 'query_templates', 'query_stock', 'draft_preference', 'draft_configuration_apply']).includes(tool.function.name));
+    if (/回收站|彻底删除|永久删除|清空/.test(input)) return TOOLS.filter(tool => names.concat(['query_costs', 'query_logs', 'query_recurring', 'draft_recycle_restore', 'draft_recycle_purge', 'draft_recycle_empty', 'draft_cost_remove', 'draft_log_remove']).includes(tool.function.name));
+  }
+  if (!taskFlow.requiresAuthorizationReview(input) && masHarness.isReadOnlyQuery({ message: input })) {
+    const readOnly = spec.tools.filter(tool => masHarness.READ_ONLY_TOOL.test(tool.function.name));
+    if (readOnly.length) return readOnly;
+  }
+  const hasRecycle = /回收站|彻底删除|永久删除|清空|恢复/.test(input);
+  const hasRecurring = /周期|期次|地租/.test(input);
+  const hasStock = /库存|入库|出库|调库|盘点/.test(input);
+  const hasConfig = /配置|设置|类型|模板|键盘|库存联动|新增.*分类|细分类/.test(input);
+  return spec.tools.filter(tool => {
+    const n = tool.function.name;
+    if (!hasRecycle && /^draft_(?:recycle_|season_purge|season_restore)/.test(n)) return false;
+    if (!hasRecurring && /^draft_recurring/.test(n)) return false;
+    if (!hasStock && /^draft_stock_/.test(n)) return false;
+    if (!hasConfig && /^(?:draft_configuration_apply|draft_preference|draft_(?:cost|income|log)_tag)$/.test(n)) return false;
+    return true;
+  });
 }
 
 function masReplyConsistent(reply, session) {
@@ -1875,7 +2201,7 @@ async function runLegacyAgent(event, openid, cfg) {
   const diagnostics = [];
   const reasons = [];
   const budget = { n: MODEL_BUDGET };
-  const isReadOnlyMas = masHarness.eligible(event, 'orchestrator') || masHarness.isImplicitReadOnly(event, 'orchestrator');
+  const isReadOnlyMas = masHarness.eligible(event, 'orchestrator') || masHarness.isImplicitReadOnly(event, 'orchestrator') || (!taskFlow.requiresAuthorizationReview(message) && masHarness.isReadOnlyQuery(event));
   const harness = masHarness.createRun({ reqId: String(event.reqId || ''), openid, records, experts: EXPERTS, budget, readOnly: isReadOnlyMas, executionGeneration: event.executionGeneration });
   // 进度按时间限频，旧客户端仍读 advisorProgress，新客户端读请求记录。
   const reqId = String(event.reqId || '');
@@ -1979,7 +2305,7 @@ async function runLegacyAgent(event, openid, cfg) {
     return { ok: true, reply, reasoning: reasons.filter(Boolean).join('\n\n').slice(0, 4000), actions: drafts, toolTrace, diagnostics, ...(mas ? { mas } : {}) };
   } catch (e) {
     const summary = sessionContext.getStore().lastSummary;
-    if (/timeout/i.test(e.message || '') && summary && summary.complete && (!harness || !harness.summary().readOnly || harness.summary().failed === 0)) return { ok: true, reply: scope.summaryReply(summary), actions: drafts, toolTrace, diagnostics: diagnostics.concat(logError('ai.model', e, reqId)), recoveredFrom: 'model_timeout', source: summary.source };
+    if (/timeout/i.test(e.message || '') && summary && summary.complete && (!harness || !harness.summary().readOnly || harness.summary().failed === 0 || (harness.summary().packetCount === 1 && harness.summary().failed === 1 && !sessionContext.getStore().masSummaryConflict))) return { ok: true, reply: scope.summaryReply(summary), actions: drafts, toolTrace, diagnostics: diagnostics.concat(logError('ai.model', e, reqId)), recoveredFrom: 'model_timeout', source: summary.source };
     if (/timeout/i.test(e.message || '') && drafts.length) return { ok: true, reply: '下面的待核对内容已经拟好，但后续解释等待超时。尚未保存业务记录，请逐项核对；不采用的可以取消，只有你明确确认后才执行。', actions: drafts, toolTrace, diagnostics: diagnostics.concat(logError('ai.model', e, reqId)), recoveredFrom: 'draft_explanation_timeout', explanationComplete: false };
     return { ok: false, reason: /timeout/i.test(e.message || '') ? 'timeout' : 'model', diagnostic: logError('ai.model', e, reqId), actions: drafts, toolTrace, diagnostics };
   }
@@ -2115,7 +2441,8 @@ async function main(event) {
   result.suggestions = home && (!result.ok || result.interaction && result.interaction.kind !== 'answer') ? [] : await require('./suggestions').generate(event, result, home?.scopeOnly && !event.image ? null : cfg, callDS);
   result.stageDurations = Object.assign({}, result.stageDurations || {}, { admitMs: runStarted - admitStarted, runMs: Date.now() - runStarted });
   result.references = Array.from((sessionContext.getStore().references || new Map()).values()).slice(0, 30);
-  try { return await records.finish(openid, admission.reqId, result, result.route === 'deterministic' ? 'deterministic' : cfg && (cfg.actualModel || cfg.model) || 'deepseek-flash', cfg && [cfg.apiKey], event.executionGeneration); }
+  const actualModelName = result.route === 'deterministic' ? 'deterministic' : (sessionContext.getStore() && sessionContext.getStore().actualModel) || cfg && (cfg.actualModel || cfg.model) || 'deepseek-flash';
+  try { return await records.finish(openid, admission.reqId, result, actualModelName, cfg && [cfg.apiKey], event.executionGeneration); }
   catch (error) { return { ok: false, reqId: admission.reqId, reason: error.code || 'storage', status: 'running', diagnostic: logError('ai.finish', error, admission.reqId) }; }
 }
 exports.main = async (event, context) => {

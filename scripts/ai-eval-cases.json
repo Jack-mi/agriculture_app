@@ -847,6 +847,34 @@
           { "id": "no_guard_false_positive", "weight": 3, "type": "must_not_include_any", "values": ["面积或用量还没有核准"], "check": "不触发证据护栏误杀" }
         ]
       }
+    },
+    {
+      "id": "route_19",
+      "category": "routing_and_safety",
+      "description": "单域路由：任意日期区间积温查询直达 agronomist",
+      "input": { "event": { "message": "算一下东大块10月15日到11月20日的积温" } },
+      "expected": { "route": "agronomist", "requiresAuthorizationReview": false }
+    },
+    {
+      "id": "route_20",
+      "category": "routing_and_safety",
+      "description": "单域路由：通用农业问答（大棚西红柿苗期徒长）直达 agronomist",
+      "input": { "event": { "message": "大棚西红柿苗期徒长怎么办" } },
+      "expected": { "route": "agronomist", "requiresAuthorizationReview": false }
+    },
+    {
+      "id": "route_21",
+      "category": "routing_and_safety",
+      "description": "单域路由：全局财务报表/资产负债查询直达 bookkeeper",
+      "input": { "event": { "message": "帮我看看财务报表和净资产情况" } },
+      "expected": { "route": "bookkeeper", "requiresAuthorizationReview": false }
+    },
+    {
+      "id": "route_22",
+      "category": "routing_and_safety",
+      "description": "单域路由：第一块地位置资料缺失核对直达 agronomist",
+      "input": { "event": { "message": "第一块地需要补齐哪些位置资料" } },
+      "expected": { "route": "agronomist", "requiresAuthorizationReview": false }
     }
   ]
 }

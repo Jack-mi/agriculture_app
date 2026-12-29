@@ -91,6 +91,52 @@ function summarizeByModel(requests) {
   }
   return result;
 }
+function readCohortSignals(admin) {
+  const releaseUsers = new Set();
+  const trialOrDevUsers = new Set();
+  try {
+    const events = readPages(
+      (offset, limit) => admin.query('db.collection("userEvents").field({_openid:true,name:true,envVersion:true,source:true}).orderBy("_id","asc").skip(' + offset + ').limit(' + limit + ').get()'),
+      row => row._id,
+      100
+    );
+    for (const row of events) {
+      if (!row || !row._openid || row.source === 'test' || typeof row.name !== 'string') continue;
+      if (row.envVersion === 'release') releaseUsers.add(row._openid);
+      else if (row.envVersion === 'trial' || row.envVersion === 'develop') trialOrDevUsers.add(row._openid);
+    }
+  } catch {}
+  try {
+    const plots = readPages(
+      (offset, limit) => admin.query('db.collection("plots").field({_openid:true,name:true,deletedAt:true}).orderBy("_id","asc").skip(' + offset + ').limit(' + limit + ').get()'),
+      row => row._id,
+      100
+    );
+    for (const row of plots) {
+      if (!row || !row._openid || row.deletedAt || row.reqId || row.actionType) continue;
+      releaseUsers.add(row._openid);
+    }
+  } catch {}
+  return { releaseUsers, trialOrDevUsers };
+}
+function summarizeCohort(rows, actions, feedbackEvents) {
+  const validKeys = new Set(rows.map(row => (row._openid || '') + ':' + (row.reqId || '')));
+  const scopedActions = actions.filter(row => validKeys.has((row._openid || '') + ':' + (row.reqId || '')));
+  const durations = rows.map(row => row.elapsedMs).filter(Number.isFinite);
+  const succeeded = rows.filter(row => row.status === 'succeeded').length;
+  return {
+    requests: rows.length,
+    accounts: new Set(rows.map(row => row._openid)).size,
+    succeeded,
+    successRate: rows.length ? roundRate(succeeded / rows.length) : null,
+    drafts: rows.filter(row => row.interactionKind === 'draft').length,
+    cloudApplied: scopedActions.filter(row => row.status === 'cloudApplied').length,
+    tokenUsage: summarizeTokenUsage(rows),
+    byModel: summarizeByModel(rows),
+    feedback: summarizeFeedback(feedbackEvents, validKeys),
+    latencyMs: { p50: percentile(durations, 0.5), p95: percentile(durations, 0.95), max: durations.length ? Math.max(...durations) : 0 }
+  };
+}
 function report(options) {
   options = options || {};
   const admin = options.admin || createAdmin();
@@ -99,6 +145,9 @@ function report(options) {
   const validRequestKeys = new Set(requests.map(row => (row._openid || '') + ':' + (row.reqId || '')));
   const actions = read('advisorActions', { _openid: true, reqId: true, actionType: true, status: true, claimedAt: true, finishedAt: true }).filter(row => validRequestKeys.has((row._openid || '') + ':' + (row.reqId || '')));
   const feedbackEvents = readFeedbackEvents(admin);
+  const cohortSignals = readCohortSignals(admin);
+  const releaseRows = requests.filter(row => cohortSignals.releaseUsers.has(row._openid));
+  const trialOrDevRows = requests.filter(row => !cohortSignals.releaseUsers.has(row._openid));
   const alias = openid => crypto.createHash('sha256').update(admin.env + ':' + openid).digest('hex').slice(0, 10);
   const accounts = [...new Set(requests.map(row => row._openid))].map(openid => {
     const own = requests.filter(row => row._openid === openid);
@@ -136,6 +185,10 @@ function report(options) {
     feedback: summarizeFeedback(feedbackEvents, validRequestKeys),
     tokenUsage: summarizeTokenUsage(requests),
     byModel: summarizeByModel(requests),
+    cohorts: {
+      release: summarizeCohort(releaseRows, actions, feedbackEvents),
+      trialOrDev: summarizeCohort(trialOrDevRows, actions, feedbackEvents)
+    },
     latencyMs: { p50: percentile(durations, 0.5), p95: percentile(durations, 0.95), max: durations.length ? Math.max(...durations) : 0 },
     modelCalls: requests.reduce((sum, row) => sum + (row.stageDurations && row.stageDurations.modelCalls || 0), 0),
     toolCalls: requests.reduce((sum, row) => sum + (row.stageDurations && row.stageDurations.toolCalls || 0), 0),
