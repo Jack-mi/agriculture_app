@@ -729,12 +729,10 @@ test('plot, growing-only and global scopes each send matching model metadata and
   assert.notEqual(chatlog.threadKey({ scopeType: 'ledger' }), chatlog.threadKey({}));
 });
 
-test('homepage renders three farm pulse pills, full-height advisor stream and tutorial guide', () => {
+test('homepage renders full-height advisor stream without pulse pills and keeps tutorial guide', () => {
   const home = read('pages/index/index.wxml');
-  assert.match(home, /class="pulse-pills"/);
-  assert.match(home, /weatherTemp.*weatherPlaceShort/);
-  assert.match(home, /homeTaskCount/);
-  assert.match(home, /unpaidPayableText/);
+  assert.doesNotMatch(home, /class="pulse-pills"/);
+  assert.match(home, /id="tutorial-home"/);
   assert.equal((home.match(/<advisor-panel /g) || []).length, 1);
   assert.match(home, /mode="stream"/);
   assert.match(home, /<global-history-drawer/);

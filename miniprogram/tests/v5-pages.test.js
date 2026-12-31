@@ -303,10 +303,10 @@ test('共用账被删季份额保留，原账仍可更正备注和当前季金�
   assert.deepEqual(domain.ledgerOf(store.costs.get('shared')).map(allocation => allocation.amountCents).sort((left, right) => left - right), [4000, 6000]);
   assert.equal(domain.ledgerOf(store.costs.get('shared')).find(allocation => allocation.seasonId === 's1').attributionState, 'deletedSeason');
 });
-test('v5 has no restored homepage warning strip or sug and binds real task and payable counts', () => {
+test('v5 has no restored homepage warning strip, sug, or pulse pills row', () => {
   const source = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxml'), 'utf8');
-  assert.match(source, /homeTaskCount/);
-  assert.match(source, /unpaidPayableText/);
+  assert.doesNotMatch(source, /class="pulse-pills"/);
+  assert.match(source, /id="tutorial-home"/);
   assert.doesNotMatch(source, /class="(?:alertbar|sug)|今天地里没有要紧的事/);
 });
 test('T03最近记录按kind和原编号跳转，返回保留工作台位置且不重建账或农事', () => {

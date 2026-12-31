@@ -3,24 +3,10 @@
 <view id="home-context-scroll" class="home-shell">
   <advisor-progress-pill inPlace="{{false}}" hiddenWhenViewing="{{true}}" bind:open="onProgressPillOpen" />
 
-  <!-- 农场脉搏 3 药丸：真实天气、待办数、待付金额 -->
-  <view id="tutorial-home" class="pulse-pills">
-    <view class="pulse-pill" bindtap="onPulseWeather" bindlongpress="weatherPosition" role="button" aria-label="当前天气 {{weatherTemp}} {{weatherPlaceShort}}">
-      <image class="pulse-ic" src="/assets/icons/sun_wheat.svg" mode="aspectFit" />
-      <text class="pulse-txt">{{weatherTemp}} {{weatherPlaceShort}}</text>
-    </view>
-    <view class="pulse-pill" bindtap="onPulseTodos" role="button" aria-label="{{homeTaskCount}} 件待办">
-      <image class="pulse-ic" src="/assets/icons/clipboard_wheat.svg" mode="aspectFit" />
-      <text class="pulse-txt">{{homeTaskCount}} 件待办</text>
-    </view>
-    <view class="pulse-pill" bindtap="onPulsePayable" role="button" aria-label="待付 {{unpaidPayableText}}">
-      <image class="pulse-ic" src="/assets/icons/wallet_green.svg" mode="aspectFit" />
-      <text class="pulse-txt">待付 <text class="pulse-amt {{unpaidPayable > 0 ? 'owe' : ''}}">{{guest ? '--' : '¥' + unpaidPayableText}}</text></text>
-    </view>
-  </view>
-
   <!-- 全高统一对话流 + 深绿底部指挥底座（首屏直接可见，切 Tab 回来默认续航） -->
-  <advisor-panel wx:if="{{showAI}}" id="home-advisor" class="home-stream-panel" mode="stream" page="chat" embedded="{{true}}" context="{{advisorContext}}" homeInsight="{{homeInsight}}" bind:scrollanchor="onAdvisorScrollAnchor" bind:sessionchange="onAdvisorSessionChange" bind:datachanged="onDockDataChanged" bind:insightprimary="homeInsightPrimary" bind:insightfollow="homeInsightFollow" />
+  <view id="tutorial-home" class="home-stream-wrap">
+    <advisor-panel wx:if="{{showAI}}" id="home-advisor" class="home-stream-panel" mode="stream" page="chat" embedded="{{true}}" context="{{advisorContext}}" homeInsight="{{homeInsight}}" bind:scrollanchor="onAdvisorScrollAnchor" bind:sessionchange="onAdvisorSessionChange" bind:datachanged="onDockDataChanged" bind:insightprimary="homeInsightPrimary" bind:insightfollow="homeInsightFollow" />
+  </view>
 
   <global-history-drawer open="{{homeHistoryOpen}}" activeKey="{{activeSessionKey}}" bind:close="closeHomeHistory" bind:select="selectHomeHistorySession" bind:newsession="startFreshHomeSession" bind:memory="goAdvisorMemory" />
 </view>

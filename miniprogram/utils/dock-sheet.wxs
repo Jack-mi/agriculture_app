@@ -1,0 +1,349 @@
+var DEFAULT_WIN_H = 812;
+
+function getNow() {
+  return getDate().getTime();
+}
+
+function snapHeights(winH) {
+  var h = (winH && winH > 320) ? winH : DEFAULT_WIN_H;
+  var half = Math.round(h * 0.48);
+  var tall = Math.round(h * 0.78);
+  var close = Math.round(h * 0.22);
+  var maxDrag = Math.round(h * 0.84);
+  return { winH: h, half: half, tall: tall, close: close, maxDrag: maxDrag };
+}
+
+function targetHeightFor(open, snap, winH) {
+  if (!open || snap === 'closed') return 0;
+  var hs = snapHeights(winH);
+  return snap === 'tall' ? hs.tall : hs.half;
+}
+
+function setDockFlat(ownerInstance, flat) {
+  if (!ownerInstance || !ownerInstance.selectComponent) return;
+  var dock = ownerInstance.selectComponent('.dock-shell');
+  if (!dock) return;
+  dock.setStyle({
+    'border-radius': flat ? '0' : '36rpx 36rpx 0 0'
+  });
+}
+
+function applyPanel(panel, h, animate, ownerInstance) {
+  if (!panel) return;
+  var clamped = h < 0 ? 0 : Math.round(h);
+  var trans = animate
+    ? 'height 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease'
+    : 'none';
+  if (clamped <= 0) {
+    panel.setStyle({
+      height: '0px',
+      opacity: '0',
+      padding: '0',
+      'pointer-events': 'none',
+      transition: trans
+    });
+    setDockFlat(ownerInstance, false);
+  } else {
+    panel.setStyle({
+      height: clamped + 'px',
+      opacity: '1',
+      padding: '0 12rpx 10rpx',
+      'pointer-events': 'auto',
+      transition: trans
+    });
+    setDockFlat(ownerInstance, true);
+  }
+}
+
+function getPanel(ownerInstance, directInstance) {
+  if (directInstance) return directInstance;
+  if (ownerInstance && ownerInstance.selectComponent) {
+    return ownerInstance.selectComponent('.dock-answer-panel');
+  }
+  return null;
+}
+
+function readWinH(panel, state) {
+  if (state && state.winH > 320) return state.winH;
+  if (panel && panel.getDataset) {
+    var ds = panel.getDataset();
+    if (ds && ds.winH > 320) return Number(ds.winH);
+  }
+  return DEFAULT_WIN_H;
+}
+
+function onSheetStateChange(newValue, oldValue, ownerInstance, instance) {
+  var panel = getPanel(ownerInstance, instance);
+  if (!panel) return;
+  var s = panel.getState();
+  var val = newValue || { open: false, snap: 'closed', winH: DEFAULT_WIN_H };
+  s.winH = (val.winH && val.winH > 320) ? val.winH : DEFAULT_WIN_H;
+  s.open = !!val.open;
+  s.snap = val.snap || (s.open ? 'half' : 'closed');
+  if (s.dragging) return;
+  var target = targetHeightFor(s.open, s.snap, s.winH);
+  s.currentH = target;
+  if (oldValue || s.open) {
+    applyPanel(panel, target, !!oldValue, ownerInstance);
+  }
+}
+
+function firstTouch(event) {
+  if (!event) return null;
+  if (event.touches && event.touches.length) return event.touches[0];
+  if (event.changedTouches && event.changedTouches.length) return event.changedTouches[0];
+  return null;
+}
+
+function commitSnap(panel, ownerInstance, s, open, snap) {
+  var winH = readWinH(panel, s);
+  var target = targetHeightFor(open, snap, winH);
+  s.dragging = false;
+  s.engaged = false;
+  s.open = open;
+  s.snap = snap;
+  s.currentH = target;
+  applyPanel(panel, target, true, ownerInstance);
+  if (ownerInstance && ownerInstance.callMethod) {
+    ownerInstance.callMethod('onDockSheetGestureEnd', {
+      open: open,
+      snap: snap
+    });
+  }
+}
+
+function rubberBand(rawH, hs) {
+  if (rawH < 0) return 0;
+  if (rawH <= hs.tall) return rawH;
+  var extra = (rawH - hs.tall) * 0.28;
+  var out = hs.tall + extra;
+  return out > hs.maxDrag ? hs.maxDrag : out;
+}
+
+function onHeadStart(event, ownerInstance) {
+  var touch = firstTouch(event);
+  var panel = getPanel(ownerInstance, null);
+  if (!touch || !panel) return;
+  var s = panel.getState();
+  var winH = readWinH(panel, s);
+  var now = getNow();
+  s.startY = touch.clientY;
+  s.startX = touch.clientX;
+  s.lastY = touch.clientY;
+  s.lastT = now;
+  s.startH = (typeof s.currentH === 'number' && s.currentH > 0)
+    ? s.currentH
+    : targetHeightFor(true, s.snap || 'half', winH);
+  s.dragH = s.startH;
+  s.dragging = false;
+  s.engaged = true;
+}
+
+function onHeadMove(event, ownerInstance) {
+  var touch = firstTouch(event);
+  var panel = getPanel(ownerInstance, null);
+  if (!touch || !panel) return;
+  var s = panel.getState();
+  if (!s.engaged) return;
+  var dy = touch.clientY - s.startY;
+  if (!s.dragging && Math.abs(dy) <= 4) return;
+  s.dragging = true;
+  var hs = snapHeights(readWinH(panel, s));
+  var nextH = rubberBand(s.startH - dy, hs);
+  s.dragH = nextH;
+  var now = getNow();
+  if (now - s.lastT >= 16) {
+    s.prevY = s.lastY;
+    s.prevT = s.lastT;
+    s.lastY = touch.clientY;
+    s.lastT = now;
+  }
+  applyPanel(panel, nextH, false, ownerInstance);
+}
+
+function onHeadEnd(event, ownerInstance) {
+  var panel = getPanel(ownerInstance, null);
+  if (!panel) return;
+  var s = panel.getState();
+  var wasDragging = !!s.dragging;
+  s.engaged = false;
+  if (!wasDragging) return;
+  var touch = firstTouch(event);
+  var now = getNow();
+  var endY = touch ? touch.clientY : s.lastY;
+  var baseY = (typeof s.prevY === 'number') ? s.prevY : s.lastY;
+  var baseT = (typeof s.prevT === 'number') ? s.prevT : s.lastT;
+  var dt = Math.max(16, now - baseT);
+  var vy = (endY - baseY) / dt;
+  var hs = snapHeights(readWinH(panel, s));
+  var curH = s.dragH;
+
+  if (vy > 0.45) {
+    commitSnap(panel, ownerInstance, s, false, 'closed');
+  } else if (vy < -0.45) {
+    commitSnap(panel, ownerInstance, s, true, 'tall');
+  } else if (curH < hs.close) {
+    commitSnap(panel, ownerInstance, s, false, 'closed');
+  } else if (curH > (hs.half + hs.tall) / 2) {
+    commitSnap(panel, ownerInstance, s, true, 'tall');
+  } else {
+    commitSnap(panel, ownerInstance, s, true, 'half');
+  }
+}
+
+function onPullStart(event, ownerInstance) {
+  var touch = firstTouch(event);
+  var panel = getPanel(ownerInstance, null);
+  if (!touch || !panel) return;
+  var s = panel.getState();
+  var now = getNow();
+  s.startY = touch.clientY;
+  s.startX = touch.clientX;
+  s.lastY = touch.clientY;
+  s.lastT = now;
+  s.prevY = touch.clientY;
+  s.prevT = now;
+  s.startH = (typeof s.currentH === 'number' && s.currentH > 0) ? s.currentH : 0;
+  s.dragH = s.startH;
+  s.dragging = false;
+  s.pulling = true;
+}
+
+function onPullMove(event, ownerInstance) {
+  var touch = firstTouch(event);
+  var panel = getPanel(ownerInstance, null);
+  if (!touch || !panel) return;
+  var s = panel.getState();
+  if (!s.pulling) return;
+  var dy = touch.clientY - s.startY;
+  if (!s.dragging && Math.abs(dy) <= 4) return;
+  s.dragging = true;
+  var hs = snapHeights(readWinH(panel, s));
+  var nextH = rubberBand(s.startH - dy, hs);
+  s.dragH = nextH;
+  var now = getNow();
+  if (now - s.lastT >= 16) {
+    s.prevY = s.lastY;
+    s.prevT = s.lastT;
+    s.lastY = touch.clientY;
+    s.lastT = now;
+  }
+  applyPanel(panel, nextH, false, ownerInstance);
+}
+
+function onPullEnd(event, ownerInstance) {
+  var panel = getPanel(ownerInstance, null);
+  if (!panel) return;
+  var s = panel.getState();
+  var wasDragging = !!s.dragging;
+  s.pulling = false;
+  if (!wasDragging) return;
+  var touch = firstTouch(event);
+  var now = getNow();
+  var endY = touch ? touch.clientY : s.lastY;
+  var baseY = (typeof s.prevY === 'number') ? s.prevY : s.lastY;
+  var baseT = (typeof s.prevT === 'number') ? s.prevT : s.lastT;
+  var dt = Math.max(16, now - baseT);
+  var vy = (endY - baseY) / dt;
+  var hs = snapHeights(readWinH(panel, s));
+  var curH = s.dragH;
+
+  if (vy < -0.45 || curH > (hs.half + hs.tall) / 2) {
+    commitSnap(panel, ownerInstance, s, true, 'tall');
+  } else if (curH >= Math.round(hs.winH * 0.14) || vy < -0.18) {
+    commitSnap(panel, ownerInstance, s, true, 'half');
+  } else {
+    commitSnap(panel, ownerInstance, s, false, 'closed');
+  }
+}
+
+function onDockTouchStart(event, ownerInstance) {
+  var touch = firstTouch(event);
+  var panel = getPanel(ownerInstance, null);
+  if (!touch || !panel) return;
+  var s = panel.getState();
+  if (s.open) return;
+  var now = getNow();
+  s.dockStartY = touch.clientY;
+  s.dockStartX = touch.clientX;
+  s.lastY = touch.clientY;
+  s.lastT = now;
+  s.prevY = touch.clientY;
+  s.prevT = now;
+  s.dockArmed = true;
+  s.dockDragging = false;
+}
+
+function onDockTouchMove(event, ownerInstance) {
+  var touch = firstTouch(event);
+  var panel = getPanel(ownerInstance, null);
+  if (!touch || !panel) return;
+  var s = panel.getState();
+  if (!s.dockArmed || s.open) return;
+  var dy = touch.clientY - s.dockStartY;
+  var dx = touch.clientX - s.dockStartX;
+  if (!s.dockDragging) {
+    if (-dy > 16 && Math.abs(dy) > Math.abs(dx) * 1.5) {
+      s.dockDragging = true;
+      s.dragging = true;
+      s.startY = touch.clientY;
+      s.startH = 0;
+    } else if (Math.abs(dx) > 14 && Math.abs(dx) >= Math.abs(dy)) {
+      s.dockArmed = false;
+      return;
+    } else {
+      return;
+    }
+  }
+  var hs = snapHeights(readWinH(panel, s));
+  var nextH = rubberBand(s.startH - (touch.clientY - s.startY), hs);
+  s.dragH = nextH;
+  var now = getNow();
+  if (now - s.lastT >= 16) {
+    s.prevY = s.lastY;
+    s.prevT = s.lastT;
+    s.lastY = touch.clientY;
+    s.lastT = now;
+  }
+  applyPanel(panel, nextH, false, ownerInstance);
+}
+
+function onDockTouchEnd(event, ownerInstance) {
+  var panel = getPanel(ownerInstance, null);
+  if (!panel) return;
+  var s = panel.getState();
+  var wasDragging = !!s.dockDragging;
+  s.dockArmed = false;
+  s.dockDragging = false;
+  if (!wasDragging) return;
+  var touch = firstTouch(event);
+  var now = getNow();
+  var endY = touch ? touch.clientY : s.lastY;
+  var baseY = (typeof s.prevY === 'number') ? s.prevY : s.lastY;
+  var baseT = (typeof s.prevT === 'number') ? s.prevT : s.lastT;
+  var dt = Math.max(16, now - baseT);
+  var vy = (endY - baseY) / dt;
+  var hs = snapHeights(readWinH(panel, s));
+  var curH = s.dragH || 0;
+
+  if (vy < -0.45 || curH > (hs.half + hs.tall) / 2) {
+    commitSnap(panel, ownerInstance, s, true, 'tall');
+  } else if (curH >= Math.round(hs.winH * 0.14) || vy < -0.18) {
+    commitSnap(panel, ownerInstance, s, true, 'half');
+  } else {
+    commitSnap(panel, ownerInstance, s, false, 'closed');
+  }
+}
+
+module.exports = {
+  onSheetStateChange: onSheetStateChange,
+  onHeadStart: onHeadStart,
+  onHeadMove: onHeadMove,
+  onHeadEnd: onHeadEnd,
+  onPullStart: onPullStart,
+  onPullMove: onPullMove,
+  onPullEnd: onPullEnd,
+  onDockTouchStart: onDockTouchStart,
+  onDockTouchMove: onDockTouchMove,
+  onDockTouchEnd: onDockTouchEnd
+};

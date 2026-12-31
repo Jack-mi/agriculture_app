@@ -1,6 +1,9 @@
 :host { display: block; flex-shrink: 0; width: 100%; }
 .brand-nav { position: relative; z-index: 30; display: flex; align-items: center; justify-content: flex-start; box-sizing: border-box; padding-left: 24rpx; background: #f4f1e8; }
-.brand-nav-hist { display: inline-flex; align-items: center; gap: 8rpx; flex-shrink: 0; height: 64rpx; margin-right: 20rpx; padding: 0 22rpx; border: 2rpx solid #d1cbb7; border-radius: 999rpx; background: #fffdf7; color: #1f4024; font-size: 28rpx; font-weight: 700; line-height: 1; }
-.brand-nav-hist:active { background: #e4ecdd; border-color: #2e5b34; }
-.brand-nav-hist-ic { width: 30rpx; height: 30rpx; flex-shrink: 0; }
+.brand-nav-hist { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 72rpx; height: 72rpx; margin-right: 18rpx; border: 2rpx solid #e0dacb; border-radius: 50%; background: #fffdf7; box-shadow: 0 4rpx 14rpx rgba(30, 36, 28, .08); box-sizing: border-box; }
+.brand-nav-hist:active, .brand-nav-hist-hover { background: #e4ecdd; border-color: #2e5b34; }
+.brand-nav-bars { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8rpx; width: 30rpx; }
+.brand-nav-bar { height: 4rpx; border-radius: 4rpx; background: #1f4024; }
+.brand-nav-bar.long { width: 30rpx; }
+.brand-nav-bar.short { width: 20rpx; }
 .brand-nav-title { min-width: 0; color: #2e5b34; font-family: "Songti SC", "STSong", "Noto Serif SC", serif; font-size: 38.4rpx; font-weight: 600; line-height: 1.25; letter-spacing: 0; white-space: nowrap; }

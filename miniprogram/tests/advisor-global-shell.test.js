@@ -471,3 +471,91 @@ test('real-device touch hardening: dock chips avoid enhanced scroll-view, custom
   authPanel.send('查一下账本', 'manual');
   assert.equal(authPanel._account, 'farmer_recover');
 });
+
+test('0.16.34 polish: ES5 WXS draggable dock sheet, ChatGPT brand-nav icon, clean home header, and cross-tab reply recovery', () => {
+  // 1. Strict ES5 WXS check
+  const wxsSrc = fs.readFileSync(path.join(__dirname, '../utils/dock-sheet.wxs'), 'utf8');
+  assert.doesNotMatch(wxsSrc, /\b(let|const|class)\s+/);
+  assert.doesNotMatch(wxsSrc, /=>/);
+  assert.doesNotMatch(wxsSrc, /`/);
+  assert.doesNotMatch(wxsSrc, /Date\.now\(/);
+  assert.match(wxsSrc, /getDate\(\)\.getTime\(\)/);
+  assert.match(wxsSrc, /onSheetStateChange/);
+  assert.match(wxsSrc, /onHeadStart/);
+  assert.match(wxsSrc, /onPullStart/);
+  assert.match(wxsSrc, /onDockTouchStart/);
+
+  // Simulate WXS syntax validity in strict ES5 VM with getDate stub
+  const wxsMod = { exports: {} };
+  vm.runInNewContext(wxsSrc, { module: wxsMod, exports: wxsMod.exports, getDate: () => ({ getTime: () => 1000 }) });
+  assert.equal(typeof wxsMod.exports.onSheetStateChange, 'function');
+  assert.equal(typeof wxsMod.exports.onHeadEnd, 'function');
+  assert.equal(typeof wxsMod.exports.onPullEnd, 'function');
+  assert.equal(typeof wxsMod.exports.onDockTouchEnd, 'function');
+
+  // 2. WXML wiring
+  const tplWxml = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.wxml'), 'utf8');
+  assert.match(tplWxml, /<wxs src="\.\/dock-sheet\.wxs" module="dockSheet"/);
+  assert.match(tplWxml, /change:prop="\{\{dockSheet\.onSheetStateChange\}\}"/);
+  assert.match(tplWxml, /class="dock-grabber-bar"/);
+  assert.match(tplWxml, /class="dock-pull-bar"/);
+  assert.match(tplWxml, /catch:touchstart="\{\{dockSheet\.onHeadStart\}\}"/);
+  assert.match(tplWxml, /bind:touchstart="\{\{dockSheet\.onDockTouchStart\}\}"/);
+
+  // 3. brand-nav circular two-bar ChatGPT-style history icon (no "历史" label)
+  const navWxml = fs.readFileSync(path.join(__dirname, '../components/brand-nav/brand-nav.wxml'), 'utf8');
+  const navWxss = fs.readFileSync(path.join(__dirname, '../components/brand-nav/brand-nav.wxss'), 'utf8');
+  assert.doesNotMatch(navWxml, />历史</);
+  assert.match(navWxml, /brand-nav-bar long/);
+  assert.match(navWxml, /brand-nav-bar short/);
+  assert.match(navWxml, /catchtap="onHistoryTap"/);
+  assert.match(navWxss, /border-radius:\s*50%/);
+
+  // 4. index.wxml removes pulse-pills and keeps #tutorial-home
+  const idxWxml = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxml'), 'utf8');
+  assert.doesNotMatch(idxWxml, /class="pulse-pills"/);
+  assert.match(idxWxml, /id="tutorial-home"/);
+
+  // 5. dockSheet gesture sync + cross-tab _responseCtxFor + duplicate thinking bubble cleanup
+  reset('farmer_34');
+  const panel = makePanel({ sourcePage: 'index', originScene: 'home', scopeType: 'allPlots', homeConversation: true, threadKey: advisorHub.MAIN_THREAD_KEY }, { mode: 'dock', page: 'plots' });
+  panel._setDockSheet(true, 'half');
+  assert.equal(panel.data.sheetOpen, true);
+  assert.equal(panel.data.dockSheetSnap, 'half');
+  const seq1 = panel.data.dockSheetState.seq;
+  assert.equal(seq1, 1);
+
+  panel.onDockSheetGestureEnd({ open: true, snap: 'tall' });
+  assert.equal(panel.data.sheetOpen, true);
+  assert.equal(panel.data.dockSheetSnap, 'tall');
+  assert.equal(panel.data.dockSheetState.seq, seq1);
+
+  panel.onDockSheetGestureEnd({ open: false, snap: 'closed' });
+  assert.equal(panel.data.sheetOpen, false);
+  assert.equal(panel.data.dockSheetSnap, 'closed');
+
+  // Cross-tab plots query recovered on home page disables homeConversation guard
+  panel.data.msgs = [
+    { id: 'user:r_plot', role: 'me', reqId: 'r_plot', originScene: 'plots', text: '大山口村01现在该怎么管' },
+    { id: 'm_orphan', role: 'ai', thinking: true, thinkOpen: true, text: '' },
+    { id: 'pending:r_plot', role: 'ai', reqId: 'r_plot', thinking: true, thinkOpen: true, text: '' }
+  ];
+  const rCtx = panel._responseCtxFor('r_plot', {});
+  assert.equal(rCtx.homeConversation, false);
+
+  const chat = require('../utils/chat');
+  const parsed = chat.responseResult({ ok: true, reqId: 'r_plot', reply: '建议先巡田查看墒情。', actions: [] }, rCtx);
+  assert.equal(parsed.status, 'succeeded');
+  assert.doesNotMatch(parsed.reply, /当前首页地块范围暂不可用/);
+
+  panel.persist = () => true;
+  panel.reply(parsed, null, 'r_plot', Date.now());
+  const thinkingLeft = panel.data.msgs.filter(m => m.thinking);
+  assert.equal(thinkingLeft.length, 0);
+  assert.equal(panel.data.msgs.filter(m => m.role === 'ai' && m.reqId === 'r_plot').length, 1);
+
+  // Deterministic pending:<reqId> thinking bubble IDs in runtime source
+  const rtSrc = fs.readFileSync(path.join(__dirname, '../utils/advisor-runtime.js'), 'utf8');
+  const pendingMatches = rtSrc.match(/id:\s*'pending:'\s*\+\s*reqId,\s*role:\s*'ai',\s*reqId,\s*thinking:\s*true/g) || [];
+  assert.equal(pendingMatches.length, 3);
+});

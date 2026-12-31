@@ -1,7 +1,9 @@
 <view class="brand-nav" style="padding-top:{{paddingTop}}px;height:{{height}}px;padding-right:{{side}}px">
-  <view wx:if="{{showHistory}}" class="brand-nav-hist" bindtap="onHistoryTap" role="button" aria-label="查看历史记录">
-    <image class="brand-nav-hist-ic" src="/assets/icons/history_green.svg" mode="aspectFit" />
-    <text>历史</text>
+  <view wx:if="{{showHistory}}" class="brand-nav-hist" catchtap="onHistoryTap" hover-class="brand-nav-hist-hover" hover-stay-time="100" role="button" aria-label="查看历史记录">
+    <view class="brand-nav-bars">
+      <view class="brand-nav-bar long" />
+      <view class="brand-nav-bar short" />
+    </view>
   </view>
   <view class="brand-nav-title">{{title}}</view>
 </view>

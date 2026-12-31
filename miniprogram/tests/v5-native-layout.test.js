@@ -26,9 +26,9 @@ function homepage() {
   return { home, navigation: () => navigation };
 }
 
-test('native home binds real current temperature and place in pulse pills without motion', () => {
-  assert.match(markup, /class="pulse-pills"/);
-  assert.match(markup, /\{\{weatherTemp\}\} \{\{weatherPlaceShort\}\}/);
+test('native home keeps clean full-height stream without pulse pills row or motion', () => {
+  assert.doesNotMatch(markup, /class="pulse-pills"/);
+  assert.match(markup, /id="tutorial-home"/);
   assert.doesNotMatch(markup, /class="farm-guide"/);
   assert.doesNotMatch(styles, /@keyframes farm-|animation:\s*farm-/);
 });

@@ -1,3 +1,4 @@
+<wxs src="./dock-sheet.wxs" module="dockSheet" />
 <view class="advisor-shell {{mode === 'dock' ? 'dock-mode' : mode === 'stream' ? 'stream-mode' : embedded ? 'embedded' : 'standalone'}} {{expanded ? 'expanded' : ''}} {{keyboardHeight ? 'kb-open' : ''}} {{msgs.length <= 1 ? 'fresh' : ''}}" style="{{!embedded && mode !== 'stream' && mode !== 'dock' && keyboardHeight ? 'padding-bottom:' + keyboardHeight + 'px' : ''}}">
   <!-- 独立二级页头部：范围选择与历史 -->
   <view wx:if="{{mode !== 'stream' && mode !== 'dock' && !conversationScope}}" class="scope-selector" bindtap="chooseScope">
@@ -8,12 +9,15 @@
   </view>
   <view wx:if="{{mode !== 'stream' && mode !== 'dock' && !embedded && !conversationScope}}" class="history-entry" bindtap="openHistory" role="button" aria-label="会话历史"><image src="/assets/icons/clock_green.svg" mode="aspectFit" /><text>历史</text></view>
 
-  <!-- 业务页原地展开的回答浮层（C 案 AnswerPanel，位于深绿指挥底座正上方） -->
-  <view wx:if="{{mode === 'dock' && sheetOpen}}" class="dock-answer-panel">
-    <view class="dock-answer-head">
-      <text class="dock-answer-title">{{homeCollect ? (collectFrom || '参谋') : (dockSheetTitle || '参谋回答')}}</text>
-      <view class="dock-answer-full" bindtap="expandToFullStream" role="button" aria-label="全屏查看对话">全屏看</view>
-      <view class="dock-answer-close" bindtap="closeDockSheet" role="button" aria-label="收起回答">⌄</view>
+  <!-- 业务页原地展开的回答浮层（C 案 AnswerPanel，WXS 驱动 60fps 自由上下滑动抽屉） -->
+  <view wx:if="{{mode === 'dock'}}" class="dock-answer-panel {{sheetOpen ? ('open ' + dockSheetSnap) : 'collapsed'}}" data-win-h="{{dockSheetState.winH}}" prop="{{dockSheetState}}" change:prop="{{dockSheet.onSheetStateChange}}">
+    <view class="dock-answer-head" catch:touchstart="{{dockSheet.onHeadStart}}" catch:touchmove="{{dockSheet.onHeadMove}}" catch:touchend="{{dockSheet.onHeadEnd}}" catch:touchcancel="{{dockSheet.onHeadEnd}}">
+      <view class="dock-grabber-row"><view class="dock-grabber-bar" /></view>
+      <view class="dock-answer-head-row">
+        <text class="dock-answer-title">{{homeCollect ? (collectFrom || '参谋') : (dockSheetTitle || '参谋回答')}}</text>
+        <view class="dock-answer-full" catchtap="expandToFullStream" role="button" aria-label="全屏查看对话">全屏看</view>
+        <view class="dock-answer-close" catchtap="closeDockSheet" role="button" aria-label="收起回答">⌄</view>
+      </view>
     </view>
     <scroll-view scroll-y class="dock-answer-body" scroll-into-view="{{scrollTo}}" scroll-with-animation>
       <view class="dock-answer-pad">
@@ -68,7 +72,10 @@
   </scroll-view>
 
   <!-- 全域深绿底部 AI 指挥底座（C 案：stream 与 dock 共用一套） -->
-  <view wx:if="{{mode === 'stream' || mode === 'dock'}}" class="dock-shell {{mode === 'dock' && sheetOpen ? 'dock-flat-top' : ''}}" style="{{keyboardHeight ? 'padding-bottom:calc(16rpx + ' + keyboardHeight + 'px);' : ''}}">
+  <view wx:if="{{mode === 'stream' || mode === 'dock'}}" class="dock-shell {{mode === 'dock' && sheetOpen ? 'dock-flat-top' : ''}}" style="{{keyboardHeight ? 'padding-bottom:calc(16rpx + ' + keyboardHeight + 'px);' : ''}}" bind:touchstart="{{dockSheet.onDockTouchStart}}" bind:touchmove="{{dockSheet.onDockTouchMove}}" bind:touchend="{{dockSheet.onDockTouchEnd}}" bind:touchcancel="{{dockSheet.onDockTouchEnd}}">
+    <view wx:if="{{mode === 'dock' && !sheetOpen}}" class="dock-pull-bar" catch:touchstart="{{dockSheet.onPullStart}}" catch:touchmove="{{dockSheet.onPullMove}}" catch:touchend="{{dockSheet.onPullEnd}}" catch:touchcancel="{{dockSheet.onPullEnd}}" catchtap="openDockSheet" role="button" aria-label="上滑展开参谋对话">
+      <view class="dock-grabber-bar" />
+    </view>
     <view wx:if="{{voiceReview}}" class="dock-notice">语音已转文字，核对或修改后点发送</view>
     <view wx:if="{{pendingAttachment}}" class="attach-preview dock-attach-preview">
       <image wx:if="{{pendingAttachment.kind === 'image'}}" src="{{pendingAttachment.path}}" class="attach-preview-thumb" mode="aspectFill" />

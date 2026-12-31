@@ -310,20 +310,27 @@
 .settle-confirm-btn.ghost { background: #FFFDF7; border: 2rpx solid #D1CBB7; color: #5E6656; }
 .settle-confirm-btn.pri { background: #2E5B34; color: #FFFDF7; }
 
-/* 业务页向上展开的 AnswerPanel */
-.dock-answer-panel { position: relative; display: flex; flex-direction: column; max-height: 54vh; border-radius: 36rpx 36rpx 0 0; background: #1F4024; padding: 0 12rpx 10rpx; box-shadow: 0 -14rpx 36rpx rgba(30, 36, 28, .24); }
-.dock-answer-head { display: flex; align-items: center; gap: 12rpx; height: 84rpx; padding: 0 14rpx 0 20rpx; color: #FFFDF7; flex-shrink: 0; }
+/* 业务页向上展开的 AnswerPanel（WXS 60fps 自由上下滑动抽屉） */
+.dock-answer-panel { position: absolute; left: 0; right: 0; bottom: calc(100% - 2rpx); z-index: 46; display: flex; flex-direction: column; height: 0; opacity: 0; padding: 0; overflow: hidden; pointer-events: none; will-change: height; border-radius: 36rpx 36rpx 0 0; background: #1F4024; box-shadow: 0 -14rpx 36rpx rgba(30, 36, 28, .24); box-sizing: border-box; transition: height 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease; }
+.dock-answer-panel.open { opacity: 1; padding: 0 12rpx 10rpx; pointer-events: auto; }
+.dock-answer-panel.open.half { height: 48vh; }
+.dock-answer-panel.open.tall { height: 78vh; }
+.dock-answer-head { display: flex; flex-direction: column; padding: 0 14rpx 0 20rpx; color: #FFFDF7; flex-shrink: 0; }
+.dock-grabber-row { display: flex; align-items: center; justify-content: center; width: 100%; height: 28rpx; padding-top: 4rpx; flex-shrink: 0; }
+.dock-grabber-bar { width: 68rpx; height: 8rpx; border-radius: 999rpx; background: rgba(255, 253, 247, .42); }
+.dock-answer-head-row { display: flex; align-items: center; gap: 12rpx; height: 68rpx; flex-shrink: 0; }
 .dock-answer-title { flex: 1; min-width: 0; font-size: 30rpx; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dock-answer-full { padding: 8rpx 20rpx; border-radius: 999rpx; background: rgba(255,253,247,.16); color: #FFFDF7; font-size: 24rpx; font-weight: 600; flex-shrink: 0; }
 .dock-answer-close { width: 64rpx; height: 64rpx; display: flex; align-items: center; justify-content: center; font-size: 38rpx; color: #FFFDF7; flex-shrink: 0; }
-.dock-answer-body { max-height: 44vh; border-radius: 26rpx; background: #F4F1E8; overflow: hidden; }
+.dock-answer-body { flex: 1; min-height: 0; height: 0; border-radius: 26rpx; background: #F4F1E8; overflow: hidden; }
 .dock-answer-pad { padding: 20rpx 20rpx 28rpx; }
 .dock-answer-empty { padding: 28rpx 12rpx; text-align: center; }
 .dock-answer-empty-t { font-size: 29rpx; font-weight: 700; color: #1E241C; }
 .dock-answer-empty-s { margin-top: 8rpx; font-size: 24rpx; color: #5E6656; }
+.dock-pull-bar { display: flex; align-items: center; justify-content: center; width: 100%; height: 34rpx; margin-top: -10rpx; margin-bottom: 6rpx; flex-shrink: 0; }
 
 /* 深绿全域指挥底座（Option C CommandDock） */
-.dock-shell { flex-shrink: 0; background: #1F4024; border-radius: 36rpx 36rpx 0 0; padding: 18rpx 20rpx calc(20rpx + env(safe-area-inset-bottom)); box-shadow: 0 -8rpx 24rpx rgba(30, 36, 28, .14); }
+.dock-shell { position: relative; z-index: 47; flex-shrink: 0; background: #1F4024; border-radius: 36rpx 36rpx 0 0; padding: 18rpx 20rpx calc(20rpx + env(safe-area-inset-bottom)); box-shadow: 0 -8rpx 24rpx rgba(30, 36, 28, .14); }
 .dock-shell.dock-flat-top { border-radius: 0; box-shadow: none; padding-top: 10rpx; }
 .dock-notice { margin-bottom: 12rpx; padding: 0 8rpx; font-size: 23rpx; color: #F5E7C6; }
 .dock-attach-preview { margin-bottom: 14rpx; }

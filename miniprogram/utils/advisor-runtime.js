@@ -49,7 +49,71 @@ const COLLECT_ACTS = ['施肥', '打药', '浇水', '除草', '巡田', '机械�
 const COLLECT_SHORT = { agri: '农资', mach: '机械', trans: '运输', labor: '雇工', asset: '固定资产', grain: '卖粮', subsidy: '补贴', rent: '租金', service: '农机', insure: '保险', inother: '其他' };
 
 const definition = {
-  data: { head: null, msgs: [], typing: false, text: '', recording: false, voiceCanceling: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, voiceConsentOpen: false, voiceConsentChecked: false, attachMenuOpen: false, pendingAttachment: null, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [], homeCollect: '', collect: null, collectError: '', collectTitle: '', collectDesc: '', collectFrom: '', collectCta: '', collectPlots: [], collectPlotIndex: 0, collectActs: [], collectCats: [], collectNeedMaterial: false, collectToday: '', collectDateLabel: '', collectPulse: false, homeWorkspaceActive: false, homeSessionTitle: '', photoScenes: [], askOptions: [], mode: '', page: 'chat', sheetOpen: false, dockMoreOpen: false, dockIntents: [], dockSheetTitle: '参谋回答', dockMsgs: [], pendingSettle: null, homeInsight: null },
+  data: { head: null, msgs: [], typing: false, text: '', recording: false, voiceCanceling: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, voiceConsentOpen: false, voiceConsentChecked: false, attachMenuOpen: false, pendingAttachment: null, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [], homeCollect: '', collect: null, collectError: '', collectTitle: '', collectDesc: '', collectFrom: '', collectCta: '', collectPlots: [], collectPlotIndex: 0, collectActs: [], collectCats: [], collectNeedMaterial: false, collectToday: '', collectDateLabel: '', collectPulse: false, homeWorkspaceActive: false, homeSessionTitle: '', photoScenes: [], askOptions: [], mode: '', page: 'chat', sheetOpen: false, dockSheetSnap: 'closed', dockSheetState: { open: false, snap: 'closed', winH: 812, seq: 0 }, dockMoreOpen: false, dockIntents: [], dockSheetTitle: '参谋回答', dockMsgs: [], pendingSettle: null, homeInsight: null },
+
+  _dockWindowHeight() {
+    try {
+      if (typeof wx !== 'undefined' && typeof wx.getWindowInfo === 'function') {
+        const info = wx.getWindowInfo();
+        if (info && info.windowHeight > 320) return info.windowHeight;
+      }
+      if (typeof wx !== 'undefined' && typeof wx.getSystemInfoSync === 'function') {
+        const sys = wx.getSystemInfoSync();
+        if (sys && sys.windowHeight > 320) return sys.windowHeight;
+      }
+    } catch (ignored) {}
+    return 812;
+  },
+  _setDockSheet(open, snap, opts) {
+    const isOpen = !!open;
+    const targetSnap = isOpen ? (snap === 'tall' ? 'tall' : 'half') : 'closed';
+    const seq = ((this.data.dockSheetState && this.data.dockSheetState.seq) || 0) + 1;
+    const patch = {
+      sheetOpen: isOpen,
+      dockSheetSnap: targetSnap,
+      dockSheetState: {
+        open: isOpen,
+        snap: targetSnap,
+        winH: this._dockWindowHeight(),
+        seq
+      }
+    };
+    if (opts && opts.dockMoreOpen !== undefined) patch.dockMoreOpen = opts.dockMoreOpen;
+    if (opts && opts.extra && typeof opts.extra === 'object') Object.assign(patch, opts.extra);
+    this.setData(patch);
+    if (isOpen) this._syncDockView(this.data.msgs);
+  },
+  onDockSheetGestureEnd(detail) {
+    const isOpen = !!(detail && detail.open);
+    const snap = isOpen ? (detail && detail.snap === 'tall' ? 'tall' : 'half') : 'closed';
+    const prevSeq = (this.data.dockSheetState && this.data.dockSheetState.seq) || 0;
+    this.setData({
+      sheetOpen: isOpen,
+      dockSheetSnap: snap,
+      dockMoreOpen: false,
+      dockSheetState: {
+        open: isOpen,
+        snap,
+        winH: this._dockWindowHeight(),
+        seq: prevSeq
+      }
+    });
+    if (isOpen) this._syncDockView(this.data.msgs);
+  },
+  _responseCtxFor(reqId, record) {
+    const base = this.ctx || {};
+    if (!base.homeConversation) return base;
+    const msgs = Array.isArray(this.data && this.data.msgs) ? this.data.msgs : [];
+    const userMsg = reqId ? msgs.find(m => m && m.role === 'me' && m.reqId === reqId) : null;
+    const running = typeof advisorHub.getRunningTask === 'function' ? advisorHub.getRunningTask() : null;
+    const taskScene = (running && (!reqId || running.reqId === reqId)) ? running.originScene : '';
+    const recordScene = (record && (record.originScene || (record.context && record.context.originScene))) || '';
+    const scene = (userMsg && userMsg.originScene) || recordScene || taskScene || '';
+    if (['plots', 'ledger', 'mine'].includes(scene)) {
+      return Object.assign({}, base, { homeConversation: false });
+    }
+    return base;
+  },
 
   _formatMsgTime(ts) {
     if (!Number.isFinite(ts) || ts <= 0) return '';
@@ -121,8 +185,7 @@ const definition = {
       this.ctx = entry.normalizeContext(Object.assign({}, this.ctx || {}, opts.contextOverride));
       this.setData({ contextLabel: entry.contextLabel(this.ctx) });
     }
-    this.setData({ sheetOpen: true, dockMoreOpen: false });
-    this._syncDockView(this.data.msgs);
+    this._setDockSheet(true, opts.snap || 'half', { dockMoreOpen: false });
     if (opts.prompt && opts.sendNow) {
       this.send(opts.prompt, 'manual');
     } else if (opts.prompt) {
@@ -130,11 +193,11 @@ const definition = {
     }
   },
   closeDockSheet() {
-    this.setData({ sheetOpen: false, dockMoreOpen: false });
+    this._setDockSheet(false, 'closed', { dockMoreOpen: false });
   },
   expandToFullStream() {
     this.saveDraft();
-    this.setData({ sheetOpen: false, dockMoreOpen: false });
+    this._setDockSheet(false, 'closed', { dockMoreOpen: false });
     const last = (this.data.msgs || []).slice(-1)[0];
     advisorHub.openFullStream({
       threadKey: chatlog.threadKey(this.ctx),
@@ -161,11 +224,13 @@ const definition = {
         { id: qId, role: 'me', text: q, sample: true, at: ts },
         { id: aId, role: 'ai', text: sampleReply, nodes: md.mdNodes(sampleReply), sample: true, at: ts + 1 }
       ];
-      this.setData({ msgs, scrollTo: aId, dockMoreOpen: false, homeWorkspaceActive: true, sheetOpen: this.data.mode === 'dock' });
-      this._syncDockView(msgs);
+      this.setData({ msgs, scrollTo: aId, dockMoreOpen: false, homeWorkspaceActive: true });
+      if (this.data.mode === 'dock') this._setDockSheet(true, 'half', { dockMoreOpen: false });
+      else this._syncDockView(msgs);
       return;
     }
-    this.setData({ dockMoreOpen: false, ...(this.data.mode === 'dock' ? { sheetOpen: true } : {}) });
+    if (this.data.mode === 'dock') this._setDockSheet(true, 'half', { dockMoreOpen: false });
+    else this.setData({ dockMoreOpen: false });
     this.send(q, 'manual');
   },
   tapDockQuickAction(e) {
@@ -175,14 +240,12 @@ const definition = {
     if (kind === 'album') return this.pickAttachAlbum();
     if (kind === 'file') return this.pickAttachFile();
     if (kind === 'log' || kind === 'cost') {
-      if (this.data.mode === 'dock') {
-        this.setData({ sheetOpen: true });
-      }
+      if (this.data.mode === 'dock') this._setDockSheet(true, 'tall', { dockMoreOpen: false });
       this.openCollect(kind);
       return;
     }
     if (kind === 'photo') {
-      if (this.data.mode === 'dock') this.setData({ sheetOpen: true });
+      if (this.data.mode === 'dock') this._setDockSheet(true, 'half', { dockMoreOpen: false });
       this.openHomeIntent('photo');
     }
   },
@@ -525,7 +588,7 @@ const definition = {
     for (const record of result.items || []) {
       if (this._closed || generation !== this._sessionGeneration || wx.getStorageSync('guyuji_openid') !== this._account) return;
       if (record.status === 'succeeded' && record.result) {
-        this.reply(chat.responseResult(record.result, this.ctx), null, record.reqId, record.finishedAt);
+        this.reply(chat.responseResult(record.result, this._responseCtxFor(record.reqId, record)), null, record.reqId, record.finishedAt);
       } else if (record.status === 'running') {
         const liveSteps = Array.isArray(record.toolNames) && record.toolNames.length ? parseTrace(record.toolNames) : [];
         const elapsedSec = Math.max(0, Math.floor((Date.now() - (record.startedAt || Date.now())) / 1000));
@@ -581,7 +644,7 @@ const definition = {
         return;
       }
       if (record.status === 'timed_out' && record.mas && record.mas.readOnly) return this.reply({ reply: '这次等待超时，可以续跑原任务。', cards: [], status: 'retryable' }, null, reqId, record.finishedAt || record.deadlineAt);
-      this.reply(record.result ? chat.responseResult(record.result, this.ctx) : { reply: '这次等待超时，问题已保留。', cards: [], status: record.status }, null, reqId, record.finishedAt || record.deadlineAt);
+      this.reply(record.result ? chat.responseResult(record.result, this._responseCtxFor(reqId, record)) : { reply: '这次等待超时，问题已保留。', cards: [], status: record.status }, null, reqId, record.finishedAt || record.deadlineAt);
     } catch (error) { wx.showToast({ title: '查询失败，稍后重试', icon: 'none' }); }
   },
   async retryOriginal(e) {
@@ -1468,7 +1531,7 @@ const definition = {
     }
     advisorHub.startTask({ reqId, threadKey: chatlog.threadKey(this.ctx), title: sessionTitle, intent: 'ask', originScene, scopeLabel: entry.contextLabel(this.ctx), context: this.ctx });
     this.push({ id: 'user:' + reqId, role: 'me', kind: 'file', fileName: att.name, text: promptText, reqId, source: 'ai', originScene, scopeLabel: entry.contextLabel(this.ctx) });
-    const thinking = this.push({ role: 'ai', thinking: true, thinkOpen: true });
+    const thinking = this.push({ id: 'pending:' + reqId, role: 'ai', reqId, thinking: true, thinkOpen: true });
     this.startThinkTimer(thinking);
     const prior = this.history.slice();
     if (!this.ctx.homeConversation) this.history.push({ role: 'user', content: promptText });
@@ -1514,7 +1577,7 @@ const definition = {
     }
     advisorHub.startTask({ reqId, threadKey: chatlog.threadKey(this.ctx), title: sessionTitle, intent: 'photo', originScene, scopeLabel: entry.contextLabel(this.ctx), context: this.ctx });
     this.push({ id: 'user:' + reqId, role: 'me', img: path, kind: 'image', text: promptText, reqId, source: 'ai', originScene, scopeLabel: entry.contextLabel(this.ctx) });
-    const thinking = this.push({ role: 'ai', thinking: true, thinkOpen: true });
+    const thinking = this.push({ id: 'pending:' + reqId, role: 'ai', reqId, thinking: true, thinkOpen: true });
     this.startThinkTimer(thinking);
     const prior = this.history.slice();
     if (!this.ctx.homeConversation) this.history.push({ role: 'user', content: promptText });
@@ -1616,12 +1679,12 @@ const definition = {
         if (!d) return;
         if (d.status === 'succeeded' && d.result) {
           this.stopProgressPoll();
-          this.reply(chat.responseResult(d.result, this.ctx), thinkingId, reqId, d.finishedAt);
+          this.reply(chat.responseResult(d.result, this._responseCtxFor(reqId, d)), thinkingId, reqId, d.finishedAt);
           return;
         }
         if (d.status === 'failed' || d.status === 'timed_out') {
           this.stopProgressPoll();
-          this.reply(d.result ? chat.responseResult(d.result, this.ctx) : { reply: d.status === 'timed_out' ? (d.mas && d.mas.readOnly ? '这次等待超时，可以续跑原任务。' : '这次等待超时，问题已保留。') : '这次没完成，问题已保留。', cards: [], status: d.status === 'timed_out' && d.mas && d.mas.readOnly ? 'retryable' : d.status }, thinkingId, reqId, d.finishedAt || d.deadlineAt);
+          this.reply(d.result ? chat.responseResult(d.result, this._responseCtxFor(reqId, d)) : { reply: d.status === 'timed_out' ? (d.mas && d.mas.readOnly ? '这次等待超时，可以续跑原任务。' : '这次等待超时，问题已保留。') : '这次没完成，问题已保留。', cards: [], status: d.status === 'timed_out' && d.mas && d.mas.readOnly ? 'retryable' : d.status }, thinkingId, reqId, d.finishedAt || d.deadlineAt);
           return;
         }
         if (!Array.isArray(d.toolNames) || !d.toolNames.length) return;
@@ -1672,10 +1735,10 @@ const definition = {
         }
         if (d.status === 'succeeded' && d.result) {
           this.stopPendingPoll();
-          this.reply(chat.responseResult(d.result, this.ctx), null, reqId, d.finishedAt);
+          this.reply(chat.responseResult(d.result, this._responseCtxFor(reqId, d)), null, reqId, d.finishedAt);
         } else if (d.status === 'failed' || d.status === 'timed_out') {
           this.stopPendingPoll();
-          this.reply(d.result ? chat.responseResult(d.result, this.ctx) : { reply: d.status === 'timed_out' ? (d.mas && d.mas.readOnly ? '这次等待超时，可以续跑原任务。' : '这次等待超时，问题已保留。') : '这次没完成，问题已保留。', cards: [], status: d.status === 'timed_out' && d.mas && d.mas.readOnly ? 'retryable' : d.status }, null, reqId, d.finishedAt || d.deadlineAt);
+          this.reply(d.result ? chat.responseResult(d.result, this._responseCtxFor(reqId, d)) : { reply: d.status === 'timed_out' ? (d.mas && d.mas.readOnly ? '这次等待超时，可以续跑原任务。' : '这次等待超时，问题已保留。') : '这次没完成，问题已保留。', cards: [], status: d.status === 'timed_out' && d.mas && d.mas.readOnly ? 'retryable' : d.status }, null, reqId, d.finishedAt || d.deadlineAt);
         }
       }).catch(() => {});
     }, 2500);
@@ -1717,7 +1780,8 @@ const definition = {
       this.setData({ homeWorkspaceActive: true, homeSessionTitle: title });
       this.emitScrollAnchor('work');
     }
-    this.setData({ sending: true, ...(this.data.mode === 'dock' ? { sheetOpen: true } : {}) });
+    this.setData({ sending: true });
+    if (this.data.mode === 'dock' && !this.data.sheetOpen) this._setDockSheet(true, 'half');
     const reqId = this.newRequest();
     this._activeReqId = reqId;
     const originScene = advisorHub.normalizeScene(this.ctx.originScene, this.ctx.sourcePage);
@@ -1731,7 +1795,7 @@ const definition = {
     this._sent = true;
     if (this.data.chips.length) this.setData({ chips: [] });
     this.push({ id: 'user:' + reqId, role: 'me', text, reqId, source: source || 'manual', originScene, scopeLabel: entry.contextLabel(this.ctx) });
-    const thinking = this.push({ role: 'ai', thinking: true, thinkOpen: true });
+    const thinking = this.push({ id: 'pending:' + reqId, role: 'ai', reqId, thinking: true, thinkOpen: true });
     this.startThinkTimer(thinking);
     const prior = this.history.slice();
     if (!this.ctx.homeConversation) this.history.push({ role: 'user', content: text });
@@ -1813,7 +1877,7 @@ const definition = {
       return;
     }
     const latest = !this.ctx.homeConversation || this.data.msgs.filter(message => message.role === 'me' && message.reqId).slice(-1)[0]?.reqId === reqId;
-    const msgs = this.data.msgs.filter(m => m.id !== replaceId && m.id !== 'pending:' + reqId && m.id !== 'ai:' + reqId).map(m => latest && m.prompts ? Object.assign({}, m, { prompts: null }) : m);
+    const msgs = this.data.msgs.filter(m => m.id !== replaceId && m.id !== 'pending:' + reqId && m.id !== 'ai:' + reqId && !(m.thinking && (!m.reqId || m.reqId === reqId))).map(m => latest && m.prompts ? Object.assign({}, m, { prompts: null }) : m);
     this.setData({ msgs });
     // 补槽位：改写已有卡片
     if (r.fill) {

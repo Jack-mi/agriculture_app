@@ -1,14 +1,6 @@
 page { display: flex; flex-direction: column; height: 100vh; background: #F4F1E8; overflow: hidden; }
 .home-shell { position: relative; flex: 1; min-height: 0; height: 0; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: #F4F1E8; }
 
-/* 农场脉搏 3 药丸 */
-.pulse-pills { flex-shrink: 0; display: flex; align-items: center; gap: 14rpx; padding: 0 24rpx 14rpx; background: #F4F1E8; }
-.pulse-pill { flex: 1; min-width: 0; height: 74rpx; padding: 0 14rpx; border: 2rpx solid #E4DFCF; border-radius: 999rpx; background: #FFFDF7; display: flex; align-items: center; justify-content: center; gap: 8rpx; box-sizing: border-box; }
-.pulse-pill:active { background: #E4ECDD; border-color: #2E5B34; }
-.pulse-ic { width: 30rpx; height: 30rpx; flex-shrink: 0; }
-.pulse-txt { font-size: 26rpx; font-weight: 600; color: #1E241C; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pulse-amt { font-weight: 700; font-variant-numeric: tabular-nums; }
-.pulse-amt.owe { color: #C4532B; }
-
 /* 首屏全高对话流面板 */
+.home-stream-wrap { flex: 1; min-height: 0; height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .home-stream-panel { flex: 1; min-height: 0; height: 0; display: flex; flex-direction: column; overflow: hidden; }

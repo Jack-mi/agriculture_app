@@ -9,8 +9,8 @@ const styles = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.w
 test('option C dock answer header and standalone scope selector stay separated without legacy scope badges', () => {
   const dockHead = template.slice(template.indexOf('class="dock-answer-head"'), template.indexOf('class="dock-answer-body"'));
   assert.match(dockHead, /class="dock-answer-title">\{\{homeCollect \? \(collectFrom \|\| '参谋'\) : \(dockSheetTitle \|\| '参谋回答'\)\}\}<\/text>/);
-  assert.match(dockHead, /bindtap="expandToFullStream"[^>]*>全屏看<\/view>/);
-  assert.match(dockHead, /bindtap="closeDockSheet"/);
+  assert.match(dockHead, /catchtap="expandToFullStream"[^>]*>全屏看<\/view>/);
+  assert.match(dockHead, /catchtap="closeDockSheet"/);
   assert.doesNotMatch(dockHead, /生效范围|embedded-advisor-scope|embedded-scope-value/);
   assert.doesNotMatch(styles, /embedded-advisor-scope|embedded-scope-value/);
   assert.match(template, /class="scope-selector" bindtap="chooseScope"/);
