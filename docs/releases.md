@@ -6,6 +6,19 @@
 
 当前包内版本的唯一入口是 `miniprogram/utils/build-version.js`，每次从实际文件读取，不使用本文的历史编号。日志使用该值；后续上传统一走本项目 `scripts/wxrun.sh`，上传前检查工程路径和版本一致，拒绝再次用0.9.5旧编号上传当前源码。
 
+## 2026-12-31 方案C全域常驻AI底座与统一对话流 0.16.31（开发包上传成功，待用户自行提审）
+
+- **候选基线**：功能提交 `2f90a8b` + 候选提交 `8c84663`（`准备0.16.31正式候选：方案C全域常驻AI底座与统一对话流`），版本升至 `0.16.31`（`miniprogram/utils/build-version.js`）。本次为纯前端交互框架与 AI 交互层升级，**未修改任何云函数**，继续沿用 `0.16.30` 已验证的生产云函数基线（`cloud1-d5gzevmwkdff99eb5`）。
+- **改动摘要（4 项）**：
+  1. **全域常驻 AI 底座与顶部分段导航**：开启 `tabBar.custom: true` 配合零高度 `custom-tab-bar` 保留 4 Tab 路由与实例缓存，新增顶部分段导航 `segment-nav`（参谋 / 地块 / 账本 / 我的）、跨页灵动进度条 `advisor-progress-pill` 与全域共用左侧历史抽屉 `global-history-drawer`。首页收拢为「农场脉搏 3 药丸 + 全高默认展开对话流」，切 Tab 返回自然续航；地块 / 账本 / 我的保留原有业务 UI，底部接入 `<advisor-panel mode="dock">` 实现原地浮层问答与「全屏看」无缝衔接。
+  2. **全局会话状态总线与异步实时恢复**：新增 `miniprogram/utils/advisor-hub.js` 统一管理全局会话流（`global_advisor_stream`）、跨页单例轮询与 `data_changed` 刷新；彻底消除切页返回后的静态死气泡「问题已保留，点查询结果查看。」和「还在处理，请稍后查看」，统一呈现呼吸态实时步骤卡片并自动接管轮询。
+  3. **A2UI 真实「待核对结款清单」卡片**：新增 `miniprogram/utils/advisor-widgets.js`，严格仅从本机真实 `store.costs` 与 `references` 生成待结款清单，支持内联二次确认后走权威 `store.executeBusiness('debt.settle', ...)`（带防重入锁、幂等 `paymentId`、实时重算剩余款与同日期初余额冲突拦截）。
+  4. **老用户数据保护与合规加固**：`store.js` / `sync.js` / `business-domain.js` 与全部既有存储键零破坏；老用户升级自动续接最近一次原有首页会话（`hs_*` / `home-advisor`）及未完成的旧版后台任务，历史抽屉补齐云端 `getThreads` 分页拉全（`openid + generation` 隔离），严格保留 `PF-006` 游客白名单与 `PF-007` 独立《声纹授权协议》门禁。
+- **本地门禁**：`check-release-ready.js`（`version-bump` / `release-notes` / `privacy-declaration` / `pitfall-guard` 均 PASS，仅 `acceptance-receipt` 因候选哈希变化失效）、`pitfall-guard check --stage mp-upload`（`PF-001/002/003/006/007`）、`check-miniprogram`（34 页 + 7 组件，主包原始 `1731.9 KB` < 2048 KB）、`check-shared-sync`（9 组 / 35 文件）、`check-kb-sync`（7 文件）、全量 Node 单测 **1596/1596（0 fail）**（含新增 `advisor-global-shell.test.js`）、`git diff --check` 全部通过。未连接真机验收。
+- **门禁说明**：按本次 `agriculture-ship` 授权使用 scoped `AGRICULTURE_UPLOAD_GATE=0`，绕过原因：`0.16.31 方案C全域常驻AI底座与统一对话流（顶部分段导航+全域深绿底座+业务页原地浮层+跨Tab实时异步进度+A2UI结款清单卡+老用户历史与数据保护加固，纯前端改动未动云函数）；1596/1596单测、check-miniprogram/shared-sync/kb-sync/pitfall-guard全部通过，未重跑真机验收矩阵`。
+- **上传记录**：通过 `scripts/wxrun.sh`（`WECHATIDE_AUTO_CONFIRM=1`，AppID `wxd63b1265355b0538`）于 `2026-12-31 11:43:11`（北京时间，`updatedAt: 1798688591360`）上传 `0.16.31` 成功；任务 ID `confirmation_upload_87955f69-455f-447e-8586-cbe4ae9c51c9`，终态 `success`（`execution_success`）。官方打包体积：总计 **1,999,331 字节**（1.91 MB）；**主包 1,442,310 字节**（1.38 MB）；`feedback` 分包 **10,098**，`finance` 分包 **170,764**，`guide` 分包 **233,819**，`legal` 分包 **18,401**，`plot` 分包 **123,939**。
+- **公众平台三态说明**：本次仅完成开发包上传，**未提交公众审核、未发布线上**。因自动化 `chrome-devtools` 为独立未登录会话且 `ego-browser` 触发 macOS 本地网络权限弹窗已交还控制，未在浏览器内回读线上/审核/体验版三态或手动切换体验版标记；请用户在已登录的 Chrome 微信公众平台「管理 → 版本管理」确认将 `0.16.31` 设为体验版，并在自测无误后自行提审与发布。
+
 ## 2026-12-29 首页参谋交互优化、附件文档解析与规则待办同步修复 0.16.30（开发包上传并已提交普通审核）
 
 - **候选基线**：代码提交 `d519ea4` + 版本升至 `0.16.30`（`miniprogram/utils/build-version.js`）。
