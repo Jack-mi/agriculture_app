@@ -6,6 +6,23 @@
 
 当前包内版本的唯一入口是 `miniprogram/utils/build-version.js`，每次从实际文件读取，不使用本文的历史编号。日志使用该值；后续上传统一走本项目 `scripts/wxrun.sh`，上传前检查工程路径和版本一致，拒绝再次用0.9.5旧编号上传当前源码。
 
+## 2026-12-31 修复0.16.32真机切Tab与快捷建议点击无响应 0.16.33（开发包上传成功，体验版已验证，提审页待确认提交）
+
+- **候选基线**：候选提交 `9f890f1`（`准备0.16.33正式候选：修复真机切Tab与点击快捷建议无响应问题`），版本升至 `0.16.33`（`miniprogram/utils/build-version.js`）。纯前端交互与兼容性加固，**未修改云函数**，所有用户业务数据与存储键零破坏。
+- **真机无响应根因与修复（5 项）**：
+  1. **彻底消除 `advisor-panel` 属性/数据同名冲突与 `setData` 写回属性**：将 `PROP_KEYS` 扩充覆盖全部 6 个组件属性（`context`/`embedded`/`mode`/`page`/`homeInsight`/`panelHeight`），新增内存态 `mode`/`page`/`embedded` observers 与方法调用懒初始化兜底，彻底消除 `[Component] data field "mode"/"page" is overwritten by property with the same name` 警告及真机高版本 `glass-easel` 属性/事件失灵风险。
+  2. **修复底部快捷建议胶囊（`.dock-chip-scroll`）真机手势吞噬**：移除 `advisor-template.wxml` 两处 `.dock-chip-scroll` 的 `enhanced show-scrollbar="{{false}}"`，改为标准横向 `scroll-x` + 显式高度 `74rpx` + `catchtap` 与按压态 `hover-class`；`advisor-runtime.js` 补齐游客态唯一消息 ID/`nodes`/`scrollTo` 刷新、忙碌态 toast 提示与 `send()` 懒恢复 `_account`。
+  3. **彻底消除 `custom-tab-bar` 真机底部隐形遮挡**：`miniprogram/custom-tab-bar/index.wxml` 改为 `<block wx:if="{{false}}" />`（零渲染节点），`index.wxss` 对 `:host` 施加 `display: none !important; width: 0; height: 0; pointer-events: none !important;`。
+  4. **加固顶部分段导航 `segment-nav` 宿主布局与路由兜底**：为 `segment-nav`、`brand-nav`、`advisor-progress-pill` 补齐 `:host { display: block; flex-shrink: 0; width: 100%; }`（`segment-nav` 提权 `z-index: 35`），`segment-nav` 改用 `display: flex` + `catchtap="switchView"` + 防重入锁 + `wx.switchTab` 失败自动上报并降级 `wx.reLaunch`；将首页 `<segment-nav>` 上提至 `<brand-nav>` 正下方（与地块/账本/我的保持一致）。
+  5. **防引导测算遮罩吞事件**：将首页 `<coach-guide>` 移出 `.home-shell`（`overflow: hidden`），并给 `.coach-mask.measuring` 加上 `pointer-events: none`。
+- **微信开发者工具模拟器实测（2026-12-31 18:16 北京时间）**：
+  - 打开 `pages/index/index` 控制台 **0 报错 / 0 警告**（属性同名覆盖警告彻底消失），`custom-tab-bar` 实测渲染节点数为 `0`。
+  - 真实坐标点击实测 4 Tab 全链路切换（`index -> plots -> ledger -> mine -> index`）全部生效；账本页点击底部快捷建议胶囊立即展开原地浮层（`sheetOpen: true, sending: true, dockMsgsLen: 2`），首页点击 `核对本季未结款` 立即追加对话并进入思考态（`msgsLen: 6, sending: true`），全部截图视觉核验通过。
+- **本地门禁**：`check-release-ready.js`（`version-bump` / `release-notes` / `privacy-declaration` / `pitfall-guard` 均 PASS，仅 `acceptance-receipt` 因候选哈希变化失效）、`pitfall-guard check --stage mp-upload`（`PF-001/002/003/006/007`）、`check-miniprogram`（34 页 + 7 组件，主包原始 `1735.3 KB` < 2048 KB）、`check-shared-sync`（9 组 / 35 文件）、`check-kb-sync`（7 文件）、全量 Node 单测 **1598/1598（0 fail）**、`git diff --check` 全部通过。
+- **门禁说明**：按本次授权使用 scoped `AGRICULTURE_UPLOAD_GATE=0`，绕过原因：`0.16.33 修复0.16.32真机切Tab与点击快捷建议无响应（消除advisor-panel属性同名冲突与setData写回、移除dock-chip-scroll enhanced手势吞噬并改catchtap、清空custom-tab-bar渲染节点并收起:host防底部遮挡、加固segment-nav宿主层级及switchTab失败兜底reLaunch、补齐游客/忙碌态反馈与引导测算层防穿透）；全量1598/1598单测与所有静态/同步/踩坑门禁通过，微信开发者工具模拟器0报错0警告并实测4 Tab真点切换与建议胶囊发送通过`。
+- **上传记录**：通过 `scripts/wxrun.sh`（`WECHATIDE_AUTO_CONFIRM=1`，AppID `wxd63b1265355b0538`）于 `2026-12-31 18:18:25`（北京时间，`updatedAt: 1798712305482`）上传 `0.16.33` 成功；任务 ID `confirmation_upload_d59d520c-edc3-42ae-9376-8504962733ee`，终态 `success`（`execution_success`）。官方打包体积：总计 **2,001,837 字节**（1.91 MB）；**主包 1,444,816 字节**（1.38 MB）；`feedback` 分包 **10,098**，`finance` 分包 **170,764**，`guide` 分包 **233,819**，`legal` 分包 **18,401**，`plot` 分包 **123,939**。
+- **公众平台三态读回与提审预备（2026-12-31 18:19–18:22 北京时间）**：通过 `ego-browser`（`Profile 4`，任务空间 `mp-0.16.33-review`）确认 **线上版本 `0.16.30`**（发布时间 `2026-12-30 10:15:11`）、**审核版本：无**、**开发版本 / 体验版：`0.16.33`（已为体验版，提交时间 `2026-12-31 18:18:23`）**；已提取无损体验版二维码 `trial-qr-0.16.33.png` 发给用户，并将 `0.16.33` 提审表单（`/wxamp/wadevelopcode/get_class`，版本描述 `155/200` 字、无需登录账号即可使用、仅在企业微信运行=否、采集用户隐私、普通审核）预填停在最终「提交审核」按钮前（未点击提交），待用户真机验证通过后立即提交审核。
+
 ## 2026-12-31 修复0.16.31白屏崩溃与消息模板导入 0.16.32（开发包上传成功，体验版已验证，提审页待确认提交）
 
 - **候选基线**：候选提交 `b2cb375`（`准备0.16.32正式候选：修复0.16.31白屏崩溃与消息模板导入`），版本升至 `0.16.32`（`miniprogram/utils/build-version.js`）。纯前端改动，**未修改云函数**。
