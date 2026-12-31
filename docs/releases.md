@@ -6,6 +6,24 @@
 
 当前包内版本的唯一入口是 `miniprogram/utils/build-version.js`，每次从实际文件读取，不使用本文的历史编号。日志使用该值；后续上传统一走本项目 `scripts/wxrun.sh`，上传前检查工程路径和版本一致，拒绝再次用0.9.5旧编号上传当前源码。
 
+## 2026-12-31 修复WXS在include中被忽略导致参谋抽屉无法滑动 0.16.35（开发包上传成功，体验版已验证，提审页待确认提交）
+
+- **候选基线**：候选提交 `e28b77f`（`准备0.16.35正式候选：修复WXS在include中被忽略导致参谋抽屉无法滑动的问题`），版本升至 `0.16.35`（`miniprogram/utils/build-version.js`）。纯前端手势修复，**未修改任何云函数**，`store.js` / `sync.js` / `business-domain.js` 零改动。
+- **根因与修复（3 项）**：
+  1. **修复 `<include>` 忽略 `<wxs/>` 的致命缺陷（`wcc` 官方编译产物确认）**：`0.16.34` 将 `<wxs src="./dock-sheet.wxs" module="dockSheet" />` 放在被 `<include>` 的 `utils/advisor-template.wxml` 内，导致 `wcc` 仅注册 `f_['utils/advisor-template.wxml']['dockSheet']`，宿主 `advisor-panel.wxml` 和 `pages/chat/chat.wxml` 运行时全部为 `undefined`。已移至两个宿主 WXML 顶部，并经 `wcc` 验证正式注册 `f_['components/advisor-panel/advisor-panel.wxml']['dockSheet']` 与 `f_['pages/chat/chat.wxml']['dockSheet']`。
+  2. **修复 WXS `setStyle()` 使用 `rpx` 单位**：将 `dock-sheet.wxs` 中全部 `setStyle` 尺寸改为 `px`（`0px 6px 5px` / `18px 18px 0px 0px`），避免 WebView 静默丢弃样式。
+  3. **优化上下拖拽手感与内容区顶部下拉收起**：在 `.dock-answer-body` 新增 `onBodyTouchStart/Move/End` 与 `onDockBodyScroll`（`scrollTop <= 4` 时下拉直接带动收起，上滑继续滚动正文）；活跃拖拽 `touchmove` 返回 `false` 防止 iOS 回弹抢手势；加大 `.dock-pull-bar`（`44rpx`）并收紧触发死区（`10px`）与速度阈值（`0.35`）；同步在 `auth.js` 游客白名单补齐 `onDockBodyScroll`、`advisor-panel.js` 初始化 `dockSheetState`。
+- **微信开发者工具真实触摸拖拽实测（2026-12-31 20:17–20:18 北京时间）**：
+  - `automation_element_action` 真实坐标触摸 `touchstart -> touchmove -> touchend` 三段全通（全部命中 `fromGesture: true` 真实 WXS 回调）：
+    - 收起 → 半屏：`touchstart(187, 664) -> touchend(187, 420)` ⇒ `sheetOpen: true, snap: 'half', panelH: 390`
+    - 半屏 → 大屏：`touchstart(187, 354) -> touchend(187, 90)` ⇒ `sheetOpen: true, snap: 'tall', panelH: 633`
+    - 大屏 → 收起：`touchstart(187, 112) -> touchend(187, 650)` ⇒ `sheetOpen: false, snap: 'closed', panelH: 0`
+  - 全部截图视觉核验通过，控制台 **0 报错 / 0 警告**（WeChatLib `3.18.2`）。
+- **本地门禁**：全量 Node 单测 **1599/1599（0 fail）**、`pitfall-guard check --stage mp-upload`（`PF-001/002/003/006/007`）、`check-miniprogram`（34 页 + 7 组件，主包原始 `1752.2 KB` < 2048 KB）、`check-shared-sync`（9 组 / 35 文件）、`check-kb-sync`（7 文件）、`compile_wxml`（`advisor-panel.wxml` & `pages/chat/chat.wxml`，`codeLength: 212565`）、`git diff --check` 全部通过。
+- **门禁说明**：按本次授权使用 scoped `AGRICULTURE_UPLOAD_GATE=0`，绕过原因：`0.16.35 修复WXS挂载与真机滑动手势，模拟器实测上拉下滑全通`。
+- **上传记录**：通过 `scripts/wxrun.sh`（`WECHATIDE_AUTO_CONFIRM=1`，AppID `wxd63b1265355b0538`）于 `2026-12-31 20:19:41`（北京时间，`updatedAt: 1798719581760`）上传 `0.16.35` 成功；任务 ID `confirmation_upload_524adf6f-c474-4471-a052-3e895a70c5c1`，终态 `success`（`execution_success`）。官方打包体积：总计 **2,017,848 字节**（1.92 MB）；**主包 1,460,827 字节**（1.39 MB）；`feedback` 分包 **10,098**，`finance` 分包 **170,764**，`guide` 分包 **233,819**，`legal` 分包 **18,401**，`plot` 分包 **123,939**。
+- **公众平台三态读回与提审预备（2026-12-31 20:20–20:22 北京时间）**：通过 `ego-browser`（`Profile 4`，任务空间 `mp-0.16.35-review`）确认 **线上版本 `0.16.30`**（发布时间 `2026-12-30 10:15:11`）、**审核版本：无**、**开发版本 / 体验版：`0.16.35`（已为体验版，提交时间 `2026-12-31 20:19:40`）**；已提取无损 `165x165` 体验版二维码 `trial-qr-0.16.35.png`（`5,059` 字节）并视觉核验，并将 `0.16.35` 提审表单（`/wxamp/wadevelopcode/get_class`，版本描述 `176/200` 字、无需登录账号即可使用、仅在企业微信运行=否、采集用户隐私、普通审核）预填停在最终「提交审核」按钮前（**未点击提交**），待用户真机验证通过后立即提交审核。
+
 ## 2026-12-31 可自由上下滑动参谋抽屉、精简首页顶部与ChatGPT样式历史入口 0.16.34（开发包上传成功，体验版已验证，提审页待确认提交）
 
 - **候选基线**：候选提交 `4141476`（`准备0.16.34正式候选：升级可自由上下滑参谋抽屉、精简首页顶部与ChatGPT样式历史入口`），版本升至 `0.16.34`（`miniprogram/utils/build-version.js`）。纯前端交互与体验优化，**未修改任何云函数**，`store.js` / `sync.js` / `business-domain.js` 零改动，全部既有用户数据完整保留。
