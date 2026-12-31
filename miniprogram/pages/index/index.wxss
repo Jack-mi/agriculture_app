@@ -1,4 +1,4 @@
-page { display: flex; flex-direction: column; height: 100%; background: #F4F1E8; overflow: hidden; }
+page { display: flex; flex-direction: column; height: 100vh; background: #F4F1E8; overflow: hidden; }
 .home-shell { position: relative; flex: 1; min-height: 0; height: 0; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; background: #F4F1E8; }
 
 /* 农场脉搏 3 药丸 */

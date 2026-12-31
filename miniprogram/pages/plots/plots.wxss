@@ -1,4 +1,4 @@
-page { --moss: #2E5B34; --moss-dark: #21432A; --moss-soft: #E5ECDF; --wheat: #C89A3D; --wheat-dark: #86601C; --wheat-soft: #F3E9D2; --ink: #1F2A20; --muted: #6C7366; --line: #E4DFD1; --paper: #F4F1E8; --card-bg: #FCFBF5; background: var(--paper); color: var(--ink); font-size: 28rpx; display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+page { --moss: #2E5B34; --moss-dark: #21432A; --moss-soft: #E5ECDF; --wheat: #C89A3D; --wheat-dark: #86601C; --wheat-soft: #F3E9D2; --ink: #1F2A20; --muted: #6C7366; --line: #E4DFD1; --paper: #F4F1E8; --card-bg: #FCFBF5; background: var(--paper); color: var(--ink); font-size: 28rpx; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
 .plots-scroll { flex: 1; min-height: 0; height: 0; }
 .plots-page { min-height: 100%; padding-bottom: 48rpx; background: var(--paper); }
 .plots-hero { position: relative; width: 100%; height: 456rpx; overflow: hidden; }

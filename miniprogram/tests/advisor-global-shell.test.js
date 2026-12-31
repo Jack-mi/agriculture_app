@@ -343,3 +343,57 @@ test('PF-007 independent voice consent gate still blocks dock holdStart until ex
   assert.equal(started, false, 'holdStart must not start recording before independent voice consent');
   assert.equal(panel.data.voiceConsentOpen, true);
 });
+
+test('advisor-panel never triggers recursive observer setData on homeInsight and imports advisor-template for WXML templates', () => {
+  reset('farmer_comp');
+  const panelWxml = fs.readFileSync(path.join(__dirname, '../components/advisor-panel/advisor-panel.wxml'), 'utf8');
+  const chatWxml = fs.readFileSync(path.join(__dirname, '../pages/chat/chat.wxml'), 'utf8');
+  assert.match(panelWxml, /<import src="\.\.\/\.\.\/utils\/advisor-template\.wxml" \/>/);
+  assert.match(panelWxml, /<include src="\.\.\/\.\.\/utils\/advisor-template\.wxml" \/>/);
+  assert.match(chatWxml, /<import src="\.\.\/\.\.\/utils\/advisor-template\.wxml" \/>/);
+  assert.match(chatWxml, /<include src="\.\.\/\.\.\/utils\/advisor-template\.wxml" \/>/);
+
+  // Simulate WeChat Component where setData synchronously invokes matching observers (would OOM if setData wrote homeInsight/context)
+  const compPath = require.resolve('../components/advisor-panel/advisor-panel.js');
+  let compDef;
+  vm.runInNewContext(fs.readFileSync(compPath, 'utf8'), {
+    Component: def => { compDef = def; },
+    require: name => require(path.resolve(path.dirname(compPath), name)),
+    wx: global.wx
+  }, { filename: compPath });
+
+  let setDataCount = 0;
+  const inst = Object.assign({
+    properties: {
+      context: { sourcePage: 'index', originScene: 'home', homeConversation: true, threadKey: advisorHub.MAIN_THREAD_KEY },
+      embedded: true,
+      mode: 'stream',
+      page: 'chat',
+      homeInsight: { title: '今日简报', detail: '适合下地' },
+      panelHeight: 220
+    },
+    data: JSON.parse(JSON.stringify(compDef.data)),
+    triggerEvent() {},
+    createSelectorQuery: () => ({ select: () => ({ boundingClientRect: () => {} }), exec: cb => cb && cb([]) }),
+    setData(patch) {
+      setDataCount += 1;
+      if (setDataCount > 25) throw new Error('infinite_setData_observer_recursion');
+      assert.equal(Object.prototype.hasOwnProperty.call(patch, 'homeInsight'), false, 'must not write component property homeInsight via setData');
+      assert.equal(Object.prototype.hasOwnProperty.call(patch, 'context'), false, 'must not write component property context via setData');
+      Object.assign(this.data, patch);
+      Object.keys(patch).forEach(k => {
+        if (compDef.observers && typeof compDef.observers[k] === 'function') {
+          compDef.observers[k].call(this, patch[k]);
+        }
+      });
+    }
+  }, compDef.methods);
+
+  compDef.lifetimes.attached.call(inst);
+  inst.properties.homeInsight = { title: '更新后的简报', detail: '无雨' };
+  compDef.observers.homeInsight.call(inst, inst.properties.homeInsight);
+  compDef.observers.context.call(inst, inst.properties.context);
+  assert.ok(setDataCount > 0 && setDataCount < 10);
+  assert.equal(inst._runtime.data.homeInsight.title, '更新后的简报');
+  compDef.lifetimes.detached.call(inst);
+});

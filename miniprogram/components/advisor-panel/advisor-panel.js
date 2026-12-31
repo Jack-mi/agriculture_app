@@ -3,6 +3,16 @@ const chatlog = require('../../utils/chatlog.js');
 const entry = require('../../utils/advisor-entry.js');
 const advisorHub = require('../../utils/advisor-hub.js');
 
+const PROP_KEYS = new Set(['context', 'homeInsight', 'panelHeight']);
+function stripPropKeys(obj) {
+  if (!obj || typeof obj !== 'object') return {};
+  const out = {};
+  Object.keys(obj).forEach(k => {
+    if (!PROP_KEYS.has(k)) out[k] = obj[k];
+  });
+  return out;
+}
+
 const methods = {};
 Object.keys(runtime).filter(key => typeof runtime[key] === 'function' && !['onLoad', 'onUnload'].includes(key)).forEach(key => {
   methods[key] = function(...args) { return this._runtime && this._runtime[key](...args); };
@@ -25,7 +35,8 @@ methods.setContext = function(context, forceReload) {
   const page = this.properties.page || 'chat';
   if (!forceReload && this._runtime && this._runtime._account === account && this._runtime._generation === session.generation && this._runtime._authenticated === authenticated && chatlog.threadKey(this._runtime.ctx) === chatlog.threadKey(normalized)) {
     this._runtime.ctx = normalized;
-    this._runtime.setData({ contextLabel: entry.contextLabel(normalized), mode, page, dockIntents: this._runtime._buildDockIntents(page), homeInsight: this.properties.homeInsight || null });
+    this._runtime.data.homeInsight = this.properties.homeInsight || null;
+    this._runtime.setData({ contextLabel: entry.contextLabel(normalized), mode, page, dockIntents: this._runtime._buildDockIntents(page) });
     return;
   }
   if (this._runtime) this._runtime.onUnload();
@@ -44,7 +55,10 @@ methods.setContext = function(context, forceReload) {
     }),
     setData: update => {
       Object.assign(instance.data, update);
-      if (this._runtime === instance && this._attached) this.setData(update);
+      if (this._runtime === instance && this._attached) {
+        const safe = stripPropKeys(update);
+        if (Object.keys(safe).length) this.setData(safe);
+      }
     },
     triggerEvent: (name, detail) => this.triggerEvent(name, detail),
     createSelectorQuery: () => this.createSelectorQuery()
@@ -52,7 +66,7 @@ methods.setContext = function(context, forceReload) {
   this._runtime = instance;
   instance._generation = session.generation;
   instance._authenticated = authenticated;
-  this.setData(instance.data);
+  this.setData(stripPropKeys(instance.data));
   instance.onLoad(normalized);
 };
 
@@ -93,11 +107,11 @@ Component({
     homeInsight: { type: Object, value: null },
     panelHeight: { type: Number, value: 220 }
   },
-  data: JSON.parse(JSON.stringify(runtime.data)),
+  data: stripPropKeys(JSON.parse(JSON.stringify(runtime.data))),
   observers: {
     context(context) { this.setContext(context); },
     homeInsight(homeInsight) {
-      if (this._runtime && this._attached) this._runtime.setData({ homeInsight: homeInsight || null });
+      if (this._runtime) this._runtime.data.homeInsight = homeInsight || null;
     }
   },
   lifetimes: {
