@@ -6,6 +6,20 @@
 
 当前包内版本的唯一入口是 `miniprogram/utils/build-version.js`，每次从实际文件读取，不使用本文的历史编号。日志使用该值；后续上传统一走本项目 `scripts/wxrun.sh`，上传前检查工程路径和版本一致，拒绝再次用0.9.5旧编号上传当前源码。
 
+## 2026-12-31 修复0.16.31白屏崩溃与消息模板导入 0.16.32（开发包上传成功，体验版已验证，提审页待确认提交）
+
+- **候选基线**：候选提交 `b2cb375`（`准备0.16.32正式候选：修复0.16.31白屏崩溃与消息模板导入`），版本升至 `0.16.32`（`miniprogram/utils/build-version.js`）。纯前端改动，**未修改云函数**。
+- **白屏根因与修复**：
+  1. **修复 `0.16.31` 启动白屏崩溃（V8 OOM `exitCode: 5`）**：`miniprogram/components/advisor-panel/advisor-panel.js` 中 `homeInsight` 同时声明为组件 `properties` 与 `data` 字段，且 `observers.homeInsight` 内部又调用 `this._runtime.setData({ homeInsight })` 写回组件 `setData`，导致 `setData -> observer -> setData` 同步无限递归触发 AppService 崩溃白屏。已通过 `stripPropKeys` 禁止将组件属性写回 `setData`，`observers.homeInsight` 仅更新运行时内存引用。
+  2. **修复 `<include>` 缺少 `<import>` 导致消息/收集卡模板未注册**：微信 WXML `<include>` 会忽略 `<template name="...">`，导致 `advisor-panel.wxml` 与 `pages/chat/chat.wxml` 中 `chatMessage`/`collectCard` 未进入宿主模板命名空间。已为两处补齐 `<import src="../../utils/advisor-template.wxml" />` 并经微信官方 `wcc` 编译器验证生成 `_ai(...)` 绑定。
+  3. **统一页面视口高度与回归护栏**：将 `index.wxss` / `plots.wxss` / `mine.wxss` 的 `page` 高度统一为 `100vh`，并在 `advisor-global-shell.test.js` 新增同步 observer 递归防护与 `<import>` 静态回归单测。
+- **微信开发者工具模拟器 5 页实测（2026-12-31 17:19–17:21 北京时间）**：
+  - 逐页打开并截图核验 `pages/index/index`、`pages/plots/plots`、`pages/ledger/ledger`、`pages/mine/mine`、`pages/chat/chat`，全部正常渲染且控制台 **0 报错 / 0 崩溃**；`automation_evaluate` 实测首页对话流 `body` 高度 `481px`、深绿底座 `bottom: 812px` 贴底严密，账本页 `askLedger()` 原地浮层 `height: 229.5px` 紧贴底座上方展开。未连接真机验收。
+- **本地门禁**：`check-release-ready.js`（`version-bump` / `release-notes` / `privacy-declaration` / `pitfall-guard` 均 PASS，仅 `acceptance-receipt` 因候选哈希变化失效）、`pitfall-guard check --stage mp-upload`（`PF-001/002/003/006/007`）、`check-miniprogram`（34 页 + 7 组件，主包原始 `1732.4 KB` < 2048 KB）、`check-shared-sync`（9 组 / 35 文件）、`check-kb-sync`（7 文件）、全量 Node 单测 **1597/1597（0 fail）**、`git diff --check` 全部通过。
+- **门禁说明**：按本次授权使用 scoped `AGRICULTURE_UPLOAD_GATE=0`，绕过原因：`0.16.32 修复0.16.31白屏崩溃（advisor-panel homeInsight属性与observer递归setData导致AppService OOM）与advisor-panel/chat缺少<import>消息模板绑定，统一page 100vh视口高度；已在微信开发者工具模拟器完成5页（index/plots/ledger/mine/chat）实测渲染与0报错校验，1597/1597单测与静态/共享/KB/踩坑护栏全部通过，未重跑真机验收矩阵`。
+- **上传记录**：通过 `scripts/wxrun.sh`（`WECHATIDE_AUTO_CONFIRM=1`，AppID `wxd63b1265355b0538`）于 `2026-12-31 17:25:43`（北京时间，`updatedAt: 1798709143961`）上传 `0.16.32` 成功；任务 ID `confirmation_upload_21395328-4d15-4aeb-b992-a3e5cf3dc722`，终态 `success`（`execution_success`）。官方打包体积：总计 **1,999,721 字节**（1.91 MB）；**主包 1,442,700 字节**（1.38 MB）；`feedback` 分包 **10,098**，`finance` 分包 **170,764**，`guide` 分包 **233,819**，`legal` 分包 **18,401**，`plot` 分包 **123,939**。
+- **公众平台三态读回与提审预备（2026-12-31 17:26 北京时间）**：通过 `ego-browser`（`Profile 4`）确认 **线上版本 `0.16.30`**（发布时间 `2026-12-30 10:15:11`）、**审核版本：无**、**开发版本 / 体验版：`0.16.32`（已为体验版，提交时间 `2026-12-31 17:25:41`）**；已提取无损体验版二维码发给用户，并将 `0.16.32` 提审表单预填停在最终「提交审核」按钮前（未点击提交），待用户真机扫码验证通过后执行正式提审。
+
 ## 2026-12-31 方案C全域常驻AI底座与统一对话流 0.16.31（开发包上传成功，待用户自行提审）
 
 - **候选基线**：功能提交 `2f90a8b` + 候选提交 `8c84663`（`准备0.16.31正式候选：方案C全域常驻AI底座与统一对话流`），版本升至 `0.16.31`（`miniprogram/utils/build-version.js`）。本次为纯前端交互框架与 AI 交互层升级，**未修改任何云函数**，继续沿用 `0.16.30` 已验证的生产云函数基线（`cloud1-d5gzevmwkdff99eb5`）。
