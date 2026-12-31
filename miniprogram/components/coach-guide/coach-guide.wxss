@@ -1,4 +1,5 @@
 .coach-mask { position: fixed; inset: 0; z-index: 9999; }
+.coach-mask.measuring { pointer-events: none; }
 .coach-spotlight { position: fixed; border-radius: 16rpx; box-shadow: 0 0 0 9999px rgba(20, 24, 18, .76); pointer-events: none; transition: all .24s ease; }
 .coach-popover { position: fixed; left: 24rpx; right: 24rpx; top: 24px; max-height: calc(100vh - 48px - env(safe-area-inset-bottom)); display: flex; flex-direction: column; box-sizing: border-box; padding: 24rpx; border: 1rpx solid #E4DFCF; border-radius: 24rpx; background: #FCFBF5; color: #23291F; box-shadow: 0 8rpx 24rpx rgba(46, 91, 52, .12); }
 .coach-copy { min-height: 0; overflow-y: auto; }

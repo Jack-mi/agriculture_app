@@ -1,6 +1,6 @@
 <brand-nav title="田祖记" showHistory="{{showAI}}" bind:history="openHomeHistory" />
+<segment-nav active="chat" />
 <view id="home-context-scroll" class="home-shell">
-  <segment-nav active="chat" />
   <advisor-progress-pill inPlace="{{false}}" hiddenWhenViewing="{{true}}" bind:open="onProgressPillOpen" />
 
   <!-- 农场脉搏 3 药丸：真实天气、待办数、待付金额 -->
@@ -23,5 +23,5 @@
   <advisor-panel wx:if="{{showAI}}" id="home-advisor" class="home-stream-panel" mode="stream" page="chat" embedded="{{true}}" context="{{advisorContext}}" homeInsight="{{homeInsight}}" bind:scrollanchor="onAdvisorScrollAnchor" bind:sessionchange="onAdvisorSessionChange" bind:datachanged="onDockDataChanged" bind:insightprimary="homeInsightPrimary" bind:insightfollow="homeInsightFollow" />
 
   <global-history-drawer open="{{homeHistoryOpen}}" activeKey="{{activeSessionKey}}" bind:close="closeHomeHistory" bind:select="selectHomeHistorySession" bind:newsession="startFreshHomeSession" bind:memory="goAdvisorMemory" />
-  <coach-guide id="tutorial-coach" model="{{tutorialModel}}" bind:next="onTutorialNext" bind:skip="onTutorialSkip" />
 </view>
+<coach-guide id="tutorial-coach" model="{{tutorialModel}}" bind:next="onTutorialNext" bind:skip="onTutorialSkip" />

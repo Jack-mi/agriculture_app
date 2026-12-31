@@ -81,21 +81,21 @@
     </view>
 
     <!-- 快捷更多条（点 + 展开：拍照/相册/文件/记农活/记账） -->
-    <scroll-view wx:if="{{dockMoreOpen}}" scroll-x enhanced show-scrollbar="{{false}}" class="dock-chip-scroll">
+    <scroll-view wx:if="{{dockMoreOpen}}" scroll-x class="dock-chip-scroll">
       <view class="dock-chip-row">
-        <view class="dock-chip" bindtap="tapDockQuickAction" data-kind="camera" role="button">📷 拍照识别</view>
-        <view class="dock-chip" bindtap="tapDockQuickAction" data-kind="album" role="button">🖼 相册选图</view>
-        <view class="dock-chip" bindtap="tapDockQuickAction" data-kind="file" role="button">📄 传文件</view>
-        <view class="dock-chip" bindtap="tapDockQuickAction" data-kind="log" role="button">🌱 记农活</view>
-        <view class="dock-chip" bindtap="tapDockQuickAction" data-kind="cost" role="button">💰 记一笔账</view>
+        <view class="dock-chip" catchtap="tapDockQuickAction" data-kind="camera" hover-class="dock-chip-hover" hover-stay-time="100" role="button">📷 拍照识别</view>
+        <view class="dock-chip" catchtap="tapDockQuickAction" data-kind="album" hover-class="dock-chip-hover" hover-stay-time="100" role="button">🖼 相册选图</view>
+        <view class="dock-chip" catchtap="tapDockQuickAction" data-kind="file" hover-class="dock-chip-hover" hover-stay-time="100" role="button">📄 传文件</view>
+        <view class="dock-chip" catchtap="tapDockQuickAction" data-kind="log" hover-class="dock-chip-hover" hover-stay-time="100" role="button">🌱 记农活</view>
+        <view class="dock-chip" catchtap="tapDockQuickAction" data-kind="cost" hover-class="dock-chip-hover" hover-stay-time="100" role="button">💰 记一笔账</view>
         <view class="dock-chip-tail" />
       </view>
     </scroll-view>
 
     <!-- 场景意图胶囊条（随所在页面动态切换） -->
-    <scroll-view wx:elif="{{!(mode === 'dock' && sheetOpen) && !keyboardHeight && dockIntents.length}}" scroll-x enhanced show-scrollbar="{{false}}" class="dock-chip-scroll">
+    <scroll-view wx:elif="{{!(mode === 'dock' && sheetOpen) && !keyboardHeight && dockIntents.length}}" scroll-x class="dock-chip-scroll">
       <view class="dock-chip-row">
-        <view wx:for="{{dockIntents}}" wx:key="*this" class="dock-chip {{sending ? 'disabled' : ''}}" bindtap="tapDockIntent" data-t="{{item}}" role="button">{{item}}</view>
+        <view wx:for="{{dockIntents}}" wx:key="*this" class="dock-chip {{sending ? 'disabled' : ''}}" catchtap="tapDockIntent" data-t="{{item}}" hover-class="dock-chip-hover" hover-stay-time="100" role="button">{{item}}</view>
         <view class="dock-chip-tail" />
       </view>
     </scroll-view>

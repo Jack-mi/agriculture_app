@@ -146,12 +146,22 @@ const definition = {
     this.setData({ dockMoreOpen: !this.data.dockMoreOpen });
   },
   tapDockIntent(e) {
-    const q = e.currentTarget.dataset.t;
-    if (!q || this.data.sending) return;
+    const q = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.t;
+    if (!q) return;
+    if (this.data.sending) {
+      if (wx.showToast) wx.showToast({ title: '参谋正在查上一条，请稍等', icon: 'none' });
+      return;
+    }
     if (!auth.isAuthenticated()) {
+      const ts = Date.now();
+      const qId = 'sample-q-' + ts;
+      const aId = 'sample-a-' + ts;
       const sampleReply = '【示例预览】登录并记入你的地块和账本后，参谋会根据真实数据实时回答「' + q + '」。你可以先在「我的」页微信一键登录。';
-      const msgs = [{ id: 'sample-q', role: 'me', text: q, sample: true }, { id: 'sample-a', role: 'ai', text: sampleReply, sample: true }];
-      this.setData({ msgs, homeWorkspaceActive: true, sheetOpen: this.data.mode === 'dock' });
+      const msgs = [
+        { id: qId, role: 'me', text: q, sample: true, at: ts },
+        { id: aId, role: 'ai', text: sampleReply, nodes: md.mdNodes(sampleReply), sample: true, at: ts + 1 }
+      ];
+      this.setData({ msgs, scrollTo: aId, dockMoreOpen: false, homeWorkspaceActive: true, sheetOpen: this.data.mode === 'dock' });
       this._syncDockView(msgs);
       return;
     }
@@ -1677,6 +1687,9 @@ const definition = {
   },
   send(text, source, pendingOverride) {
     if (!this.requireLogin()) return;
+    if (!this._account && auth.isAuthenticated()) {
+      this._account = wx.getStorageSync('guyuji_openid') || (auth.state() && auth.state().openid) || '';
+    }
     if (this.ctx.historyOnly) return wx.showToast({ title: '旧会话范围无法恢复，请重新选择范围', icon: 'none' });
     if (this.data.sending || !this._account || !auth.isAuthenticated()) return;
     if (this.ctx.ledgerRange) {

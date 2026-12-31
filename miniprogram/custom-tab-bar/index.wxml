@@ -1,1 +1,1 @@
-<view class="hidden-tab-bar" />
+<block wx:if="{{false}}" />

@@ -3,7 +3,7 @@ const chatlog = require('../../utils/chatlog.js');
 const entry = require('../../utils/advisor-entry.js');
 const advisorHub = require('../../utils/advisor-hub.js');
 
-const PROP_KEYS = new Set(['context', 'homeInsight', 'panelHeight']);
+const PROP_KEYS = new Set(['context', 'embedded', 'mode', 'page', 'homeInsight', 'panelHeight']);
 function stripPropKeys(obj) {
   if (!obj || typeof obj !== 'object') return {};
   const out = {};
@@ -15,7 +15,10 @@ function stripPropKeys(obj) {
 
 const methods = {};
 Object.keys(runtime).filter(key => typeof runtime[key] === 'function' && !['onLoad', 'onUnload'].includes(key)).forEach(key => {
-  methods[key] = function(...args) { return this._runtime && this._runtime[key](...args); };
+  methods[key] = function(...args) {
+    if (!this._runtime && this._attached) this.setContext(this.properties.context);
+    return this._runtime && this._runtime[key](...args);
+  };
 });
 
 methods._resolvedMode = function() {
@@ -112,6 +115,23 @@ Component({
     context(context) { this.setContext(context); },
     homeInsight(homeInsight) {
       if (this._runtime) this._runtime.data.homeInsight = homeInsight || null;
+    },
+    mode(val) {
+      if (this._runtime) this._runtime.data.mode = val || this._resolvedMode();
+    },
+    page(val) {
+      if (this._runtime) {
+        const p = val || 'chat';
+        this._runtime.data.page = p;
+        this._runtime.setData({ dockIntents: this._runtime._buildDockIntents(p) });
+      }
+    },
+    embedded(val) {
+      if (this._runtime) {
+        const emb = !!val || this._resolvedMode() === 'stream' || this._resolvedMode() === 'dock';
+        this._runtime.embedded = emb;
+        this._runtime.data.embedded = emb;
+      }
     }
   },
   lifetimes: {

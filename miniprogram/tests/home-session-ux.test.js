@@ -202,9 +202,9 @@ test('homepage template omits redundant chip rows and includes shared left slide
   assert.match(drawerWxml, /history-drawer-mask/);
   assert.doesNotMatch(indexWxml, /使用教程|意见反馈|farm-guide/);
   assert.match(advisorWxml, /wx:if="\{\{conversationScope && !keyboardHeight && !sending && homeSuggestions\.length\}\}"/);
-  assert.match(advisorWxml, /bindtap="tapDockQuickAction" data-kind="camera"/);
-  assert.match(advisorWxml, /bindtap="tapDockQuickAction" data-kind="log"/);
-  assert.match(advisorWxml, /bindtap="tapDockQuickAction" data-kind="cost"/);
+  assert.match(advisorWxml, /catchtap="tapDockQuickAction" data-kind="camera"/);
+  assert.match(advisorWxml, /catchtap="tapDockQuickAction" data-kind="log"/);
+  assert.match(advisorWxml, /catchtap="tapDockQuickAction" data-kind="cost"/);
   assert.match(advisorWxml, /bindtap="pickAttachCamera"/);
   assert.match(advisorWxml, /bindtap="pickAttachAlbum"/);
   assert.match(advisorWxml, /bindtap="pickAttachFile"/);

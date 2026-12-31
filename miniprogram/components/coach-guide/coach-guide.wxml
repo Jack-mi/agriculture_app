@@ -1,5 +1,5 @@
 <root-portal wx:if="{{model.visible}}">
-  <view class="coach-mask" catchtouchmove="noop">
+  <view class="coach-mask {{model.ready ? '' : 'measuring'}}" catchtouchmove="noop">
     <view wx:if="{{model.ready}}" class="coach-spotlight" style="{{model.rectStyle}}" />
     <view class="coach-popover" style="{{model.popoverStyle}}visibility:{{model.ready ? 'visible' : 'hidden'}};" role="dialog" aria-label="{{model.title}}">
       <view class="coach-copy">

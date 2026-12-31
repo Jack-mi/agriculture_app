@@ -1,3 +1,4 @@
+:host { display: block; flex-shrink: 0; width: 100%; }
 .progress-pill-wrap { flex-shrink: 0; padding: 0 24rpx 14rpx; background: #F4F1E8; display: flex; justify-content: center; }
 .progress-pill { display: inline-flex; align-items: center; gap: 12rpx; max-width: 100%; height: 74rpx; padding: 0 18rpx 0 24rpx; border-radius: 999rpx; border: 2rpx solid rgba(46, 91, 52, .35); background: #FFFDF7; color: #2E5B34; box-shadow: 0 6rpx 18rpx rgba(31, 64, 36, .14); box-sizing: border-box; }
 .progress-pill.done { border-color: #2E5B34; background: #2E5B34; color: #FFFDF7; }

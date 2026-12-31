@@ -1,1 +1,1 @@
-.hidden-tab-bar { display: none; height: 0; width: 0; overflow: hidden; }
+:host { display: none !important; width: 0 !important; height: 0 !important; min-height: 0 !important; max-height: 0 !important; overflow: hidden !important; pointer-events: none !important; visibility: hidden !important; }

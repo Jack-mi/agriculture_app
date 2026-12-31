@@ -327,10 +327,10 @@
 .dock-shell.dock-flat-top { border-radius: 0; box-shadow: none; padding-top: 10rpx; }
 .dock-notice { margin-bottom: 12rpx; padding: 0 8rpx; font-size: 23rpx; color: #F5E7C6; }
 .dock-attach-preview { margin-bottom: 14rpx; }
-.dock-chip-scroll { width: 100%; margin-bottom: 16rpx; white-space: nowrap; }
+.dock-chip-scroll { width: 100%; height: 74rpx; margin-bottom: 16rpx; white-space: nowrap; }
 .dock-chip-row { display: inline-flex; align-items: center; gap: 14rpx; padding: 2rpx 4rpx; }
 .dock-chip { display: inline-flex; align-items: center; height: 66rpx; padding: 0 24rpx; border: 2rpx solid rgba(228, 236, 221, .45); border-radius: 999rpx; color: #FFFDF7; font-size: 26rpx; font-weight: 500; white-space: nowrap; flex-shrink: 0; }
-.dock-chip:active { background: #2E5B34; }
+.dock-chip:active, .dock-chip-hover { background: #2E5B34; }
 .dock-chip.disabled { opacity: .5; }
 .dock-chip-tail { width: 24rpx; flex-shrink: 0; }
 

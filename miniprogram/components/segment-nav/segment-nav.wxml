@@ -1,6 +1,6 @@
 <view class="seg-nav-wrap">
   <view class="seg-nav" role="tablist" aria-label="主要页面">
-    <view wx:for="{{items}}" wx:key="key" class="seg-item {{active === item.key ? 'active' : ''}}" bindtap="switchView" data-key="{{item.key}}" role="tab" aria-selected="{{active === item.key}}">
+    <view wx:for="{{items}}" wx:key="key" class="seg-item {{active === item.key ? 'active' : ''}}" catchtap="switchView" data-key="{{item.key}}" hover-class="seg-item-hover" hover-stay-time="100" role="tab" aria-selected="{{active === item.key}}">
       <text>{{item.label}}</text>
     </view>
   </view>

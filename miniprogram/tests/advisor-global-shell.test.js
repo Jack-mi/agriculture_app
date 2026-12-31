@@ -362,6 +362,11 @@ test('advisor-panel never triggers recursive observer setData on homeInsight and
     wx: global.wx
   }, { filename: compPath });
 
+  const propNames = Object.keys(compDef.properties);
+  const dataNames = Object.keys(compDef.data);
+  const overlap = propNames.filter(k => dataNames.includes(k));
+  assert.deepEqual(overlap, [], 'Component.data must have 0 keys overlapping with Component.properties');
+
   let setDataCount = 0;
   const inst = Object.assign({
     properties: {
@@ -378,8 +383,9 @@ test('advisor-panel never triggers recursive observer setData on homeInsight and
     setData(patch) {
       setDataCount += 1;
       if (setDataCount > 25) throw new Error('infinite_setData_observer_recursion');
-      assert.equal(Object.prototype.hasOwnProperty.call(patch, 'homeInsight'), false, 'must not write component property homeInsight via setData');
-      assert.equal(Object.prototype.hasOwnProperty.call(patch, 'context'), false, 'must not write component property context via setData');
+      for (const propKey of propNames) {
+        assert.equal(Object.prototype.hasOwnProperty.call(patch, propKey), false, 'must not write component property ' + propKey + ' via setData');
+      }
       Object.assign(this.data, patch);
       Object.keys(patch).forEach(k => {
         if (compDef.observers && typeof compDef.observers[k] === 'function') {
@@ -393,7 +399,75 @@ test('advisor-panel never triggers recursive observer setData on homeInsight and
   inst.properties.homeInsight = { title: '更新后的简报', detail: '无雨' };
   compDef.observers.homeInsight.call(inst, inst.properties.homeInsight);
   compDef.observers.context.call(inst, inst.properties.context);
+  compDef.observers.mode.call(inst, 'dock');
+  compDef.observers.page.call(inst, 'ledger');
+  compDef.observers.embedded.call(inst, true);
   assert.ok(setDataCount > 0 && setDataCount < 10);
   assert.equal(inst._runtime.data.homeInsight.title, '更新后的简报');
+  assert.equal(inst._runtime.data.mode, 'dock');
+  assert.equal(inst._runtime.data.page, 'ledger');
   compDef.lifetimes.detached.call(inst);
+});
+
+test('real-device touch hardening: dock chips avoid enhanced scroll-view, custom-tab-bar renders zero nodes, segment-nav has reLaunch fallback, and guest/busy tapDockIntent behaves reliably', () => {
+  reset('');
+  const tplWxml = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.wxml'), 'utf8');
+  const dockScrollTags = tplWxml.match(/<scroll-view[^>]*class="dock-chip-scroll"[^>]*>/g) || [];
+  assert.ok(dockScrollTags.length >= 2);
+  for (const tag of dockScrollTags) {
+    assert.doesNotMatch(tag, /\benhanced\b/, 'dock-chip-scroll must not use enhanced scroll-view');
+  }
+  assert.match(tplWxml, /catchtap="tapDockIntent"/);
+  assert.match(tplWxml, /catchtap="tapDockQuickAction"/);
+
+  const ctbWxml = fs.readFileSync(path.join(__dirname, '../custom-tab-bar/index.wxml'), 'utf8');
+  const ctbWxss = fs.readFileSync(path.join(__dirname, '../custom-tab-bar/index.wxss'), 'utf8');
+  assert.match(ctbWxml, /wx:if="\{\{false\}\}"/);
+  assert.match(ctbWxss, /:host\s*\{[^}]*pointer-events:\s*none/);
+
+  const segWxml = fs.readFileSync(path.join(__dirname, '../components/segment-nav/segment-nav.wxml'), 'utf8');
+  const segWxss = fs.readFileSync(path.join(__dirname, '../components/segment-nav/segment-nav.wxss'), 'utf8');
+  const segPath = require.resolve('../components/segment-nav/segment-nav.js');
+  assert.match(segWxml, /catchtap="switchView"/);
+  assert.match(segWxss, /:host\s*\{[^}]*display:\s*block[^}]*flex-shrink:\s*0/);
+
+  let segDef;
+  const relaunched = [];
+  const switchCalls = [];
+  vm.runInNewContext(fs.readFileSync(segPath, 'utf8'), {
+    Component: def => { segDef = def; },
+    require: name => require(path.resolve(path.dirname(segPath), name)),
+    setTimeout,
+    clearTimeout,
+    wx: {
+      switchTab: opts => { switchCalls.push(opts.url); if (opts.fail) opts.fail(new Error('switchTab:fail')); },
+      reLaunch: opts => { relaunched.push(opts.url); if (opts.success) opts.success(); }
+    }
+  }, { filename: segPath });
+  const segInst = Object.assign({ properties: { active: 'chat' }, data: segDef.data }, segDef.methods);
+  segInst.switchView({ currentTarget: { dataset: { key: 'plots' } } });
+  assert.deepEqual(switchCalls, ['/pages/plots/plots']);
+  assert.deepEqual(relaunched, ['/pages/plots/plots']);
+
+  // Guest mode tapDockIntent produces unique IDs, rich nodes, and scrollTo
+  const guestPanel = makePanel({ sourcePage: 'index', originScene: 'home', scopeType: 'allPlots', homeConversation: true, threadKey: advisorHub.MAIN_THREAD_KEY }, { mode: 'stream', page: 'chat' });
+  guestPanel.tapDockIntent({ currentTarget: { dataset: { t: '核对本季未结款' } } });
+  assert.equal(guestPanel.data.msgs.length, 2);
+  assert.match(guestPanel.data.msgs[0].id, /^sample-q-\d+$/);
+  assert.match(guestPanel.data.msgs[1].id, /^sample-a-\d+$/);
+  assert.ok(Array.isArray(guestPanel.data.msgs[1].nodes) && guestPanel.data.msgs[1].nodes.length > 0);
+  assert.equal(guestPanel.data.scrollTo, guestPanel.data.msgs[1].id);
+
+  // Busy (sending: true) tapDockIntent shows user-facing toast instead of silent drop
+  guestPanel.data.sending = true;
+  guestPanel.tapDockIntent({ currentTarget: { dataset: { t: '今天适合下地干啥' } } });
+  assert.ok(toasts.some(t => /稍等/.test(t && t.title || '')));
+
+  // Authenticated send() lazily recovers empty _account
+  reset('farmer_recover');
+  const authPanel = makePanel({ sourcePage: 'index', originScene: 'home', scopeType: 'allPlots', homeConversation: true, threadKey: advisorHub.MAIN_THREAD_KEY }, { mode: 'stream', page: 'chat' });
+  authPanel._account = '';
+  authPanel.persist = () => false; // stop right after _account recovery and push
+  authPanel.send('查一下账本', 'manual');
+  assert.equal(authPanel._account, 'farmer_recover');
 });

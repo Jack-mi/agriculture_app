@@ -19,10 +19,33 @@ Component({
   },
   methods: {
     switchView(e) {
-      const key = e.currentTarget.dataset.key;
+      const ds = (e && e.currentTarget && e.currentTarget.dataset) || {};
+      const key = ds.key;
       if (!key || key === this.properties.active) return;
       const url = ROUTES[key];
-      if (url && wx.switchTab) wx.switchTab({ url });
+      if (!url || this._switching) return;
+      this._switching = true;
+      const unlockTimer = setTimeout(() => { this._switching = false; }, 800);
+      if (unlockTimer && unlockTimer.unref) unlockTimer.unref();
+      const done = () => {
+        clearTimeout(unlockTimer);
+        this._switching = false;
+      };
+      if (typeof wx !== 'undefined' && typeof wx.switchTab === 'function') {
+        wx.switchTab({
+          url,
+          success: done,
+          fail: err => {
+            done();
+            try { require('../../utils/diagnostics.js').report('nav.switchTab', err, { persist: false }); } catch (ignored) {}
+            if (typeof wx.reLaunch === 'function') wx.reLaunch({ url, fail() {} });
+          }
+        });
+      } else if (typeof wx !== 'undefined' && typeof wx.reLaunch === 'function') {
+        wx.reLaunch({ url, success: done, fail: done });
+      } else {
+        done();
+      }
     }
   }
 });
