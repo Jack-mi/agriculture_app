@@ -316,8 +316,8 @@
 .dock-answer-panel.open.half { height: 48vh; }
 .dock-answer-panel.open.tall { height: 78vh; }
 .dock-answer-head { display: flex; flex-direction: column; padding: 0 14rpx 0 20rpx; color: #FFFDF7; flex-shrink: 0; }
-.dock-grabber-row { display: flex; align-items: center; justify-content: center; width: 100%; height: 28rpx; padding-top: 4rpx; flex-shrink: 0; }
-.dock-grabber-bar { width: 68rpx; height: 8rpx; border-radius: 999rpx; background: rgba(255, 253, 247, .42); }
+.dock-grabber-row { display: flex; align-items: center; justify-content: center; width: 100%; height: 32rpx; padding-top: 6rpx; flex-shrink: 0; }
+.dock-grabber-bar { width: 76rpx; height: 8rpx; border-radius: 999rpx; background: rgba(255, 253, 247, .42); }
 .dock-answer-head-row { display: flex; align-items: center; gap: 12rpx; height: 68rpx; flex-shrink: 0; }
 .dock-answer-title { flex: 1; min-width: 0; font-size: 30rpx; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dock-answer-full { padding: 8rpx 20rpx; border-radius: 999rpx; background: rgba(255,253,247,.16); color: #FFFDF7; font-size: 24rpx; font-weight: 600; flex-shrink: 0; }
@@ -327,7 +327,7 @@
 .dock-answer-empty { padding: 28rpx 12rpx; text-align: center; }
 .dock-answer-empty-t { font-size: 29rpx; font-weight: 700; color: #1E241C; }
 .dock-answer-empty-s { margin-top: 8rpx; font-size: 24rpx; color: #5E6656; }
-.dock-pull-bar { display: flex; align-items: center; justify-content: center; width: 100%; height: 34rpx; margin-top: -10rpx; margin-bottom: 6rpx; flex-shrink: 0; }
+.dock-pull-bar { display: flex; align-items: center; justify-content: center; width: 100%; height: 44rpx; margin-top: -14rpx; margin-bottom: 4rpx; flex-shrink: 0; }
 
 /* 深绿全域指挥底座（Option C CommandDock） */
 .dock-shell { position: relative; z-index: 47; flex-shrink: 0; background: #1F4024; border-radius: 36rpx 36rpx 0 0; padding: 18rpx 20rpx calc(20rpx + env(safe-area-inset-bottom)); box-shadow: 0 -8rpx 24rpx rgba(30, 36, 28, .14); }

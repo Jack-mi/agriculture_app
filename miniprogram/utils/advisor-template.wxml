@@ -1,4 +1,3 @@
-<wxs src="./dock-sheet.wxs" module="dockSheet" />
 <view class="advisor-shell {{mode === 'dock' ? 'dock-mode' : mode === 'stream' ? 'stream-mode' : embedded ? 'embedded' : 'standalone'}} {{expanded ? 'expanded' : ''}} {{keyboardHeight ? 'kb-open' : ''}} {{msgs.length <= 1 ? 'fresh' : ''}}" style="{{!embedded && mode !== 'stream' && mode !== 'dock' && keyboardHeight ? 'padding-bottom:' + keyboardHeight + 'px' : ''}}">
   <!-- 独立二级页头部：范围选择与历史 -->
   <view wx:if="{{mode !== 'stream' && mode !== 'dock' && !conversationScope}}" class="scope-selector" bindtap="chooseScope">
@@ -19,7 +18,7 @@
         <view class="dock-answer-close" catchtap="closeDockSheet" role="button" aria-label="收起回答">⌄</view>
       </view>
     </view>
-    <scroll-view scroll-y class="dock-answer-body" scroll-into-view="{{scrollTo}}" scroll-with-animation>
+    <scroll-view scroll-y class="dock-answer-body" data-at-top="{{dockBodyAtTop ? '1' : '0'}}" bindscroll="onDockBodyScroll" bind:touchstart="{{dockSheet.onBodyTouchStart}}" bind:touchmove="{{dockSheet.onBodyTouchMove}}" bind:touchend="{{dockSheet.onBodyTouchEnd}}" bind:touchcancel="{{dockSheet.onBodyTouchEnd}}" scroll-into-view="{{scrollTo}}" scroll-with-animation>
       <view class="dock-answer-pad">
         <template wx:if="{{homeCollect}}" is="collectCard" data="{{homeCollect, collectPulse, collectFrom, collectTitle, collectDesc, photoScenes, askOptions, collect, collectPlots, collectPlotIndex, collectActs, collectCats, collectNeedMaterial, collectToday, collectDateLabel, collectError, collectCta}}" />
         <view wx:if="{{guest}}" class="muted" style="margin-bottom:12rpx">示例预览，不是你的真实账本</view>

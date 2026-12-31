@@ -54,6 +54,14 @@ methods.setContext = function(context, forceReload) {
       mode,
       page,
       sheetOpen,
+      dockSheetSnap: sheetOpen ? 'half' : 'closed',
+      dockSheetState: {
+        open: sheetOpen,
+        snap: sheetOpen ? 'half' : 'closed',
+        winH: runtime._dockWindowHeight(),
+        seq: 0
+      },
+      dockBodyAtTop: true,
       homeInsight: this.properties.homeInsight || null
     }),
     setData: update => {

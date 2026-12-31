@@ -49,7 +49,7 @@ const COLLECT_ACTS = ['施肥', '打药', '浇水', '除草', '巡田', '机械�
 const COLLECT_SHORT = { agri: '农资', mach: '机械', trans: '运输', labor: '雇工', asset: '固定资产', grain: '卖粮', subsidy: '补贴', rent: '租金', service: '农机', insure: '保险', inother: '其他' };
 
 const definition = {
-  data: { head: null, msgs: [], typing: false, text: '', recording: false, voiceCanceling: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, voiceConsentOpen: false, voiceConsentChecked: false, attachMenuOpen: false, pendingAttachment: null, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [], homeCollect: '', collect: null, collectError: '', collectTitle: '', collectDesc: '', collectFrom: '', collectCta: '', collectPlots: [], collectPlotIndex: 0, collectActs: [], collectCats: [], collectNeedMaterial: false, collectToday: '', collectDateLabel: '', collectPulse: false, homeWorkspaceActive: false, homeSessionTitle: '', photoScenes: [], askOptions: [], mode: '', page: 'chat', sheetOpen: false, dockSheetSnap: 'closed', dockSheetState: { open: false, snap: 'closed', winH: 812, seq: 0 }, dockMoreOpen: false, dockIntents: [], dockSheetTitle: '参谋回答', dockMsgs: [], pendingSettle: null, homeInsight: null },
+  data: { head: null, msgs: [], typing: false, text: '', recording: false, voiceCanceling: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, voiceConsentOpen: false, voiceConsentChecked: false, attachMenuOpen: false, pendingAttachment: null, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [], homeCollect: '', collect: null, collectError: '', collectTitle: '', collectDesc: '', collectFrom: '', collectCta: '', collectPlots: [], collectPlotIndex: 0, collectActs: [], collectCats: [], collectNeedMaterial: false, collectToday: '', collectDateLabel: '', collectPulse: false, homeWorkspaceActive: false, homeSessionTitle: '', photoScenes: [], askOptions: [], mode: '', page: 'chat', sheetOpen: false, dockSheetSnap: 'closed', dockSheetState: { open: false, snap: 'closed', winH: 812, seq: 0 }, dockBodyAtTop: true, dockMoreOpen: false, dockIntents: [], dockSheetTitle: '参谋回答', dockMsgs: [], pendingSettle: null, homeInsight: null },
 
   _dockWindowHeight() {
     try {
@@ -71,6 +71,7 @@ const definition = {
     const patch = {
       sheetOpen: isOpen,
       dockSheetSnap: targetSnap,
+      dockBodyAtTop: true,
       dockSheetState: {
         open: isOpen,
         snap: targetSnap,
@@ -90,15 +91,23 @@ const definition = {
     this.setData({
       sheetOpen: isOpen,
       dockSheetSnap: snap,
+      dockBodyAtTop: true,
       dockMoreOpen: false,
       dockSheetState: {
         open: isOpen,
         snap,
         winH: this._dockWindowHeight(),
-        seq: prevSeq
+        seq: prevSeq,
+        fromGesture: true
       }
     });
     if (isOpen) this._syncDockView(this.data.msgs);
+  },
+  onDockBodyScroll(e) {
+    const atTop = !(e && e.detail && e.detail.scrollTop > 4);
+    if (atTop !== this.data.dockBodyAtTop) {
+      this.setData({ dockBodyAtTop: atTop });
+    }
   },
   _responseCtxFor(reqId, record) {
     const base = this.ctx || {};

@@ -473,17 +473,21 @@ test('real-device touch hardening: dock chips avoid enhanced scroll-view, custom
 });
 
 test('0.16.34 polish: ES5 WXS draggable dock sheet, ChatGPT brand-nav icon, clean home header, and cross-tab reply recovery', () => {
-  // 1. Strict ES5 WXS check
+  // 1. Strict ES5 WXS check (and zero rpx units in setStyle)
   const wxsSrc = fs.readFileSync(path.join(__dirname, '../utils/dock-sheet.wxs'), 'utf8');
   assert.doesNotMatch(wxsSrc, /\b(let|const|class)\s+/);
   assert.doesNotMatch(wxsSrc, /=>/);
   assert.doesNotMatch(wxsSrc, /`/);
   assert.doesNotMatch(wxsSrc, /Date\.now\(/);
+  assert.doesNotMatch(wxsSrc, /\drpx\b/, 'WXS setStyle must use px instead of rpx');
   assert.match(wxsSrc, /getDate\(\)\.getTime\(\)/);
   assert.match(wxsSrc, /onSheetStateChange/);
   assert.match(wxsSrc, /onHeadStart/);
   assert.match(wxsSrc, /onPullStart/);
   assert.match(wxsSrc, /onDockTouchStart/);
+  assert.match(wxsSrc, /onBodyTouchStart/);
+  assert.match(wxsSrc, /onBodyTouchMove/);
+  assert.match(wxsSrc, /onBodyTouchEnd/);
 
   // Simulate WXS syntax validity in strict ES5 VM with getDate stub
   const wxsMod = { exports: {} };
@@ -492,15 +496,24 @@ test('0.16.34 polish: ES5 WXS draggable dock sheet, ChatGPT brand-nav icon, clea
   assert.equal(typeof wxsMod.exports.onHeadEnd, 'function');
   assert.equal(typeof wxsMod.exports.onPullEnd, 'function');
   assert.equal(typeof wxsMod.exports.onDockTouchEnd, 'function');
+  assert.equal(typeof wxsMod.exports.onBodyTouchStart, 'function');
+  assert.equal(typeof wxsMod.exports.onBodyTouchMove, 'function');
+  assert.equal(typeof wxsMod.exports.onBodyTouchEnd, 'function');
 
-  // 2. WXML wiring
+  // 2. WXML wiring: <wxs> MUST live in host WXMLs, NOT in <include>'d advisor-template.wxml
   const tplWxml = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.wxml'), 'utf8');
-  assert.match(tplWxml, /<wxs src="\.\/dock-sheet\.wxs" module="dockSheet"/);
+  const panelWxml = fs.readFileSync(path.join(__dirname, '../components/advisor-panel/advisor-panel.wxml'), 'utf8');
+  const chatWxml = fs.readFileSync(path.join(__dirname, '../pages/chat/chat.wxml'), 'utf8');
+  assert.doesNotMatch(tplWxml, /<wxs\b/, 'WXS tag inside <include> template is stripped by wcc');
+  assert.match(panelWxml, /<wxs src="\.\.\/\.\.\/utils\/dock-sheet\.wxs" module="dockSheet"/);
+  assert.match(chatWxml, /<wxs src="\.\.\/\.\.\/utils\/dock-sheet\.wxs" module="dockSheet"/);
   assert.match(tplWxml, /change:prop="\{\{dockSheet\.onSheetStateChange\}\}"/);
   assert.match(tplWxml, /class="dock-grabber-bar"/);
   assert.match(tplWxml, /class="dock-pull-bar"/);
   assert.match(tplWxml, /catch:touchstart="\{\{dockSheet\.onHeadStart\}\}"/);
   assert.match(tplWxml, /bind:touchstart="\{\{dockSheet\.onDockTouchStart\}\}"/);
+  assert.match(tplWxml, /bind:touchstart="\{\{dockSheet\.onBodyTouchStart\}\}"/);
+  assert.match(tplWxml, /bindscroll="onDockBodyScroll"/);
 
   // 3. brand-nav circular two-bar ChatGPT-style history icon (no "历史" label)
   const navWxml = fs.readFileSync(path.join(__dirname, '../components/brand-nav/brand-nav.wxml'), 'utf8');
@@ -529,6 +542,13 @@ test('0.16.34 polish: ES5 WXS draggable dock sheet, ChatGPT brand-nav icon, clea
   assert.equal(panel.data.sheetOpen, true);
   assert.equal(panel.data.dockSheetSnap, 'tall');
   assert.equal(panel.data.dockSheetState.seq, seq1);
+  assert.equal(panel.data.dockSheetState.fromGesture, true);
+  assert.equal(panel.data.dockBodyAtTop, true);
+
+  panel.onDockBodyScroll({ detail: { scrollTop: 32 } });
+  assert.equal(panel.data.dockBodyAtTop, false);
+  panel.onDockBodyScroll({ detail: { scrollTop: 2 } });
+  assert.equal(panel.data.dockBodyAtTop, true);
 
   panel.onDockSheetGestureEnd({ open: false, snap: 'closed' });
   assert.equal(panel.data.sheetOpen, false);

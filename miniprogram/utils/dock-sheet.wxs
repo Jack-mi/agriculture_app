@@ -24,7 +24,7 @@ function setDockFlat(ownerInstance, flat) {
   var dock = ownerInstance.selectComponent('.dock-shell');
   if (!dock) return;
   dock.setStyle({
-    'border-radius': flat ? '0' : '36rpx 36rpx 0 0'
+    'border-radius': flat ? '0px' : '18px 18px 0px 0px'
   });
 }
 
@@ -38,7 +38,7 @@ function applyPanel(panel, h, animate, ownerInstance) {
     panel.setStyle({
       height: '0px',
       opacity: '0',
-      padding: '0',
+      padding: '0px',
       'pointer-events': 'none',
       transition: trans
     });
@@ -47,7 +47,7 @@ function applyPanel(panel, h, animate, ownerInstance) {
     panel.setStyle({
       height: clamped + 'px',
       opacity: '1',
-      padding: '0 12rpx 10rpx',
+      padding: '0px 6px 5px',
       'pointer-events': 'auto',
       transition: trans
     });
@@ -82,6 +82,7 @@ function onSheetStateChange(newValue, oldValue, ownerInstance, instance) {
   s.snap = val.snap || (s.open ? 'half' : 'closed');
   if (s.dragging) return;
   var target = targetHeightFor(s.open, s.snap, s.winH);
+  if (val.fromGesture && s.currentH === target) return;
   s.currentH = target;
   if (oldValue || s.open) {
     applyPanel(panel, target, !!oldValue, ownerInstance);
@@ -100,6 +101,11 @@ function commitSnap(panel, ownerInstance, s, open, snap) {
   var target = targetHeightFor(open, snap, winH);
   s.dragging = false;
   s.engaged = false;
+  s.pulling = false;
+  s.dockArmed = false;
+  s.dockDragging = false;
+  s.bodyArmed = false;
+  s.bodyDragging = false;
   s.open = open;
   s.snap = snap;
   s.currentH = target;
@@ -120,6 +126,26 @@ function rubberBand(rawH, hs) {
   return out > hs.maxDrag ? hs.maxDrag : out;
 }
 
+function computeVelocity(event, s) {
+  var touch = firstTouch(event);
+  var now = getNow();
+  var endY = touch ? touch.clientY : s.lastY;
+  var baseY = (typeof s.prevY === 'number') ? s.prevY : s.lastY;
+  var baseT = (typeof s.prevT === 'number') ? s.prevT : s.lastT;
+  var dt = Math.max(16, now - baseT);
+  return (endY - baseY) / dt;
+}
+
+function recordVelocitySample(s, y) {
+  var now = getNow();
+  if (now - s.lastT >= 16) {
+    s.prevY = s.lastY;
+    s.prevT = s.lastT;
+    s.lastY = y;
+    s.lastT = now;
+  }
+}
+
 function onHeadStart(event, ownerInstance) {
   var touch = firstTouch(event);
   var panel = getPanel(ownerInstance, null);
@@ -131,6 +157,8 @@ function onHeadStart(event, ownerInstance) {
   s.startX = touch.clientX;
   s.lastY = touch.clientY;
   s.lastT = now;
+  s.prevY = touch.clientY;
+  s.prevT = now;
   s.startH = (typeof s.currentH === 'number' && s.currentH > 0)
     ? s.currentH
     : targetHeightFor(true, s.snap || 'half', winH);
@@ -151,14 +179,9 @@ function onHeadMove(event, ownerInstance) {
   var hs = snapHeights(readWinH(panel, s));
   var nextH = rubberBand(s.startH - dy, hs);
   s.dragH = nextH;
-  var now = getNow();
-  if (now - s.lastT >= 16) {
-    s.prevY = s.lastY;
-    s.prevT = s.lastT;
-    s.lastY = touch.clientY;
-    s.lastT = now;
-  }
+  recordVelocitySample(s, touch.clientY);
   applyPanel(panel, nextH, false, ownerInstance);
+  return false;
 }
 
 function onHeadEnd(event, ownerInstance) {
@@ -168,19 +191,13 @@ function onHeadEnd(event, ownerInstance) {
   var wasDragging = !!s.dragging;
   s.engaged = false;
   if (!wasDragging) return;
-  var touch = firstTouch(event);
-  var now = getNow();
-  var endY = touch ? touch.clientY : s.lastY;
-  var baseY = (typeof s.prevY === 'number') ? s.prevY : s.lastY;
-  var baseT = (typeof s.prevT === 'number') ? s.prevT : s.lastT;
-  var dt = Math.max(16, now - baseT);
-  var vy = (endY - baseY) / dt;
+  var vy = computeVelocity(event, s);
   var hs = snapHeights(readWinH(panel, s));
   var curH = s.dragH;
 
-  if (vy > 0.45) {
+  if (vy > 0.35) {
     commitSnap(panel, ownerInstance, s, false, 'closed');
-  } else if (vy < -0.45) {
+  } else if (vy < -0.35) {
     commitSnap(panel, ownerInstance, s, true, 'tall');
   } else if (curH < hs.close) {
     commitSnap(panel, ownerInstance, s, false, 'closed');
@@ -221,14 +238,9 @@ function onPullMove(event, ownerInstance) {
   var hs = snapHeights(readWinH(panel, s));
   var nextH = rubberBand(s.startH - dy, hs);
   s.dragH = nextH;
-  var now = getNow();
-  if (now - s.lastT >= 16) {
-    s.prevY = s.lastY;
-    s.prevT = s.lastT;
-    s.lastY = touch.clientY;
-    s.lastT = now;
-  }
+  recordVelocitySample(s, touch.clientY);
   applyPanel(panel, nextH, false, ownerInstance);
+  return false;
 }
 
 function onPullEnd(event, ownerInstance) {
@@ -238,17 +250,11 @@ function onPullEnd(event, ownerInstance) {
   var wasDragging = !!s.dragging;
   s.pulling = false;
   if (!wasDragging) return;
-  var touch = firstTouch(event);
-  var now = getNow();
-  var endY = touch ? touch.clientY : s.lastY;
-  var baseY = (typeof s.prevY === 'number') ? s.prevY : s.lastY;
-  var baseT = (typeof s.prevT === 'number') ? s.prevT : s.lastT;
-  var dt = Math.max(16, now - baseT);
-  var vy = (endY - baseY) / dt;
+  var vy = computeVelocity(event, s);
   var hs = snapHeights(readWinH(panel, s));
   var curH = s.dragH;
 
-  if (vy < -0.45 || curH > (hs.half + hs.tall) / 2) {
+  if (vy < -0.35 || curH > (hs.half + hs.tall) / 2) {
     commitSnap(panel, ownerInstance, s, true, 'tall');
   } else if (curH >= Math.round(hs.winH * 0.14) || vy < -0.18) {
     commitSnap(panel, ownerInstance, s, true, 'half');
@@ -283,10 +289,10 @@ function onDockTouchMove(event, ownerInstance) {
   var dy = touch.clientY - s.dockStartY;
   var dx = touch.clientX - s.dockStartX;
   if (!s.dockDragging) {
-    if (-dy > 16 && Math.abs(dy) > Math.abs(dx) * 1.5) {
+    if (-dy > 10 && Math.abs(dy) > Math.abs(dx) * 1.3) {
       s.dockDragging = true;
       s.dragging = true;
-      s.startY = touch.clientY;
+      s.startY = s.dockStartY;
       s.startH = 0;
     } else if (Math.abs(dx) > 14 && Math.abs(dx) >= Math.abs(dy)) {
       s.dockArmed = false;
@@ -298,14 +304,9 @@ function onDockTouchMove(event, ownerInstance) {
   var hs = snapHeights(readWinH(panel, s));
   var nextH = rubberBand(s.startH - (touch.clientY - s.startY), hs);
   s.dragH = nextH;
-  var now = getNow();
-  if (now - s.lastT >= 16) {
-    s.prevY = s.lastY;
-    s.prevT = s.lastT;
-    s.lastY = touch.clientY;
-    s.lastT = now;
-  }
+  recordVelocitySample(s, touch.clientY);
   applyPanel(panel, nextH, false, ownerInstance);
+  return false;
 }
 
 function onDockTouchEnd(event, ownerInstance) {
@@ -316,22 +317,97 @@ function onDockTouchEnd(event, ownerInstance) {
   s.dockArmed = false;
   s.dockDragging = false;
   if (!wasDragging) return;
-  var touch = firstTouch(event);
-  var now = getNow();
-  var endY = touch ? touch.clientY : s.lastY;
-  var baseY = (typeof s.prevY === 'number') ? s.prevY : s.lastY;
-  var baseT = (typeof s.prevT === 'number') ? s.prevT : s.lastT;
-  var dt = Math.max(16, now - baseT);
-  var vy = (endY - baseY) / dt;
+  var vy = computeVelocity(event, s);
   var hs = snapHeights(readWinH(panel, s));
   var curH = s.dragH || 0;
 
-  if (vy < -0.45 || curH > (hs.half + hs.tall) / 2) {
+  if (vy < -0.35 || curH > (hs.half + hs.tall) / 2) {
     commitSnap(panel, ownerInstance, s, true, 'tall');
   } else if (curH >= Math.round(hs.winH * 0.14) || vy < -0.18) {
     commitSnap(panel, ownerInstance, s, true, 'half');
   } else {
     commitSnap(panel, ownerInstance, s, false, 'closed');
+  }
+}
+
+function onBodyTouchStart(event, ownerInstance) {
+  var touch = firstTouch(event);
+  var panel = getPanel(ownerInstance, null);
+  if (!touch || !panel) return;
+  var s = panel.getState();
+  if (!s.open) return;
+  var ds = event.currentTarget && event.currentTarget.dataset;
+  var atTop = (!ds || ds.atTop === undefined || ds.atTop === '') ? '1' : String(ds.atTop);
+  if (atTop === '0') {
+    s.bodyArmed = false;
+    s.bodyDragging = false;
+    return;
+  }
+  var now = getNow();
+  s.bodyStartY = touch.clientY;
+  s.bodyStartX = touch.clientX;
+  s.lastY = touch.clientY;
+  s.lastT = now;
+  s.prevY = touch.clientY;
+  s.prevT = now;
+  s.bodyArmed = true;
+  s.bodyDragging = false;
+}
+
+function onBodyTouchMove(event, ownerInstance) {
+  var touch = firstTouch(event);
+  var panel = getPanel(ownerInstance, null);
+  if (!touch || !panel) return;
+  var s = panel.getState();
+  if (!s.bodyArmed || !s.open) return;
+  var dy = touch.clientY - s.bodyStartY;
+  var dx = touch.clientX - s.bodyStartX;
+  if (!s.bodyDragging) {
+    if (dy > 10 && Math.abs(dy) > Math.abs(dx) * 1.3) {
+      var winH = readWinH(panel, s);
+      s.bodyDragging = true;
+      s.dragging = true;
+      s.startY = s.bodyStartY;
+      s.startH = (typeof s.currentH === 'number' && s.currentH > 0)
+        ? s.currentH
+        : targetHeightFor(true, s.snap || 'half', winH);
+    } else if (dy < -8 || (Math.abs(dx) > 12 && Math.abs(dx) >= Math.abs(dy))) {
+      s.bodyArmed = false;
+      return;
+    } else {
+      return;
+    }
+  }
+  var hs = snapHeights(readWinH(panel, s));
+  var nextH = rubberBand(s.startH - (touch.clientY - s.startY), hs);
+  s.dragH = nextH;
+  recordVelocitySample(s, touch.clientY);
+  applyPanel(panel, nextH, false, ownerInstance);
+  return false;
+}
+
+function onBodyTouchEnd(event, ownerInstance) {
+  var panel = getPanel(ownerInstance, null);
+  if (!panel) return;
+  var s = panel.getState();
+  var wasDragging = !!s.bodyDragging;
+  s.bodyArmed = false;
+  s.bodyDragging = false;
+  if (!wasDragging) return;
+  var vy = computeVelocity(event, s);
+  var hs = snapHeights(readWinH(panel, s));
+  var curH = s.dragH || 0;
+
+  if (vy > 0.35) {
+    commitSnap(panel, ownerInstance, s, false, 'closed');
+  } else if (vy < -0.35) {
+    commitSnap(panel, ownerInstance, s, true, 'tall');
+  } else if (curH < hs.close) {
+    commitSnap(panel, ownerInstance, s, false, 'closed');
+  } else if (curH > (hs.half + hs.tall) / 2) {
+    commitSnap(panel, ownerInstance, s, true, 'tall');
+  } else {
+    commitSnap(panel, ownerInstance, s, true, 'half');
   }
 }
 
@@ -345,5 +421,8 @@ module.exports = {
   onPullEnd: onPullEnd,
   onDockTouchStart: onDockTouchStart,
   onDockTouchMove: onDockTouchMove,
-  onDockTouchEnd: onDockTouchEnd
+  onDockTouchEnd: onDockTouchEnd,
+  onBodyTouchStart: onBodyTouchStart,
+  onBodyTouchMove: onBodyTouchMove,
+  onBodyTouchEnd: onBodyTouchEnd
 };

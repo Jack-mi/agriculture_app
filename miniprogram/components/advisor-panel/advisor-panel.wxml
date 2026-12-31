@@ -1,2 +1,3 @@
+<wxs src="../../utils/dock-sheet.wxs" module="dockSheet" />
 <import src="../../utils/advisor-template.wxml" />
 <include src="../../utils/advisor-template.wxml" />
