@@ -6,6 +6,22 @@
 
 当前包内版本的唯一入口是 `miniprogram/utils/build-version.js`，每次从实际文件读取，不使用本文的历史编号。日志使用该值；后续上传统一走本项目 `scripts/wxrun.sh`，上传前检查工程路径和版本一致，拒绝再次用0.9.5旧编号上传当前源码。
 
+## 2026-12-31 可自由上下滑动参谋抽屉、精简首页顶部与ChatGPT样式历史入口 0.16.34（开发包上传成功，体验版已验证，提审页待确认提交）
+
+- **候选基线**：候选提交 `4141476`（`准备0.16.34正式候选：升级可自由上下滑参谋抽屉、精简首页顶部与ChatGPT样式历史入口`），版本升至 `0.16.34`（`miniprogram/utils/build-version.js`）。纯前端交互与体验优化，**未修改任何云函数**，`store.js` / `sync.js` / `business-domain.js` 零改动，全部既有用户数据完整保留。
+- **改动摘要（4 项）**：
+  1. **WXS 驱动 60fps 可自由上下滑动参谋抽屉（`plots` / `ledger` / `mine`）**：新增严格 ES5 WXS 模块 `miniprogram/utils/dock-sheet.wxs`，给 `.dock-answer-panel` 增加抓手条、收起态上拉把手条（`.dock-pull-bar`）及非拦截式上滑手势，支持收起 / 半屏（`48vh`）/ 大屏（`78vh`）三档速度吸附与橡皮筋阻尼；采用 `prop`/`change:prop` 绑定与绝对定位叠层 + CSS 兜底高度（`.open.half` / `.open.tall`），确保零布局抖动、开关与拖拽丝滑；并在 `auth.js` 游客白名单补齐 `onDockSheetGestureEnd`。
+  2. **修复跨 Tab 回复范围校验误报与重复思考气泡**：在 `advisor-runtime.js` 新增 `_responseCtxFor(reqId, record)`，当来自 `plots` / `ledger` / `mine` 的异步请求切回首页恢复时不再误判触发 `home_scope_unavailable`（「当前首页地块范围暂不可用」）；统一 `send()` / `_sendImageFile()` / `_sendDocumentFile()` 思考气泡 ID 为 `pending:<reqId>`，并在 `reply()` 清理残余 `thinking` 气泡。
+  3. **精简首页顶部**：移除 `pages/index/index.wxml` 的 `.pulse-pills` 三药丸行，保留 `#tutorial-home` 引导锚点包裹全高对话流面板，首页视野更清爽。
+  4. **ChatGPT 样式左上角圆形双横线图标**：将 `components/brand-nav` 左上角「历史」药丸按钮替换为 `72rpx` 圆形白底微阴影按钮（内含上下两条左对齐圆角横线 `30rpx` / `20rpx`），保留原有历史抽屉点击行为与无障碍标签。
+- **微信开发者工具模拟器实测（2026-12-31 18:45–18:49 北京时间）**：
+  - 4 个修改的 WXML 全部通过微信官方 `compile_wxml` 编译（`codeLength: 209203`；期间发现并修复 WXS `<wxs src="./dock-sheet.wxs">` 相对 `advisor-template.wxml` 的路径规则以及 `change:prop` 绑定 + CSS `.open.half`/`.open.tall` 兜底）。
+  - 逐页截图核验：`pages/index/index`（无三药丸行 + 圆形双横线图标 + 全高对话流）、`pages/plots/plots`（收起态把手条 -> `half` 48vh 半屏 -> `tall` 78vh 大屏 -> 收起态回退）、`pages/ledger/ledger`（收起态把手条），控制台 **0 报错 / 0 警告**（WeChatLib `3.18.2`）。
+- **本地门禁**：全量 Node 单测 **1599/1599（0 fail）**、`pitfall-guard check --stage mp-upload`（`PF-001/002/003/006/007`）、`check-miniprogram`（34 页 + 7 组件，主包原始 `1749.1 KB` < 2048 KB）、`check-shared-sync`（9 组 / 35 文件）、`check-kb-sync`（7 文件）、`git diff --check` 全部通过。
+- **门禁说明**：按本次授权使用 scoped `AGRICULTURE_UPLOAD_GATE=0`，绕过原因：`0.16.34 UI与手势优化，全量单测与模拟器验收通过`。
+- **上传记录**：通过 `scripts/wxrun.sh`（`WECHATIDE_AUTO_CONFIRM=1`，AppID `wxd63b1265355b0538`）于 `2026-12-31 18:50:30`（北京时间，`updatedAt: 1798714230629`）上传 `0.16.34` 成功；任务 ID `confirmation_upload_f739d8ce-5564-4099-b415-6aa6d00ac089`，终态 `success`（`execution_success`）。官方打包体积：总计 **2,014,855 字节**（1.92 MB）；**主包 1,457,834 字节**（1.39 MB）；`feedback` 分包 **10,098**，`finance` 分包 **170,764**，`guide` 分包 **233,819**，`legal` 分包 **18,401**，`plot` 分包 **123,939**。
+- **公众平台三态读回与提审预备（2026-12-31 18:51–18:53 北京时间）**：通过 `ego-browser`（`Profile 4`，已关闭旧 `mp-0.16.33-review` 并新建 `mp-0.16.34-review`）确认 **线上版本 `0.16.30`**（发布时间 `2026-12-30 10:15:11`）、**审核版本：无**、**开发版本 / 体验版：`0.16.34`（已为体验版，提交时间 `2026-12-31 18:50:27`）**；已提取无损 `165x165` 体验版二维码 `trial-qr-0.16.34.png`（`5,154` 字节）并视觉核验，并将 `0.16.34` 提审表单（`/wxamp/wadevelopcode/get_class`，版本描述 `167/200` 字、无需登录账号即可使用、仅在企业微信运行=否、采集用户隐私、普通审核）预填停在最终「提交审核」按钮前（**未点击提交**），待用户真机验证通过后立即提交审核。
+
 ## 2026-12-31 修复0.16.32真机切Tab与快捷建议点击无响应 0.16.33（开发包上传成功，体验版已验证，提审页待确认提交）
 
 - **候选基线**：候选提交 `9f890f1`（`准备0.16.33正式候选：修复真机切Tab与点击快捷建议无响应问题`），版本升至 `0.16.33`（`miniprogram/utils/build-version.js`）。纯前端交互与兼容性加固，**未修改云函数**，所有用户业务数据与存储键零破坏。
