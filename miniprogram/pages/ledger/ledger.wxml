@@ -1,4 +1,6 @@
-<brand-nav />
+<brand-nav title="田祖记" showHistory="{{true}}" bind:history="openGlobalHistory" />
+<segment-nav active="ledger" />
+<advisor-progress-pill inPlace="{{true}}" bind:open="onProgressPillOpen" />
 <scroll-view scroll-y="{{true}}" class="ledger-scroll" scroll-top="{{scrollTop}}" bindscroll="onScroll">
   <view class="ledger-scroll-body">
     <view class="ledger-hero">
@@ -39,6 +41,9 @@
         <view class="overview-actions">
           <view id="ledger-report" class="overview-action" bindtap="goReport" role="button" aria-label="收支报表与欠款"><image src="/assets/icons/trending_up_green.svg" mode="aspectFit" /><text>收支报表</text></view>
           <view class="overview-action ai-action" bindtap="askLedger" role="button" aria-label="问 AI 账本参谋"><image src="/assets/icons/sparkles_green.svg" mode="aspectFit" /><text>问 AI 账本参谋</text></view>
+        </view>
+        <view class="overview-record-wrap">
+          <view class="record-button" bindtap="addCost" role="button" aria-label="{{guest ? '登录后记一笔' : '记一笔'}}"><image src="/assets/icons/plus_white.svg" mode="aspectFit" />{{guest ? '登录后记一笔' : '记一笔'}}</view>
         </view>
       </view>
 
@@ -138,7 +143,8 @@
   </view>
 </scroll-view>
 
-<view class="fixed-bar"><view class="record-button" bindtap="addCost" role="button" aria-label="{{guest ? '登录后记一笔' : '记一笔'}}"><image src="/assets/icons/plus_white.svg" mode="aspectFit" />{{guest ? '登录后记一笔' : '记一笔'}}</view></view>
+<advisor-panel id="ledger-dock" mode="dock" page="ledger" embedded="{{true}}" context="{{dockContext}}" bind:datachanged="onDockDataChanged" />
+<global-history-drawer open="{{historyOpenDrawer}}" activeKey="{{activeSessionKey}}" bind:close="closeGlobalHistory" bind:select="selectGlobalHistory" bind:newsession="startFreshSession" bind:memory="goAdvisorMemory" />
 <view wx:if="{{sheet === 'filter'}}" class="mask" bindtap="closeSheet">
   <view class="sheet filter-sheet" catchtap="noop">
     <view class="sh-close" bindtap="closeSheet">×</view><view class="sheet-title">筛选账目</view>

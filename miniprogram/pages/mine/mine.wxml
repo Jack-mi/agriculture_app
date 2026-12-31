@@ -1,4 +1,7 @@
-<brand-nav />
+<brand-nav title="田祖记" showHistory="{{true}}" bind:history="openGlobalHistory" />
+<segment-nav active="me" />
+<advisor-progress-pill inPlace="{{true}}" bind:open="onProgressPillOpen" />
+<scroll-view scroll-y class="mine-scroll">
 <view class="mine-page">
   <view class="mine-hero">
     <image class="mine-hero-img" src="/assets/heroes/mine-hero.jpg" mode="aspectFill" lazy-load="{{false}}" />
@@ -140,3 +143,6 @@
     <view class="mine-footer">田祖记 · 敬田祖，记好账</view>
   </view>
 </view>
+</scroll-view>
+<advisor-panel id="mine-dock" mode="dock" page="mine" embedded="{{true}}" context="{{dockContext}}" bind:datachanged="onDockDataChanged" />
+<global-history-drawer open="{{historyOpenDrawer}}" activeKey="{{activeSessionKey}}" bind:close="closeGlobalHistory" bind:select="selectGlobalHistory" bind:newsession="startFreshSession" bind:memory="goAdvisorMemory" />

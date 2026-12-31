@@ -6,9 +6,16 @@ const submsg = require('../../utils/submsg.js');
 const auth = require('../../utils/auth.js');
 const backgroundJobs = require('../../utils/background-jobs.js');
 const tutorial = require('../../utils/tutorial.js');
+const _rawHub = require('../../utils/advisor-hub.js') || {};
+const advisorHub = Object.assign({
+  MAIN_THREAD_KEY: 'global_advisor_stream',
+  activeThreadKey: () => 'global_advisor_stream',
+  startNewThread: () => 'global_advisor_stream',
+  openFullStream() {}, subscribe: () => () => {}
+}, _rawHub);
 
 Page({
-  data: { profile: { nickName: '', avatarUrl: '' }, profileSaving: false, profileFocus: false, profileInitial: '田', avatarSrc: '', avatarState: '', login: { state: '', ok: false }, accountLifecycle: { status: 'active' }, isGuest: true, sessionChecking: false, subState: '', subHint: '', deletionHint: '' },
+  data: { profile: { nickName: '', avatarUrl: '' }, profileSaving: false, profileFocus: false, profileInitial: '田', avatarSrc: '', avatarState: '', login: { state: '', ok: false }, accountLifecycle: { status: 'active' }, isGuest: true, sessionChecking: false, subState: '', subHint: '', deletionHint: '', dockContext: { threadKey: advisorHub.MAIN_THREAD_KEY, sourcePage: 'mine', originScene: 'mine', scopeType: 'allPlots', homeConversation: true }, historyOpenDrawer: false, activeSessionKey: advisorHub.MAIN_THREAD_KEY },
 
   onShow() {
     this._profileClosed = false;
@@ -40,7 +47,9 @@ Page({
     this.setData({
       login, accountLifecycle, profile, profileInitial: (profile.nickName || '').trim().slice(0, 1) || '田', profileSaving: !!this._profileSaving, subState, subHint, canUse,
       isGuest: !login.ok && accountLifecycle.status === 'active' && session.status !== 'checking', sessionChecking: session.status === 'checking',
-      deletionHint
+      deletionHint,
+      activeSessionKey: advisorHub.activeThreadKey(),
+      dockContext: { threadKey: advisorHub.activeThreadKey(), sourcePage: 'mine', originScene: 'mine', scopeType: 'allPlots', homeConversation: true }
     });
     const avatarGeneration = this._avatarGeneration = (this._avatarGeneration || 0) + 1;
     const avatar = this._profileDraft && this._profileDraft.avatarUrl || this.data.profile.avatarUrl;
@@ -51,6 +60,36 @@ Page({
 
   onHide() { this._profileVisible = false; this._avatarGeneration++; },
   onUnload() { this._profileClosed = true; this._profileVisible = false; this._profileSave = null; this._profileSaving = false; this._profileTarget = null; this._profileDraft = null; this._avatarGeneration++; if (this._unsubscribeAuth) this._unsubscribeAuth(); },
+
+  openGlobalHistory() { this.setData({ historyOpenDrawer: true }); },
+  closeGlobalHistory() { this.setData({ historyOpenDrawer: false }); },
+  selectGlobalHistory(e) {
+    const key = e && e.detail && e.detail.key;
+    this.setData({ historyOpenDrawer: false });
+    if (!key) return;
+    if (auth.isAuthenticated()) advisorHub.openFullStream({ threadKey: key });
+    else if (wx.switchTab) wx.switchTab({ url: '/pages/index/index' });
+  },
+  startFreshSession() {
+    this.setData({ historyOpenDrawer: false });
+    if (auth.isAuthenticated()) {
+      const key = advisorHub.startNewThread('ask');
+      advisorHub.openFullStream({ threadKey: key });
+    } else if (wx.switchTab) {
+      wx.switchTab({ url: '/pages/index/index' });
+    }
+  },
+  goAdvisorMemory() {
+    this.setData({ historyOpenDrawer: false });
+    if (!auth.isAuthenticated()) return auth.requestLogin('pages/advisor-settings/advisor-settings');
+    wx.navigateTo({ url: '/pages/advisor-settings/advisor-settings' });
+  },
+  onProgressPillOpen(e) {
+    const dock = this.selectComponent && this.selectComponent('#mine-dock');
+    if (dock && typeof dock.openDockSheet === 'function') dock.openDockSheet();
+    else advisorHub.openFullStream(e && e.detail || {});
+  },
+  onDockDataChanged() { this.onShow(); },
 
   async loadAvatar(fileID, generation) {
     const snapshot = auth.requireSession();

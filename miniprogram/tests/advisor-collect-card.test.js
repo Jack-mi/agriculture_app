@@ -39,8 +39,9 @@ function input(value, field) {
 }
 
 test('collect card is wired into the advisor template with a plot dropdown', () => {
-  assert.match(template, /wx:if="\{\{homeCollect\}\}" id="advisor-collect-card" class="collect/);
-  assert.ok(template.indexOf('id="advisor-collect-card"') < template.indexOf('wx:for="{{msgs}}"'), 'collect card must be anchored above messages');
+  assert.match(template, /<template wx:if="\{\{homeCollect\}\}" is="collectCard"/);
+  assert.match(template, /<view id="advisor-collect-card" class="collect/);
+  assert.ok(template.indexOf('<template wx:if="{{homeCollect}}" is="collectCard"') < template.indexOf('wx:for="{{msgs}}"'), 'collect card must be anchored above messages');
   assert.match(template, /bindinput="onCollectInput"/);
   assert.match(template, /bindtap="submitCollect"/);
   assert.doesNotMatch(template, /改用说话/);

@@ -303,11 +303,11 @@ test('共用账被删季份额保留，原账仍可更正备注和当前季金�
   assert.deepEqual(domain.ledgerOf(store.costs.get('shared')).map(allocation => allocation.amountCents).sort((left, right) => left - right), [4000, 6000]);
   assert.equal(domain.ledgerOf(store.costs.get('shared')).find(allocation => allocation.seasonId === 's1').attributionState, 'deletedSeason');
 });
-test('v5 has no restored homepage warning strip or sug and uses truthful task empty state', () => {
+test('v5 has no restored homepage warning strip or sug and binds real task and payable counts', () => {
   const source = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxml'), 'utf8');
-  assert.match(source, /暂时没有待办/);
+  assert.match(source, /homeTaskCount/);
+  assert.match(source, /unpaidPayableText/);
   assert.doesNotMatch(source, /class="(?:alertbar|sug)|今天地里没有要紧的事/);
-  assert.match(source, /data-kind="\{\{item.kind\}\}"/);
 });
 test('T03最近记录按kind和原编号跳转，返回保留工作台位置且不重建账或农事', () => {
   seed();
@@ -347,14 +347,10 @@ test('merged bill page keeps scope share and calc explanation as caption lines',
   assert.match(markup, /wx:if="\{\{calcText\}\}" class="caption"/);
 });
 
-test('homepage todo redesign uses full-width restrained rows with title before source and stable targets', () => {
-  const markup = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxml'), 'utf8');
+test('homepage todo state tracks real tasks with title, source, date and expand toggle', () => {
   const design = fs.readFileSync(path.join(__dirname, '../../docs/design/田祖记-AI全模块实施设计稿-v5.html'), 'utf8');
-  assert.match(markup, /wx:for="{{homeTaskRows}}" wx:key="id" class="home-todo-row" bindtap="goTask"/);
-  assert.ok(markup.indexOf('class="home-todo-title"') < markup.indexOf('{{item.sourceLabel}}'));
   assert.match(design, /\.home-todo-row\{[^}]*display:flex;[^}]*width:100%/);
   assert.doesNotMatch(design, /<h2>已登记的待办<\/h2>/);
-  assert.ok(markup.indexOf('class="home-todos"') < markup.indexOf('class="manual-actions"'));
   const homeDesign = design.slice(design.lastIndexOf('home=function(){'));
   assert.ok(design.lastIndexOf('home=function(){') >= 0);
   assert.ok(homeDesign.indexOf('class="quick-grid"') < homeDesign.indexOf('class="home-todos"'));

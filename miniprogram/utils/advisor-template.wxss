@@ -243,3 +243,116 @@
 .msg-file-ic { width: 34rpx; height: 34rpx; flex-shrink: 0; }
 .msg-file-name { font-size: 26rpx; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg.me { flex-direction: column; align-items: flex-end; }
+
+/* ---------- C 案：全域参谋流 (stream-mode) 与业务页随行底座 (dock-mode) ---------- */
+.advisor-shell.stream-mode { flex: 1; height: 100%; min-height: 0; display: flex; flex-direction: column; background: #F4F1E8; overflow: hidden; }
+.advisor-shell.stream-mode .body { flex: 1; min-height: 0; height: 0; overflow: hidden; }
+.advisor-shell.stream-mode .pad { padding: 12rpx 28rpx 32rpx; }
+.advisor-shell.stream-mode .bub.me, .advisor-shell.dock-mode .bub.me { background: #1F4024; color: #FFFDF7; border-radius: 28rpx; border-bottom-right-radius: 8rpx; padding: 20rpx 26rpx; }
+.advisor-shell.stream-mode .bub.ai, .advisor-shell.dock-mode .bub.ai { background: #FFFDF7; border: 2rpx solid #E4DFCF; border-radius: 28rpx; border-bottom-left-radius: 8rpx; color: #1E241C; padding: 22rpx 26rpx; }
+.advisor-shell.dock-mode { position: relative; flex-shrink: 0; height: auto; display: flex; flex-direction: column; background: transparent; overflow: visible; z-index: 45; }
+
+/* 场景分割标签（在参谋说的 / 在账本说的 / 在地块说的） */
+.scene-divider { display: flex; align-items: center; gap: 14rpx; margin: 18rpx 0 14rpx; }
+.scene-pill { padding: 4rpx 16rpx; border-radius: 10rpx; background: #E4ECDD; color: #1F4024; font-size: 24rpx; font-weight: 600; flex-shrink: 0; }
+.scene-time { font-size: 24rpx; color: #6E7665; flex-shrink: 0; }
+.scene-line { flex: 1; height: 2rpx; background: #E4DFCF; }
+
+/* AI 回复头部（参谋印章 + 怎么查的） */
+.ai-meta-head { display: flex; align-items: center; gap: 12rpx; margin-bottom: 12rpx; }
+.ai-seal { width: 44rpx; height: 44rpx; border-radius: 12rpx; background: #2E5B34; color: #FFFDF7; font-size: 24rpx; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ai-name { font-size: 28rpx; font-weight: 700; color: #1E241C; flex-shrink: 0; }
+.ai-scope-tag { padding: 2rpx 12rpx; border-radius: 999rpx; background: #F5E7C6; color: #7A5210; font-size: 21rpx; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240rpx; }
+.ai-steps-toggle { margin-left: auto; font-size: 24rpx; color: #5E6656; padding: 6rpx 0; flex-shrink: 0; }
+
+/* 实时思考呼吸动效 */
+.think-live { display: flex; align-items: center; justify-content: space-between; color: #1F4024; font-size: 28rpx; font-weight: 600; }
+.think-live-left { display: flex; align-items: center; gap: 12rpx; }
+.think-pulse-dot { width: 16rpx; height: 16rpx; border-radius: 50%; background: #C89A3D; animation: pulseBreathe 1.4s ease-in-out infinite; flex-shrink: 0; }
+@keyframes pulseBreathe { 0%, 100% { opacity: .4; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.15); } }
+
+/* 首页空流轻量简报卡 */
+.stream-brief { margin: 8rpx 0 22rpx; padding: 26rpx 28rpx; border: 2rpx solid #E4DFCF; border-radius: 28rpx; background: #FFFDF7; box-shadow: 0 4rpx 14rpx rgba(46,91,52,.05); }
+.stream-brief-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.stream-brief-badge { display: inline-flex; align-items: center; gap: 10rpx; font-size: 25rpx; font-weight: 700; color: #2E5B34; }
+.stream-brief-dot { width: 12rpx; height: 12rpx; border-radius: 50%; background: #C89A3D; }
+.stream-brief-focus { font-size: 23rpx; color: #5E6656; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stream-brief-title { margin-top: 14rpx; font-size: 34rpx; font-weight: 700; line-height: 1.4; color: #1E241C; }
+.stream-brief-detail { margin-top: 8rpx; font-size: 27rpx; line-height: 1.55; color: #5E6656; }
+.stream-brief-actions { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 18rpx; padding-top: 16rpx; border-top: 2rpx solid #E4DFCF; }
+.stream-brief-act { min-height: 68rpx; padding: 0 12rpx; display: inline-flex; align-items: center; font-size: 27rpx; font-weight: 600; color: #2E5B34; }
+.stream-brief-act.pri { margin-left: auto; padding: 0 28rpx; border-radius: 999rpx; background: #2E5B34; color: #FFFDF7; font-weight: 700; }
+
+/* A2UI 待核对结款清单卡片 */
+.settle-card { margin-top: 18rpx; border: 2rpx solid #D5DFCD; border-radius: 24rpx; overflow: hidden; background: #FFFDF7; }
+.settle-card-head { display: flex; align-items: center; justify-content: space-between; padding: 16rpx 22rpx; background: #E4ECDD; }
+.settle-card-title { font-size: 27rpx; font-weight: 700; color: #1F4024; }
+.settle-card-count { font-size: 24rpx; font-weight: 600; color: #2E5B34; }
+.settle-row { padding: 20rpx 22rpx; border-top: 2rpx solid #ECE6D8; }
+.settle-row-top { display: flex; align-items: center; gap: 12rpx; }
+.settle-row-title { font-size: 30rpx; font-weight: 700; color: #1E241C; }
+.settle-badge { padding: 3rpx 12rpx; border-radius: 10rpx; font-size: 22rpx; font-weight: 700; }
+.settle-badge.out { background: #C4532B; color: #FFFDF7; }
+.settle-badge.in { background: #F5E7C6; color: #7A5210; }
+.settle-badge.done { background: #E4ECDD; color: #2E5B34; }
+.settle-row-amt { margin-left: auto; font-size: 32rpx; font-weight: 800; font-variant-numeric: tabular-nums; }
+.settle-row-amt.out { color: #C4532B; }
+.settle-row-amt.in { color: #2E5B34; }
+.settle-row-bottom { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin-top: 10rpx; }
+.settle-row-meta { flex: 1; min-width: 0; font-size: 24rpx; color: #5E6656; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settle-btn { flex-shrink: 0; padding: 10rpx 22rpx; border: 2rpx solid #2E5B34; border-radius: 16rpx; background: #FFFDF7; color: #2E5B34; font-size: 25rpx; font-weight: 700; }
+.settle-btn:active { background: #E4ECDD; }
+.settle-done-tag { flex-shrink: 0; font-size: 25rpx; font-weight: 700; color: #2E5B34; }
+.settle-confirm-bar { margin-top: 14rpx; padding: 16rpx 18rpx; border-radius: 16rpx; background: #F5F0E4; border: 2rpx solid #D5DFCD; }
+.settle-confirm-text { display: block; font-size: 25rpx; color: #1E241C; font-weight: 600; line-height: 1.45; }
+.settle-confirm-actions { display: flex; justify-content: flex-end; gap: 14rpx; margin-top: 12rpx; }
+.settle-confirm-btn { padding: 10rpx 26rpx; border-radius: 14rpx; font-size: 25rpx; font-weight: 700; }
+.settle-confirm-btn.ghost { background: #FFFDF7; border: 2rpx solid #D1CBB7; color: #5E6656; }
+.settle-confirm-btn.pri { background: #2E5B34; color: #FFFDF7; }
+
+/* 业务页向上展开的 AnswerPanel */
+.dock-answer-panel { position: relative; display: flex; flex-direction: column; max-height: 54vh; border-radius: 36rpx 36rpx 0 0; background: #1F4024; padding: 0 12rpx 10rpx; box-shadow: 0 -14rpx 36rpx rgba(30, 36, 28, .24); }
+.dock-answer-head { display: flex; align-items: center; gap: 12rpx; height: 84rpx; padding: 0 14rpx 0 20rpx; color: #FFFDF7; flex-shrink: 0; }
+.dock-answer-title { flex: 1; min-width: 0; font-size: 30rpx; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dock-answer-full { padding: 8rpx 20rpx; border-radius: 999rpx; background: rgba(255,253,247,.16); color: #FFFDF7; font-size: 24rpx; font-weight: 600; flex-shrink: 0; }
+.dock-answer-close { width: 64rpx; height: 64rpx; display: flex; align-items: center; justify-content: center; font-size: 38rpx; color: #FFFDF7; flex-shrink: 0; }
+.dock-answer-body { max-height: 44vh; border-radius: 26rpx; background: #F4F1E8; overflow: hidden; }
+.dock-answer-pad { padding: 20rpx 20rpx 28rpx; }
+.dock-answer-empty { padding: 28rpx 12rpx; text-align: center; }
+.dock-answer-empty-t { font-size: 29rpx; font-weight: 700; color: #1E241C; }
+.dock-answer-empty-s { margin-top: 8rpx; font-size: 24rpx; color: #5E6656; }
+
+/* 深绿全域指挥底座（Option C CommandDock） */
+.dock-shell { flex-shrink: 0; background: #1F4024; border-radius: 36rpx 36rpx 0 0; padding: 18rpx 20rpx calc(20rpx + env(safe-area-inset-bottom)); box-shadow: 0 -8rpx 24rpx rgba(30, 36, 28, .14); }
+.dock-shell.dock-flat-top { border-radius: 0; box-shadow: none; padding-top: 10rpx; }
+.dock-notice { margin-bottom: 12rpx; padding: 0 8rpx; font-size: 23rpx; color: #F5E7C6; }
+.dock-attach-preview { margin-bottom: 14rpx; }
+.dock-chip-scroll { width: 100%; margin-bottom: 16rpx; white-space: nowrap; }
+.dock-chip-row { display: inline-flex; align-items: center; gap: 14rpx; padding: 2rpx 4rpx; }
+.dock-chip { display: inline-flex; align-items: center; height: 66rpx; padding: 0 24rpx; border: 2rpx solid rgba(228, 236, 221, .45); border-radius: 999rpx; color: #FFFDF7; font-size: 26rpx; font-weight: 500; white-space: nowrap; flex-shrink: 0; }
+.dock-chip:active { background: #2E5B34; }
+.dock-chip.disabled { opacity: .5; }
+.dock-chip-tail { width: 24rpx; flex-shrink: 0; }
+
+.dock-composer-row { display: flex; align-items: center; gap: 14rpx; }
+.dock-side-btn { width: 92rpx; height: 92rpx; border-radius: 26rpx; background: #2E5B34; color: #FFFDF7; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.dock-side-btn.active { background: #3B7242; }
+.dock-side-btn.stop { background: #A5512F; }
+.dock-plus { font-size: 42rpx; font-weight: 500; line-height: 1; transition: transform .15s ease; }
+.dock-plus.open { transform: rotate(45deg); }
+.dock-side-ic { width: 42rpx; height: 42rpx; }
+.dock-side-ic.invert { filter: brightness(0) invert(1); }
+.dock-stop-sq { width: 26rpx; height: 26rpx; border-radius: 6rpx; background: #FFFDF7; }
+
+.dock-voice-btn { flex: 1; min-width: 0; height: 92rpx; border-radius: 26rpx; background: #F5E7C6; color: #1E241C; display: flex; align-items: center; justify-content: center; gap: 12rpx; font-size: 31rpx; font-weight: 700; user-select: none; -webkit-user-select: none; }
+.dock-voice-btn.on { background: #E3BC65; }
+.dock-voice-btn.canceling { background: #C4532B; color: #FFFDF7; }
+.dock-voice-btn.busy { opacity: .75; }
+.dock-mic-ic { width: 38rpx; height: 38rpx; flex-shrink: 0; }
+
+.dock-input-wrap { flex: 1; min-width: 0; height: 92rpx; padding: 0 10rpx 0 24rpx; border-radius: 26rpx; background: #FFFDF7; display: flex; align-items: center; gap: 10rpx; box-sizing: border-box; }
+.dock-input { flex: 1; min-width: 0; height: 100%; font-size: 30rpx; color: #1E241C; }
+.dock-ph { color: #7C8275; }
+.dock-send-btn { width: 72rpx; height: 72rpx; border-radius: 20rpx; background: #2E5B34; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.dock-send-btn.disabled { opacity: .4; }
+.dock-send-ic { width: 34rpx; height: 34rpx; }

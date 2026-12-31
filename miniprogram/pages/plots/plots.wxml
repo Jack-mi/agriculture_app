@@ -1,4 +1,6 @@
-<brand-nav />
+<brand-nav title="田祖记" showHistory="{{true}}" bind:history="openGlobalHistory" />
+<segment-nav active="plots" />
+<advisor-progress-pill inPlace="{{true}}" bind:open="onProgressPillOpen" />
 <template name="plotRow">
   <view class="plot-row" bindtap="openPlot" data-id="{{id}}" role="button" aria-label="查看{{name}}详情">
     <view class="plot-icon {{cur ? 'planting' : 'fallow'}}"><image wx:if="{{cur}}" src="{{cur.cropIcon}}" mode="aspectFit" /><image wx:else src="/assets/icons/home_land.svg" mode="aspectFit" /></view>
@@ -7,6 +9,7 @@
     <view wx:else class="plot-detail-link">详情 <text>›</text></view>
   </view>
 </template>
+<scroll-view scroll-y class="plots-scroll">
 <view class="plots-page">
   <view class="plots-hero">
     <image class="plots-hero-image" src="/assets/heroes/plots-hero.jpg" mode="aspectFill" lazy-load="{{false}}" />
@@ -51,4 +54,7 @@
     </block>
   </view>
 </view>
+</scroll-view>
+<advisor-panel id="plots-dock" mode="dock" page="plots" embedded="{{true}}" context="{{dockContext}}" bind:datachanged="onDockDataChanged" />
+<global-history-drawer open="{{historyOpenDrawer}}" activeKey="{{activeSessionKey}}" bind:close="closeGlobalHistory" bind:select="selectGlobalHistory" bind:newsession="startFreshSession" bind:memory="goAdvisorMemory" />
 <coach-guide id="tutorial-coach" model="{{tutorialModel}}" bind:next="onTutorialNext" bind:skip="onTutorialSkip" />

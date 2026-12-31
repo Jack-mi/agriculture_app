@@ -1,0 +1,10 @@
+<view wx:if="{{visible}}" class="progress-pill-wrap">
+  <view class="progress-pill {{done ? 'done' : ''}}" bindtap="onTap" role="button" aria-label="{{line}}">
+    <text wx:if="{{done}}" class="pill-check">✓</text>
+    <text wx:else class="pill-dot" />
+    <text class="pill-text">{{line}}</text>
+    <text wx:if="{{done}}" class="pill-arrow">›</text>
+    <text wx:elif="{{stepBadge}}" class="pill-count">{{stepBadge}}</text>
+    <view class="pill-close" catchtap="onDismiss" role="button" aria-label="收起进度条">✕</view>
+  </view>
+</view>

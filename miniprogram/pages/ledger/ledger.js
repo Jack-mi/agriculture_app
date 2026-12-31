@@ -9,6 +9,14 @@ const auth = require('../../utils/auth.js');
 const ledgerRange = require('../../utils/ledger-range.js');
 const pref = require('../../utils/pref.js');
 const advisorEntry = require('../../utils/advisor-entry.js');
+const _rawHub = require('../../utils/advisor-hub.js') || {};
+const advisorHub = Object.assign({
+  MAIN_THREAD_KEY: 'global_advisor_stream',
+  activeThreadKey: () => 'global_advisor_stream',
+  startNewThread: () => 'global_advisor_stream',
+  openFullStream() {}, consumePendingLedgerFilter: () => null,
+  subscribe: () => () => {}
+}, _rawHub);
 
 const VIEWS = [{ k: 'list', n: '列表' }, { k: 'cal', n: '月历' }, { k: 'week', n: '周历' }];
 const TIMES = [{ k: 'month', n: '本月' }, { k: 'year', n: '今年' }, { k: 'all', n: '全部时间' }];
@@ -34,7 +42,9 @@ Page(tutorial.decorate({
     days: [], total: {}, chips: [], itemCount: 0,
     cal: null, calYm: '', wk: null, wkStart: '',
     due: [], statusOpen: false, statusCount: 0, statusSummary: '',
-    sheet: '', filterSection: 'dir', scrollTop: 0, day: null, dayRows: [], weekDays: []
+    sheet: '', filterSection: 'dir', scrollTop: 0, day: null, dayRows: [], weekDays: [],
+    dockContext: { threadKey: advisorHub.MAIN_THREAD_KEY, sourcePage: 'ledger', originScene: 'ledger' },
+    historyOpenDrawer: false, activeSessionKey: advisorHub.MAIN_THREAD_KEY
   },
 
   onLoad(q) {
@@ -49,7 +59,69 @@ Page(tutorial.decorate({
     this.rememberPosition();
     if (!this.data.seasonId && auth.isAuthenticated()) wx.setStorageSync(pref.accountKey('tianzuji_ledger_view'), { f: this.data.f, q: this.data.q, view: this.data.view, calYm: this.data.calYm, wkStart: this.data.wkStart, timeKey: this.data.timeKey });
   },
-  onShow() { this.render(); },
+  onShow() {
+    if (!this._hubUnsub) {
+      this._hubUnsub = advisorHub.subscribe(event => {
+        if (!event) return;
+        if (event.type === 'data_changed') this.render();
+        else if (event.type === 'thread_changed' && event.payload && event.payload.threadKey) {
+          this.setData({ activeSessionKey: event.payload.threadKey });
+          this._syncDockContext();
+        }
+      });
+    }
+    const pendingFilter = auth.isAuthenticated() ? advisorHub.consumePendingLedgerFilter() : null;
+    if (pendingFilter && pendingFilter.onlyDebt) {
+      const current = this.data.f || EMPTY;
+      this.setData({ f: Object.assign({}, EMPTY, { plotId: current.plotId || '', seasonId: current.seasonId || '', currentGrowing: !!current.currentGrowing, onlyDebt: true }), q: '', searchText: '', view: 'list', day: null, dayRows: [] });
+    }
+    this.render();
+  },
+  onUnload() {
+    if (this._hubUnsub) { this._hubUnsub(); this._hubUnsub = null; }
+  },
+  _syncDockContext() {
+    const range = this.range();
+    const activeKey = advisorHub.activeThreadKey();
+    const dockContext = {
+      threadKey: activeKey,
+      sourcePage: 'ledger',
+      originScene: 'ledger',
+      ledgerRange: range,
+      rangeSnapshot: auth.isAuthenticated() ? ledgerRange.snapshot(range) : null
+    };
+    this.setData({ dockContext, activeSessionKey: activeKey });
+    return dockContext;
+  },
+  openGlobalHistory() { this.setData({ historyOpenDrawer: true }); },
+  closeGlobalHistory() { this.setData({ historyOpenDrawer: false }); },
+  selectGlobalHistory(e) {
+    const key = e && e.detail && e.detail.key;
+    this.setData({ historyOpenDrawer: false });
+    if (!key) return;
+    if (auth.isAuthenticated()) advisorHub.openFullStream({ threadKey: key });
+    else if (wx.switchTab) wx.switchTab({ url: '/pages/index/index' });
+  },
+  startFreshSession() {
+    this.setData({ historyOpenDrawer: false });
+    if (auth.isAuthenticated()) {
+      const key = advisorHub.startNewThread('ask');
+      advisorHub.openFullStream({ threadKey: key });
+    } else if (wx.switchTab) {
+      wx.switchTab({ url: '/pages/index/index' });
+    }
+  },
+  goAdvisorMemory() {
+    this.setData({ historyOpenDrawer: false });
+    if (!auth.isAuthenticated()) return auth.requestLogin('pages/advisor-settings/advisor-settings');
+    wx.navigateTo({ url: '/pages/advisor-settings/advisor-settings' });
+  },
+  onProgressPillOpen(e) {
+    const dock = this.selectComponent && this.selectComponent('#ledger-dock');
+    if (dock && typeof dock.openDockSheet === 'function') dock.openDockSheet({ contextOverride: this._syncDockContext() });
+    else advisorHub.openFullStream(e && e.detail || {});
+  },
+  onDockDataChanged() { this.render(); },
   onPullDownRefresh() { this.render(); wx.stopPullDownRefresh(); },
 
   // ---------- 取数 ----------
@@ -107,10 +179,21 @@ Page(tutorial.decorate({
   askLedger() {
     this.rememberPosition();
     const range = this.range();
-    advisorEntry.open({
-      sourcePage: 'ledger', ledgerRange: range, rangeSnapshot: ledgerRange.snapshot(range),
+    const context = {
+      threadKey: advisorHub.activeThreadKey(),
+      sourcePage: 'ledger',
+      originScene: 'ledger',
+      ledgerRange: range,
+      rangeSnapshot: ledgerRange.snapshot(range),
       returnState: { view: this.data.view, calYm: this.data.calYm, wkStart: this.data.wkStart, scrollTop: this._scrollTop || 0 }
-    });
+    };
+    this.setData({ dockContext: context });
+    const dock = this.selectComponent && this.selectComponent('#ledger-dock');
+    if (dock && typeof dock.openDockSheet === 'function') {
+      dock.openDockSheet({ contextOverride: context });
+      return;
+    }
+    advisorEntry.open(context);
   },
 
   requestLogin() { auth.requestLogin('pages/ledger/ledger', this._authQuery || {}); },
@@ -216,7 +299,7 @@ Page(tutorial.decorate({
       itemCount: list.length, guest: !auth.isAuthenticated(),
       unsettled: Object.assign({}, summary, { receivableText: U.money(summary.receivable), payableText: U.money(summary.payable) }),
       noGrowing: !!range.filter.currentGrowing && !store.seasons.growing().length
-    }, () => this.rememberPosition(position));
+    }, () => { this.rememberPosition(position); this._syncDockContext(); });
   },
 
   calOpt() {

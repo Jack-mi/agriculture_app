@@ -6,31 +6,31 @@ const path = require('node:path');
 const template = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.wxml'), 'utf8');
 const styles = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.wxss'), 'utf8');
 
-test('embedded advisor header keeps its title without the scope badge', () => {
-  const header = template.slice(template.indexOf('class="embedded-advisor-head"'), template.indexOf('class="scope-selector"'));
-  assert.match(header, /class="embedded-advisor-title">\{\{homeSessionTitle \|\| '参谋'\}\}<\/view>/);
-  assert.match(header, /bindtap="collapseHomeWorkspace"[^>]*>收起<\/view>/);
-  assert.doesNotMatch(header, /生效范围|embedded-advisor-scope|embedded-scope-value/);
+test('option C dock answer header and standalone scope selector stay separated without legacy scope badges', () => {
+  const dockHead = template.slice(template.indexOf('class="dock-answer-head"'), template.indexOf('class="dock-answer-body"'));
+  assert.match(dockHead, /class="dock-answer-title">\{\{homeCollect \? \(collectFrom \|\| '参谋'\) : \(dockSheetTitle \|\| '参谋回答'\)\}\}<\/text>/);
+  assert.match(dockHead, /bindtap="expandToFullStream"[^>]*>全屏看<\/view>/);
+  assert.match(dockHead, /bindtap="closeDockSheet"/);
+  assert.doesNotMatch(dockHead, /生效范围|embedded-advisor-scope|embedded-scope-value/);
   assert.doesNotMatch(styles, /embedded-advisor-scope|embedded-scope-value/);
   assert.match(template, /class="scope-selector" bindtap="chooseScope"/);
 });
 
-test('embedded voice composer uses attach button, a green hold button and a trailing keyboard toggle', () => {
-  const composer = template.slice(template.indexOf('class="composer-row"'), template.indexOf('class="composer-note"'));
-  const embedded = composer.slice(0, composer.indexOf('class="ib attach-btn"'));
-  const voiceBranch = embedded.slice(embedded.indexOf('class="hold embedded-hold'));
-  assert.ok(embedded.indexOf('bindtap="openAttachMenu"') < embedded.indexOf('class="hold embedded-hold'));
+test('option C voice dock uses quick-more toggle, hold button and trailing keyboard toggle', () => {
+  const dock = template.slice(template.indexOf('class="dock-composer-row"'), template.indexOf('id="tutorial-input"'));
+  const voiceBranch = dock.slice(dock.indexOf('class="dock-voice-btn'));
+  assert.ok(dock.indexOf('bindtap="toggleDockMore"') < dock.indexOf('class="dock-voice-btn'));
   assert.ok(voiceBranch.indexOf('bindtap="toggleType"') > 0);
-  assert.match(embedded, /class="hold embedded-hold[^>]*catchtouchstart="holdStart"[^>]*catchtouchmove="onVoiceTouchMove"[^>]*catchtouchend="holdEnd"[^>]*catchtouchcancel="holdCancel"/);
-  assert.match(embedded, /src="\/assets\/icons\/mic_w.svg" class="ii" mode="aspectFit"/);
-  assert.match(embedded, /typing \|\| !hasVoice/);
-  assert.match(embedded, /bindconfirm="sendText"/);
-  assert.match(styles, /\.advisor-shell\.embedded \.hold \{[^}]*gap: 10rpx;[^}]*border-radius: 26rpx;[^}]*background: #2e5b34; color: #fff;/);
-  assert.match(styles, /\.advisor-shell\.embedded \.ib \{[^}]*border: 2rpx solid #e5dfcd;[^}]*background: #fffdf7;/);
+  assert.match(dock, /class="dock-voice-btn[^>]*catchtouchstart="holdStart"[^>]*catchtouchmove="onVoiceTouchMove"[^>]*catchtouchend="holdEnd"[^>]*catchtouchcancel="holdCancel"/);
+  assert.match(dock, /src="\/assets\/icons\/mic_green\.svg" class="dock-mic-ic" mode="aspectFit"/);
+  assert.match(dock, /typing \|\| !hasVoice/);
+  assert.match(dock, /bindconfirm="sendText"/);
+  assert.match(styles, /\.dock-shell \{[^}]*background: #1F4024/);
+  assert.match(styles, /\.dock-voice-btn \{[^}]*background: #F5E7C6;[^}]*color: #1E241C/);
 });
 
 test('empty prompt and list arrays do not stretch message bubbles', () => {
-  assert.match(template, /\{\{\(item\.cards && item\.cards\.length\) \|\| \(item\.prompts && item\.prompts\.length\) \? 'wide' : ''\}\}/);
+  assert.match(template, /\{\{item\.settlementCard \|\| \(item\.cards && item\.cards\.length\) \|\| \(item\.prompts && item\.prompts\.length\) \? 'wide' : ''\}\}/);
   assert.doesNotMatch(template, /\|\| item\.prompts \? 'wide'/);
   assert.match(template, /wx:if="\{\{item\.list && item\.list\.length\}\}" class="mlist"/);
 });

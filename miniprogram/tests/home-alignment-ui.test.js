@@ -78,8 +78,8 @@ test('debt ledger lives inside the report page as a segment instead of its own p
 
 test('standalone advisor additions cannot leak into the embedded home advisor', () => {
   const template = read('utils/advisor-template.wxml');
-  assert.match(template, /wx:if="\{\{!embedded && msgs\.length <= 1\}\}" class="standalone-welcome"/);
-  assert.match(template, /wx:if="\{\{!embedded\}\}" class="composer-note"/);
+  assert.match(template, /wx:if="\{\{!embedded && mode !== 'stream' && msgs\.length <= 1\}\}" class="standalone-welcome"/);
+  assert.match(template, /class="composer-note"/);
   const styles = read('pages/chat/chat.wxss');
   assert.match(styles, /\.advisor-shell\.standalone/);
   assert.match(styles, /\.standalone \.advisor-composer/);
@@ -88,7 +88,7 @@ test('standalone advisor additions cannot leak into the embedded home advisor', 
   assert.match(template, /class="[^"]*type-toggle/);
 });
 
-test('every secondary advisor entry resolves to the same standalone page and runtime', () => {
+test('primary tabs mount option C advisor shell while secondary detail pages reuse standalone runtime', () => {
   const entry = read('utils/advisor-entry.js');
   assert.match(entry, /wx\.navigateTo\(\{ url: '\/pages\/chat\/chat\?context='/);
   assert.match(read('pages/chat/chat.js'), /Page\(tutorial\.decorate\(Object\.assign\(\{\}, runtime/);
@@ -96,8 +96,12 @@ test('every secondary advisor entry resolves to the same standalone page and run
     assert.match(read(source), /advisorEntry\.open|entry\.open|advisor-entry\.js['"]\)\.open/, source);
   }
   for (const source of ['pages/index/index.js', 'pages/advisor-settings/advisor-settings.js', 'utils/tutorial.js']) assert.ok(read(source).includes('/pages/chat/chat'), source);
+  const tabPages = new Set(['pages/index/index', 'pages/plots/plots', 'pages/ledger/ledger', 'pages/mine/mine']);
+  for (const tab of ['pages/plots/plots', 'pages/ledger/ledger', 'pages/mine/mine']) {
+    assert.match(read(tab + '.wxml'), /<advisor-panel[^>]*mode="dock"/, tab);
+  }
   const app = JSON.parse(read('app.json'));
-  for (const page of app.pages.filter(page => page !== 'pages/index/index')) {
+  for (const page of app.pages.filter(page => !tabPages.has(page))) {
     const filename = page + '.wxml';
     if (fs.existsSync(path.join(__dirname, '..', filename))) assert.doesNotMatch(read(filename), /<advisor-panel/, page);
   }

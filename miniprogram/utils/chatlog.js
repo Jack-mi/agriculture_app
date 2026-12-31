@@ -72,6 +72,9 @@ function slimMessage(message, cards, timestamp) {
   if (message.interaction) result.interaction = clone(message.interaction);
   if (message.effectiveScope) result.effectiveScope = clone(message.effectiveScope);
   if (message.evidenceRefs) result.evidenceRefs = clone(message.evidenceRefs);
+  if (message.originScene) result.originScene = String(message.originScene).slice(0, 24);
+  if (message.scopeLabel) result.scopeLabel = String(message.scopeLabel).slice(0, 60);
+  if (message.homeScopeRequired === true) result.homeScopeRequired = true;
   if (Array.isArray(message.prompts)) result.prompts = message.prompts.map(value => String(value || '').slice(0, 40)).filter(Boolean).slice(0, 3);
   if (message.feedback) result.feedback = message.feedback;
   if (message.cards) result.cards = message.cards.map(view => {

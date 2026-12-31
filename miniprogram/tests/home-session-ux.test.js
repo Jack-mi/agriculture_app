@@ -194,16 +194,17 @@ test('backend advisorAgent records and userRecords service store readable thread
   assert.equal(row2.badge, '已解答');
 });
 
-test('homepage template omits redundant chip rows and includes left slide-in history drawer', () => {
+test('homepage template omits redundant chip rows and includes shared left slide-in history drawer', () => {
   const indexWxml = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxml'), 'utf8');
+  const drawerWxml = fs.readFileSync(path.join(__dirname, '../components/global-history-drawer/global-history-drawer.wxml'), 'utf8');
   const advisorWxml = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.wxml'), 'utf8');
-  assert.match(indexWxml, /history-drawer-mask/);
-  assert.match(indexWxml, /bindtap="startFreshHomeSession"/);
-  assert.match(indexWxml, /bindtap="selectHomeHistorySession"/);
-  const showAiBlock = indexWxml.slice(indexWxml.indexOf('id="home-context-scroll"'), indexWxml.indexOf('<scroll-view wx:if="{{!showAI}}"'));
-  assert.doesNotMatch(showAiBlock, /使用教程|意见反馈|farm-guide/);
-  assert.match(advisorWxml, /wx:if="\{\{!embedded && conversationScope && !keyboardHeight && !sending && homeSuggestions\.length\}\}"/);
-  assert.match(advisorWxml, /embedded-attach[^>]*bindtap="openAttachMenu"/);
+  assert.match(indexWxml, /<global-history-drawer[^>]*bind:select="selectHomeHistorySession"[^>]*bind:newsession="startFreshHomeSession"/);
+  assert.match(drawerWxml, /history-drawer-mask/);
+  assert.doesNotMatch(indexWxml, /使用教程|意见反馈|farm-guide/);
+  assert.match(advisorWxml, /wx:if="\{\{conversationScope && !keyboardHeight && !sending && homeSuggestions\.length\}\}"/);
+  assert.match(advisorWxml, /bindtap="tapDockQuickAction" data-kind="camera"/);
+  assert.match(advisorWxml, /bindtap="tapDockQuickAction" data-kind="log"/);
+  assert.match(advisorWxml, /bindtap="tapDockQuickAction" data-kind="cost"/);
   assert.match(advisorWxml, /bindtap="pickAttachCamera"/);
   assert.match(advisorWxml, /bindtap="pickAttachAlbum"/);
   assert.match(advisorWxml, /bindtap="pickAttachFile"/);

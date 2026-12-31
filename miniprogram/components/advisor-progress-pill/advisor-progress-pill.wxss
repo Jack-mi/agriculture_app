@@ -1,0 +1,10 @@
+.progress-pill-wrap { flex-shrink: 0; padding: 0 24rpx 14rpx; background: #F4F1E8; display: flex; justify-content: center; }
+.progress-pill { display: inline-flex; align-items: center; gap: 12rpx; max-width: 100%; height: 74rpx; padding: 0 18rpx 0 24rpx; border-radius: 999rpx; border: 2rpx solid rgba(46, 91, 52, .35); background: #FFFDF7; color: #2E5B34; box-shadow: 0 6rpx 18rpx rgba(31, 64, 36, .14); box-sizing: border-box; }
+.progress-pill.done { border-color: #2E5B34; background: #2E5B34; color: #FFFDF7; }
+.pill-dot { width: 16rpx; height: 16rpx; border-radius: 50%; background: #C89A3D; flex-shrink: 0; animation: pillPulse 1.4s ease-in-out infinite; }
+@keyframes pillPulse { 0%, 100% { opacity: .45; transform: scale(.85); } 50% { opacity: 1; transform: scale(1.15); } }
+.pill-check { font-size: 28rpx; font-weight: 800; flex-shrink: 0; }
+.pill-text { font-size: 27rpx; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 460rpx; }
+.pill-count { font-size: 23rpx; color: #5E6656; flex-shrink: 0; }
+.pill-arrow { font-size: 32rpx; font-weight: 700; flex-shrink: 0; }
+.pill-close { width: 42rpx; height: 42rpx; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 22rpx; opacity: .72; flex-shrink: 0; }

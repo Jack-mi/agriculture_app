@@ -5,5 +5,12 @@
   "enablePullDownRefresh": false,
   "disableScroll": true,
   "navigationStyle": "custom",
-  "usingComponents": { "brand-nav": "/components/brand-nav/brand-nav", "coach-guide": "/components/coach-guide/coach-guide" }
+  "usingComponents": {
+    "brand-nav": "/components/brand-nav/brand-nav",
+    "segment-nav": "/components/segment-nav/segment-nav",
+    "advisor-progress-pill": "/components/advisor-progress-pill/advisor-progress-pill",
+    "advisor-panel": "/components/advisor-panel/advisor-panel",
+    "global-history-drawer": "/components/global-history-drawer/global-history-drawer",
+    "coach-guide": "/components/coach-guide/coach-guide"
+  }
 }

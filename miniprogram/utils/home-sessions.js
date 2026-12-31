@@ -237,6 +237,16 @@ function clearActiveTask(openid, reqId) {
   } catch (e) {}
 }
 
+function guestHistoryGroups() {
+  return [{
+    label: '示例记录（登录后保存你的记录）',
+    items: [
+      { key: 'guest-sample-ask', icon: '/assets/icons/message_green.svg', title: '示例 · 东地小麦浇水建议', timeLabel: '示例', badge: '预览' },
+      { key: 'guest-sample-cost', icon: '/assets/icons/home_cost.svg', title: '示例 · 买种子 ¥1,280', timeLabel: '示例', badge: '预览' }
+    ]
+  }];
+}
+
 module.exports = {
   INTENT_META,
   PHOTO_SCENES,
@@ -248,6 +258,7 @@ module.exports = {
   labelForIntent,
   buildAskSuggestions,
   mergeAndGroupThreads,
+  guestHistoryGroups,
   saveActiveTask,
   loadActiveTask,
   clearActiveTask

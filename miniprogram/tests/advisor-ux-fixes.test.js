@@ -100,10 +100,10 @@ function makeEnv(recorderMock, extraWx) {
   return { panel, memory, toasts, wx };
 }
 
-test('embedded keyboard height subtracts native tabBar+safe-area offset and toggleType clears homeFocus', () => {
+test('embedded keyboard height preserves full height with hidden custom tabBar and toggleType clears homeFocus', () => {
   const { panel } = makeEnv({});
   panel.onKeyboardHeight({ detail: { height: 336 } });
-  assert.equal(panel.data.keyboardHeight, 252);
+  assert.equal(panel.data.keyboardHeight, 336);
   panel.onKeyboardHeight({ detail: { height: 0 } });
   assert.equal(panel.data.keyboardHeight, 0);
 

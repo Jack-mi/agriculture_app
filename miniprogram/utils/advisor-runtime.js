@@ -12,6 +12,20 @@ const { parseTrace } = require('./trace.js');
 const voiceCorrect = require('./voice-correct.js');
 const voiceConsent = require('./voice-consent.js');
 const homeSessions = require('./home-sessions.js');
+const _rawHub = require('./advisor-hub.js') || {};
+const advisorHub = Object.assign({
+  MAIN_THREAD_KEY: 'global_advisor_stream',
+  activeThreadKey: () => 'global_advisor_stream',
+  setActiveThread() {}, startNewThread: () => 'global_advisor_stream',
+  getRunningTask: () => null, startTask() {}, updateTaskProgress() {},
+  finishTask() {}, markTaskSeen() {}, dismissTask() {},
+  openFullStream() {}, consumeFocusTarget: () => null,
+  notifyDataChanged() {}, subscribe: () => () => {},
+  normalizeScene: (s, p) => s || (p === 'ledger' ? 'ledger' : p === 'plots' ? 'plots' : p === 'mine' ? 'mine' : 'home'),
+  originSceneLabel: s => ({ home: '在参谋说的', plots: '在地块说的', ledger: '在账本说的', mine: '在我的说的' }[s] || '在参谋说的')
+}, _rawHub);
+const _rawWidgets = require('./advisor-widgets.js') || {};
+const advisorWidgets = Object.assign({ buildSettlementCard: () => null, settlementItemView: () => ({}) }, _rawWidgets);
 const activity = require('./activity.js');
 const auth = require('./auth.js');
 const entry = require('./advisor-entry.js');
@@ -35,15 +49,220 @@ const COLLECT_ACTS = ['施肥', '打药', '浇水', '除草', '巡田', '机械�
 const COLLECT_SHORT = { agri: '农资', mach: '机械', trans: '运输', labor: '雇工', asset: '固定资产', grain: '卖粮', subsidy: '补贴', rent: '租金', service: '农机', insure: '保险', inother: '其他' };
 
 const definition = {
-  data: { head: null, msgs: [], typing: false, text: '', recording: false, voiceCanceling: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, voiceConsentOpen: false, voiceConsentChecked: false, attachMenuOpen: false, pendingAttachment: null, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [], homeCollect: '', collect: null, collectError: '', collectTitle: '', collectDesc: '', collectFrom: '', collectCta: '', collectPlots: [], collectPlotIndex: 0, collectActs: [], collectCats: [], collectNeedMaterial: false, collectToday: '', collectDateLabel: '', collectPulse: false, homeWorkspaceActive: false, homeSessionTitle: '', photoScenes: [], askOptions: [] },
+  data: { head: null, msgs: [], typing: false, text: '', recording: false, voiceCanceling: false, hasVoice: !!si, scrollTo: '', chips: [], sending: false, hasMore: false, keyboardHeight: 0, voiceReview: false, voiceConsentOpen: false, voiceConsentChecked: false, attachMenuOpen: false, pendingAttachment: null, expanded: false, historyOpen: false, threadList: [], guest: false, scopeOpen: false, scopeOptions: [], homeCollect: '', collect: null, collectError: '', collectTitle: '', collectDesc: '', collectFrom: '', collectCta: '', collectPlots: [], collectPlotIndex: 0, collectActs: [], collectCats: [], collectNeedMaterial: false, collectToday: '', collectDateLabel: '', collectPulse: false, homeWorkspaceActive: false, homeSessionTitle: '', photoScenes: [], askOptions: [], mode: '', page: 'chat', sheetOpen: false, dockMoreOpen: false, dockIntents: [], dockSheetTitle: '参谋回答', dockMsgs: [], pendingSettle: null, homeInsight: null },
+
+  _formatMsgTime(ts) {
+    if (!Number.isFinite(ts) || ts <= 0) return '';
+    const d = new Date(ts);
+    const pad = n => (n < 10 ? '0' + n : '' + n);
+    const today = U.today();
+    const day = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    const hm = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    if (day === today) return '今天 ' + hm;
+    if (day === U.addDays(today, -1)) return '昨天 ' + hm;
+    return (d.getMonth() + 1) + '月' + d.getDate() + '日 ' + hm;
+  },
+  _buildDockIntents(page) {
+    const p = page || this.data.page || 'chat';
+    if (p === 'ledger') return ['全部在种季哪些记录的结款情况需要核对', '算算每亩花了多少钱'];
+    if (p === 'mine') return ['这一季一共花了多少钱', '还有谁没结清'];
+    if (p === 'plots') {
+      const plots = auth.isAuthenticated() ? store.plots.all().filter(item => !item.deletedAt) : [];
+      const first = (plots[0] && plots[0].name) || '东地';
+      return [first + '今天打了药帮我记一下', first + '现在该怎么管', '最近需不需要浇水'];
+    }
+    return ['核对本季未结款', '今天适合下地干啥', '算算每亩花多少'];
+  },
+  _syncDockView(msgs) {
+    const list = Array.isArray(msgs) ? msgs : (this.data.msgs || []);
+    if (this.data.mode !== 'dock') return;
+    let lastMeIdx = -1;
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i] && list[i].role === 'me') { lastMeIdx = i; break; }
+    }
+    const dockMsgs = lastMeIdx >= 0 ? list.slice(lastMeIdx) : list.slice(-2);
+    const lastQ = lastMeIdx >= 0 ? list[lastMeIdx].text : '';
+    const dockSheetTitle = homeSessions.cleanTitle(lastQ || '参谋回答', this.ctx && this.ctx.sessionIntent || 'ask');
+    this.setData({ dockMsgs, dockSheetTitle });
+  },
+  _decorateMessages(list) {
+    const settledIds = this._settledViaCard ? Array.from(this._settledViaCard) : [];
+    const userByReq = new Map();
+    (list || []).forEach(m => {
+      if (m && m.role === 'me' && m.reqId) userByReq.set(m.reqId, m.text || '');
+    });
+    return (list || []).map((m, idx) => {
+      if (!m) return m;
+      const originScene = m.originScene || (m.role === 'me' ? advisorHub.normalizeScene(this.ctx && this.ctx.originScene, this.ctx && this.ctx.sourcePage) : '');
+      const originLabel = originScene ? advisorHub.originSceneLabel(originScene) : '';
+      const timeText = this._formatMsgTime(m.at);
+      const showSceneDivider = m.role === 'me' && !m.sample && (this.data.mode === 'stream' || this.embedded) && !!originLabel;
+      const settlementCard = (!this.data.guest && m.role === 'ai' && m.status === 'succeeded')
+        ? advisorWidgets.buildSettlementCard(m, store, { userQuestion: userByReq.get(m.reqId) || '', settledIds, plotId: this.ctx && this.ctx.plotId || '' })
+        : null;
+      return Object.assign({}, m, {
+        originScene,
+        originLabel,
+        timeText,
+        showSceneDivider,
+        settlementCard
+      });
+    });
+  },
+  refreshWidgets() {
+    if (!this.data || !Array.isArray(this.data.msgs)) return;
+    const msgs = this._decorateMessages(this.data.msgs);
+    this.setData({ msgs });
+    this._syncDockView(msgs);
+  },
+  openDockSheet(opts) {
+    opts = opts || {};
+    if (opts.contextOverride && typeof opts.contextOverride === 'object') {
+      this.ctx = entry.normalizeContext(Object.assign({}, this.ctx || {}, opts.contextOverride));
+      this.setData({ contextLabel: entry.contextLabel(this.ctx) });
+    }
+    this.setData({ sheetOpen: true, dockMoreOpen: false });
+    this._syncDockView(this.data.msgs);
+    if (opts.prompt && opts.sendNow) {
+      this.send(opts.prompt, 'manual');
+    } else if (opts.prompt) {
+      this.setData({ text: opts.prompt, typing: true, homeFocus: true });
+    }
+  },
+  closeDockSheet() {
+    this.setData({ sheetOpen: false, dockMoreOpen: false });
+  },
+  expandToFullStream() {
+    this.saveDraft();
+    this.setData({ sheetOpen: false, dockMoreOpen: false });
+    const last = (this.data.msgs || []).slice(-1)[0];
+    advisorHub.openFullStream({
+      threadKey: chatlog.threadKey(this.ctx),
+      focusMsgId: last && last.id || '',
+      reqId: last && last.reqId || ''
+    });
+  },
+  toggleDockMore() {
+    this.setData({ dockMoreOpen: !this.data.dockMoreOpen });
+  },
+  tapDockIntent(e) {
+    const q = e.currentTarget.dataset.t;
+    if (!q || this.data.sending) return;
+    if (!auth.isAuthenticated()) {
+      const sampleReply = '【示例预览】登录并记入你的地块和账本后，参谋会根据真实数据实时回答「' + q + '」。你可以先在「我的」页微信一键登录。';
+      const msgs = [{ id: 'sample-q', role: 'me', text: q, sample: true }, { id: 'sample-a', role: 'ai', text: sampleReply, sample: true }];
+      this.setData({ msgs, homeWorkspaceActive: true, sheetOpen: this.data.mode === 'dock' });
+      this._syncDockView(msgs);
+      return;
+    }
+    this.setData({ dockMoreOpen: false, ...(this.data.mode === 'dock' ? { sheetOpen: true } : {}) });
+    this.send(q, 'manual');
+  },
+  tapDockQuickAction(e) {
+    const kind = e.currentTarget.dataset.kind;
+    this.setData({ dockMoreOpen: false });
+    if (kind === 'camera') return this.pickAttachCamera();
+    if (kind === 'album') return this.pickAttachAlbum();
+    if (kind === 'file') return this.pickAttachFile();
+    if (kind === 'log' || kind === 'cost') {
+      if (this.data.mode === 'dock') {
+        this.setData({ sheetOpen: true });
+      }
+      this.openCollect(kind);
+      return;
+    }
+    if (kind === 'photo') {
+      if (this.data.mode === 'dock') this.setData({ sheetOpen: true });
+      this.openHomeIntent('photo');
+    }
+  },
+  requestSettleItem(e) {
+    const costId = e.currentTarget.dataset.costId;
+    const msgId = e.currentTarget.dataset.msgId || '';
+    if (!costId) return;
+    if (!this.requireLogin()) return;
+    const cost = store.costs.get(costId);
+    if (!cost || !store.isDebtOpen(cost)) return wx.showToast({ title: '这笔已经结清了', icon: 'none' });
+    const view = advisorWidgets.settlementItemView(cost, store, false);
+    this.setData({ pendingSettle: { msgId, costId, paymentId: U.uid('payment'), title: view.title, amountText: view.amountText, remainingCents: view.remainingCents, dir: view.dir } });
+  },
+  cancelSettleItem() {
+    this.setData({ pendingSettle: null });
+  },
+  confirmSettleItem() {
+    const pending = this.data.pendingSettle;
+    if (!pending || !pending.costId) return;
+    if (this._settlingCostId === pending.costId) return;
+    if (!this.requireLogin()) return;
+    const cost = store.costs.get(pending.costId);
+    if (!cost || !store.isDebtOpen(cost)) {
+      this.setData({ pendingSettle: null });
+      this.refreshWidgets();
+      return;
+    }
+    const today = U.today();
+    const acctKey = cost.accountKey || (cost.settlement && cost.settlement.accountKey) || '';
+    const opening = acctKey && store.accounts && typeof store.accounts.opening === 'function' ? store.accounts.opening(acctKey) : null;
+    if (opening && opening.date === today) {
+      this.setData({ pendingSettle: null });
+      wx.showToast({ title: '请到欠款页确认期初含项后结清', icon: 'none' });
+      if (wx.navigateTo) wx.navigateTo({ url: '/subpackages/finance/report/report?view=debt' });
+      return;
+    }
+    const liveRemaining = store.businessDomain && typeof store.businessDomain.remainingCents === 'function'
+      ? store.businessDomain.remainingCents(cost)
+      : advisorWidgets.settlementItemView(cost, store, false).remainingCents;
+    if (!Number.isSafeInteger(liveRemaining) || liveRemaining <= 0) {
+      this.setData({ pendingSettle: null });
+      this.refreshWidgets();
+      return;
+    }
+    if (typeof store.executeBusiness !== 'function') {
+      this.setData({ pendingSettle: null });
+      wx.showToast({ title: '请在欠款页核对结清', icon: 'none' });
+      return;
+    }
+    this._settlingCostId = pending.costId;
+    try {
+      const payment = {
+        id: pending.paymentId || U.uid('payment'),
+        amountCents: liveRemaining,
+        occurredOn: today,
+        timePrecision: 'date',
+        method: 'other'
+      };
+      const outcome = store.executeBusiness('debt.settle', { costId: cost.id, payment });
+      if (!outcome || !outcome.ok) {
+        this.setData({ pendingSettle: null });
+        wx.showToast({ title: (outcome && outcome.message) || '请在欠款页核对结清', icon: 'none' });
+        return;
+      }
+      if (!this._settledViaCard) this._settledViaCard = new Set();
+      this._settledViaCard.add(cost.id);
+      this.setData({ pendingSettle: null });
+      this.refreshWidgets();
+      wx.showToast({ title: '已标为已结清', icon: 'success' });
+      advisorHub.notifyDataChanged('settle');
+      if (this.triggerEvent) this.triggerEvent('datachanged', { kind: 'settle', costId: cost.id });
+    } catch (error) {
+      this.setData({ pendingSettle: null });
+      wx.showToast({ title: '结清失败，请去账本核对', icon: 'none' });
+    } finally {
+      this._settlingCostId = '';
+    }
+  },
+  tapHomeInsightPrimary() { if (this.triggerEvent) this.triggerEvent('insightprimary'); },
+  tapHomeInsightFollow() { if (this.triggerEvent) this.triggerEvent('insightfollow'); },
 
   onLoad(q) {
     this._sessionGeneration = (this._sessionGeneration || 0) + 1;
     this.ctx = entry.normalizeContext(q);
-    if (this.ctx.homeConversation && !this.embedded) this.setData({ typing: true });
+    const mode = this.data.mode || (this.embedded ? 'stream' : 'standalone');
+    const page = this.data.page || (this.ctx.sourcePage === 'ledger' ? 'ledger' : this.ctx.sourcePage === 'plots' ? 'plots' : this.ctx.sourcePage === 'mine' ? 'mine' : 'chat');
+    if (this.ctx.homeConversation && !this.embedded && mode === 'standalone') this.setData({ typing: true });
     this._activeReqId = '';
     if (!this._scopeOrigin) this._scopeOrigin = this.ctx;
-    this.setData({ contextLabel: entry.contextLabel(this.ctx), conversationScope: this.ctx.homeConversation === true, scopeOpen: false, scopeOptions: [] });
+    this.setData({ mode, page, dockIntents: this._buildDockIntents(page), contextLabel: entry.contextLabel(this.ctx), conversationScope: this.ctx.homeConversation === true, scopeOpen: false, scopeOptions: [] });
     this._closed = false;
     this._account = wx.getStorageSync('guyuji_openid') || '';
     this._authGeneration = auth.state().generation;
@@ -59,12 +278,14 @@ const definition = {
       this._guestGeneration = generation;
       this.setHello();
       const text = guestDrafts[chatlog.threadKey(this.ctx)] || '';
+      const sampleMsgs = [{ id: 'sample-q', role: 'me', text: sample.ask, sample: true }, { id: 'sample-a', role: 'ai', text: sample.answer, sample: true }];
       this.setData({
         guest: true, text, typing: !!text, chips: chat.chipsFor(this.ctx),
         homeWorkspaceActive: true,
         homeSessionTitle: sample.badge,
-        msgs: [{ id: 'sample-q', role: 'me', text: sample.ask, sample: true }, { id: 'sample-a', role: 'ai', text: sample.answer, sample: true }]
+        msgs: sampleMsgs
       });
+      this._syncDockView(sampleMsgs);
       return;
     }
     activity.record('ai_chat_opened', { source: 'manual', status: 'opened', entityType: 'request', entityId: String(this.ctx.sourcePage || 'standalone').replace(/[^a-zA-Z0-9_@#.:/-]/g, '_').slice(0, 80) });
@@ -144,7 +365,8 @@ const definition = {
     else this.history = persisted.filter(message => message.text && !message.thinking && (message.role === 'me' || !message.reqId || message.status === 'succeeded')).map(message => ({ role: message.role === 'me' ? 'user' : 'assistant', content: message.text })).slice(-12);
     this.cards = pack.cards || {};
     const msgs = persisted.map(m => {
-      if (this.ctx.homeConversation && m.role === 'ai' && m.reqId && m.status === 'succeeded' && !m.effectiveScope?.scopeDigest) {
+      const isCrossScene = !!(m.originScene && m.originScene !== 'home');
+      if (this.ctx.homeConversation && !isCrossScene && m.role === 'ai' && m.reqId && m.status === 'succeeded' && !m.effectiveScope?.scopeDigest) {
         const text = '这条旧回答的地块范围无法核对，请重新提问。';
         return { id: m.id, reqId: m.reqId, at: m.at, role: 'ai', status: 'failed', text, nodes: md.mdNodes(text) };
       }
@@ -154,16 +376,28 @@ const definition = {
         stepsOpen: false,
         evidenceOpen: false,
         trace: m.toolNames ? parseTrace(m.toolNames) : null,
-        ...(this.ctx.homeConversation ? { scopeLabel: m.effectiveScope?.label || '', ...(m.reqId !== this._latestHomeRequest ? { prompts: [], interaction: null } : {}) } : {}),
+        ...(this.ctx.homeConversation ? { scopeLabel: m.scopeLabel || m.effectiveScope?.label || '', ...(m.reqId !== this._latestHomeRequest ? { prompts: [], interaction: null } : {}) } : {}),
         cards: (m.cards || []).map(card => this.viewCard(Object.assign({}, card, { state: card.state })))
       });
     });
+    const runningReqIds = [];
     Object.values(pack.requests || {}).forEach(request => {
-      if (request.status === 'running' && msgs.some(message => message.role === 'me' && message.reqId === request.reqId) && !msgs.some(message => message.role === 'ai' && message.reqId === request.reqId)) msgs.push({ id: 'pending:' + request.reqId, role: 'ai', reqId: request.reqId, status: 'running', at: request.at, text: '问题已保留，点查询结果查看。' });
+      if (request.status === 'running' && msgs.some(message => message.role === 'me' && message.reqId === request.reqId) && !msgs.some(message => message.role === 'ai' && message.reqId === request.reqId)) {
+        const elapsedSec = Math.max(0, Math.floor((Date.now() - (request.at || Date.now())) / 1000));
+        msgs.push({ id: 'pending:' + request.reqId, role: 'ai', reqId: request.reqId, status: 'running', thinking: true, thinkOpen: true, thinkSec: elapsedSec, liveSteps: parseTrace(request.toolNames || []), at: request.at, text: '' });
+        runningReqIds.push(request.reqId);
+      }
     });
-    this.setData({ msgs, hasMore: !!pack.hasMore, ...(this.embedded && this.ctx.homeConversation ? { homeWorkspaceActive: true, homeSessionTitle: (pack.meta && pack.meta.title) || this.ctx.sessionTitle || homeSessions.cleanTitle((persisted.find(m => m.role === 'me') || {}).text, this.ctx.sessionIntent) } : {}), scrollTo: this._following === false ? '' : msgs.length ? msgs[msgs.length - 1].id : '' });
+    const decorated = this._decorateMessages(msgs);
+    this.setData({ msgs: decorated, hasMore: !!pack.hasMore, ...(this.embedded && this.ctx.homeConversation ? { homeWorkspaceActive: true, homeSessionTitle: (pack.meta && pack.meta.title) || this.ctx.sessionTitle || homeSessions.cleanTitle((persisted.find(m => m.role === 'me') || {}).text, this.ctx.sessionIntent) } : {}), scrollTo: this._following === false ? '' : decorated.length ? decorated[decorated.length - 1].id : '' });
+    this._syncDockView(decorated);
+    if (runningReqIds.length && !this.data.sending && !this._closed) {
+      const latestRunning = runningReqIds[runningReqIds.length - 1];
+      this.startThinkTimer('pending:' + latestRunning);
+      this.startPendingPoll(latestRunning);
+    }
     if (this.ctx.homeConversation) {
-      const latest = msgs.find(message => message.role === 'ai' && message.reqId === this._latestHomeRequest);
+      const latest = decorated.find(message => message.role === 'ai' && message.reqId === this._latestHomeRequest);
       this.setData({ homeSuggestions: latest?.prompts?.length ? latest.prompts : chat.chipsFor(this.ctx) });
     }
   },
@@ -283,10 +517,24 @@ const definition = {
       if (record.status === 'succeeded' && record.result) {
         this.reply(chat.responseResult(record.result, this.ctx), null, record.reqId, record.finishedAt);
       } else if (record.status === 'running') {
-        if (!(this.data.msgs || []).some(message => message.reqId === record.reqId && message.role === 'ai')) {
-          this.push({ id: 'pending:' + record.reqId, role: 'ai', reqId: record.reqId, status: 'running', text: '参谋正在云端处理，切页或退出也不影响，完成后自动显示。' });
+        const liveSteps = Array.isArray(record.toolNames) && record.toolNames.length ? parseTrace(record.toolNames) : [];
+        const elapsedSec = Math.max(0, Math.floor((Date.now() - (record.startedAt || Date.now())) / 1000));
+        const existingIdx = (this.data.msgs || []).findIndex(message => message.reqId === record.reqId && message.role === 'ai');
+        if (existingIdx < 0) {
+          this.push({ id: 'pending:' + record.reqId, role: 'ai', reqId: record.reqId, status: 'running', thinking: true, thinkOpen: true, thinkSec: elapsedSec, liveSteps, text: '' });
+        } else {
+          const existing = this.data.msgs[existingIdx];
+          if (existing.status !== 'succeeded') {
+            const nextMsgs = this.data.msgs.map((m, i) => i === existingIdx ? Object.assign({}, m, { thinking: true, thinkOpen: true, status: 'running', thinkSec: elapsedSec, liveSteps: liveSteps.length ? liveSteps : (m.liveSteps || []), text: '' }) : m);
+            this.setData({ msgs: nextMsgs });
+            this._syncDockView(nextMsgs);
+          }
         }
-        if (!this.data.sending) this.startPendingPoll(record.reqId);
+        advisorHub.updateTaskProgress(record.reqId, record.toolNames || []);
+        if (!this.data.sending) {
+          this.startThinkTimer('pending:' + record.reqId);
+          this.startPendingPoll(record.reqId);
+        }
       } else if (['failed', 'timed_out'].includes(record.status) && !(this.data.msgs || []).some(message => message.reqId === record.reqId && message.role === 'ai')) {
         this.reply({ reply: record.status === 'timed_out' ? record.mas && record.mas.readOnly ? '这次等待超时，可以续跑原任务。' : '这次等待超时，问题已保留。' : '这次没完成，问题已保留。', status: record.status === 'timed_out' && record.mas && record.mas.readOnly ? 'retryable' : record.status, cards: [] }, null, record.reqId, record.finishedAt || record.deadlineAt);
       }
@@ -309,7 +557,19 @@ const definition = {
         const input = chatlog.requestInput(this.ctx, reqId);
         return this.reply({ reply: input ? '服务器没收到这条问题，原问题已保留，可以重试。' : request && request.kind === 'image' ? '服务器没收到图片，请重新选择照片后发送。' : '服务器没收到这条问题，请重新发送。', cards: [], status: input ? 'retryable' : request && request.kind === 'image' ? 'needs_image' : 'input_missing' }, null, reqId);
       }
-      if (record.status === 'running') return wx.showToast({ title: '还在处理，请稍后查看', icon: 'none' });
+      if (record.status === 'running') {
+        const liveSteps = Array.isArray(record.toolNames) && record.toolNames.length ? parseTrace(record.toolNames) : [];
+        const elapsedSec = Math.max(0, Math.floor((Date.now() - (record.startedAt || Date.now())) / 1000));
+        const nextMsgs = (this.data.msgs || []).map(m => (m.reqId === reqId && m.role === 'ai' && m.status !== 'succeeded')
+          ? Object.assign({}, m, { thinking: true, thinkOpen: true, status: 'running', thinkSec: elapsedSec, liveSteps: liveSteps.length ? liveSteps : (m.liveSteps || []), text: '' })
+          : m);
+        this.setData({ msgs: nextMsgs });
+        this._syncDockView(nextMsgs);
+        advisorHub.updateTaskProgress(reqId, record.toolNames || []);
+        this.startThinkTimer('pending:' + reqId);
+        this.startPendingPoll(reqId);
+        return;
+      }
       if (record.status === 'timed_out' && record.mas && record.mas.readOnly) return this.reply({ reply: '这次等待超时，可以续跑原任务。', cards: [], status: 'retryable' }, null, reqId, record.finishedAt || record.deadlineAt);
       this.reply(record.result ? chat.responseResult(record.result, this.ctx) : { reply: '这次等待超时，问题已保留。', cards: [], status: record.status }, null, reqId, record.finishedAt || record.deadlineAt);
     } catch (error) { wx.showToast({ title: '查询失败，稍后重试', icon: 'none' }); }
@@ -659,15 +919,7 @@ const definition = {
     catch (error) { this.setData({ syncError: '输入暂未保存，请保留当前页面并重试' }); }
   },
   adjustedKeyboardHeight(rawHeight) {
-    const raw = Math.max(0, Number(rawHeight) || 0);
-    if (!raw || !this.embedded) return raw;
-    try {
-      const win = wx.getWindowInfo ? wx.getWindowInfo() : (wx.getSystemInfoSync ? wx.getSystemInfoSync() : null);
-      if (!win || !Number.isFinite(win.screenHeight) || !Number.isFinite(win.windowHeight)) return raw;
-      const diff = Math.max(0, win.screenHeight - win.windowHeight);
-      if (diff > 0 && diff <= 160) return Math.max(0, raw - diff);
-    } catch (ignored) {}
-    return raw;
+    return Math.max(0, Number(rawHeight) || 0);
   },
   onKeyboardHeight(e) {
     const raw = Math.max(0, (e && e.detail && e.detail.height) || 0);
@@ -769,8 +1021,9 @@ const definition = {
     if (!this.data.sending) return;
     this.stopThinkTimer();
     this.stopProgressPoll();
-    const msgs = this.data.msgs.map(message => message.thinking ? Object.assign({}, message, { thinking: false, status: 'running', reqId: this._activeReqId, text: '已停止本页等待，处理可能仍在继续，稍后查询结果。' }) : message);
+    const msgs = this.data.msgs.map(message => message.thinking ? Object.assign({}, message, { thinking: false, status: 'running', reqId: this._activeReqId, text: '已停止等待，服务器处理可能仍在继续，点查询结果或稍后切回查看。' }) : message);
     this.setData({ msgs, sending: false });
+    this._syncDockView(msgs);
     this.persist();
   },
   sendText() {
@@ -1197,12 +1450,14 @@ const definition = {
     this._sent = true;
     const reqId = this.newRequest();
     this._activeReqId = reqId;
+    const originScene = advisorHub.normalizeScene(this.ctx.originScene, this.ctx.sourcePage);
     if (this.ctx.homeConversation) {
       this._latestHomeRequest = reqId;
       this.setData({ latestHomeRequest: reqId, homeSuggestions: [] });
       homeSessions.saveActiveTask(this._account, { reqId, threadKey: chatlog.threadKey(this.ctx), title: sessionTitle, intent: 'ask', status: 'running' });
     }
-    this.push({ id: 'user:' + reqId, role: 'me', kind: 'file', fileName: att.name, text: promptText, reqId, source: 'ai' });
+    advisorHub.startTask({ reqId, threadKey: chatlog.threadKey(this.ctx), title: sessionTitle, intent: 'ask', originScene, scopeLabel: entry.contextLabel(this.ctx), context: this.ctx });
+    this.push({ id: 'user:' + reqId, role: 'me', kind: 'file', fileName: att.name, text: promptText, reqId, source: 'ai', originScene, scopeLabel: entry.contextLabel(this.ctx) });
     const thinking = this.push({ role: 'ai', thinking: true, thinkOpen: true });
     this.startThinkTimer(thinking);
     const prior = this.history.slice();
@@ -1241,12 +1496,14 @@ const definition = {
     this._sent = true;
     const reqId = this.newRequest();
     this._activeReqId = reqId;
+    const originScene = advisorHub.normalizeScene(this.ctx.originScene, this.ctx.sourcePage);
     if (this.ctx.homeConversation) {
       this._latestHomeRequest = reqId;
       this.setData({ latestHomeRequest: reqId, homeSuggestions: [] });
       homeSessions.saveActiveTask(this._account, { reqId, threadKey: chatlog.threadKey(this.ctx), title: sessionTitle, intent: 'photo', status: 'running' });
     }
-    this.push({ id: 'user:' + reqId, role: 'me', img: path, kind: 'image', text: promptText, reqId, source: 'ai' });
+    advisorHub.startTask({ reqId, threadKey: chatlog.threadKey(this.ctx), title: sessionTitle, intent: 'photo', originScene, scopeLabel: entry.contextLabel(this.ctx), context: this.ctx });
+    this.push({ id: 'user:' + reqId, role: 'me', img: path, kind: 'image', text: promptText, reqId, source: 'ai', originScene, scopeLabel: entry.contextLabel(this.ctx) });
     const thinking = this.push({ role: 'ai', thinking: true, thinkOpen: true });
     this.startThinkTimer(thinking);
     const prior = this.history.slice();
@@ -1312,8 +1569,9 @@ const definition = {
   push(m) {
     m.id = m.id || 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     m.at = m.at || Date.now();
-    const msgs = this.data.msgs.concat([m]);
+    const msgs = this._decorateMessages(this.data.msgs.concat([m]));
     this.setData({ msgs, scrollTo: this._following === false ? '' : m.id });
+    this._syncDockView(msgs);
     return m.id;
   },
   // 「思考中…」气泡：点一下展开/收起；展开时能看到已经等了几秒
@@ -1357,10 +1615,12 @@ const definition = {
           return;
         }
         if (!Array.isArray(d.toolNames) || !d.toolNames.length) return;
+        advisorHub.updateTaskProgress(reqId, d.toolNames);
         const liveSteps = parseTrace(d.toolNames).slice(-3);
         if (!liveSteps.length) return;
         const msgs = this.data.msgs.map(m => (m.id === thinkingId && m.thinking) ? Object.assign({}, m, { liveSteps }) : m);
         this.setData({ msgs, scrollTo: this._following === false ? '' : thinkingId });
+        this._syncDockView(msgs);
       }).catch(() => {});
     }, 2500);
     if (this._pollTimer && this._pollTimer.unref) this._pollTimer.unref();
@@ -1383,7 +1643,7 @@ const definition = {
         return;
       }
       tries += 1;
-      if (tries > 40) { this.stopPendingPoll(); return; }
+      if (tries > 48) { this.stopPendingPoll(); return; }
       chatlog.call('getRequest', { reqId }).then(r => {
         if (this._closed || generation !== this._sessionGeneration || wx.getStorageSync('guyuji_openid') !== this._account) return;
         const d = r && r.request;
@@ -1393,6 +1653,13 @@ const definition = {
           return;
         }
         misses = 0;
+        if (Array.isArray(d.toolNames) && d.toolNames.length) {
+          advisorHub.updateTaskProgress(reqId, d.toolNames);
+          const liveSteps = parseTrace(d.toolNames).slice(-3);
+          const nextMsgs = this.data.msgs.map(m => (m.reqId === reqId && m.role === 'ai' && m.status !== 'succeeded') ? Object.assign({}, m, { thinking: true, thinkOpen: true, liveSteps }) : m);
+          this.setData({ msgs: nextMsgs });
+          this._syncDockView(nextMsgs);
+        }
         if (d.status === 'succeeded' && d.result) {
           this.stopPendingPoll();
           this.reply(chat.responseResult(d.result, this.ctx), null, reqId, d.finishedAt);
@@ -1401,7 +1668,7 @@ const definition = {
           this.reply(d.result ? chat.responseResult(d.result, this.ctx) : { reply: d.status === 'timed_out' ? (d.mas && d.mas.readOnly ? '这次等待超时，可以续跑原任务。' : '这次等待超时，问题已保留。') : '这次没完成，问题已保留。', cards: [], status: d.status === 'timed_out' && d.mas && d.mas.readOnly ? 'retryable' : d.status }, null, reqId, d.finishedAt || d.deadlineAt);
         }
       }).catch(() => {});
-    }, 3000);
+    }, 2500);
     if (this._pendingPollTimer && this._pendingPollTimer.unref) this._pendingPollTimer.unref();
   },
   stopPendingPoll() {
@@ -1437,17 +1704,20 @@ const definition = {
       this.setData({ homeWorkspaceActive: true, homeSessionTitle: title });
       this.emitScrollAnchor('work');
     }
-    this.setData({ sending: true });
+    this.setData({ sending: true, ...(this.data.mode === 'dock' ? { sheetOpen: true } : {}) });
     const reqId = this.newRequest();
     this._activeReqId = reqId;
+    const originScene = advisorHub.normalizeScene(this.ctx.originScene, this.ctx.sourcePage);
+    const titleForTask = this.ctx.sessionTitle || homeSessions.cleanTitle(text, this.ctx.sessionIntent || 'ask');
     if (this.ctx.homeConversation) {
       this._latestHomeRequest = reqId;
       this.setData({ latestHomeRequest: reqId, homeSuggestions: [] });
-      homeSessions.saveActiveTask(this._account, { reqId, threadKey: chatlog.threadKey(this.ctx), title: this.ctx.sessionTitle || homeSessions.cleanTitle(text, this.ctx.sessionIntent || 'ask'), intent: this.ctx.sessionIntent || 'ask', status: 'running' });
+      homeSessions.saveActiveTask(this._account, { reqId, threadKey: chatlog.threadKey(this.ctx), title: titleForTask, intent: this.ctx.sessionIntent || 'ask', status: 'running' });
     }
+    advisorHub.startTask({ reqId, threadKey: chatlog.threadKey(this.ctx), title: titleForTask, intent: this.ctx.sessionIntent || 'ask', originScene, scopeLabel: entry.contextLabel(this.ctx), context: this.ctx });
     this._sent = true;
     if (this.data.chips.length) this.setData({ chips: [] });
-    this.push({ id: 'user:' + reqId, role: 'me', text, reqId, source: source || 'manual' });
+    this.push({ id: 'user:' + reqId, role: 'me', text, reqId, source: source || 'manual', originScene, scopeLabel: entry.contextLabel(this.ctx) });
     const thinking = this.push({ role: 'ai', thinking: true, thinkOpen: true });
     this.startThinkTimer(thinking);
     const prior = this.history.slice();
@@ -1476,12 +1746,14 @@ const definition = {
       if (r.status === 'succeeded') {
         const fullCards = Object.assign({}, local.cards);
         (r.cards || []).forEach(card => { fullCards[card.id] = card; });
-        chatlog.save(this.ctx, { msgs: local.msgs.concat([{ id: 'ai:' + reqId, role: 'ai', text: r.reply || '', reqId, at: timestamp || Date.now(), cards: r.cards || [], toolNames: r.toolNames || [], status: r.status, model: r.model, effectiveScope: r.effectiveScope, interaction: r.interaction || null, evidenceRefs: r.evidenceRefs || [], prompts: r.suggestions || [] }]), cards: fullCards });
+        const originScene = advisorHub.normalizeScene(this.ctx.originScene, this.ctx.sourcePage);
+        chatlog.save(this.ctx, { msgs: local.msgs.concat([{ id: 'ai:' + reqId, role: 'ai', text: r.reply || '', reqId, at: timestamp || Date.now(), cards: r.cards || [], toolNames: r.toolNames || [], status: r.status, model: r.model, references: r.references || [], effectiveScope: r.effectiveScope, interaction: r.interaction || null, evidenceRefs: r.evidenceRefs || [], prompts: r.suggestions || [], originScene, scopeLabel: (r.effectiveScope && r.effectiveScope.label) || entry.contextLabel(this.ctx), homeScopeRequired: this.ctx.homeConversation === true }]), cards: fullCards });
         chatlog.flush().catch(() => {});
         if (this.ctx.homeConversation) {
           const prev = homeSessions.loadActiveTask(this._account);
           if (prev && prev.reqId === reqId) homeSessions.saveActiveTask(this._account, { ...prev, status: 'succeeded' });
         }
+        advisorHub.finishTask(reqId, 'succeeded');
       }
       return;
     }
@@ -1493,6 +1765,10 @@ const definition = {
     if (r.status === 'succeeded' || r.status === 'failed' || r.status === 'timed_out') {
       if (this._pendingPollReqId === reqId) this.stopPendingPoll();
       if (this.ctx.homeConversation) homeSessions.clearActiveTask(this._account, reqId);
+      advisorHub.finishTask(reqId, r.status);
+      if (r.status === 'succeeded' && (this.data.mode === 'stream' || this.data.sheetOpen || this.data.mode === 'standalone')) {
+        advisorHub.markTaskSeen(reqId);
+      }
     }
     const already = this.data.msgs.find(message => message.id === 'ai:' + reqId && message.status === 'succeeded');
     if (already) {
@@ -1533,8 +1809,12 @@ const definition = {
     }
     const cards = (r.cards || []).map(c => { this.cards[c.id] = c; return this.viewCard(c); });
     const text = r.reply || '';
-    this.push({ id: ['running', 'retryable', 'needs_image'].includes(r.status) ? 'pending:' + reqId : reqId ? 'ai:' + reqId : undefined, role: 'ai', reqId, status: r.status || 'succeeded', model: r.model || '', at: timestamp || Date.now(), text, nodes: md.mdNodes(text), toolNames: r.toolNames || [], trace: r.trace || null, stepsOpen: false, list: r.list || null, references: r.references || [], interaction: latest ? r.interaction || null : null, evidenceRefs: r.evidenceRefs || [], prompts: latest ? r.suggestions || [] : [], effectiveScope: r.effectiveScope || null, scopeLabel: r.effectiveScope && r.effectiveScope.label || '', cards });
-    if (r.status === 'running' && reqId && !this._closed) this.startPendingPoll(reqId);
+    const originScene = advisorHub.normalizeScene(this.ctx.originScene, this.ctx.sourcePage);
+    this.push({ id: ['running', 'retryable', 'needs_image'].includes(r.status) ? 'pending:' + reqId : reqId ? 'ai:' + reqId : undefined, role: 'ai', reqId, status: r.status || 'succeeded', thinking: r.status === 'running', thinkOpen: r.status === 'running', model: r.model || '', at: timestamp || Date.now(), text, nodes: md.mdNodes(text), toolNames: r.toolNames || [], trace: r.trace || null, stepsOpen: false, list: r.list || null, references: r.references || [], interaction: latest ? r.interaction || null : null, evidenceRefs: r.evidenceRefs || [], prompts: latest ? r.suggestions || [] : [], effectiveScope: r.effectiveScope || null, scopeLabel: (r.effectiveScope && r.effectiveScope.label) || entry.contextLabel(this.ctx), originScene, homeScopeRequired: this.ctx.homeConversation === true, cards });
+    if (r.status === 'running' && reqId && !this._closed) {
+      this.startThinkTimer('pending:' + reqId);
+      this.startPendingPoll(reqId);
+    }
     if (r.ask) this.push({ role: 'ai', text: r.ask, nodes: md.mdNodes(r.ask) });
     if (this.ctx.homeConversation && latest && r.status === 'succeeded') {
       this.applyHomeTranscript(this.data.msgs);
@@ -1609,6 +1889,7 @@ const definition = {
   setCardState(id, state) {
     const msgs = this.data.msgs.map(m => (m.cards ? Object.assign({}, m, { cards: m.cards.map(x => (x.id === id ? Object.assign({}, x, { state, saveState: state === 'done' ? this.cardSaveState(this.cards[id]) : '' }) : x)) }) : m));
     this.setData({ msgs });
+    this._syncDockView(msgs);
     this.persist();
   },
   async confirm(e) {
@@ -1675,6 +1956,8 @@ const definition = {
     this.setCardState(id, 'done');
     try { chatlog.saveSessionMeta(this.ctx, { badge: homeSessions.badgeForActionType(card.type) }); } catch (e) {}
     this.trackActionCompletion(card);
+    advisorHub.notifyDataChanged(card.type);
+    if (this.triggerEvent) this.triggerEvent('datachanged', { kind: card.type, cardId: card.id });
     wx.vibrateShort && wx.vibrateShort({ type: 'light' });
     // 新建 / 调整任务后，刷新一下相关季
     const sid = (card.payload && (card.payload.seasonId || (card.payload.seasonIds || [])[0])) || (store.tasks.get((card.payload || {}).taskId || '') || {}).seasonId;

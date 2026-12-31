@@ -34,7 +34,7 @@ button:active:not([disabled]) { transform: scale(.97); }
 .ledger-hero-image { position: absolute; inset: 0; width: 100%; height: 100%; -webkit-mask-image: linear-gradient(to bottom, transparent 0%, rgba(0,0,0,.55) 22%, #000 42%, #000 58%, transparent 100%); mask-image: linear-gradient(to bottom, transparent 0%, rgba(0,0,0,.55) 22%, #000 42%, #000 58%, transparent 100%); }
 .ledger-hero-shade { position: absolute; inset: 0 auto 0 0; width: 66.67%; background: linear-gradient(to right, rgba(244,241,232,.78), rgba(244,241,232,0)); }
 .ledger-hero-title { position: relative; padding: 40rpx 32rpx 0; color: var(--green); font-size: 48rpx; font-weight: 600; line-height: 1.25; }
-.ledger-content { position: relative; z-index: 2; margin-top: -144rpx; padding: 0 32rpx calc(280rpx + env(safe-area-inset-bottom)); }
+.ledger-content { position: relative; z-index: 2; margin-top: -144rpx; padding: 0 32rpx 48rpx; }
 
 /* 范围、金额和财务动作共用一张卡，避免重复总览。 */
 .overview-card { padding: 32rpx; margin-bottom: 24rpx; border: 2rpx solid var(--line); border-radius: 36rpx; background: var(--card); }
@@ -64,6 +64,7 @@ button:active:not([disabled]) { transform: scale(.97); }
 .overview-action { display: flex; align-items: center; justify-content: center; gap: 8rpx; width: 100%; min-width: 0; height: 80rpx; box-sizing: border-box; padding: 0 16rpx; overflow: hidden; border: 2rpx solid var(--line); border-radius: 24rpx; background: var(--card); color: var(--ink); font-size: 26rpx; font-weight: 500; line-height: 1; white-space: nowrap; }
 .overview-action image { width: 32rpx; height: 32rpx; flex-shrink: 0; }
 .overview-action.ai-action { gap: 12rpx; border-color: var(--green-l); background: var(--green-l); color: var(--green); font-weight: 600; }
+.overview-record-wrap { margin-top: 18rpx; }
 
 .notice-card, .status-card, .state-card, .calendar-card, .selected-day { margin-bottom: 24rpx; border: 2rpx solid var(--line); border-radius: 32rpx; background: var(--card); }
 .notice-card { padding: 28rpx 32rpx; }

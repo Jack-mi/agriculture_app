@@ -5,13 +5,14 @@ const path = require('node:path');
 
 const read = relative => fs.readFileSync(path.join(__dirname, '..', relative), 'utf8');
 
-test('home insight uses large readable typography and clean single primary action without evidence clutter', () => {
-  const styles = read('pages/index/index.wxss');
+test('home stream briefing uses large readable typography and clean primary action without evidence clutter', () => {
+  const styles = read('utils/advisor-template.wxss');
+  const template = read('utils/advisor-template.wxml');
   const markup = read('pages/index/index.wxml');
-  assert.match(styles, /\.home-insight-title \{[^}]*font-size: 36rpx/);
-  assert.match(styles, /\.home-insight-detail \{[^}]*font-size: 28rpx/);
-  assert.match(styles, /\.home-insight-action\.primary \{[^}]*background: #2e5b34;[^}]*color: #fff/);
-  assert.match(markup, /今日提醒/);
+  assert.match(styles, /\.stream-brief-title \{[^}]*font-size: 34rpx/);
+  assert.match(styles, /\.stream-brief-detail \{[^}]*font-size: 27rpx/);
+  assert.match(styles, /\.stream-brief-act\.pri \{[^}]*background: #2E5B34;[^}]*color: #FFFDF7/);
+  assert.match(template, /参谋今日简报/);
   assert.doesNotMatch(markup, /查看依据|homeInsightEvidenceOpen/);
 });
 
@@ -133,7 +134,7 @@ test('ledger bounds internal scrolling to the viewport without shrinking its bra
   for (const declaration of ['flex: 1;', 'min-height: 0;', 'height: 0;', 'box-sizing: border-box;']) assert.ok(scrollRule.includes(declaration), declaration);
   assert.match(styles, /\.brand-nav \{[^}]*flex-shrink: 0/);
   assert.match(styles, /\.ledger-scroll-body \{ min-height: 100%; \}/);
-  assert.match(styles, /\.ledger-content \{[^}]*padding: 0 32rpx calc\(280rpx \+ env\(safe-area-inset-bottom\)\)/);
+  assert.match(styles, /\.ledger-content \{[^}]*padding: 0 32rpx 48rpx/);
   assert.match(styles, /\.fixed-bar \{[^}]*position: fixed[^}]*bottom: 0/);
 });
 

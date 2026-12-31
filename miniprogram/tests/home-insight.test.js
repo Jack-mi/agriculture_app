@@ -71,57 +71,43 @@ test('a growing season without tasks still gets a useful follow-up but no fake t
   assert.match(view.evidence[2].text, /没有待办/);
 });
 
-test('homepage markup preserves the field hero and orders briefing, four entries, then embedded advisor', () => {
+test('homepage markup uses option C segment nav, three farm pulse pills and full-height advisor stream', () => {
   const markup = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxml'), 'utf8');
   const styles = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxss'), 'utf8');
   const indexSource = fs.readFileSync(path.join(__dirname, '../pages/index/index.js'), 'utf8');
   const app = JSON.parse(fs.readFileSync(path.join(__dirname, '../app.json'), 'utf8'));
-  const hero = markup.indexOf('class="farm-weather-art"');
-  const briefing = markup.indexOf('class="home-insight"');
-  const capabilities = markup.indexOf('class="home-capabilities"');
+  const nav = markup.indexOf('<segment-nav active="chat"');
+  const pills = markup.indexOf('class="pulse-pills"');
   const advisor = markup.indexOf('<advisor-panel ');
-  assert.ok(hero >= 0 && hero < briefing && briefing < capabilities && capabilities < advisor);
-  assert.match(markup, /src="\/assets\/weather\/field.jpg"/);
+  assert.ok(nav >= 0 && nav < pills && pills < advisor);
+  assert.match(markup, /<advisor-progress-pill/);
+  assert.match(markup, /mode="stream"/);
+  assert.match(markup, /<global-history-drawer/);
   assert.doesNotMatch(markup, /farm-weather-(?:motion|depth|ripple|bolt)/);
   assert.doesNotMatch(styles, /@keyframes farm-/);
-  assert.match(markup, />拍照识别</);
-  assert.match(markup, />记农活</);
-  assert.match(markup, />记账</);
-  assert.match(markup, />问参谋</);
-  assert.doesNotMatch(markup, /农事参谋 <text class="cap-ai"/);
-  assert.match(markup, /id="home-context-scroll" scroll-y[^>]*class="home-context-scroll"/);
-  assert.match(markup, /<view class="home-shell">/);
+  assert.equal((markup.match(/class="pulse-pill"/g) || []).length, 3);
+  assert.match(markup, /id="home-context-scroll" class="home-shell"/);
   assert.doesNotMatch(markup, /homeKeyboard|bind:keyboard/);
   assert.equal(app.window.navigationBarTitleText, '田祖记：种粮大户的 AI 参谋');
-  assert.match(styles, /\.home-insight \{[^}]*margin: 12rpx 24rpx 0/);
-  assert.match(styles, /\.farm-weather \{[^}]*height: 196rpx/);
-  assert.match(styles, /\.home-context-scroll \{[^}]*overflow: hidden/);
-  assert.match(styles, /\.home-advisor-panel \{[^}]*overflow: visible/);
-  assert.ok(advisor < markup.indexOf('<scroll-view wx:if="{{!showAI}}"'));
-  assert.match(styles, /\.home-capability \.cap-icon \{[^}]*align-items: center;[^}]*justify-content: center;[^}]*line-height: 0/);
-  assert.match(styles, /\.home-capability \{[^}]*align-items: center/);
-  assert.match(styles, /\.home-capability \.cap-icon image \{[^}]*display: block;[^}]*margin: auto/);
-  assert.equal((markup.match(/class="cap-icon[^"]*"><image [^>]*mode="aspectFit"/g) || []).length, 4);
+  assert.match(styles, /\.home-shell \{[^}]*flex: 1;[^}]*min-height: 0;[^}]*height: 0/);
+  assert.match(styles, /\.home-stream-panel \{[^}]*flex: 1;[^}]*min-height: 0;[^}]*height: 0/);
   assert.match(indexSource, /const place = value\.position/);
   assert.doesNotMatch(indexSource, /source\.position/);
 });
 
-test('homepage reproduces the approved design hotspots instead of substituting generic controls', () => {
+test('homepage reproduces option C dock controls, stream briefing and required local icon assets', () => {
   const markup = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxml'), 'utf8');
-  const styles = fs.readFileSync(path.join(__dirname, '../pages/index/index.wxss'), 'utf8');
   const advisor = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.wxml'), 'utf8');
   const advisorStyles = fs.readFileSync(path.join(__dirname, '../utils/advisor-template.wxss'), 'utf8');
   for (const asset of ['location_w.svg', 'sun_wheat.svg', 'history_green.svg', 'message_green.svg', 'cam_green.svg', 'mic_green.svg', 'send_white.svg', 'receipt_text_green.svg', 'sprout_green.svg', 'flask_agri.svg', 'wallet_green.svg', 'cloud_sun_green.svg', 'leaf_agri.svg']) {
     assert.ok(fs.existsSync(path.join(__dirname, '../assets/icons', asset)), asset);
   }
-  assert.match(markup, /class="farm-range">\{\{weatherRange \|\| '气温待更新'\}\}/);
-  assert.match(styles, /\.farm-weather \{[^}]*height: 196rpx/);
-  assert.match(styles, /\.farm-temperature \{[^}]*font-size: 76rpx/);
-  assert.match(styles, /\.home-capabilities \{[^}]*gap: 22rpx/);
-  assert.match(advisor, /class="embedded-advisor-head"/);
+  assert.match(markup, /weatherTemp/);
+  assert.match(markup, /weatherPlaceShort/);
+  assert.match(advisor, /class="stream-brief"/);
   assert.match(advisor, /全部地块和账本/);
-  assert.match(advisorStyles, /\.embedded-send \{[^}]*width: 92rpx;[^}]*height: 92rpx;/);
-  assert.ok(advisor.indexOf('bindtap="openAttachMenu"') < advisor.indexOf('class="hold embedded-hold'));
-  assert.ok(advisor.indexOf('bindtap="toggleType"', advisor.indexOf('class="hold embedded-hold')) > advisor.indexOf('class="hold embedded-hold'));
-  assert.ok(advisor.indexOf('class="tin embedded-tin"') < advisor.indexOf('class="embedded-send'));
+  assert.match(advisorStyles, /\.dock-shell \{[^}]*background: #1F4024/);
+  assert.ok(advisor.indexOf('bindtap="toggleDockMore"') < advisor.indexOf('class="dock-voice-btn'));
+  assert.ok(advisor.indexOf('bindtap="toggleType"', advisor.indexOf('class="dock-voice-btn')) > advisor.indexOf('class="dock-voice-btn'));
+  assert.ok(advisor.indexOf('class="dock-input"') < advisor.indexOf('class="dock-send-btn'));
 });

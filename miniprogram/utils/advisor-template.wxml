@@ -1,269 +1,143 @@
-<view class="advisor-shell {{embedded ? 'embedded' : 'standalone'}} {{embedded && conversationScope && !homeWorkspaceActive ? 'idle' : ''}} {{expanded ? 'expanded' : ''}} {{keyboardHeight ? 'kb-open' : ''}} {{msgs.length <= 1 ? 'fresh' : ''}}" style="{{!embedded && keyboardHeight ? 'padding-bottom:' + keyboardHeight + 'px' : ''}}">
-  <view wx:if="{{embedded && conversationScope && homeWorkspaceActive}}" class="embedded-advisor-head">
-    <view class="embedded-advisor-title">{{homeSessionTitle || '参谋'}}</view>
-    <view class="embedded-advisor-close" bindtap="collapseHomeWorkspace" role="button" aria-label="收起当前对话">收起</view>
-  </view>
-  <view wx:if="{{!conversationScope}}" class="scope-selector" bindtap="chooseScope">
+<view class="advisor-shell {{mode === 'dock' ? 'dock-mode' : mode === 'stream' ? 'stream-mode' : embedded ? 'embedded' : 'standalone'}} {{expanded ? 'expanded' : ''}} {{keyboardHeight ? 'kb-open' : ''}} {{msgs.length <= 1 ? 'fresh' : ''}}" style="{{!embedded && mode !== 'stream' && mode !== 'dock' && keyboardHeight ? 'padding-bottom:' + keyboardHeight + 'px' : ''}}">
+  <!-- 独立二级页头部：范围选择与历史 -->
+  <view wx:if="{{mode !== 'stream' && mode !== 'dock' && !conversationScope}}" class="scope-selector" bindtap="chooseScope">
     <image wx:if="{{head && head.icon}}" class="scope-icon" src="{{head.icon}}" mode="aspectFit" />
     <view wx:else class="scope-icon scope-globe">田</view>
     <text class="scope-title">{{head ? head.title : (contextLabel || '全部地块和账本')}}</text>
     <text class="scope-arrow">▾</text>
   </view>
-  <view wx:if="{{!embedded && !conversationScope}}" class="history-entry" bindtap="openHistory" role="button" aria-label="会话历史"><image src="/assets/icons/clock_green.svg" mode="aspectFit" /><text>历史</text></view>
+  <view wx:if="{{mode !== 'stream' && mode !== 'dock' && !embedded && !conversationScope}}" class="history-entry" bindtap="openHistory" role="button" aria-label="会话历史"><image src="/assets/icons/clock_green.svg" mode="aspectFit" /><text>历史</text></view>
 
-  <scroll-view scroll-y class="body" wx:if="{{!embedded || !conversationScope || homeWorkspaceActive}}" data-advisor-surface="messages" bindtouchstart="onAdvisorTouchStart" bindtouchmove="onAdvisorTouchMove" bindtouchend="onAdvisorTouchEnd" bindtouchcancel="onAdvisorTouchCancel" scroll-into-view="{{scrollTo}}" bindscroll="onMessageScroll" scroll-with-animation>
+  <!-- 业务页原地展开的回答浮层（C 案 AnswerPanel，位于深绿指挥底座正上方） -->
+  <view wx:if="{{mode === 'dock' && sheetOpen}}" class="dock-answer-panel">
+    <view class="dock-answer-head">
+      <text class="dock-answer-title">{{homeCollect ? (collectFrom || '参谋') : (dockSheetTitle || '参谋回答')}}</text>
+      <view class="dock-answer-full" bindtap="expandToFullStream" role="button" aria-label="全屏查看对话">全屏看</view>
+      <view class="dock-answer-close" bindtap="closeDockSheet" role="button" aria-label="收起回答">⌄</view>
+    </view>
+    <scroll-view scroll-y class="dock-answer-body" scroll-into-view="{{scrollTo}}" scroll-with-animation>
+      <view class="dock-answer-pad">
+        <template wx:if="{{homeCollect}}" is="collectCard" data="{{homeCollect, collectPulse, collectFrom, collectTitle, collectDesc, photoScenes, askOptions, collect, collectPlots, collectPlotIndex, collectActs, collectCats, collectNeedMaterial, collectToday, collectDateLabel, collectError, collectCta}}" />
+        <view wx:if="{{guest}}" class="muted" style="margin-bottom:12rpx">示例预览，不是你的真实账本</view>
+        <view wx:if="{{!homeCollect && !dockMsgs.length}}" class="dock-answer-empty">
+          <view class="dock-answer-empty-t">有什么想问的，点下面胶囊或按住直接说</view>
+          <view class="dock-answer-empty-s">当前范围：{{contextLabel || '全部地块和账本'}}</view>
+        </view>
+        <block wx:for="{{dockMsgs}}" wx:key="id">
+          <template is="chatMessage" data="{{item, conversationScope, latestHomeRequest, sending, pendingSettle}}" />
+        </block>
+      </view>
+    </scroll-view>
+  </view>
+
+  <!-- 主对话流（首页参谋 stream 模式 & 独立二级页 standalone 模式） -->
+  <scroll-view wx:if="{{mode !== 'dock'}}" scroll-y class="body" data-advisor-surface="messages" bindtouchstart="onAdvisorTouchStart" bindtouchmove="onAdvisorTouchMove" bindtouchend="onAdvisorTouchEnd" bindtouchcancel="onAdvisorTouchCancel" scroll-into-view="{{scrollTo}}" bindscroll="onMessageScroll" scroll-with-animation>
     <view class="pad">
-      <view wx:if="{{homeCollect}}" id="advisor-collect-card" class="collect {{collectPulse ? 'collect-pulse' : ''}}">
-        <view class="collect-head">
-          <view class="collect-ident"><image class="collect-ident-img" src="/assets/icons/sprout_w.svg" mode="aspectFit" /></view>
-          <text class="collect-brand">{{collectFrom || '参谋'}}</text>
-          <view class="collect-close" bindtap="collapseHomeWorkspace" role="button" aria-label="关闭卡片">✕</view>
+      <template wx:if="{{homeCollect}}" is="collectCard" data="{{homeCollect, collectPulse, collectFrom, collectTitle, collectDesc, photoScenes, askOptions, collect, collectPlots, collectPlotIndex, collectActs, collectCats, collectNeedMaterial, collectToday, collectDateLabel, collectError, collectCta}}" />
+
+      <!-- 首页空流时的轻量主动简报卡（不占折叠屏，有对话后自然让位） -->
+      <view wx:if="{{mode === 'stream' && !homeCollect && !msgs.length && homeInsight}}" class="stream-brief">
+        <view class="stream-brief-head">
+          <view class="stream-brief-badge"><text class="stream-brief-dot" />参谋今日简报</view>
+          <text class="stream-brief-focus">{{homeInsight.focusText}}</text>
         </view>
-        <view class="collect-title">{{collectTitle}}</view>
-        <view wx:if="{{collectDesc}}" class="collect-desc">{{collectDesc}}</view>
-        <view class="collect-body">
-          <block wx:if="{{homeCollect === 'photo'}}">
-            <view wx:for="{{photoScenes}}" wx:key="id" class="collect-scene" bindtap="tapPhotoScene" data-id="{{item.id}}" role="button">
-              <view class="collect-scene-ic"><image src="{{item.icon}}" mode="aspectFit" /></view>
-              <view class="collect-scene-copy">
-                <view class="collect-scene-t">{{item.title}}</view>
-                <view class="collect-scene-s">{{item.desc}}</view>
-              </view>
-              <text class="collect-scene-go">›</text>
-            </view>
-          </block>
-          <block wx:elif="{{homeCollect === 'ask'}}">
-            <view wx:for="{{askOptions}}" wx:key="id" class="collect-scene" bindtap="tapAskOption" data-id="{{item.id}}" role="button">
-              <view class="collect-scene-ic"><image src="{{item.icon}}" mode="aspectFit" /></view>
-              <view class="collect-scene-copy">
-                <view class="collect-scene-t">{{item.title}}</view>
-                <view class="collect-scene-s">{{item.desc}}</view>
-              </view>
-              <text class="collect-scene-go">›</text>
-            </view>
-          </block>
-          <block wx:elif="{{homeCollect === 'plot'}}">
-            <view class="collect-field">
-              <view class="collect-label">地块名称<text class="collect-req">*</text></view>
-              <input class="collect-input" value="{{collect.name}}" data-field="name" bindinput="onCollectInput" placeholder="如：村东大块" placeholder-class="collect-ph" maxlength="60" />
-            </view>
-            <view class="collect-field">
-              <view class="collect-label">经营面积<text class="collect-req">*</text></view>
-              <view class="collect-unit">
-                <input class="collect-input collect-input-unit" type="digit" value="{{collect.area}}" data-field="area" bindinput="onCollectInput" placeholder="填写亩数" placeholder-class="collect-ph" />
-                <text class="collect-suffix">亩</text>
-              </view>
-            </view>
-            <view class="collect-field">
-              <view class="collect-label-row"><text class="collect-label">位置与边界</text><text class="collect-tag">可后补</text></view>
-              <view class="collect-mini" bindtap="pickCollectLocation" role="button">地图选点</view>
-              <view wx:if="{{collect.address}}" class="collect-address">已选：{{collect.address}}</view>
-              <view class="collect-help">位置只用于天气和地图，不会改写经营亩数。</view>
-            </view>
-          </block>
-          <block wx:elif="{{homeCollect === 'log'}}">
-            <view class="collect-field">
-              <view class="collect-label">哪块地<text class="collect-req">*</text></view>
-              <picker mode="selector" range="{{collectPlots}}" range-key="name" value="{{collectPlotIndex}}" bindchange="pickCollectPlot">
-                <view class="collect-select" role="button">
-                  <text class="collect-select-value">{{collectPlots.length ? collectPlots[collectPlotIndex].name : '选择地块'}}</text>
-                  <text class="collect-select-arrow">▾</text>
-                </view>
-              </picker>
-            </view>
-            <view class="collect-field">
-              <view class="collect-label">干了啥活<text class="collect-req">*</text></view>
-              <view class="collect-chips">
-                <view wx:for="{{collectActs}}" wx:key="name" class="collect-chip {{item.on ? 'on' : ''}}" bindtap="tapCollectAct" data-name="{{item.name}}" role="button" aria-pressed="{{item.on}}"><text wx:if="{{item.on}}" class="collect-check">✓</text>{{item.name}}</view>
-              </view>
-            </view>
-            <view wx:if="{{collectNeedMaterial}}" class="collect-material">
-              <view class="collect-label-row"><text class="collect-label">这次用了什么</text><text class="collect-help">可不填</text></view>
-              <view class="collect-two">
-                <input class="collect-input collect-input-flex" value="{{collect.material}}" data-field="material" bindinput="onCollectInput" placeholder="品名，如尿素" placeholder-class="collect-ph" />
-                <view class="collect-unit collect-unit-sm">
-                  <input class="collect-input collect-input-unit" type="digit" value="{{collect.rate}}" data-field="rate" bindinput="onCollectInput" placeholder="用量" placeholder-class="collect-ph" />
-                  <text class="collect-suffix">斤/亩</text>
-                </view>
-              </view>
-            </view>
-            <view class="collect-inline">
-              <picker mode="date" value="{{collect.date}}" end="{{collectToday}}" bindchange="pickCollectDate"><view class="collect-date">{{collectDateLabel}}</view></picker>
-              <input class="collect-input collect-input-flex" value="{{collect.note}}" data-field="note" bindinput="onCollectInput" placeholder="补充一句，可不填" placeholder-class="collect-ph" />
-            </view>
-          </block>
-          <block wx:else>
-            <view class="collect-amount">
-              <view class="collect-label-row">
-                <text class="collect-label">多少钱（元）</text>
-                <view class="collect-dir">
-                  <view class="collect-dir-item {{collect.dir === 'out' ? 'on out' : ''}}" bindtap="tapCollectDir" data-dir="out" role="button" aria-pressed="{{collect.dir === 'out'}}">花钱</view>
-                  <view class="collect-dir-item {{collect.dir === 'in' ? 'on in' : ''}}" bindtap="tapCollectDir" data-dir="in" role="button" aria-pressed="{{collect.dir === 'in'}}">收入</view>
-                </view>
-              </view>
-              <view class="collect-amount-row">
-                <text class="collect-yen {{collect.dir === 'in' ? 'in' : ''}}">{{collect.dir === 'out' ? '−' : '+'}}¥</text>
-                <input class="collect-amount-input" type="digit" value="{{collect.amount}}" data-field="amount" bindinput="onCollectInput" placeholder="0.00" placeholder-class="collect-ph" />
-              </view>
-              <view class="collect-help">也能直接填算式，比如 单价 × 亩数</view>
-            </view>
-            <view class="collect-field">
-              <view class="collect-label">花在哪了<text class="collect-req">*</text></view>
-              <view class="collect-chips">
-                <view wx:for="{{collectCats}}" wx:key="key" class="collect-chip {{item.on ? 'on' : ''}}" bindtap="tapCollectCat" data-key="{{item.key}}" role="button" aria-pressed="{{item.on}}"><text wx:if="{{item.on}}" class="collect-check">✓</text>{{item.short}}</view>
-              </view>
-            </view>
-            <view class="collect-field">
-              <view class="collect-label-row"><text class="collect-label">记在哪块地</text><text class="collect-help">可不选</text></view>
-              <picker mode="selector" range="{{collectPlots}}" range-key="name" value="{{collectPlotIndex}}" bindchange="pickCollectPlot">
-                <view class="collect-select" role="button">
-                  <text class="collect-select-value">{{collectPlots.length ? collectPlots[collectPlotIndex].name : '不归地块'}}</text>
-                  <text class="collect-select-arrow">▾</text>
-                </view>
-              </picker>
-            </view>
-            <view class="collect-inline">
-              <picker mode="date" value="{{collect.date}}" end="{{collectToday}}" bindchange="pickCollectDate"><view class="collect-date">{{collectDateLabel}}</view></picker>
-              <input class="collect-input collect-input-flex" value="{{collect.note}}" data-field="note" bindinput="onCollectInput" placeholder="买啥了，可不填" placeholder-class="collect-ph" />
-            </view>
-          </block>
+        <view class="stream-brief-title">{{homeInsight.title}}</view>
+        <view class="stream-brief-detail">{{homeInsight.detail}}</view>
+        <view class="stream-brief-actions">
+          <view wx:if="{{homeInsight.followUp}}" class="stream-brief-act" bindtap="tapHomeInsightFollow" role="button">问问怎么处理</view>
+          <view class="stream-brief-act pri" bindtap="tapHomeInsightPrimary" role="button">{{homeInsight.primaryText}} ›</view>
         </view>
-        <view wx:if="{{collectError}}" class="collect-error" aria-live="polite">{{collectError}}</view>
-        <view wx:if="{{homeCollect !== 'photo' && homeCollect !== 'ask'}}" class="collect-actions">
-          <view class="collect-primary" bindtap="submitCollect" role="button">{{collectCta}}</view>
-        </view>
-        <view wx:if="{{homeCollect !== 'photo' && homeCollect !== 'ask'}}" class="collect-note"><text class="collect-note-tick">✓</text> 保存前会先给你核对，点头才存</view>
       </view>
 
-      <view wx:if="{{!embedded && msgs.length <= 1}}" class="standalone-welcome">
+      <view wx:if="{{!embedded && mode !== 'stream' && msgs.length <= 1}}" class="standalone-welcome">
         <view class="welcome-icon"><image src="/assets/icons/sprout_green.svg" mode="aspectFit" /></view>
         <view class="welcome-title">有什么想问的，直接说</view>
-        <view class="welcome-copy">查这一季的账，问田里的事，<br />或让我先拟好一条记录。</view>
+        <view class="welcome-copy">查这一季的账，问田里的事，或让我先拟好一条记录。</view>
         <view class="welcome-note">要保存的内容会先请你核对，确认后才记录。</view>
       </view>
       <view wx:if="{{guest}}" class="muted" style="margin-bottom:16rpx">示例，不是你的账</view>
-      <view wx:for="{{msgs}}" wx:key="id" id="{{item.id}}" class="msg {{item.role}}">
-        <view wx:if="{{item.fileName}}" class="msg-file-chip"><image src="/assets/icons/file_green.svg" class="msg-file-ic" mode="aspectFit" /><text class="msg-file-name">{{item.fileName}}</text></view>
-        <image wx:if="{{item.img}}" src="{{item.img}}" class="photo" mode="aspectFill" />
-        <view wx:elif="{{item.thinking || item.text || item.reasoning || (item.cards && item.cards.length) || (item.list && item.list.length) || (item.prompts && item.prompts.length)}}" class="bub {{item.role}} {{(item.cards && item.cards.length) || (item.prompts && item.prompts.length) ? 'wide' : ''}} {{item.thinking ? 'thinking' : ''}}">
-          <block wx:if="{{item.thinking}}">
-            <view class="think-live" catchtap="toggleThink" data-id="{{item.id}}">
-              <text>思考中<text class="dot">.</text><text class="dot d2">.</text><text class="dot d3">.</text></text>
-              <text class="reason-act">{{item.thinkOpen ? '收起' : '展开'}}</text>
-            </view>
-            <view wx:if="{{item.thinkOpen && item.liveSteps}}" class="steps live">
-              <view wx:for="{{item.liveSteps}}" wx:for-item="s" wx:for-index="si" wx:key="index" class="step {{si === item.liveSteps.length - 1 ? 'now' : ''}}">
-                <text class="sdot {{s.expert ? '' : 'sub'}} {{s.folded ? 'fold' : ''}}"></text>
-                <text>{{s.text}}</text><text wx:if="{{s.n > 1}}" class="sn">（{{s.n}} 次）</text>
-              </view>
-            </view>
-            <view wx:if="{{item.thinkOpen}}" class="reason-bd">参谋正在云端处理（已耗时 {{item.thinkSec || 0}} 秒）{{item.liveSteps ? '，上面是实时进度' : ''}}；切去其他页面或退出小程序也不影响，回来自动显示结果。</view>
-          </block>
-          <block wx:else>
-          <text wx:if="{{item.scopeLabel}}" class="muted">{{item.scopeLabel}} · </text>
-          <view wx:if="{{item.trace && item.trace.length}}" class="reason" catchtap="toggleSteps" data-id="{{item.id}}">
-            <text>参谋干了这些</text><text class="reason-act">{{item.stepsOpen ? '收起' : '展开'}}</text>
-          </view>
-          <view wx:if="{{item.trace && item.stepsOpen}}" class="steps">
-            <view wx:for="{{item.trace}}" wx:for-item="s" wx:key="index" class="step">
-              <text class="sdot {{s.expert ? '' : 'sub'}} {{s.folded ? 'fold' : ''}}"></text>
-              <text>{{s.text}}</text><text wx:if="{{s.n > 1}}" class="sn">（{{s.n}} 次）</text>
-            </view>
-          </view>
-          <view wx:if="{{item.reasoning}}" class="reason" catchtap="toggleReason" data-id="{{item.id}}">
-            <text>{{item.trace && item.trace.length ? '看原始思考' : '已思考'}}</text><text class="reason-act">{{item.reasonOpen ? '收起' : '展开'}}</text>
-          </view>
-          <text wx:if="{{item.reasoning && item.reasonOpen}}" class="reason-bd" user-select>{{item.reasoning}}</text>
-          <rich-text wx:if="{{item.nodes && item.nodes.length}}" nodes="{{item.nodes}}" />
-          <text wx:elif="{{item.text}}">{{item.text}}</text>
-          <view wx:if="{{item.interaction && item.interaction.kind === 'clarify' && item.interaction.options && (!conversationScope || item.reqId === latestHomeRequest && !sending)}}" class="prompts">
-            <view wx:for="{{item.interaction.options}}" wx:for-item="p" wx:key="value" class="prompt" bindtap="tapInteraction" data-label="{{p.label}}" data-value="{{p.value}}" data-req="{{item.reqId}}">
-              <text class="prompt-t">{{p.label}}</text><text class="prompt-a">›</text>
-            </view>
-          </view>
-          <view wx:if="{{item.interaction && item.interaction.kind === 'error' && item.interaction.reason === 'local_pending'}}" class="record-retry" bindtap="syncAndRetry" data-req="{{item.reqId}}">立即同步并重试</view>
-          <view wx:if="{{item.interaction && item.interaction.kind === 'error' && item.interaction.manualKind}}" class="record-retry" bindtap="openManual" data-kind="{{item.interaction.manualKind}}" data-season="{{item.interaction.draft.seasonId}}">改用手动填写（不会自动保存）</view>
-          <view wx:if="{{item.evidenceRefs && item.evidenceRefs.length}}" class="reason" catchtap="toggleEvidence" data-id="{{item.id}}">
-            <text>查看依据（{{item.evidenceRefs.length}}）</text><text class="reason-act">{{item.evidenceOpen ? '收起' : '展开'}}</text>
-          </view>
-          <view wx:if="{{item.evidenceRefs && item.evidenceOpen}}" class="steps">
-          <view wx:for="{{item.evidenceRefs}}" wx:for-item="reference" wx:key="id" class="step"><text class="sdot sub"></text><text>{{reference.label}}</text></view>
-          </view>
-          <view wx:if="{{item.reqId && item.status === 'succeeded' && item.interaction && item.interaction.kind !== 'clarify'}}" class="answer-feedback">
-            <view class="feedback-button {{item.feedback === 'helpful' ? 'selected' : ''}}" role="button" aria-label="{{item.feedback === 'helpful' ? '有用，已选择' : '有用'}}" aria-pressed="{{item.feedback === 'helpful'}}" aria-disabled="{{!!item.feedback}}" bindtap="feedback" data-req="{{item.reqId}}" data-value="helpful"><image src="/assets/icons/thumb_up_green.svg" class="feedback-icon" mode="aspectFit" /></view>
-            <view class="feedback-button {{item.feedback === 'unhelpful' ? 'selected' : ''}}" role="button" aria-label="{{item.feedback === 'unhelpful' ? '不准，已选择' : '不准'}}" aria-pressed="{{item.feedback === 'unhelpful'}}" aria-disabled="{{!!item.feedback}}" bindtap="feedback" data-req="{{item.reqId}}" data-value="unhelpful"><image src="/assets/icons/thumb_down_green.svg" class="feedback-icon" mode="aspectFit" /></view>
-          </view>
-          <view wx:for="{{item.references}}" wx:for-item="reference" wx:key="id" class="record-retry" bindtap="openReference" data-id="{{reference.id}}">查看原账 {{reference.id}}</view>
-          <view wx:if="{{item.status === 'running'}}" class="record-retry" bindtap="queryResult" data-req="{{item.reqId}}">查询结果</view>
-          <view wx:elif="{{item.status === 'retryable'}}" class="record-retry" bindtap="retryOriginal" data-req="{{item.reqId}}">重试原问题</view>
-          <view wx:elif="{{item.status === 'needs_image'}}" class="record-retry" bindtap="photo">重新选择照片</view>
-          <view wx:if="{{conversationScope && item.reqId === latestHomeRequest && item.status === 'succeeded' && item.interaction.kind === 'answer' && !sending}}" class="prompts">
-            <view class="prompt" bindtap="startHomeTask" data-req="{{item.reqId}}">转为待办</view>
-            <view class="prompt" bindtap="openHomeWeather" data-req="{{item.reqId}}">查看天气</view>
-          </view>
-          <view wx:if="{{item.prompts && item.prompts.length && (!conversationScope || !item.reqId)}}" class="prompts">
-            <view class="prompt-tip">接着问，点一个试试</view>
-            <view wx:for="{{item.prompts}}" wx:for-item="p" wx:key="*this" class="prompt" bindtap="tapPrompt" data-t="{{p}}" data-req="{{item.reqId}}">
-              <text class="prompt-t">{{p}}</text><text class="prompt-a">›</text>
-            </view>
-          </view>
-          <view wx:if="{{item.list && item.list.length}}" class="mlist">
-            <view wx:for="{{item.list}}" wx:for-item="li" wx:for-index="li_i" wx:key="id" class="mli">
-              <text class="num muted" style="width:32rpx">{{li_i + 1}}</text><text class="flex1">{{li.text}}</text><text class="muted" style="font-size:22rpx">{{li.src}}</text>
-            </view>
-          </view>
-          <view wx:for="{{item.cards}}" wx:for-item="c" wx:key="id" class="act {{c.state}}">
-            <view class="row" style="margin-bottom:6rpx"><text class="lv {{c.tagCls}}">{{c.tag}}</text><text class="act-t">{{c.title}}</text></view>
-            <view wx:if="{{c.state === 'open'}}" class="muted" style="font-size:23rpx">待确认，确认后才保存</view>
-            <view wx:for="{{c.rows}}" wx:for-item="r" wx:key="*this" class="act-r">
-              <block wx:if="{{r.old !== undefined}}"><text class="old">{{r.old}}</text> → <text class="b">{{r.now}}</text></block>
-              <text wx:else>{{r.text}}</text>
-            </view>
-            <view wx:if="{{c.warn}}" class="warn">{{c.warn}}</view>
-            <view wx:if="{{c.state === 'open'}}" class="row act-b">
-              <view wx:if="{{c.editable}}" class="btn ghost small-b draft-edit-btn" bindtap="edit" data-id="{{c.id}}">修改</view>
-              <view class="btn small-b pri draft-confirm-btn" bindtap="confirm" data-id="{{c.id}}">{{c.ok || '确认'}}</view>
-            </view>
-            <view wx:elif="{{c.state === 'done'}}" class="done">✓ {{c.saveState || '已确认'}}</view>
-            <view wx:elif="{{c.state === 'confirming'}}" class="record-state">正在核对并保存…请勿重复确认</view>
-            <view wx:elif="{{c.state === 'edit'}}" class="muted" style="font-size:24rpx;margin-top:8rpx">已打开编辑页</view>
-            <view wx:elif="{{c.state === 'uncertain'}}" class="record-retry" bindtap="reconcileCard" data-id="{{c.id}}">结果尚未确认 · 点这里查询</view>
-            <view wx:elif="{{c.taskPreview && c.state === 'closed'}}" class="record-retry" bindtap="reopenTaskPreview" data-id="{{c.id}}">草稿未执行 · 重新核对</view>
-            <view wx:else class="muted" style="font-size:24rpx;margin-top:8rpx">已作废</view>
-            <view wx:if="{{c.state === 'open' || c.hasOriginal || c.state === 'done'}}" class="draft-more" role="button" aria-label="{{c.moreOpen ? '收起更多操作' : c.taskPreview ? '更多操作，含取消' : '更多操作'}}" aria-expanded="{{c.moreOpen}}" bindtap="toggleCardMore" data-id="{{c.id}}">{{c.moreOpen ? '收起' : '更多'}}{{c.taskPreview && !c.moreOpen ? ' · 取消' : ''}}</view>
-            <view wx:if="{{c.moreOpen}}" class="draft-secondary">
-              <view wx:if="{{c.state === 'open'}}" class="row act-b">
-                <view class="btn ghost small-b draft-check-btn" bindtap="checkCard" data-id="{{c.id}}">核对</view>
-                <view wx:if="{{c.taskPreview}}" class="btn ghost small-b" bindtap="closeTaskPreview" data-id="{{c.id}}">取消</view>
-                <view wx:else class="btn ghost small-b draft-reject-btn" bindtap="reject" data-id="{{c.id}}">不采用</view>
-              </view>
-              <view wx:if="{{c.hasOriginal}}" class="record-retry" bindtap="originalRecord" data-id="{{c.id}}">查看原记录</view>
-            </view>
-          </view>
-          </block>
+      <block wx:for="{{msgs}}" wx:key="id">
+        <view wx:if="{{item.showSceneDivider}}" class="scene-divider">
+          <text class="scene-pill">{{item.originLabel}}</text>
+          <text wx:if="{{item.timeText}}" class="scene-time">{{item.timeText}}</text>
+          <view class="scene-line" />
         </view>
-      </view>
+        <template is="chatMessage" data="{{item, conversationScope, latestHomeRequest, sending, pendingSettle}}" />
+      </block>
     </view>
   </scroll-view>
 
-  <view wx:if="{{embedded}}" class="embedded-composer-context">
-    <view wx:if="{{conversationScope && homeManualKind && !sending && !homeCollect}}" class="record-retry" bindtap="openManual" data-kind="{{homeManualKind}}">手动填写</view>
-    <view wx:if="{{voiceReview}}" class="record-state">语音已转成文字，请核对或修改后点发送。</view>
-    <view wx:if="{{sending}}" class="record-retry" bindtap="stopWaiting">停止等待，稍后查询结果</view>
+  <!-- 全域深绿底部 AI 指挥底座（C 案：stream 与 dock 共用一套） -->
+  <view wx:if="{{mode === 'stream' || mode === 'dock'}}" class="dock-shell {{mode === 'dock' && sheetOpen ? 'dock-flat-top' : ''}}" style="{{keyboardHeight ? 'padding-bottom:calc(16rpx + ' + keyboardHeight + 'px);' : ''}}">
+    <view wx:if="{{voiceReview}}" class="dock-notice">语音已转文字，核对或修改后点发送</view>
+    <view wx:if="{{pendingAttachment}}" class="attach-preview dock-attach-preview">
+      <image wx:if="{{pendingAttachment.kind === 'image'}}" src="{{pendingAttachment.path}}" class="attach-preview-thumb" mode="aspectFill" />
+      <view wx:else class="attach-preview-icon"><image src="/assets/icons/file_green.svg" mode="aspectFit" /></view>
+      <view class="attach-preview-copy">
+        <view class="attach-preview-name">{{pendingAttachment.name}}</view>
+        <view wx:if="{{pendingAttachment.sizeLabel}}" class="attach-preview-meta">{{pendingAttachment.sizeLabel}}</view>
+      </view>
+      <view class="attach-preview-close" bindtap="clearPendingAttachment" role="button" aria-label="移除附件">✕</view>
+    </view>
+
+    <!-- 快捷更多条（点 + 展开：拍照/相册/文件/记农活/记账） -->
+    <scroll-view wx:if="{{dockMoreOpen}}" scroll-x enhanced show-scrollbar="{{false}}" class="dock-chip-scroll">
+      <view class="dock-chip-row">
+        <view class="dock-chip" bindtap="tapDockQuickAction" data-kind="camera" role="button">📷 拍照识别</view>
+        <view class="dock-chip" bindtap="tapDockQuickAction" data-kind="album" role="button">🖼 相册选图</view>
+        <view class="dock-chip" bindtap="tapDockQuickAction" data-kind="file" role="button">📄 传文件</view>
+        <view class="dock-chip" bindtap="tapDockQuickAction" data-kind="log" role="button">🌱 记农活</view>
+        <view class="dock-chip" bindtap="tapDockQuickAction" data-kind="cost" role="button">💰 记一笔账</view>
+        <view class="dock-chip-tail" />
+      </view>
+    </scroll-view>
+
+    <!-- 场景意图胶囊条（随所在页面动态切换） -->
+    <scroll-view wx:elif="{{!(mode === 'dock' && sheetOpen) && !keyboardHeight && dockIntents.length}}" scroll-x enhanced show-scrollbar="{{false}}" class="dock-chip-scroll">
+      <view class="dock-chip-row">
+        <view wx:for="{{dockIntents}}" wx:key="*this" class="dock-chip {{sending ? 'disabled' : ''}}" bindtap="tapDockIntent" data-t="{{item}}" role="button">{{item}}</view>
+        <view class="dock-chip-tail" />
+      </view>
+    </scroll-view>
+
+    <view class="dock-composer-row">
+      <view class="dock-side-btn {{dockMoreOpen ? 'active' : ''}}" bindtap="toggleDockMore" role="button" aria-label="拍照、文件、记农活、记账">
+        <text class="dock-plus {{dockMoreOpen ? 'open' : ''}}">＋</text>
+      </view>
+      <block wx:if="{{typing || !hasVoice}}">
+        <view class="dock-input-wrap">
+          <input class="dock-input" value="{{text}}" focus="{{homeFocus}}" bindinput="onInput" bindblur="onInputBlur" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="{{pendingAttachment ? '补充说明，或直接发送' : '打字跟参谋说…'}}" placeholder-class="dock-ph" />
+          <view class="dock-send-btn {{(!text && !pendingAttachment) || sending ? 'disabled' : ''}}" bindtap="sendText" role="button" aria-label="发送">
+            <image src="/assets/icons/send_white.svg" class="dock-send-ic" mode="aspectFit" />
+          </view>
+        </view>
+      </block>
+      <block wx:else>
+        <view class="dock-voice-btn {{recording ? 'on' : ''}} {{voiceCanceling ? 'canceling' : ''}} {{sending ? 'busy' : ''}}" catchtouchstart="holdStart" catchtouchmove="onVoiceTouchMove" catchtouchend="holdEnd" catchtouchcancel="holdCancel" role="button" aria-label="{{recording ? (voiceCanceling ? '松开取消' : '松开转文字') : '按住跟参谋说'}}">
+          <image wx:if="{{!sending}}" src="/assets/icons/mic_green.svg" class="dock-mic-ic" mode="aspectFit" />
+          <text>{{recording ? (voiceCanceling ? '松开取消' : '听着呢，说完松手') : sending ? '参谋正在办…' : '按住跟参谋说'}}</text>
+        </view>
+      </block>
+      <view wx:if="{{sending}}" class="dock-side-btn stop" bindtap="stopWaiting" role="button" aria-label="停止等待">
+        <view class="dock-stop-sq" />
+      </view>
+      <view wx:elif="{{hasVoice}}" class="dock-side-btn" bindtap="toggleType" role="button" aria-label="{{typing ? '切换语音' : '切换打字'}}">
+        <image src="{{typing ? '/assets/icons/mic_w.svg' : '/assets/icons/kb_sub.svg'}}" class="dock-side-ic {{typing ? '' : 'invert'}}" mode="aspectFit" />
+      </view>
+    </view>
   </view>
 
-  <view id="{{embedded ? '' : 'tutorial-input'}}" class="advisor-composer" style="{{embedded && keyboardHeight ? 'padding-bottom:calc(16rpx + ' + keyboardHeight + 'px);' : ''}}">
-    <scroll-view wx:if="{{!embedded && !keyboardHeight && !sending && plotExamples.length}}" scroll-x class="home-suggestions" aria-label="地块示例问题">
-      <view wx:for="{{plotExamples}}" wx:key="*this" class="home-suggestion plot-example" bindtap="tapPrompt" role="button" data-t="{{item}}">{{item}}<text wx:if="{{!embedded}}"> ›</text></view>
+  <!-- 独立二级页 /pages/chat/chat 原有输入底栏（保持完全兼容） -->
+  <view wx:else id="tutorial-input" class="advisor-composer">
+    <scroll-view wx:if="{{!keyboardHeight && !sending && plotExamples.length}}" scroll-x class="home-suggestions" aria-label="地块示例问题">
+      <view wx:for="{{plotExamples}}" wx:key="*this" class="home-suggestion plot-example" bindtap="tapPrompt" role="button" data-t="{{item}}">{{item}}<text> ›</text></view>
     </scroll-view>
-    <scroll-view wx:if="{{!embedded && conversationScope && !keyboardHeight && !sending && homeSuggestions.length}}" scroll-x class="home-suggestions" aria-label="接着问">
-      <view wx:for="{{homeSuggestions}}" wx:key="*this" class="home-suggestion" bindtap="tapPrompt" role="button" data-t="{{item}}" data-req="{{latestHomeRequest}}">{{item}}<text wx:if="{{!embedded}}"> ›</text></view>
+    <scroll-view wx:if="{{conversationScope && !keyboardHeight && !sending && homeSuggestions.length}}" scroll-x class="home-suggestions" aria-label="接着问">
+      <view wx:for="{{homeSuggestions}}" wx:key="*this" class="home-suggestion" bindtap="tapPrompt" role="button" data-t="{{item}}" data-req="{{latestHomeRequest}}">{{item}}<text> ›</text></view>
     </scroll-view>
-    <block wx:if="{{!embedded}}">
     <view wx:if="{{conversationScope && homeManualKind && !sending}}" class="record-retry" bindtap="openManual" data-kind="{{homeManualKind}}">手动填写</view>
     <view wx:if="{{voiceReview}}" class="record-state">语音已转成文字，请核对或修改后点发送。</view>
     <view wx:if="{{sending}}" class="record-retry" bindtap="stopWaiting">停止等待，稍后查询结果</view>
-    </block>
     <view wx:if="{{pendingAttachment}}" class="attach-preview">
       <image wx:if="{{pendingAttachment.kind === 'image'}}" src="{{pendingAttachment.path}}" class="attach-preview-thumb" mode="aspectFill" />
       <view wx:else class="attach-preview-icon"><image src="/assets/icons/file_green.svg" mode="aspectFit" /></view>
@@ -274,33 +148,20 @@
       <view class="attach-preview-close" bindtap="clearPendingAttachment" role="button" aria-label="移除附件">✕</view>
     </view>
     <view class="composer-row">
-      <block wx:if="{{embedded}}">
-        <view class="ib embedded-icon embedded-attach" bindtap="openAttachMenu" role="button" aria-label="添加附件"><image src="/assets/icons/plus_agri.svg" class="ii" mode="aspectFit" /></view>
-        <block wx:if="{{typing || !hasVoice}}">
-          <input class="tin embedded-tin" value="{{text}}" focus="{{homeFocus}}" bindinput="onInput" bindblur="onInputBlur" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="{{pendingAttachment ? '补充一句说明，或直接发送' : (homePrompt || '输入你想问或想记的事')}}" placeholder-class="ph" />
-          <view wx:if="{{text || pendingAttachment || !hasVoice}}" class="embedded-send {{(!text && !pendingAttachment) || sending ? 'disabled' : ''}}" bindtap="sendText" role="button" aria-label="发送"><image src="/assets/icons/send_white.svg" class="ii" mode="aspectFit" /></view>
-          <view wx:else class="ib embedded-icon type-toggle" bindtap="toggleType" role="button" aria-label="切换语音"><image src="/assets/icons/mic_sub.svg" class="ii" mode="aspectFit" /></view>
-        </block>
-        <block wx:else>
-          <view class="hold embedded-hold {{recording ? 'on' : ''}} {{voiceCanceling ? 'canceling' : ''}}" catchtouchstart="holdStart" catchtouchmove="onVoiceTouchMove" catchtouchend="holdEnd" catchtouchcancel="holdCancel" role="button" aria-label="{{recording ? (voiceCanceling ? '松开取消' : '松开转文字') : '按住说话'}}"><image src="/assets/icons/mic_w.svg" class="ii" mode="aspectFit" />{{recording ? (voiceCanceling ? '松开取消' : '松开转文字') : '按住说话'}}</view>
-          <view class="ib embedded-icon type-toggle" bindtap="toggleType" role="button" aria-label="切换文字"><image src="/assets/icons/kb_sub.svg" class="ii" mode="aspectFit" /></view>
-        </block>
-      </block>
-      <block wx:else>
       <view class="ib attach-btn" bindtap="openAttachMenu" role="button" aria-label="添加附件"><image src="/assets/icons/plus_sub.svg" class="ii" mode="aspectFit" /></view>
       <block wx:if="{{typing || !hasVoice}}">
         <input class="tin" value="{{text}}" focus="{{homeFocus}}" bindinput="onInput" bindblur="onInputBlur" confirm-type="send" bindconfirm="sendText" adjust-position="{{false}}" bindkeyboardheightchange="onKeyboardHeight" maxlength="2000" placeholder="{{pendingAttachment ? '补充一句说明，或直接发送' : (homePrompt || '问参谋，或记一笔…')}}" placeholder-class="ph" />
         <view class="btn send" bindtap="sendText">发送</view>
       </block>
       <view wx:else class="btn hold {{recording ? 'on' : ''}} {{voiceCanceling ? 'canceling' : ''}}" catchtouchstart="holdStart" catchtouchmove="onVoiceTouchMove" catchtouchend="holdEnd" catchtouchcancel="holdCancel">
-        <image src="{{embedded ? '/assets/icons/mic_sub.svg' : '/assets/icons/mic_w.svg'}}" class="ii" style="margin-right:8rpx" />{{recording ? (voiceCanceling ? '松开取消' : '松开转文字') : '按住说话'}}
+        <image src="/assets/icons/mic_w.svg" class="ii" style="margin-right:8rpx" />{{recording ? (voiceCanceling ? '松开取消' : '松开转文字') : '按住说话'}}
       </view>
       <view wx:if="{{hasVoice}}" class="ib type-toggle" bindtap="toggleType" role="button" aria-label="{{typing ? '切换语音' : '切换文字'}}"><image src="{{typing ? '/assets/icons/mic_sub.svg' : '/assets/icons/kb_sub.svg'}}" class="ii" /></view>
-      </block>
     </view>
-    <view wx:if="{{!embedded}}" class="composer-note">AI 仅供参考 · 保存前由你确认</view>
+    <view class="composer-note">AI 仅供参考 · 保存前由你确认</view>
   </view>
 
+  <!-- 附件选择弹窗 -->
   <view wx:if="{{attachMenuOpen}}" class="sheet-mask attach-sheet-mask" catchtap="closeAttachMenu">
     <view class="scope-sheet attach-sheet" catchtap="stopTap">
       <view class="sheet-title">添加附件</view>
@@ -325,6 +186,7 @@
     </view>
   </view>
 
+  <!-- 范围选择弹层 -->
   <view wx:if="{{scopeOpen}}" class="sheet-mask" catchtap="closeScope">
     <view class="scope-sheet" catchtap="stopTap">
       <view class="sheet-title">选择生效范围</view>
@@ -340,6 +202,7 @@
     </view>
   </view>
 
+  <!-- 独立页历史弹层 -->
   <view wx:if="{{historyOpen}}" class="sheet-mask" catchtap="closeHistory">
     <view class="scope-sheet" catchtap="stopTap">
       <view class="sheet-title">会话历史</view>
@@ -353,6 +216,7 @@
     </view>
   </view>
 
+  <!-- 独立《声纹授权协议》前置门禁（PF-007） -->
   <view wx:if="{{voiceConsentOpen}}" class="voice-consent-mask" catchtap="declineVoiceConsent">
     <view class="voice-consent-card" catchtap="stopTap" role="dialog" aria-label="声纹授权协议确认">
       <view class="voice-consent-head">
@@ -375,3 +239,267 @@
     </view>
   </view>
 </view>
+
+<!-- 复用模板：单条对话消息（含实时思维链 + A2UI 结款清单卡 + 确认卡） -->
+<template name="chatMessage">
+  <view id="{{item.id}}" class="msg {{item.role}}">
+    <view wx:if="{{item.fileName}}" class="msg-file-chip"><image src="/assets/icons/file_green.svg" class="msg-file-ic" mode="aspectFit" /><text class="msg-file-name">{{item.fileName}}</text></view>
+    <image wx:if="{{item.img}}" src="{{item.img}}" class="photo" mode="aspectFill" />
+    <view wx:elif="{{item.thinking || item.text || item.reasoning || item.settlementCard || (item.cards && item.cards.length) || (item.list && item.list.length) || (item.prompts && item.prompts.length)}}" class="bub {{item.role}} {{item.settlementCard || (item.cards && item.cards.length) || (item.prompts && item.prompts.length) ? 'wide' : ''}} {{item.thinking ? 'thinking' : ''}}">
+      <block wx:if="{{item.thinking}}">
+        <view class="think-live" catchtap="toggleThink" data-id="{{item.id}}">
+          <view class="think-live-left"><text class="think-pulse-dot" /><text>参谋正在查<text class="dot">.</text><text class="dot d2">.</text><text class="dot d3">.</text></text></view>
+          <text class="reason-act">{{item.thinkOpen ? '收起' : '展开'}}</text>
+        </view>
+        <view wx:if="{{item.thinkOpen && item.liveSteps && item.liveSteps.length}}" class="steps live">
+          <view wx:for="{{item.liveSteps}}" wx:for-item="s" wx:for-index="si" wx:key="index" class="step {{si === item.liveSteps.length - 1 ? 'now' : ''}}">
+            <text class="sdot {{s.expert ? '' : 'sub'}} {{s.folded ? 'fold' : ''}}"></text>
+            <text>{{s.text}}</text><text wx:if="{{s.n > 1}}" class="sn">（{{s.n}} 次）</text>
+          </view>
+        </view>
+        <view wx:if="{{item.thinkOpen}}" class="reason-bd">正在云端核对（已耗时 {{item.thinkSec || 0}} 秒）；切去其他页面也不影响，顶部进度条会实时跟着你，办好直接通知。</view>
+      </block>
+      <block wx:else>
+        <view wx:if="{{item.role === 'ai' && (item.trace && item.trace.length || item.scopeLabel)}}" class="ai-meta-head">
+          <view class="ai-seal">参</view>
+          <text class="ai-name">{{item.originScene === 'ledger' ? '记账参谋' : '田祖参谋'}}</text>
+          <text wx:if="{{item.scopeLabel}}" class="ai-scope-tag">{{item.scopeLabel}}</text>
+          <view wx:if="{{item.trace && item.trace.length}}" class="ai-steps-toggle" catchtap="toggleSteps" data-id="{{item.id}}">
+            <text>怎么查的 {{item.stepsOpen ? '⌃' : '⌄'}}</text>
+          </view>
+        </view>
+        <view wx:if="{{item.trace && item.stepsOpen}}" class="steps">
+          <view wx:for="{{item.trace}}" wx:for-item="s" wx:key="index" class="step">
+            <text class="sdot {{s.expert ? '' : 'sub'}} {{s.folded ? 'fold' : ''}}"></text>
+            <text>{{s.text}}</text><text wx:if="{{s.n > 1}}" class="sn">（{{s.n}} 次）</text>
+          </view>
+        </view>
+        <view wx:if="{{item.reasoning}}" class="reason" catchtap="toggleReason" data-id="{{item.id}}">
+          <text>{{item.trace && item.trace.length ? '看原始思考' : '已思考'}}</text><text class="reason-act">{{item.reasonOpen ? '收起' : '展开'}}</text>
+        </view>
+        <text wx:if="{{item.reasoning && item.reasonOpen}}" class="reason-bd" user-select>{{item.reasoning}}</text>
+        <rich-text wx:if="{{item.nodes && item.nodes.length}}" nodes="{{item.nodes}}" />
+        <text wx:elif="{{item.text}}">{{item.text}}</text>
+
+        <!-- A2UI 结构化「待核对结款清单」卡片 -->
+        <view wx:if="{{item.settlementCard}}" class="settle-card">
+          <view class="settle-card-head">
+            <text class="settle-card-title">{{item.settlementCard.title}}</text>
+            <text class="settle-card-count">{{item.settlementCard.openCount ? ('还剩 ' + item.settlementCard.openCount + ' 笔') : '已全部结清'}}</text>
+          </view>
+          <view wx:for="{{item.settlementCard.items}}" wx:for-item="row" wx:key="costId" class="settle-row">
+            <view class="settle-row-main">
+              <view class="settle-row-top">
+                <text class="settle-row-title">{{row.title}}</text>
+                <text class="settle-badge {{row.settled ? 'done' : row.dir}}">{{row.badgeText}}</text>
+                <text class="settle-row-amt {{row.dir}}">¥{{row.amountText}}</text>
+              </view>
+              <view class="settle-row-bottom">
+                <text class="settle-row-meta">{{row.meta}}</text>
+                <view wx:if="{{!row.settled && !(pendingSettle && pendingSettle.costId === row.costId)}}" class="settle-btn" bindtap="requestSettleItem" data-cost-id="{{row.costId}}" data-msg-id="{{item.id}}" role="button">标为已结清</view>
+                <text wx:elif="{{row.settled}}" class="settle-done-tag">✓ 已结清</text>
+              </view>
+            </view>
+            <view wx:if="{{pendingSettle && pendingSettle.costId === row.costId}}" class="settle-confirm-bar">
+              <text class="settle-confirm-text">确认将「{{pendingSettle.title}} ¥{{pendingSettle.amountText}}」标为已结清？</text>
+              <view class="settle-confirm-actions">
+                <view class="settle-confirm-btn ghost" bindtap="cancelSettleItem" role="button">取消</view>
+                <view class="settle-confirm-btn pri" bindtap="confirmSettleItem" role="button">确认结清</view>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <view wx:if="{{item.interaction && item.interaction.kind === 'clarify' && item.interaction.options && (!conversationScope || item.reqId === latestHomeRequest && !sending)}}" class="prompts">
+          <view wx:for="{{item.interaction.options}}" wx:for-item="p" wx:key="value" class="prompt" bindtap="tapInteraction" data-label="{{p.label}}" data-value="{{p.value}}" data-req="{{item.reqId}}">
+            <text class="prompt-t">{{p.label}}</text><text class="prompt-a">›</text>
+          </view>
+        </view>
+        <view wx:if="{{item.interaction && item.interaction.kind === 'error' && item.interaction.reason === 'local_pending'}}" class="record-retry" bindtap="syncAndRetry" data-req="{{item.reqId}}">立即同步并重试</view>
+        <view wx:if="{{item.interaction && item.interaction.kind === 'error' && item.interaction.manualKind}}" class="record-retry" bindtap="openManual" data-kind="{{item.interaction.manualKind}}" data-season="{{item.interaction.draft.seasonId}}">改用手动填写（不会自动保存）</view>
+        <view wx:if="{{item.evidenceRefs && item.evidenceRefs.length}}" class="reason" catchtap="toggleEvidence" data-id="{{item.id}}">
+          <text>查看依据（{{item.evidenceRefs.length}}）</text><text class="reason-act">{{item.evidenceOpen ? '收起' : '展开'}}</text>
+        </view>
+        <view wx:if="{{item.evidenceRefs && item.evidenceOpen}}" class="steps">
+          <view wx:for="{{item.evidenceRefs}}" wx:for-item="reference" wx:key="id" class="step"><text class="sdot sub"></text><text>{{reference.label}}</text></view>
+        </view>
+        <view wx:if="{{item.reqId && item.status === 'succeeded' && item.interaction && item.interaction.kind !== 'clarify'}}" class="answer-feedback">
+          <view class="feedback-button {{item.feedback === 'helpful' ? 'selected' : ''}}" role="button" aria-label="{{item.feedback === 'helpful' ? '有用，已选择' : '有用'}}" aria-pressed="{{item.feedback === 'helpful'}}" aria-disabled="{{!!item.feedback}}" bindtap="feedback" data-req="{{item.reqId}}" data-value="helpful"><image src="/assets/icons/thumb_up_green.svg" class="feedback-icon" mode="aspectFit" /></view>
+          <view class="feedback-button {{item.feedback === 'unhelpful' ? 'selected' : ''}}" role="button" aria-label="{{item.feedback === 'unhelpful' ? '不准，已选择' : '不准'}}" aria-pressed="{{item.feedback === 'unhelpful'}}" aria-disabled="{{!!item.feedback}}" bindtap="feedback" data-req="{{item.reqId}}" data-value="unhelpful"><image src="/assets/icons/thumb_down_green.svg" class="feedback-icon" mode="aspectFit" /></view>
+        </view>
+        <view wx:if="{{!item.settlementCard}}" wx:for="{{item.references}}" wx:for-item="reference" wx:key="id" class="record-retry" bindtap="openReference" data-id="{{reference.id}}">查看原账 {{reference.id}}</view>
+        <view wx:if="{{item.status === 'running' && !item.thinking}}" class="record-retry" bindtap="queryResult" data-req="{{item.reqId}}">查询结果</view>
+        <view wx:elif="{{item.status === 'retryable'}}" class="record-retry" bindtap="retryOriginal" data-req="{{item.reqId}}">重试原问题</view>
+        <view wx:elif="{{item.status === 'needs_image'}}" class="record-retry" bindtap="photo">重新选择照片</view>
+        <view wx:if="{{conversationScope && item.reqId === latestHomeRequest && item.status === 'succeeded' && item.interaction.kind === 'answer' && !sending}}" class="prompts">
+          <view class="prompt" bindtap="startHomeTask" data-req="{{item.reqId}}">转为待办</view>
+          <view class="prompt" bindtap="openHomeWeather" data-req="{{item.reqId}}">查看天气</view>
+        </view>
+        <view wx:if="{{item.prompts && item.prompts.length && (!conversationScope || !item.reqId)}}" class="prompts">
+          <view class="prompt-tip">接着问，点一个试试</view>
+          <view wx:for="{{item.prompts}}" wx:for-item="p" wx:key="*this" class="prompt" bindtap="tapPrompt" data-t="{{p}}" data-req="{{item.reqId}}">
+            <text class="prompt-t">{{p}}</text><text class="prompt-a">›</text>
+          </view>
+        </view>
+        <view wx:if="{{item.list && item.list.length}}" class="mlist">
+          <view wx:for="{{item.list}}" wx:for-item="li" wx:for-index="li_i" wx:key="id" class="mli">
+            <text class="num muted" style="width:32rpx">{{li_i + 1}}</text><text class="flex1">{{li.text}}</text><text class="muted" style="font-size:22rpx">{{li.src}}</text>
+          </view>
+        </view>
+        <view wx:for="{{item.cards}}" wx:for-item="c" wx:key="id" class="act {{c.state}}">
+          <view class="row" style="margin-bottom:6rpx"><text class="lv {{c.tagCls}}">{{c.tag}}</text><text class="act-t">{{c.title}}</text></view>
+          <view wx:if="{{c.state === 'open'}}" class="muted" style="font-size:23rpx">待确认，确认后才保存</view>
+          <view wx:for="{{c.rows}}" wx:for-item="r" wx:key="*this" class="act-r">
+            <block wx:if="{{r.old !== undefined}}"><text class="old">{{r.old}}</text> → <text class="b">{{r.now}}</text></block>
+            <text wx:else>{{r.text}}</text>
+          </view>
+          <view wx:if="{{c.warn}}" class="warn">{{c.warn}}</view>
+          <view wx:if="{{c.state === 'open'}}" class="row act-b">
+            <view wx:if="{{c.editable}}" class="btn ghost small-b draft-edit-btn" bindtap="edit" data-id="{{c.id}}">修改</view>
+            <view class="btn small-b pri draft-confirm-btn" bindtap="confirm" data-id="{{c.id}}">{{c.ok || '确认'}}</view>
+          </view>
+          <view wx:elif="{{c.state === 'done'}}" class="done">✓ {{c.saveState || '已确认'}}</view>
+          <view wx:elif="{{c.state === 'confirming'}}" class="record-state">正在核对并保存…请勿重复确认</view>
+          <view wx:elif="{{c.state === 'edit'}}" class="muted" style="font-size:24rpx;margin-top:8rpx">已打开编辑页</view>
+          <view wx:elif="{{c.state === 'uncertain'}}" class="record-retry" bindtap="reconcileCard" data-id="{{c.id}}">结果尚未确认 · 点这里查询</view>
+          <view wx:elif="{{c.taskPreview && c.state === 'closed'}}" class="record-retry" bindtap="reopenTaskPreview" data-id="{{c.id}}">草稿未执行 · 重新核对</view>
+          <view wx:else class="muted" style="font-size:24rpx;margin-top:8rpx">已作废</view>
+          <view wx:if="{{c.state === 'open' || c.hasOriginal || c.state === 'done'}}" class="draft-more" role="button" aria-label="{{c.moreOpen ? '收起更多操作' : c.taskPreview ? '更多操作，含取消' : '更多操作'}}" aria-expanded="{{c.moreOpen}}" bindtap="toggleCardMore" data-id="{{c.id}}">{{c.moreOpen ? '收起' : '更多'}}{{c.taskPreview && !c.moreOpen ? ' · 取消' : ''}}</view>
+          <view wx:if="{{c.moreOpen}}" class="draft-secondary">
+            <view wx:if="{{c.state === 'open'}}" class="row act-b">
+              <view class="btn ghost small-b draft-check-btn" bindtap="checkCard" data-id="{{c.id}}">核对</view>
+              <view wx:if="{{c.taskPreview}}" class="btn ghost small-b" bindtap="closeTaskPreview" data-id="{{c.id}}">取消</view>
+              <view wx:else class="btn ghost small-b draft-reject-btn" bindtap="reject" data-id="{{c.id}}">不采用</view>
+            </view>
+            <view wx:if="{{c.hasOriginal}}" class="record-retry" bindtap="originalRecord" data-id="{{c.id}}">查看原记录</view>
+          </view>
+        </view>
+      </block>
+    </view>
+  </view>
+</template>
+
+<!-- 复用模板：信息收集卡（拍照/记农活/记账/新增地块） -->
+<template name="collectCard">
+  <view id="advisor-collect-card" class="collect {{collectPulse ? 'collect-pulse' : ''}}">
+    <view class="collect-head">
+      <view class="collect-ident"><image class="collect-ident-img" src="/assets/icons/sprout_w.svg" mode="aspectFit" /></view>
+      <text class="collect-brand">{{collectFrom || '参谋'}}</text>
+      <view class="collect-close" bindtap="collapseHomeWorkspace" role="button" aria-label="关闭卡片">✕</view>
+    </view>
+    <view class="collect-title">{{collectTitle}}</view>
+    <view wx:if="{{collectDesc}}" class="collect-desc">{{collectDesc}}</view>
+    <view class="collect-body">
+      <block wx:if="{{homeCollect === 'photo'}}">
+        <view wx:for="{{photoScenes}}" wx:key="id" class="collect-scene" bindtap="tapPhotoScene" data-id="{{item.id}}" role="button">
+          <view class="collect-scene-ic"><image src="{{item.icon}}" mode="aspectFit" /></view>
+          <view class="collect-scene-copy">
+            <view class="collect-scene-t">{{item.title}}</view>
+            <view class="collect-scene-s">{{item.desc}}</view>
+          </view>
+          <text class="collect-scene-go">›</text>
+        </view>
+      </block>
+      <block wx:elif="{{homeCollect === 'ask'}}">
+        <view wx:for="{{askOptions}}" wx:key="id" class="collect-scene" bindtap="tapAskOption" data-id="{{item.id}}" role="button">
+          <view class="collect-scene-ic"><image src="{{item.icon}}" mode="aspectFit" /></view>
+          <view class="collect-scene-copy">
+            <view class="collect-scene-t">{{item.title}}</view>
+            <view class="collect-scene-s">{{item.desc}}</view>
+          </view>
+          <text class="collect-scene-go">›</text>
+        </view>
+      </block>
+      <block wx:elif="{{homeCollect === 'plot'}}">
+        <view class="collect-field">
+          <view class="collect-label">地块名称<text class="collect-req">*</text></view>
+          <input class="collect-input" value="{{collect.name}}" data-field="name" bindinput="onCollectInput" placeholder="如：村东大块" placeholder-class="collect-ph" maxlength="60" />
+        </view>
+        <view class="collect-field">
+          <view class="collect-label">经营面积<text class="collect-req">*</text></view>
+          <view class="collect-unit">
+            <input class="collect-input collect-input-unit" type="digit" value="{{collect.area}}" data-field="area" bindinput="onCollectInput" placeholder="填写亩数" placeholder-class="collect-ph" />
+            <text class="collect-suffix">亩</text>
+          </view>
+        </view>
+        <view class="collect-field">
+          <view class="collect-label-row"><text class="collect-label">位置与边界</text><text class="collect-tag">可后补</text></view>
+          <view class="collect-mini" bindtap="pickCollectLocation" role="button">地图选点</view>
+          <view wx:if="{{collect.address}}" class="collect-address">已选：{{collect.address}}</view>
+          <view class="collect-help">位置只用于天气和地图，不会改写经营亩数。</view>
+        </view>
+      </block>
+      <block wx:elif="{{homeCollect === 'log'}}">
+        <view class="collect-field">
+          <view class="collect-label">哪块地<text class="collect-req">*</text></view>
+          <picker mode="selector" range="{{collectPlots}}" range-key="name" value="{{collectPlotIndex}}" bindchange="pickCollectPlot">
+            <view class="collect-select" role="button">
+              <text class="collect-select-value">{{collectPlots.length ? collectPlots[collectPlotIndex].name : '选择地块'}}</text>
+              <text class="collect-select-arrow">▾</text>
+            </view>
+          </picker>
+        </view>
+        <view class="collect-field">
+          <view class="collect-label">干了啥活<text class="collect-req">*</text></view>
+          <view class="collect-chips">
+            <view wx:for="{{collectActs}}" wx:key="name" class="collect-chip {{item.on ? 'on' : ''}}" bindtap="tapCollectAct" data-name="{{item.name}}" role="button" aria-pressed="{{item.on}}"><text wx:if="{{item.on}}" class="collect-check">✓</text>{{item.name}}</view>
+          </view>
+        </view>
+        <view wx:if="{{collectNeedMaterial}}" class="collect-material">
+          <view class="collect-label-row"><text class="collect-label">这次用了什么</text><text class="collect-help">可不填</text></view>
+          <view class="collect-two">
+            <input class="collect-input collect-input-flex" value="{{collect.material}}" data-field="material" bindinput="onCollectInput" placeholder="品名，如尿素" placeholder-class="collect-ph" />
+            <view class="collect-unit collect-unit-sm">
+              <input class="collect-input collect-input-unit" type="digit" value="{{collect.rate}}" data-field="rate" bindinput="onCollectInput" placeholder="用量" placeholder-class="collect-ph" />
+              <text class="collect-suffix">斤/亩</text>
+            </view>
+          </view>
+        </view>
+        <view class="collect-inline">
+          <picker mode="date" value="{{collect.date}}" end="{{collectToday}}" bindchange="pickCollectDate"><view class="collect-date">{{collectDateLabel}}</view></picker>
+          <input class="collect-input collect-input-flex" value="{{collect.note}}" data-field="note" bindinput="onCollectInput" placeholder="补充一句，可不填" placeholder-class="collect-ph" />
+        </view>
+      </block>
+      <block wx:else>
+        <view class="collect-amount">
+          <view class="collect-label-row">
+            <text class="collect-label">多少钱（元）</text>
+            <view class="collect-dir">
+              <view class="collect-dir-item {{collect.dir === 'out' ? 'on out' : ''}}" bindtap="tapCollectDir" data-dir="out" role="button" aria-pressed="{{collect.dir === 'out'}}">花钱</view>
+              <view class="collect-dir-item {{collect.dir === 'in' ? 'on in' : ''}}" bindtap="tapCollectDir" data-dir="in" role="button" aria-pressed="{{collect.dir === 'in'}}">收入</view>
+            </view>
+          </view>
+          <view class="collect-amount-row">
+            <text class="collect-yen {{collect.dir === 'in' ? 'in' : ''}}">{{collect.dir === 'out' ? '−' : '+'}}¥</text>
+            <input class="collect-amount-input" type="digit" value="{{collect.amount}}" data-field="amount" bindinput="onCollectInput" placeholder="0.00" placeholder-class="collect-ph" />
+          </view>
+          <view class="collect-help">也能直接填算式，比如 单价 × 亩数</view>
+        </view>
+        <view class="collect-field">
+          <view class="collect-label">花在哪了<text class="collect-req">*</text></view>
+          <view class="collect-chips">
+            <view wx:for="{{collectCats}}" wx:key="key" class="collect-chip {{item.on ? 'on' : ''}}" bindtap="tapCollectCat" data-key="{{item.key}}" role="button" aria-pressed="{{item.on}}"><text wx:if="{{item.on}}" class="collect-check">✓</text>{{item.short}}</view>
+          </view>
+        </view>
+        <view class="collect-field">
+          <view class="collect-label-row"><text class="collect-label">记在哪块地</text><text class="collect-help">可不选</text></view>
+          <picker mode="selector" range="{{collectPlots}}" range-key="name" value="{{collectPlotIndex}}" bindchange="pickCollectPlot">
+            <view class="collect-select" role="button">
+              <text class="collect-select-value">{{collectPlots.length ? collectPlots[collectPlotIndex].name : '不归地块'}}</text>
+              <text class="collect-select-arrow">▾</text>
+            </view>
+          </picker>
+        </view>
+        <view class="collect-inline">
+          <picker mode="date" value="{{collect.date}}" end="{{collectToday}}" bindchange="pickCollectDate"><view class="collect-date">{{collectDateLabel}}</view></picker>
+          <input class="collect-input collect-input-flex" value="{{collect.note}}" data-field="note" bindinput="onCollectInput" placeholder="买啥了，可不填" placeholder-class="collect-ph" />
+        </view>
+      </block>
+    </view>
+    <view wx:if="{{collectError}}" class="collect-error" aria-live="polite">{{collectError}}</view>
+    <view wx:if="{{homeCollect !== 'photo' && homeCollect !== 'ask'}}" class="collect-actions">
+      <view class="collect-primary" bindtap="submitCollect" role="button">{{collectCta}}</view>
+    </view>
+    <view wx:if="{{homeCollect !== 'photo' && homeCollect !== 'ask'}}" class="collect-note"><text class="collect-note-tick">✓</text> 保存前会先给你核对，点头才存</view>
+  </view>
+</template>

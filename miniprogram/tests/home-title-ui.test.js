@@ -21,7 +21,7 @@ test('all four primary pages reuse the left-aligned serif brand navigation', () 
     if (name === 'index') {
       assert.match(pageMarkup, /<brand-nav [^>]*showHistory="\{\{showAI\}\}"[^>]*bind:history="openHomeHistory"/);
     } else {
-      assert.match(pageMarkup, /<brand-nav \/>/, name);
+      assert.match(pageMarkup, /<brand-nav [^>]*showHistory="\{\{true\}\}"[^>]*bind:history="openGlobalHistory"/, name);
     }
   }
   assert.match(read('pages/index/index.wxss'), /\.home-shell \{[^}]*flex: 1/);

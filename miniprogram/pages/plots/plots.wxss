@@ -1,5 +1,6 @@
-page { --moss: #2E5B34; --moss-dark: #21432A; --moss-soft: #E5ECDF; --wheat: #C89A3D; --wheat-dark: #86601C; --wheat-soft: #F3E9D2; --ink: #1F2A20; --muted: #6C7366; --line: #E4DFD1; --paper: #F4F1E8; --card-bg: #FCFBF5; background: var(--paper); color: var(--ink); font-size: 28rpx; }
-.plots-page { min-height: 100vh; padding-bottom: 160rpx; background: var(--paper); }
+page { --moss: #2E5B34; --moss-dark: #21432A; --moss-soft: #E5ECDF; --wheat: #C89A3D; --wheat-dark: #86601C; --wheat-soft: #F3E9D2; --ink: #1F2A20; --muted: #6C7366; --line: #E4DFD1; --paper: #F4F1E8; --card-bg: #FCFBF5; background: var(--paper); color: var(--ink); font-size: 28rpx; display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.plots-scroll { flex: 1; min-height: 0; height: 0; }
+.plots-page { min-height: 100%; padding-bottom: 48rpx; background: var(--paper); }
 .plots-hero { position: relative; width: 100%; height: 456rpx; overflow: hidden; }
 .plots-hero-image, .plots-hero-fade { position: absolute; inset: 0; width: 100%; height: 100%; }
 .plots-hero-fade { background: linear-gradient(180deg, var(--paper) 0%, rgba(244,241,232,.82) 14%, rgba(244,241,232,0) 38%, rgba(244,241,232,0) 50%, rgba(244,241,232,.78) 74%, var(--paper) 96%); }

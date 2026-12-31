@@ -1,5 +1,5 @@
-// 今天：农历卷首（称呼问候 + 大农历日 + 节气/物候/农谚）· 节气轴 · 天气与预警 · 待办 · 生育期小卡 · 记录入口
-// 有事是待办清单；没事写明「今天地里没有要紧的事」+ 下一件预告 + 最近记的
+// 参谋主页（Option C 全域常驻 AI 底座版）：
+// 顶部分段胶囊 + 农场脉搏 3 药丸 + 首屏直出的全局统一对话流 + 深绿指挥底座
 const startupTrace = require('../../utils/startup-trace.js');
 startupTrace.mark('index.module_start');
 const store = require('../../utils/store.js');
@@ -17,21 +17,56 @@ const U = require('../../utils/util.js');
 const C = require('../../utils/const.js');
 const sample = require('../../utils/guest-sample.js');
 const tutorial = require('../../utils/tutorial.js');
-const chatlog = require('../../utils/chatlog.js');
+const ledgerRange = require('../../utils/ledger-range.js');
 const homeSessions = require('../../utils/home-sessions.js');
+const _rawHub = require('../../utils/advisor-hub.js') || {};
+const advisorHub = Object.assign({
+  MAIN_THREAD_KEY: 'global_advisor_stream',
+  activeThreadKey: () => 'global_advisor_stream',
+  setActiveThread() {}, startNewThread: () => 'global_advisor_stream',
+  consumeFocusTarget: () => null, setPendingLedgerFilter() {},
+  subscribe: () => () => {}
+}, _rawHub);
 startupTrace.mark('index.module_ready');
 
-function initialHomeContext() {
-  return typeof homeSessions.createSessionContext === 'function'
-    ? homeSessions.createSessionContext('ask', { blankHome: true })
-    : { sourcePage: 'index', scopeType: 'allPlots', homeConversation: true, threadKey: 'home-advisor', blankHome: true };
+function buildHomeContext(threadKey, overrides) {
+  const key = threadKey || advisorHub.activeThreadKey();
+  return Object.assign({
+    sourcePage: 'index',
+    originScene: 'home',
+    scopeType: 'allPlots',
+    homeConversation: true,
+    threadKey: key
+  }, overrides || {});
+}
+
+function shortPlaceName(place) {
+  const raw = String(place || '').trim();
+  if (!raw || raw === '选择天气位置' || raw === '定位未成功' || raw === '正在解析位置' || raw === '已定位 · 点击重试') return '定位天气';
+  const cleaned = raw.replace(/^.*?(?:省|自治区|市)/, '').replace(/(?:市|区|县|镇)$/, '').trim();
+  const display = cleaned || raw;
+  return display.length > 5 ? display.slice(0, 5) : display;
 }
 
 Page(tutorial.decorate({
-  // showAI：参谋入口前端总开关（true=正常展示首页参谋能力与语音底栏）
-  data: { showAI: true, todayText: '', week: '', hasPlots: false, growing: 0, online: true, wxLine: '', month: '0', v: null, showLater: false, tpls: [], loading: false,
-    nick: '', lm: null, advisorContext: initialHomeContext(), activeSessionKey: '', activeHomeIntent: '', activeBgTask: null, homeContextScrollTop: 0, homeHistoryOpen: false, homeHistoryGroups: [], historyTopInset: 24, homeScrollTop: 0, recent: [], homeTaskRows: [], homeTaskCount: 0, homeTaskExpanded: false, sample, sampleOpen: false,
-    money: {}, stock: {}, dueCount: 0, showWeek: false, weekShow: [], weekRest: 0, tutorialModel: { visible: false }, homeInsight: null, homeInsightEvidenceOpen: false },
+  data: {
+    showAI: true,
+    todayText: '', week: '', hasPlots: false, growing: 0, online: true, wxLine: '', month: '0',
+    v: null, showLater: false, tpls: [], loading: false, nick: '', lm: null, guest: true,
+    weatherScene: 'clear', weatherTemp: '—', weatherCondition: '天气', weatherRange: '', weatherPlace: '选择天气位置', weatherPlaceShort: '定位天气', weatherTime: '', weatherNotice: '',
+    advisorContext: buildHomeContext(),
+    activeSessionKey: advisorHub.MAIN_THREAD_KEY,
+    activeHomeIntent: '',
+    homeHistoryOpen: false,
+    homeHistoryGroups: [],
+    homeScrollTop: 0,
+    recent: [], homeTaskRows: [], homeTaskCount: 0, homeTaskExpanded: false,
+    unpaidPayable: 0, unpaidPayableText: '0',
+    sample, sampleOpen: false,
+    money: {}, stock: {}, dueCount: 0, showWeek: false, weekShow: [], weekRest: 0,
+    tutorialModel: { visible: false },
+    homeInsight: null, homeInsightEvidenceOpen: false
+  },
 
   onShareAppMessage() {
     return { title: '田祖记 · 种粮大户的农田电子账本', path: '/pages/index/index' };
@@ -42,11 +77,19 @@ Page(tutorial.decorate({
 
   onShow() {
     if (wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: '田祖记' });
-    const win = wx.getWindowInfo ? wx.getWindowInfo() : typeof wx.getSystemInfoSync === 'function' ? wx.getSystemInfoSync() : { statusBarHeight: 20 };
-    const menu = wx.getMenuButtonBoundingClientRect ? wx.getMenuButtonBoundingClientRect() : null;
-    const topInset = menu && menu.bottom ? menu.bottom + 8 : ((win && win.statusBarHeight) || 20) + 48;
-    if (this.data.historyTopInset !== topInset) {
-      this.setData({ historyTopInset: topInset });
+    const currentKey = advisorHub.activeThreadKey();
+    if (currentKey !== this.data.activeSessionKey || !this.data.advisorContext || this.data.advisorContext.threadKey !== currentKey) {
+      this.setData({ advisorContext: buildHomeContext(currentKey), activeSessionKey: currentKey });
+    }
+    if (!this._hubUnsub) {
+      this._hubUnsub = advisorHub.subscribe(event => {
+        if (!event) return;
+        if (event.type === 'data_changed') this.render();
+        else if (event.type === 'thread_changed' && event.payload && event.payload.threadKey) {
+          const key = event.payload.threadKey;
+          this.setData({ advisorContext: buildHomeContext(key), activeSessionKey: key });
+        }
+      });
     }
     this.render();
     homeWeather.start();
@@ -55,18 +98,36 @@ Page(tutorial.decorate({
       const current = value.current || fallback && fallback.current;
       const scene = weatherScene.scene(current);
       const source = fallback || value;
-      // 定位和地名是两件事：坐标拿到了就是定位成功，只是没查出行政区名时显示「已定位」，不能说成定位失败
       const place = value.position && (value.position.name || value.position.address || (value.position.placeFailed ? '已定位 · 点击重试' : value.position.mode === 'auto' ? '正在解析位置' : value.position.mode === 'manual' ? '所选位置' : '已定位')) || (value.status === 'locationFailed' ? '定位未成功' : '选择天气位置');
-      this.setData({ wxLine: fallback ? fallback.line : value.line, weatherScene: scene, weatherPlace: place, weatherTemp: current && Number.isFinite(current.temperatureC) ? Math.round(current.temperatureC) + '°' : '—', weatherCondition: fallback ? '日均温' : weatherScene.label(current, scene), weatherRange: source.range || '', weatherTime: fallback ? '今日已存天气' : current && current.time ? current.time.slice(11, 16) + ' 更新' : '', weatherNotice: fallback || value.status === 'ready' ? '' : '点击重新获取' });
+      this.setData({
+        wxLine: fallback ? fallback.line : value.line,
+        weatherScene: scene,
+        weatherPlace: place,
+        weatherPlaceShort: shortPlaceName(place),
+        weatherTemp: current && Number.isFinite(current.temperatureC) ? Math.round(current.temperatureC) + '°' : '—',
+        weatherCondition: fallback ? '日均温' : weatherScene.label(current, scene),
+        weatherRange: source.range || '',
+        weatherTime: fallback ? '今日已存天气' : current && current.time ? current.time.slice(11, 16) + ' 更新' : '',
+        weatherNotice: fallback || value.status === 'ready' ? '' : '点击重新获取'
+      });
     });
-    if (!auth.isAuthenticated()) { this.setData({ activeBgTask: null }); this.stopBgTaskPoll(); return; }
-    this.syncActiveBgTask();
+
+    const focus = advisorHub.consumeFocusTarget();
+    if (focus && focus.focusMsgId) {
+      const panel = this.selectComponent('#home-advisor');
+      if (panel && typeof panel.scrollToMessage === 'function') {
+        setTimeout(() => panel.scrollToMessage(focus.focusMsgId), 80);
+      }
+    }
+
+    if (!auth.isAuthenticated()) return;
     this.setData({ loading: true });
     weather.fillAllGrowing()
       .then(() => advisor.refreshAll())
       .then(() => { this.setData({ loading: false }); this.render(); })
       .catch(() => this.setData({ loading: false }));
   },
+
   onPullDownRefresh() {
     if (!auth.isAuthenticated()) { this.render(); wx.stopPullDownRefresh(); return; }
     weather.fillAllGrowing().then(() => advisor.refreshAll(true)).then(() => { this.render(); wx.stopPullDownRefresh(); }).catch(() => wx.stopPullDownRefresh());
@@ -83,10 +144,10 @@ Page(tutorial.decorate({
       const sourceLabel = record.source === 'user' ? '你安排的' : record.source === 'stage' ? '阶段参考' : task.src;
       return Object.assign({}, task, { seasonId: record.seasonId, plotId: record.plotId, sourceLabel, dateLabel, isToday: date === t });
     });
-    // 农历卷首：大农历日 + 节气倒计时/物候 + 农谚
     const lm = startupTrace.measure('home.lunar', () => LM.info(t));
     const nick = (sync.profile().nickName || '').trim();
     const wxLine = homeWeather.state().line;
+    const isGuest = !auth.isAuthenticated();
     const summary = startupTrace.measure('home.statistics', () => {
       const tpls = store.tags.templates().slice(0, 6).map(x => ({ id: x.id, name: x.name, icon: C.iconOf(x.sub, x.cat), color: C.catOf(x.cat).color, desc: stats.tplDesc(x) }));
       const ms = stats.monthSpend(t.slice(0, 7));
@@ -96,29 +157,29 @@ Page(tutorial.decorate({
       const stock = lowItem ? { warn: true, text: lowItem.name + '只剩 ' + lowItem.onHandText + lowItem.unit + '，低于预警' } : { warn: false, count: ss.count };
       const bAlerts = stats.budgetAlerts();
       const budget = bAlerts.length ? { n: bAlerts.length, plotName: bAlerts[0].plotName, pct: bAlerts[0].pct, over: bAlerts[0].over, remainText: bAlerts[0].remainText } : null;
-      const briefs = growing.map(s => {
-        const b = stats.seasonBrief(s);
-        return { id: s.id, plotName: b.plotName, crop: b.crop, dayN: b.dayN, area: b.area, cost: b.costText, income: b.incomeText, net: b.netText, netPos: b.net >= 0, hasIncome: b.hasIncome, perMu: b.perMuText, cls: b.cropCls, icon: b.cropIcon };
-      });
-      return { tpls, ms, money, stock, dueCount: stats.recurringDue(t).length, budget, briefs };
+      const range = ledgerRange.normalize({ currentGrowing: true });
+      const ledgerSummary = isGuest ? { payable: 0 } : ledgerRange.summary(range, ledgerRange.rows(range));
+      return { tpls, ms, money, stock, dueCount: stats.recurringDue(t).length, budget, unpaidPayable: ledgerSummary.payable || 0 };
     });
-    const { tpls, ms, money, stock, dueCount, budget, briefs } = summary;
+    const { tpls, ms, money, stock, dueCount, budget, unpaidPayable } = summary;
     const recent = startupTrace.measure('home.recent', () => store.db().costs.filter(record => !record.deletedAt).map(record => ({ kind: 'cost', key: 'cost_' + record.id, id: record.id, date: record.date, title: record.sub || C.catOf(record.cat).name, amount: (store.dirOf(record) === 'in' ? '＋' : '−') + '¥' + store.allocTotal(record), updatedAt: record.updatedAt || record.createdAt || 0 }))
       .concat(store.db().logs.filter(record => !record.deletedAt).map(record => ({ kind: 'log', key: 'log_' + record.id, id: record.id, date: record.date, title: record.text || (record.ops || []).join('、') || '农事记录', amount: '', updatedAt: record.updatedAt || record.createdAt || 0 })))
       .sort((first, second) => String(second.date).localeCompare(String(first.date)) || second.updatedAt - first.updatedAt).slice(0, 5)
-      );
+    );
     const hasPlots = store.plots.all().length > 0;
     const briefing = homeInsight.build({
-      guest: !auth.isAuthenticated(), sample, hasPlots, seasons: growing, plots: store.plots.all(), stages: v.stages, tasks: homeTasks, today: t,
+      guest: isGuest, sample, hasPlots, seasons: growing, plots: store.plots.all(), stages: v.stages, tasks: homeTasks, today: t,
       forecastOf: plotId => advisor.forecastOf(plotId, store.plots.get(plotId)), observedOf: (plotId, date) => store.weather.get(plotId, date)
     });
     startupTrace.mark('home.data_ready');
     this.setData({
       todayText: U.cnDate(t), week: U.weekday(t), hasPlots, growing: growing.length,
-      online: getApp().globalData.online, wxLine, month: ms.totalText,
-      nick, lm,
-      guest: !auth.isAuthenticated(),
-      v, tpls, money, stock, dueCount, briefs, budget, recent, homeTaskCount: homeTasks.length, homeTaskRows: this.data.homeTaskExpanded ? homeTasks : homeTasks.slice(0, 3),
+      online: (getApp() && getApp().globalData && getApp().globalData.online) !== false, wxLine, month: ms.totalText,
+      nick, lm, guest: isGuest, v, tpls, money, stock, dueCount, budget, recent,
+      homeTaskCount: homeTasks.length,
+      homeTaskRows: this.data.homeTaskExpanded ? homeTasks : homeTasks.slice(0, 3),
+      unpaidPayable,
+      unpaidPayableText: U.money(unpaidPayable),
       subAsk: submsg.shouldShowBanner(store.plots.all().length > 0, t),
       weekShow: v.week.slice(0, this.data.showWeek ? 99 : 3), weekRest: Math.max(0, v.week.length - 3),
       nextText: v.nextTask ? v.nextTask.plot + ' ' + v.nextTask.title : '',
@@ -126,16 +187,37 @@ Page(tutorial.decorate({
       homeInsight: briefing
     }, () => { startupTrace.mark('home.setData_callback'); this.maybeStartTutorial(); });
     renderTiming.end();
-    const tabBadge = v.count ? String(v.count) : '';
-    if (this._tabBadge !== tabBadge) {
-      this._tabBadge = tabBadge;
-      if (wx.setTabBarBadge) tabBadge ? wx.setTabBarBadge({ index: 0, text: tabBadge }) : wx.removeTabBarBadge({ index: 0 });
-    }
   },
+
+  onPulseWeather() {
+    if (this.data.weatherPlaceShort === '定位天气') return this.weatherPosition();
+    const panel = this.selectComponent('#home-advisor');
+    if (!auth.isAuthenticated()) {
+      if (panel && typeof panel.tapDockIntent === 'function') panel.tapDockIntent({ currentTarget: { dataset: { t: '今天适合下地干啥' } } });
+      return;
+    }
+    if (panel && typeof panel.send === 'function') panel.send('今天适合下地干啥', 'manual');
+  },
+  onPulseTodos() {
+    if (wx.switchTab) wx.switchTab({ url: '/pages/plots/plots' });
+  },
+  onPulsePayable() {
+    if (auth.isAuthenticated()) advisorHub.setPendingLedgerFilter({ onlyDebt: true });
+    if (wx.switchTab) wx.switchTab({ url: '/pages/ledger/ledger' });
+  },
+  onProgressPillOpen(e) {
+    const detail = (e && e.detail) || {};
+    if (detail.threadKey) {
+      advisorHub.setActiveThread(detail.threadKey);
+      this.setData({ advisorContext: buildHomeContext(detail.threadKey), activeSessionKey: detail.threadKey });
+    }
+    const panel = this.selectComponent('#home-advisor');
+    if (panel && detail.reqId && typeof panel.scrollToMessage === 'function') panel.scrollToMessage('ai:' + detail.reqId);
+  },
+  onDockDataChanged() { this.render(); },
 
   toggleLater() { this.setData({ showLater: !this.data.showLater }); },
   toggleHomeTasks() { this.setData({ homeTaskExpanded: !this.data.homeTaskExpanded }); this.render(); },
-  // 开启订阅消息横幅：天气/灾害预警/任务提醒，一次面板补三类（用户点击触发，符合微信要求）
   askSubs() {
     const snapshot = auth.requireSession();
     submsg.ask(null, U.today()).then(r => {
@@ -164,92 +246,55 @@ Page(tutorial.decorate({
     const intent = e.currentTarget.dataset.intent;
     if (!['photo', 'log', 'cost', 'ask', 'plotAdd', 'advisor'].includes(intent)) return;
     if (!auth.isAuthenticated()) {
-      // 游客先浏览体验首页 4 大能力卡片与示例预览，不强制跳转登录；仅「新增地块」等写操作引导登录
       if (intent === 'plotAdd' || intent === 'advisor') return auth.requestLogin('pages/index/index');
       this.setData({ activeHomeIntent: intent });
       const panel = this.selectComponent('#home-advisor');
       if (panel && typeof panel.openHomeIntent === 'function') panel.openHomeIntent(intent);
-      this.onAdvisorScrollAnchor();
       return;
     }
     const sessionIntent = intent === 'plotAdd' ? 'plot' : intent === 'advisor' ? 'ask' : intent;
-    const nextContext = homeSessions.createSessionContext(sessionIntent);
+    const nextContext = buildHomeContext(advisorHub.activeThreadKey(), { sessionIntent });
     this.setData({ advisorContext: nextContext, activeSessionKey: nextContext.threadKey, activeHomeIntent: sessionIntent });
     const panel = this.selectComponent('#home-advisor');
     if (panel && typeof panel.switchAndOpenIntent === 'function') panel.switchAndOpenIntent(nextContext, intent);
     else if (panel) panel.openHomeIntent(intent);
   },
-  onHomeContextScroll(e) { this._homeContextScrollTop = (e && e.detail && e.detail.scrollTop) || 0; },
-  onAdvisorScrollAnchor() {
-    if (typeof wx.createSelectorQuery !== 'function') return;
-    const scrollToWork = () => {
-      const query = wx.createSelectorQuery().in(this);
-      query.select('#home-context-scroll').boundingClientRect();
-      query.select('#home-context-scroll').scrollOffset();
-      query.select('#home-advisor').boundingClientRect();
-      query.exec(res => {
-        const container = res && res[0];
-        const offset = res && res[1];
-        const advisorRect = res && res[2];
-        if (!container || !advisorRect) return;
-        const currentTop = (offset && Number.isFinite(offset.scrollTop)) ? offset.scrollTop : (this._homeContextScrollTop || 0);
-        const targetTop = Math.max(0, Math.round(currentTop + (advisorRect.top - container.top) - 16));
-        this.setData({ homeContextScrollTop: targetTop });
-      });
-    };
-    setTimeout(scrollToWork, 60);
-  },
+  onAdvisorScrollAnchor() {},
   onAdvisorSessionChange(e) {
     if (e && e.detail && e.detail.action === 'reset') this.startFreshHomeSession();
   },
   openHomeHistory() {
     if (!auth.isAuthenticated()) {
-      const demoGroups = [{
-        label: '示例记录（登录后保存你的记录）',
-        items: [
-          { key: 'guest-sample-ask', icon: '/assets/icons/message_green.svg', title: '示例 · 东地小麦浇水建议', timeLabel: '示例', badge: '预览' },
-          { key: 'guest-sample-cost', icon: '/assets/icons/home_cost.svg', title: '示例 · 买种子 ¥1,280', timeLabel: '示例', badge: '预览' }
-        ]
-      }];
-      this._homeHistoryList = demoGroups[0].items;
-      this.setData({ homeHistoryOpen: true, homeHistoryGroups: demoGroups });
+      this.setData({ homeHistoryOpen: true, homeHistoryGroups: homeSessions.guestHistoryGroups() });
       return;
     }
-    const local = chatlog.listLocalThreads();
-    const initial = homeSessions.mergeAndGroupThreads(local, []);
-    this.setData({ homeHistoryOpen: true, homeHistoryGroups: initial.groups });
-    this._homeHistoryList = initial.flat;
-    chatlog.call('getThreads', { limit: 30 }).then(page => {
-      if (!this.data.homeHistoryOpen) return;
-      const merged = homeSessions.mergeAndGroupThreads(chatlog.listLocalThreads(), (page && page.items) || []);
-      this._homeHistoryList = merged.flat;
-      this.setData({ homeHistoryGroups: merged.groups });
-    }).catch(() => {});
+    this.setData({ homeHistoryOpen: true });
   },
   closeHomeHistory() { this.setData({ homeHistoryOpen: false }); },
   noopTap() {},
   selectHomeHistorySession(e) {
-    const key = e.currentTarget.dataset.key;
+    const detail = (e && e.detail) || {};
+    const key = detail.key || (e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.key);
+    if (!key) return;
     if (!auth.isAuthenticated()) {
       this.setData({ homeHistoryOpen: false, activeSessionKey: key });
       const panel = this.selectComponent('#home-advisor');
       if (panel && typeof panel.showGuestPreview === 'function') panel.showGuestPreview(key);
-      this.onAdvisorScrollAnchor();
       return;
     }
-    const item = (this._homeHistoryList || []).find(row => row.key === key);
-    if (!item) return;
-    const nextContext = Object.assign({ sourcePage: 'index', scopeType: 'allPlots', homeConversation: true }, item.context || {}, { threadKey: item.key, sessionIntent: item.intent, sessionTitle: item.title });
-    this.setData({ homeHistoryOpen: false, advisorContext: nextContext, activeSessionKey: item.key, activeHomeIntent: '' });
-    this.onAdvisorScrollAnchor();
+    const item = detail.item || {};
+    advisorHub.setActiveThread(key);
+    const nextContext = buildHomeContext(key, Object.assign({}, item.context || {}, { threadKey: key, sessionIntent: item.intent, sessionTitle: item.title }));
+    this.setData({ homeHistoryOpen: false, advisorContext: nextContext, activeSessionKey: key, activeHomeIntent: '' });
   },
   startFreshHomeSession() {
     if (!auth.isAuthenticated()) {
-      this.setData({ homeHistoryOpen: false, activeHomeIntent: '', homeContextScrollTop: 0 });
+      this.setData({ homeHistoryOpen: false, activeHomeIntent: '' });
       return;
     }
-    const nextContext = initialHomeContext();
-    this.setData({ homeHistoryOpen: false, advisorContext: nextContext, activeSessionKey: nextContext.threadKey, activeHomeIntent: '', homeContextScrollTop: 0 });
+    const key = advisorHub.startNewThread('ask');
+    const nextContext = buildHomeContext(key);
+    this.setData({ homeHistoryOpen: false, advisorContext: nextContext, activeSessionKey: key, activeHomeIntent: '' });
   },
   goAdvisorMemory() {
     this.setData({ homeHistoryOpen: false });
@@ -261,11 +306,9 @@ Page(tutorial.decorate({
     const prompt = this.data.homeInsight && this.data.homeInsight.followUp;
     if (!prompt) return;
     if (!auth.isAuthenticated()) return auth.requestLogin('pages/index/index');
-    const nextContext = homeSessions.createSessionContext('ask', { sessionTitle: homeSessions.cleanTitle(prompt, 'ask') });
-    this.setData({ advisorContext: nextContext, activeSessionKey: nextContext.threadKey, activeHomeIntent: 'ask' });
     const panel = this.selectComponent('#home-advisor');
-    if (panel && typeof panel.switchAndOpenIntent === 'function') panel.switchAndOpenIntent(nextContext, 'advisor', { prompt, sendNow: true });
-    else if (panel) panel.openHomeIntent('advisor', { prompt, sendNow: true });
+    if (panel && typeof panel.openHomeIntent === 'function') panel.openHomeIntent('advisor', { prompt });
+    else if (panel && typeof panel.send === 'function') panel.send(prompt, 'manual');
   },
   homeInsightPrimary() {
     const briefing = this.data.homeInsight;
@@ -284,68 +327,13 @@ Page(tutorial.decorate({
     });
   },
   onHomeScroll(e) { this._homeScrollTop = e.detail.scrollTop; },
+  onHomeContextScroll(e) { this._homeScrollTop = e && e.detail ? e.detail.scrollTop : 0; },
   weatherPosition() { homeWeather.options(); },
-  stopBgTaskPoll() {
-    if (this._bgTaskTimer) { clearInterval(this._bgTaskTimer); this._bgTaskTimer = null; }
+  onUnload() {
+    if (this._weatherSubscription) this._weatherSubscription();
+    if (this._hubUnsub) { this._hubUnsub(); this._hubUnsub = null; }
   },
-  syncActiveBgTask() {
-    this.stopBgTaskPoll();
-    if (!auth.isAuthenticated()) { if (this.data.activeBgTask) this.setData({ activeBgTask: null }); return; }
-    const openid = wx.getStorageSync('guyuji_openid') || '';
-    const task = typeof homeSessions.loadActiveTask === 'function' ? homeSessions.loadActiveTask(openid) : null;
-    if (!task || task.threadKey === this.data.activeSessionKey) {
-      if (this.data.activeBgTask) this.setData({ activeBgTask: null });
-      return;
-    }
-    const refresh = () => {
-      if (!auth.isAuthenticated() || wx.getStorageSync('guyuji_openid') !== openid) { this.stopBgTaskPoll(); return; }
-      chatlog.call('getRequest', { reqId: task.reqId }).then(res => {
-        if (wx.getStorageSync('guyuji_openid') !== openid) return;
-        const req = res && res.request;
-        if (!req) {
-          this.stopBgTaskPoll();
-          homeSessions.clearActiveTask(openid, task.reqId);
-          this.setData({ activeBgTask: null });
-          return;
-        }
-        if (req.status === 'succeeded') {
-          this.stopBgTaskPoll();
-          homeSessions.saveActiveTask(openid, { ...task, status: 'succeeded' });
-          this.setData({ activeBgTask: { ...task, status: 'succeeded' } });
-        } else if (req.status === 'running') {
-          this.setData({ activeBgTask: { ...task, status: 'running' } });
-        } else {
-          this.stopBgTaskPoll();
-          homeSessions.clearActiveTask(openid, task.reqId);
-          this.setData({ activeBgTask: null });
-        }
-      }).catch(() => {});
-    };
-    this.setData({ activeBgTask: task });
-    refresh();
-    if (task.status === 'running') {
-      this._bgTaskTimer = setInterval(refresh, 4000);
-      if (this._bgTaskTimer && this._bgTaskTimer.unref) this._bgTaskTimer.unref();
-    }
-  },
-  openActiveBgTask() {
-    const task = this.data.activeBgTask;
-    if (!task || !auth.isAuthenticated()) return;
-    const openid = wx.getStorageSync('guyuji_openid') || '';
-    this.stopBgTaskPoll();
-    homeSessions.clearActiveTask(openid, task.reqId);
-    const nextContext = { sourcePage: 'index', scopeType: 'allPlots', homeConversation: true, threadKey: task.threadKey, sessionIntent: task.intent || 'ask', sessionTitle: task.title || '' };
-    this.setData({ activeBgTask: null, advisorContext: nextContext, activeSessionKey: task.threadKey, activeHomeIntent: '' });
-    this.onAdvisorScrollAnchor();
-  },
-  dismissActiveBgTask() {
-    const task = this.data.activeBgTask;
-    this.stopBgTaskPoll();
-    if (task && auth.isAuthenticated()) homeSessions.clearActiveTask(wx.getStorageSync('guyuji_openid') || '', task.reqId);
-    this.setData({ activeBgTask: null });
-  },
-  onUnload() { this.stopBgTaskPoll(); if (this._weatherSubscription) this._weatherSubscription(); },
-  onHide() { this.stopBgTaskPoll(); this.setData({ homeScrollTop: this._homeScrollTop || 0 }); },
+  onHide() { this.setData({ homeScrollTop: this._homeScrollTop || 0 }); },
   goRecent(e) { const kind = e.currentTarget.dataset.kind; const route = kind === 'cost' ? 'cost-edit' : 'log-edit'; wx.navigateTo({ url: '/pages/' + route + '/' + route + '?id=' + encodeURIComponent(e.currentTarget.dataset.id) }); },
   useTpl(e) {
     const g = store.seasons.growing();

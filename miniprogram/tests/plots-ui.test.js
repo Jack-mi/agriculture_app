@@ -46,7 +46,15 @@ test('plots overview uses real area, groups, location and scoped routes', () => 
   assert.equal(page.data.farmLocation, '村东');
   page.askAdvisor();
   assert.equal(actionSheets.length, 1);
-  assert.equal(JSON.stringify(contexts[0]), JSON.stringify({ sourcePage: 'plots', plotId: 'east', seasonId: 'season-east' }));
+  assert.equal(JSON.stringify(contexts[0]), JSON.stringify({ threadKey: 'global_advisor_stream', sourcePage: 'plots', originScene: 'plots', plotId: 'east', seasonId: 'season-east' }));
+  // When in-place dock component is present, askAdvisor opens it directly instead of leaving the tab
+  const dockCalls = [];
+  page.selectComponent = id => id === '#plots-dock' ? { openDockSheet: opts => dockCalls.push(opts) } : null;
+  page.askAdvisor();
+  assert.equal(dockCalls.length, 1);
+  assert.equal(dockCalls[0].contextOverride.plotId, 'east');
+  assert.equal(dockCalls[0].contextOverride.seasonId, 'season-east');
+  assert.equal(dockCalls[0].contextOverride.threadKey, 'global_advisor_stream');
   page.openPlot({ currentTarget: { dataset: { id: 'east' } } });
   assert.equal(routes[0], '/pages/plot-detail/plot-detail?plotId=east');
   page.locatePlot({ currentTarget: { dataset: { id: 'west' } } });

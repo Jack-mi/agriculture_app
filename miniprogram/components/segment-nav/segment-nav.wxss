@@ -1,0 +1,4 @@
+.seg-nav-wrap { flex-shrink: 0; padding: 6rpx 24rpx 14rpx; background: #F4F1E8; }
+.seg-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 6rpx; border-radius: 999rpx; background: #E4ECDD; box-sizing: border-box; }
+.seg-item { height: 72rpx; border-radius: 999rpx; display: flex; align-items: center; justify-content: center; font-size: 30rpx; font-weight: 600; color: #1F4024; transition: background-color .15s ease, color .15s ease; }
+.seg-item.active { background: #2E5B34; color: #FFFDF7; font-weight: 700; box-shadow: 0 4rpx 12rpx rgba(31, 64, 36, .18); }

@@ -6,7 +6,6 @@ const path = require('node:path');
 
 const root = path.join(__dirname, '..');
 const heroes = [
-  ['pages/index/index.wxml', 'assets/weather/field.jpg'],
   ['pages/ledger/ledger.wxml', 'assets/heroes/ledger-hero.jpg'],
   ['pages/plots/plots.wxml', 'assets/heroes/plots-hero.jpg'],
   ['pages/mine/mine.wxml', 'assets/heroes/mine-hero.jpg']

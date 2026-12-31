@@ -26,9 +26,9 @@ function homepage() {
   return { home, navigation: () => navigation };
 }
 
-test('native home binds real current temperature and seasonal phenology without motion', () => {
-  assert.match(markup, /class="farm-temperature num">\{\{weatherTemp\}\}/);
-  assert.match(markup, /class="farm-season-date">\{\{todayText\}\} · \{\{lm\.term \|\| lm\.hou \|\| week\}\}/);
+test('native home binds real current temperature and place in pulse pills without motion', () => {
+  assert.match(markup, /class="pulse-pills"/);
+  assert.match(markup, /\{\{weatherTemp\}\} \{\{weatherPlaceShort\}\}/);
   assert.doesNotMatch(markup, /class="farm-guide"/);
   assert.doesNotMatch(styles, /@keyframes farm-|animation:\s*farm-/);
 });
@@ -38,21 +38,21 @@ test('home weather does not expose provider or reverse-geocoding diagnostics', (
   assert.match(read('pages/index/index.js'), /current\.time\.slice\(11, 16\) \+ ' 更新'/);
 });
 
-test('home has four ordered cards, a single shared advisor and no plot selector', () => {
-  assert.deepEqual([...markup.matchAll(/bindtap="homeCapability" data-intent="([^"]+)"/g)].map(match => match[1]), ['photo', 'log', 'cost', 'ask']);
+test('home mounts segment nav, single full-height stream advisor and no plot selector', () => {
+  assert.match(markup, /<segment-nav active="chat"/);
+  assert.match(markup, /<advisor-panel[^>]*mode="stream"/);
   assert.doesNotMatch(markup, /home-panel-toggle|home-return|class="(?:sug|alertbar)"|<picker/);
   assert.equal(JSON.parse(read('pages/index/index.json')).usingComponents['advisor-panel'], '/components/advisor-panel/advisor-panel');
 });
 
-test('home navigation and embedded conversation share one light visual surface', () => {
+test('home navigation uses light warm-paper surface paired with dark-green command dock', () => {
   const config = JSON.parse(read('pages/index/index.json'));
   assert.equal(config.navigationBarBackgroundColor, '#F4F1E8');
   assert.equal(config.navigationBarTextStyle, 'black');
   const template = read('utils/advisor-template.wxml');
-  assert.match(template, /embedded \? '\/assets\/icons\/mic_sub\.svg' : '\/assets\/icons\/mic_w\.svg'/);
+  assert.match(template, /class="dock-shell/);
   const styles = read('utils/advisor-template.wxss');
-  assert.match(styles, /\.advisor-shell\.embedded \.hold \{[^}]*background: #2e5b34[^}]*color: #fff/);
-  assert.match(styles, /\.embedded-send \{[^}]*background: #2e5b34/);
+  assert.match(styles, /\.dock-shell \{[^}]*background: #1F4024/);
   assert.match(styles, /\.advisor-shell\.embedded \.bub\.me \{[^}]*background: #2e5b34/);
 });
 
@@ -137,8 +137,9 @@ test('native tabs avoid duplicate launchers and advisor stays accessible from pl
   assert.doesNotMatch(read('pages/plots/plots.wxml'), /advisor-launcher/);
   assert.match(read('pages/ledger/ledger.wxml'), /class="overview-action ai-action" bindtap="askLedger"/);
   assert.match(read('pages/plot-detail/plot-detail.js'), /if \(view === 'advisor'\)/);
-  assert.doesNotMatch(read('pages/ledger/ledger.wxml'), /advisor-panel/);
-  assert.doesNotMatch(read('pages/plots/plots.wxml'), /advisor-panel/);
+  assert.match(read('pages/ledger/ledger.wxml'), /<advisor-panel[^>]*mode="dock"/);
+  assert.match(read('pages/plots/plots.wxml'), /<advisor-panel[^>]*mode="dock"/);
+  assert.match(read('pages/mine/mine.wxml'), /<advisor-panel[^>]*mode="dock"/);
 });
 
 test('bookkeeping reserves keypad space and scrolls the complete form on small screens', () => {

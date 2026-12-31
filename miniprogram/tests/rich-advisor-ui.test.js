@@ -291,12 +291,13 @@ test('expanded messages scroll in either direction without collapsing or retrigg
 });
 
 test('workbench uses independent native scrolling and leaves shared panels available for business pages', () => {
-  assert.match(read('pages/index/index.wxss'), /\.home-scroll \{[^}]*flex: 1;[^}]*min-height: 0;[^}]*height: 0/);
+  assert.match(read('pages/index/index.wxss'), /\.home-shell \{[^}]*flex: 1;[^}]*min-height: 0;[^}]*height: 0/);
+  assert.match(read('pages/index/index.wxss'), /\.home-stream-panel \{[^}]*flex: 1;[^}]*min-height: 0;[^}]*height: 0/);
   assert.doesNotMatch(read('pages/index/index.js'), /hideTabBar|showTabBar/);
   const shared = read('utils/advisor-template.wxml');
   assert.doesNotMatch(shared, /panel-header|data-advisor-surface="header"/);
   assert.match(shared, /data-advisor-surface="messages"[^>]*bindtouchmove="onAdvisorTouchMove"/);
-  assert.doesNotMatch(shared.match(/<scroll-view scroll-y class="body"[^>]*>/)[0], /catchtouchmove/);
+  assert.doesNotMatch(shared.match(/<scroll-view[^>]*class="body"[^>]*>/)[0], /catchtouchmove/);
 });
 
 test('standalone entry accepts encoded or native-decoded context and legacy season routes', () => {
@@ -728,13 +729,16 @@ test('plot, growing-only and global scopes each send matching model metadata and
   assert.notEqual(chatlog.threadKey({ scopeType: 'ledger' }), chatlog.threadKey({}));
 });
 
-test('homepage renders the live weather hero and keeps tutorial fallback scrolling', () => {
+test('homepage renders three farm pulse pills, full-height advisor stream and tutorial guide', () => {
   const home = read('pages/index/index.wxml');
-  assert.match(home, /class="hero-guide-link" catchtap="openGuide"[^>]*aria-label="应用使用教程"/);
-  assert.match(home, /class="farm-weather-place" bindtap="weatherPosition"[^>]*>\s*<image[^>]*\/><text>\{\{weatherPlace\}\}<\/text>/);
-  assert.match(home, /scroll-y class="home-scroll"/);
+  assert.match(home, /class="pulse-pills"/);
+  assert.match(home, /weatherTemp.*weatherPlaceShort/);
+  assert.match(home, /homeTaskCount/);
+  assert.match(home, /unpaidPayableText/);
   assert.equal((home.match(/<advisor-panel /g) || []).length, 1);
-  assert.match(home, /class="ai-hero" bindtap="talk"/);
+  assert.match(home, /mode="stream"/);
+  assert.match(home, /<global-history-drawer/);
+  assert.match(home, /<coach-guide/);
   assert.ok(!/class="mbar|class="alertbar|class="card sbs/.test(home));
 });
 

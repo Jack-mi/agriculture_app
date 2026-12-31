@@ -7,10 +7,14 @@ function transcript(messages) {
   for (const [index, question] of questions.entries()) {
     latestRequest = question.reqId;
     const answer = replies.get(question.reqId);
-    if (!answer?.effectiveScope?.scopeDigest) continue;
+    if (!answer) continue;
     if (questions[index + 1] && answer.at > questions[index + 1].at) continue;
-    if (answer.effectiveScope.scopeDigest !== effectiveScope?.scopeDigest) history = [];
-    effectiveScope = answer.effectiveScope;
+    if (answer.effectiveScope?.scopeDigest) {
+      if (answer.effectiveScope.scopeDigest !== effectiveScope?.scopeDigest) history = [];
+      effectiveScope = answer.effectiveScope;
+    } else if (!answer.originScene || answer.originScene === 'home') {
+      continue;
+    }
     if (question.kind === 'image' || ['clarify', 'error'].includes(answer.interaction?.kind)) continue;
     if (question.text) history.push({ role: 'user', content: question.text });
     if (answer.text) history.push({ role: 'assistant', content: answer.text });
